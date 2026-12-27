@@ -245,6 +245,27 @@ tree and queues a task on the child (which sleeps 30s):
   `CANCEL_REQUESTED` with a `CANCEL_TASK` control-outbox row, and the legacy
   token auth path disabled in strict mTLS mode
 
+## M4 shared read leases (`TestM4SharedReadLeases`)
+
+Boots a real Teamserver + Workhorse and logs in three distinct operator clients:
+
+- two clients acquire `SHARED_READ` leases on the same session; each gets a
+  distinct monotonic fencing token, `lease list` reports both in `HOLDERS`, and
+  both can run `linux.whoami` with their own token
+- a missing token, wrong holder, and non-holder read task are rejected
+- acquiring an exclusive lease while shared readers exist is rejected with a
+  lease conflict
+- renewing and releasing reader A leaves reader B active; reader B can still
+  run `linux.hostname`; releasing B returns the lease to `FREE` and subsequent
+  reads no longer need a token
+- audit/outbox events include `lease.acquired` / `lease.released`
+
+Unit coverage in `internal/task` additionally verifies same-actor re-acquire
+renewal, wrong-holder renewal, double release, per-holder token invalidation,
+human-priority preemption of shared AI readers (queued tasks become
+`CANCELLED_PREEMPTED`, `lease.preempted` outbox event), and task admission
+rules under `SHARED_READ`.
+
 ## M5 (`TestM5BuildFactoryAnalyzerAndCleanup`)
 
 Builds real `teamserver`, `c2ctl`, `workhorse`, `builder`, `analyzer` and

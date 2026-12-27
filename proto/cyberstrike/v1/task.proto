@@ -135,6 +135,17 @@ enum LeasePhase {
   LEASE_PHASE_HUMAN_CLAIM = 4;
 }
 
+message LeaseHolder {
+  string holder_id = 1;
+  uint32 holder_priority = 2;
+  uint64 fencing_token = 3;
+  LeasePhase lease_phase = 4;
+  string holder_kind = 5;
+  google.protobuf.Timestamp expires_at = 6;
+  google.protobuf.Timestamp updated_at = 7;
+  string bound_task_id = 8;
+}
+
 message SessionLease {
   string session_id = 1;
   LeaseMode lock_mode = 2;
@@ -146,6 +157,7 @@ message SessionLease {
   google.protobuf.Timestamp expires_at = 8;
   google.protobuf.Timestamp updated_at = 9;
   string holder_kind = 10;
+  repeated LeaseHolder holders = 11;
 }
 
 message TargetRateLock {

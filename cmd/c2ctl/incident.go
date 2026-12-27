@@ -162,7 +162,17 @@ func runIncidentAI(ctx context.Context, client pb.ControlServiceClient) error {
 	}
 	preempted := 0
 	for _, l := range leases.GetLeases() {
-		if l.GetHolderId() != agent || l.GetLockMode() == pb.LeaseMode_LEASE_MODE_FREE {
+		if l.GetLockMode() == pb.LeaseMode_LEASE_MODE_FREE {
+			continue
+		}
+		holds := l.GetHolderId() == agent
+		for _, h := range l.GetHolders() {
+			if h.GetHolderId() == agent {
+				holds = true
+				break
+			}
+		}
+		if !holds {
 			continue
 		}
 		newLease, err := client.AcquireLease(ctx, &pb.AcquireLeaseRequest{

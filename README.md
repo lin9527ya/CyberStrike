@@ -154,9 +154,13 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     版本与 world version（审批期间图谱或策略变化 -> `INVALIDATED_STALE`），
     派发前再次校验实体 epoch 与策略版本。
   - 租约与栅栏令牌：`AcquireLease/RenewLease/ReleaseLease/ListLeases` 与
-    `c2ctl lease acquire/renew/release/list`；人类优先级 1 自动抢占 AI 优先级 3，
-    fencing_token 单调递增并取消旧持有者未派发任务为 `CANCELLED_PREEMPTED`；
-    旧令牌提交返回 `Aborted: stale fencing token`。
+    `c2ctl lease acquire/renew/release/list`。`SHARED_READ` 支持多个并发持有者
+    （`session_lease_holders`，每个持有者独立单调 fencing token），持有者以
+    自己的 token 提交只读任务并独立续约/释放；仍有共享读者时独占写请求返回
+    冲突，仅更高优先级（数值更小，如人类 1 抢占 AI 3）可抢占并递增会话栅栏、
+    取消被抢占者未派发任务为 `CANCELLED_PREEMPTED`。`EXCLUSIVE_MUTATE`
+    校验独占持有者与 token，旧令牌返回 `Aborted: stale fencing token`；
+    `c2ctl lease list` 输出全部 HOLDERS，租约事件写入 outbox/audit。
   - 任务状态机补全：`PENDING_APPROVAL -> QUEUED/REJECTED_HUMAN/INVALIDATED_STALE`；
     `CancelTask` 对未派发任务本地取消、对已派发任务发送 P0 `CancelTask` 控制帧，
     目标确认 `CANCELLED_ON_TARGET`，竞态回执收敛为 `COMPLETED_AFTER_CANCEL`
@@ -181,8 +185,9 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
   `CANCEL_REQUESTED`）；能力清单已接入离线 Ed25519 冷端公钥强验签
   （`--capability-pubkey`、`c2ctl capability sign`、publish
   `--key/--signature-file`，启动时校验持久化清单与 `--capability-dir` 的
-  `.sig`）。仍待：共享读租约完整实现（当前单行近似）、Web 控制台迁移
-  React/Connect 二进制流与实时推送、CEL 强类型 Protobuf 变量声明。
+  `.sig`）；共享读租约已实现多持有者、独立 fencing token、竞争与高优先级
+  抢占。仍待：Web 控制台迁移 React/Connect 二进制流与实时推送、CEL 强类型
+  Protobuf 变量声明。
 
 - **M5（构建验证工厂与离线解析闭环完成；更多语言/解析器与行为靶机待补）**：
   - 构建工厂 `internal/buildfactory`：声明式 `BuildSpec`（目标 OS/架构/Ghost/
@@ -595,6 +600,12 @@ go build -o bin/c2ctl ./cmd/c2ctl
 ./bin/c2ctl lease acquire <session_id> --mode exclusive --ttl 10m
 ./bin/c2ctl run <session_id> linux.whoami --fencing-token <token> --wait
 ./bin/c2ctl lease release <session_id> --token <token>
+# 共享读租约：不同操作员/Agent 分别 acquire shared，各自拿独立 token
+./bin/c2ctl lease acquire <session_id> --mode shared --ttl 10m
+./bin/c2ctl lease list                    # HOLDERS 列列出全部共享持有者
+./bin/c2ctl run <session_id> linux.whoami --fencing-token <shared_token> --wait
+./bin/c2ctl lease renew <session_id> --token <shared_token> --ttl 10m
+./bin/c2ctl lease release <session_id> --token <shared_token>
 ./bin/c2ctl task cancel <task_id> --reason withdraw
 ./bin/c2ctl cleanup plan
 ./bin/c2ctl cleanup run --force

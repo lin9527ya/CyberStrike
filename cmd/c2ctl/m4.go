@@ -383,6 +383,11 @@ func printLease(l *pb.SessionLease) {
 	fmt.Printf("session=%s lock=%s holder=%s holder_kind=%s priority=%d fencing_token=%d phase=%s expires=%s\n",
 		l.GetSessionId(), l.GetLockMode().String(), l.GetHolderId(), l.GetHolderKind(),
 		l.GetHolderPriority(), l.GetFencingToken(), l.GetLeasePhase().String(), formatTime(l.GetExpiresAt()))
+	for _, h := range l.GetHolders() {
+		fmt.Printf("  holder=%s holder_kind=%s priority=%d fencing_token=%d phase=%s expires=%s\n",
+			h.GetHolderId(), h.GetHolderKind(), h.GetHolderPriority(), h.GetFencingToken(),
+			h.GetLeasePhase().String(), formatTime(h.GetExpiresAt()))
+	}
 }
 
 var renewLeaseFlags struct {
@@ -455,11 +460,19 @@ var leaseListCmd = &cobra.Command{
 			return err
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "SESSION\tLOCK\tHOLDER\tKIND\tPRIORITY\tFENCING\tPHASE\tEXPIRES")
+		fmt.Fprintln(w, "SESSION\tLOCK\tHOLDER\tKIND\tPRIORITY\tFENCING\tPHASE\tEXPIRES\tHOLDERS")
 		for _, l := range resp.GetLeases() {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%d\t%s\t%s\n", l.GetSessionId(),
+			holderIDs := make([]string, 0, len(l.GetHolders()))
+			for _, h := range l.GetHolders() {
+				holderIDs = append(holderIDs, h.GetHolderId())
+			}
+			holders := ""
+			if len(holderIDs) > 0 {
+				holders = "holders=" + strings.Join(holderIDs, ",")
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%d\t%s\t%s\t%s\n", l.GetSessionId(),
 				l.GetLockMode().String(), l.GetHolderId(), l.GetHolderKind(), l.GetHolderPriority(),
-				l.GetFencingToken(), l.GetLeasePhase().String(), formatTime(l.GetExpiresAt()))
+				l.GetFencingToken(), l.GetLeasePhase().String(), formatTime(l.GetExpiresAt()), holders)
 		}
 		return w.Flush()
 	},

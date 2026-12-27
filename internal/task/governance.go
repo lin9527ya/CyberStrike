@@ -835,12 +835,10 @@ func leasePhaseFromShort(s string) pb.LeasePhase {
 	}
 }
 
-func getLeaseTx(ctx context.Context, q interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, sessionID string) (*pb.SessionLease, error) {
+func getLeaseTx(ctx context.Context, tx *sql.Tx, sessionID string, nowMS int64) (*pb.SessionLease, error) {
 	var lockMode, holderID, holderKind, phase, boundTask string
 	var holderPriority, fencing, expires, updated int64
-	err := q.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 SELECT lock_mode, holder_id, holder_priority, fencing_token, lease_phase, bound_task_id,
        expires_at, updated_at, holder_kind
 FROM session_leases WHERE session_id = ?`, sessionID).
@@ -862,7 +860,243 @@ FROM session_leases WHERE session_id = ?`, sessionID).
 	if expires > 0 {
 		lease.ExpiresAt = timestamppb.New(time.UnixMilli(expires).UTC())
 	}
+	if lease.LockMode == pb.LeaseMode_LEASE_MODE_SHARED_READ {
+		holders, err := loadActiveLeaseHolders(ctx, tx, sessionID, nowMS)
+		if err != nil {
+			return nil, err
+		}
+		if len(holders) == 0 {
+			lease.LockMode = pb.LeaseMode_LEASE_MODE_FREE
+			lease.HolderId = ""
+			lease.HolderPriority = 99
+			lease.HolderKind = ""
+			lease.LeasePhase = pb.LeasePhase_LEASE_PHASE_IDLE
+			lease.BoundTaskId = ""
+			lease.ExpiresAt = nil
+			return lease, nil
+		}
+		applyLeaseHolders(lease, holders)
+	}
 	return lease, nil
+}
+
+type leaseQueryer interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+type leaseHolderRow struct {
+	HolderID       string
+	HolderPriority uint32
+	HolderKind     string
+	FencingToken   uint64
+	LeasePhase     string
+	BoundTaskID    string
+	ExpiresAt      int64
+	UpdatedAt      int64
+}
+
+func loadActiveLeaseHolders(ctx context.Context, q leaseQueryer, sessionID string, nowMS int64) ([]leaseHolderRow, error) {
+	rows, err := q.QueryContext(ctx, `
+SELECT holder_id, holder_priority, holder_kind, fencing_token, lease_phase,
+       bound_task_id, expires_at, updated_at
+FROM session_lease_holders
+WHERE session_id = ? AND expires_at > ?
+ORDER BY fencing_token, holder_id`, sessionID, nowMS)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []leaseHolderRow
+	for rows.Next() {
+		var h leaseHolderRow
+		var priority, token int64
+		if err := rows.Scan(&h.HolderID, &priority, &h.HolderKind, &token, &h.LeasePhase,
+			&h.BoundTaskID, &h.ExpiresAt, &h.UpdatedAt); err != nil {
+			return nil, err
+		}
+		h.HolderPriority = uint32(priority)
+		h.FencingToken = uint64(token)
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+func getLeaseHolder(ctx context.Context, q leaseQueryer, sessionID, holderID string) (leaseHolderRow, error) {
+	var h leaseHolderRow
+	var priority, token int64
+	err := q.QueryRowContext(ctx, `
+SELECT holder_id, holder_priority, holder_kind, fencing_token, lease_phase,
+       bound_task_id, expires_at, updated_at
+FROM session_lease_holders WHERE session_id = ? AND holder_id = ?`, sessionID, holderID).
+		Scan(&h.HolderID, &priority, &h.HolderKind, &token, &h.LeasePhase,
+			&h.BoundTaskID, &h.ExpiresAt, &h.UpdatedAt)
+	if err != nil {
+		return leaseHolderRow{}, err
+	}
+	h.HolderPriority = uint32(priority)
+	h.FencingToken = uint64(token)
+	return h, nil
+}
+
+func findLeaseHolder(holders []leaseHolderRow, holderID string) (leaseHolderRow, bool) {
+	for _, h := range holders {
+		if h.HolderID == holderID {
+			return h, true
+		}
+	}
+	return leaseHolderRow{}, false
+}
+
+func holderToPB(h leaseHolderRow) *pb.LeaseHolder {
+	p := &pb.LeaseHolder{
+		HolderId: h.HolderID, HolderPriority: h.HolderPriority, FencingToken: h.FencingToken,
+		LeasePhase: leasePhaseFromShort(h.LeasePhase), HolderKind: h.HolderKind,
+		BoundTaskId: h.BoundTaskID, UpdatedAt: timestamppb.New(time.UnixMilli(h.UpdatedAt).UTC()),
+	}
+	if h.ExpiresAt > 0 {
+		p.ExpiresAt = timestamppb.New(time.UnixMilli(h.ExpiresAt).UTC())
+	}
+	return p
+}
+
+func applyLeaseHolders(lease *pb.SessionLease, holders []leaseHolderRow) {
+	if len(holders) == 0 {
+		return
+	}
+	lease.Holders = make([]*pb.LeaseHolder, 0, len(holders))
+	maxExp := int64(0)
+	for _, h := range holders {
+		lease.Holders = append(lease.Holders, holderToPB(h))
+		if h.ExpiresAt > maxExp {
+			maxExp = h.ExpiresAt
+		}
+	}
+	first := holders[0]
+	lease.HolderId = first.HolderID
+	lease.HolderPriority = first.HolderPriority
+	lease.HolderKind = first.HolderKind
+	lease.LeasePhase = leasePhaseFromShort(first.LeasePhase)
+	lease.BoundTaskId = first.BoundTaskID
+	if maxExp > 0 {
+		lease.ExpiresAt = timestamppb.New(time.UnixMilli(maxExp).UTC())
+	}
+}
+
+func leaseForHolder(lease *pb.SessionLease, h leaseHolderRow) *pb.SessionLease {
+	out := &pb.SessionLease{
+		SessionId: lease.SessionId, LockMode: lease.LockMode, HolderId: h.HolderID,
+		HolderPriority: h.HolderPriority, FencingToken: h.FencingToken,
+		LeasePhase: leasePhaseFromShort(h.LeasePhase), BoundTaskId: h.BoundTaskID,
+		HolderKind: h.HolderKind, UpdatedAt: timestamppb.New(time.UnixMilli(h.UpdatedAt).UTC()),
+		Holders: append([]*pb.LeaseHolder(nil), lease.Holders...),
+	}
+	if h.ExpiresAt > 0 {
+		out.ExpiresAt = timestamppb.New(time.UnixMilli(h.ExpiresAt).UTC())
+	}
+	return out
+}
+
+func cleanupExpiredLeaseHoldersTx(ctx context.Context, tx *sql.Tx, sessionID string, nowMS int64) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM session_lease_holders WHERE session_id = ? AND expires_at <= ?`, sessionID, nowMS)
+	return err
+}
+
+func refreshSharedLeaseTx(ctx context.Context, tx *sql.Tx, sessionID string, nowMS int64) error {
+	holders, err := loadActiveLeaseHolders(ctx, tx, sessionID, nowMS)
+	if err != nil {
+		return err
+	}
+	if len(holders) == 0 {
+		_, err = tx.ExecContext(ctx, `
+UPDATE session_leases SET lock_mode = 'FREE', holder_id = '', holder_priority = 99, holder_kind = '',
+       lease_phase = 'IDLE', bound_task_id = '', expires_at = 0, updated_at = ?
+WHERE session_id = ?`, nowMS, sessionID)
+		return err
+	}
+	first := holders[0]
+	maxExp := first.ExpiresAt
+	for _, h := range holders[1:] {
+		if h.ExpiresAt > maxExp {
+			maxExp = h.ExpiresAt
+		}
+	}
+	_, err = tx.ExecContext(ctx, `
+UPDATE session_leases SET lock_mode = 'SHARED_READ', holder_id = ?, holder_priority = ?, holder_kind = ?,
+       lease_phase = ?, bound_task_id = ?, expires_at = ?, updated_at = ?
+WHERE session_id = ?`, first.HolderID, first.HolderPriority, first.HolderKind, first.LeasePhase,
+		first.BoundTaskID, maxExp, nowMS, sessionID)
+	return err
+}
+
+func minHolderPriority(holders []leaseHolderRow) uint32 {
+	var min uint32
+	for i, h := range holders {
+		if i == 0 || h.HolderPriority < min {
+			min = h.HolderPriority
+		}
+	}
+	return min
+}
+
+func holderIDs(holders []leaseHolderRow) []string {
+	out := make([]string, 0, len(holders))
+	for _, h := range holders {
+		out = append(out, h.HolderID)
+	}
+	return out
+}
+
+func (e *Engine) cancelPreemptedTasksTx(ctx context.Context, tx *sql.Tx, sessionID string,
+	oldHolderIDs []string, actorID string, now time.Time) ([]string, error) {
+	var cancelled []string
+	for _, oldHolder := range oldHolderIDs {
+		rows, err := tx.QueryContext(ctx, `
+SELECT task_id, state, trace_id FROM tasks
+WHERE session_id = ? AND actor_id = ? AND state IN (?, ?)`,
+			sessionID, oldHolder, StateQueued, StatePendingApproval)
+		if err != nil {
+			return nil, err
+		}
+		type pendingTask struct{ taskID, state, traceID string }
+		var pendings []pendingTask
+		for rows.Next() {
+			var p pendingTask
+			if err := rows.Scan(&p.taskID, &p.state, &p.traceID); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			pendings = append(pendings, p)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+		for _, p := range pendings {
+			res, err := tx.ExecContext(ctx, `
+UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at = ?
+WHERE task_id = ? AND state = ?`, StateCancelledPreempted, "preempted by "+actorID,
+				now.UnixMilli(), p.taskID, p.state)
+			if err != nil {
+				return nil, err
+			}
+			if n, _ := res.RowsAffected(); n != 1 {
+				continue
+			}
+			cancelled = append(cancelled, p.taskID)
+			if err := appendTransition(ctx, tx, p.taskID, p.state, StateCancelledPreempted,
+				"lease.preempted by "+actorID, actorID, p.traceID, now); err != nil {
+				return nil, err
+			}
+			if _, err := tx.ExecContext(ctx, `
+UPDATE approvals SET state = ?, decided_by = ?, decided_at = ?, reason = ? WHERE task_id = ? AND state = 'PENDING'`,
+				approvalCancelled, actorID, now.UnixMilli(), "preempted by "+actorID, p.taskID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return cancelled, nil
 }
 
 func ensureLeaseTx(ctx context.Context, tx *sql.Tx, sessionID string, now time.Time) error {
@@ -886,10 +1120,13 @@ func (e *Engine) RequireSessionExists(ctx context.Context, sessionID string) err
 	return nil
 }
 
-// AcquireLease atomically acquires or renews a session lease. A higher
-// priority actor (lower numeric priority, e.g. human=1 over AI=3) preempts an
-// existing exclusive holder, increments the fencing token and cancels the old
-// holder's un-dispatched tasks (QUEUED / PENDING_APPROVAL).
+// AcquireLease atomically acquires or renews a session lease. SHARED_READ
+// supports multiple concurrent holders, each with its own monotonic fencing
+// token in session_lease_holders. An EXCLUSIVE_MUTATE request blocks while
+// active shared readers exist unless a higher-priority actor (lower numeric
+// priority, e.g. human=1 over AI=3) preempts them or an existing exclusive
+// holder, incrementing the session fencing counter and cancelling preempted
+// actors' un-dispatched tasks.
 func (e *Engine) AcquireLease(ctx context.Context, sessionID string, mode pb.LeaseMode,
 	ttl time.Duration, phase pb.LeasePhase, actor LeaseActor) (*pb.SessionLease, error) {
 	if err := e.RequireSessionExists(ctx, sessionID); err != nil {
@@ -919,18 +1156,196 @@ func (e *Engine) AcquireLease(ctx context.Context, sessionID string, mode pb.Lea
 		}
 	}
 	now := e.now()
+	nowMS := now.UnixMilli()
 	var result *pb.SessionLease
 	err := e.store.Write(ctx, func(tx *sql.Tx) error {
 		if err := ensureLeaseTx(ctx, tx, sessionID, now); err != nil {
 			return err
 		}
-		lease, err := getLeaseTx(ctx, tx, sessionID)
+		if err := cleanupExpiredLeaseHoldersTx(ctx, tx, sessionID, nowMS); err != nil {
+			return err
+		}
+		lease, err := getLeaseTx(ctx, tx, sessionID, nowMS)
 		if err != nil {
 			return err
 		}
-		active := lease.LockMode != pb.LeaseMode_LEASE_MODE_FREE &&
-			lease.ExpiresAt != nil && lease.ExpiresAt.AsTime().UnixMilli() > now.UnixMilli()
-		if !active {
+		if lease.LockMode == pb.LeaseMode_LEASE_MODE_FREE {
+			newToken := lease.FencingToken + 1
+			if newToken == 0 {
+				newToken = 1
+			}
+			if mode == pb.LeaseMode_LEASE_MODE_SHARED_READ {
+				expires := now.Add(ttl).UnixMilli()
+				if _, err := tx.ExecContext(ctx, `
+INSERT INTO session_lease_holders (session_id, holder_id, holder_priority, holder_kind, fencing_token,
+                                    lease_phase, bound_task_id, expires_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)`, sessionID, actor.ID, actor.Priority, actor.Kind, newToken,
+					leasePhaseShort(phase), expires, nowMS); err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, `
+UPDATE session_leases SET lock_mode = 'SHARED_READ', fencing_token = ?, updated_at = ?
+WHERE session_id = ?`, newToken, nowMS, sessionID); err != nil {
+					return err
+				}
+				if err := refreshSharedLeaseTx(ctx, tx, sessionID, nowMS); err != nil {
+					return err
+				}
+				updated, err := getLeaseTx(ctx, tx, sessionID, nowMS)
+				if err != nil {
+					return err
+				}
+				holders, err := loadActiveLeaseHolders(ctx, tx, sessionID, nowMS)
+				if err != nil {
+					return err
+				}
+				if h, ok := findLeaseHolder(holders, actor.ID); ok {
+					result = leaseForHolder(updated, h)
+				} else {
+					result = updated
+				}
+				return appendLeaseEvent(ctx, tx, "lease.acquired", sessionID, actor.ID, newToken,
+					map[string]any{"mode": "SHARED_READ", "holders": len(updated.Holders)}, now)
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM session_lease_holders WHERE session_id = ?`, sessionID); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `
+UPDATE session_leases SET lock_mode = ?, holder_id = ?, holder_priority = ?, holder_kind = ?,
+       fencing_token = ?, lease_phase = ?, bound_task_id = '', expires_at = ?, updated_at = ?
+WHERE session_id = ?`, leaseModeShort(mode), actor.ID, actor.Priority, actor.Kind,
+				newToken, leasePhaseShort(phase), now.Add(ttl).UnixMilli(), nowMS, sessionID); err != nil {
+				return err
+			}
+			result, err = getLeaseTx(ctx, tx, sessionID, nowMS)
+			if err != nil {
+				return err
+			}
+			return appendLeaseEvent(ctx, tx, "lease.acquired", sessionID, actor.ID, newToken,
+				map[string]any{"mode": "EXCLUSIVE_MUTATE"}, now)
+		}
+		if lease.LockMode == pb.LeaseMode_LEASE_MODE_SHARED_READ {
+			holders, err := loadActiveLeaseHolders(ctx, tx, sessionID, nowMS)
+			if err != nil {
+				return err
+			}
+			if mode == pb.LeaseMode_LEASE_MODE_SHARED_READ {
+				if existing, ok := findLeaseHolder(holders, actor.ID); ok {
+					expires := now.Add(ttl).UnixMilli()
+					if existing.ExpiresAt > expires {
+						expires = existing.ExpiresAt
+					}
+					if _, err := tx.ExecContext(ctx, `
+UPDATE session_lease_holders SET holder_priority = ?, holder_kind = ?, lease_phase = ?,
+       expires_at = ?, updated_at = ?
+WHERE session_id = ? AND holder_id = ?`, actor.Priority, actor.Kind, leasePhaseShort(phase),
+						expires, nowMS, sessionID, actor.ID); err != nil {
+						return err
+					}
+					if err := refreshSharedLeaseTx(ctx, tx, sessionID, nowMS); err != nil {
+						return err
+					}
+					updated, err := getLeaseTx(ctx, tx, sessionID, nowMS)
+					if err != nil {
+						return err
+					}
+					existing.HolderPriority = actor.Priority
+					existing.HolderKind = actor.Kind
+					existing.LeasePhase = leasePhaseShort(phase)
+					existing.ExpiresAt = expires
+					existing.UpdatedAt = nowMS
+					result = leaseForHolder(updated, existing)
+					return nil
+				}
+				newToken := lease.FencingToken + 1
+				if newToken == 0 {
+					newToken = 1
+				}
+				expires := now.Add(ttl).UnixMilli()
+				if _, err := tx.ExecContext(ctx, `
+INSERT INTO session_lease_holders (session_id, holder_id, holder_priority, holder_kind, fencing_token,
+                                    lease_phase, bound_task_id, expires_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)`, sessionID, actor.ID, actor.Priority, actor.Kind, newToken,
+					leasePhaseShort(phase), expires, nowMS); err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE session_leases SET fencing_token = ?, updated_at = ? WHERE session_id = ?`,
+					newToken, nowMS, sessionID); err != nil {
+					return err
+				}
+				if err := refreshSharedLeaseTx(ctx, tx, sessionID, nowMS); err != nil {
+					return err
+				}
+				updated, err := getLeaseTx(ctx, tx, sessionID, nowMS)
+				if err != nil {
+					return err
+				}
+				holders, err = loadActiveLeaseHolders(ctx, tx, sessionID, nowMS)
+				if err != nil {
+					return err
+				}
+				if h, ok := findLeaseHolder(holders, actor.ID); ok {
+					result = leaseForHolder(updated, h)
+				} else {
+					result = updated
+				}
+				return appendLeaseEvent(ctx, tx, "lease.acquired", sessionID, actor.ID, newToken,
+					map[string]any{"mode": "SHARED_READ", "holders": len(updated.Holders)}, now)
+			}
+			// EXCLUSIVE_MUTATE while shared readers exist: only a strictly
+			// higher-priority actor may preempt all readers.
+			if actor.Priority < minHolderPriority(holders) {
+				oldIDs := holderIDs(holders)
+				cancelled, err := e.cancelPreemptedTasksTx(ctx, tx, sessionID, oldIDs, actor.ID, now)
+				if err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, `DELETE FROM session_lease_holders WHERE session_id = ?`, sessionID); err != nil {
+					return err
+				}
+				newToken := lease.FencingToken + 1
+				if newToken == 0 {
+					newToken = 1
+				}
+				if _, err := tx.ExecContext(ctx, `
+UPDATE session_leases SET lock_mode = ?, holder_id = ?, holder_priority = ?, holder_kind = ?,
+       fencing_token = ?, lease_phase = ?, bound_task_id = '', expires_at = ?, updated_at = ?
+WHERE session_id = ?`, leaseModeShort(mode), actor.ID, actor.Priority, actor.Kind,
+					newToken, leasePhaseShort(phase), now.Add(ttl).UnixMilli(), nowMS, sessionID); err != nil {
+					return err
+				}
+				result, err = getLeaseTx(ctx, tx, sessionID, nowMS)
+				if err != nil {
+					return err
+				}
+				return appendLeaseEvent(ctx, tx, "lease.preempted", sessionID, actor.ID, newToken,
+					map[string]any{"old_holder": oldIDs[0], "old_holders": oldIDs, "cancelled_tasks": cancelled}, now)
+			}
+			return ErrLeaseHeld
+		}
+		// EXCLUSIVE_MUTATE is active.
+		if mode == pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE && lease.HolderId == actor.ID {
+			expires := now.Add(ttl).UnixMilli()
+			if lease.ExpiresAt != nil && lease.ExpiresAt.AsTime().UnixMilli() > expires {
+				expires = lease.ExpiresAt.AsTime().UnixMilli()
+			}
+			if _, err := tx.ExecContext(ctx, `
+UPDATE session_leases SET lease_phase = ?, holder_kind = ?, expires_at = ?, updated_at = ? WHERE session_id = ?`,
+				leasePhaseShort(phase), actor.Kind, expires, nowMS, sessionID); err != nil {
+				return err
+			}
+			result, err = getLeaseTx(ctx, tx, sessionID, nowMS)
+			return err
+		}
+		if mode == pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE && actor.Priority < lease.HolderPriority {
+			oldHolder := lease.HolderId
+			cancelled, err := e.cancelPreemptedTasksTx(ctx, tx, sessionID, []string{oldHolder}, actor.ID, now)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM session_lease_holders WHERE session_id = ?`, sessionID); err != nil {
+				return err
+			}
 			newToken := lease.FencingToken + 1
 			if newToken == 0 {
 				newToken = 1
@@ -939,102 +1354,15 @@ func (e *Engine) AcquireLease(ctx context.Context, sessionID string, mode pb.Lea
 UPDATE session_leases SET lock_mode = ?, holder_id = ?, holder_priority = ?, holder_kind = ?,
        fencing_token = ?, lease_phase = ?, bound_task_id = '', expires_at = ?, updated_at = ?
 WHERE session_id = ?`, leaseModeShort(mode), actor.ID, actor.Priority, actor.Kind,
-				newToken, leasePhaseShort(phase), now.Add(ttl).UnixMilli(), now.UnixMilli(), sessionID); err != nil {
+				newToken, leasePhaseShort(phase), now.Add(ttl).UnixMilli(), nowMS, sessionID); err != nil {
 				return err
 			}
-			result, err = getLeaseTx(ctx, tx, sessionID)
+			result, err = getLeaseTx(ctx, tx, sessionID, nowMS)
 			if err != nil {
 				return err
 			}
-			return appendLeaseEvent(ctx, tx, "lease.acquired", sessionID, actor.ID, newToken, nil, now)
-		}
-		// Same holder (or shared reader) renews without changing the token.
-		if lease.HolderId == actor.ID && lease.LockMode == mode {
-			expires := now.Add(ttl).UnixMilli()
-			if lease.ExpiresAt != nil && lease.ExpiresAt.AsTime().UnixMilli() > expires {
-				expires = lease.ExpiresAt.AsTime().UnixMilli()
-			}
-			if _, err := tx.ExecContext(ctx, `
-UPDATE session_leases SET lease_phase = ?, holder_kind = ?, expires_at = ?, updated_at = ? WHERE session_id = ?`,
-				leasePhaseShort(phase), actor.Kind, expires, now.UnixMilli(), sessionID); err != nil {
-				return err
-			}
-			result, err = getLeaseTx(ctx, tx, sessionID)
-			return err
-		}
-		if mode == pb.LeaseMode_LEASE_MODE_SHARED_READ && lease.LockMode == pb.LeaseMode_LEASE_MODE_SHARED_READ {
-			_, err := tx.ExecContext(ctx, `
-UPDATE session_leases SET holder_id = ?, holder_priority = ?, holder_kind = ?, lease_phase = ?, updated_at = ?
-WHERE session_id = ?`, actor.ID, actor.Priority, actor.Kind, leasePhaseShort(phase), now.UnixMilli(), sessionID)
-			if err != nil {
-				return err
-			}
-			result, err = getLeaseTx(ctx, tx, sessionID)
-			return err
-		}
-		if mode == pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE && actor.Priority < lease.HolderPriority {
-			// Human (or higher-priority) preemption of an AI/other holder.
-			oldHolder := lease.HolderId
-			newToken := lease.FencingToken + 1
-			if _, err := tx.ExecContext(ctx, `
-UPDATE session_leases SET lock_mode = ?, holder_id = ?, holder_priority = ?, holder_kind = ?,
-       fencing_token = ?, lease_phase = ?, bound_task_id = '', expires_at = ?, updated_at = ?
-WHERE session_id = ?`, leaseModeShort(mode), actor.ID, actor.Priority, actor.Kind,
-				newToken, leasePhaseShort(phase), now.Add(ttl).UnixMilli(), now.UnixMilli(), sessionID); err != nil {
-				return err
-			}
-			var cancelled []string
-			rows, err := tx.QueryContext(ctx, `
-SELECT task_id, state, trace_id FROM tasks
-WHERE session_id = ? AND actor_id = ? AND state IN (?, ?)`,
-				sessionID, oldHolder, StateQueued, StatePendingApproval)
-			if err != nil {
-				return err
-			}
-			type pendingTask struct{ taskID, state, traceID string }
-			var pendings []pendingTask
-			for rows.Next() {
-				var p pendingTask
-				if err := rows.Scan(&p.taskID, &p.state, &p.traceID); err != nil {
-					rows.Close()
-					return err
-				}
-				pendings = append(pendings, p)
-			}
-			if err := rows.Err(); err != nil {
-				rows.Close()
-				return err
-			}
-			rows.Close()
-			for _, p := range pendings {
-				res, err := tx.ExecContext(ctx, `
-UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at = ?
-WHERE task_id = ? AND state = ?`, StateCancelledPreempted, "preempted by "+actor.ID,
-					now.UnixMilli(), p.taskID, p.state)
-				if err != nil {
-					return err
-				}
-				if n, _ := res.RowsAffected(); n != 1 {
-					continue
-				}
-				cancelled = append(cancelled, p.taskID)
-				if err := appendTransition(ctx, tx, p.taskID, p.state, StateCancelledPreempted,
-					"lease.preempted by "+actor.ID, actor.ID, p.traceID, now); err != nil {
-					return err
-				}
-				if _, err := tx.ExecContext(ctx, `
-UPDATE approvals SET state = ?, decided_by = ?, decided_at = ?, reason = ? WHERE task_id = ? AND state = 'PENDING'`,
-					approvalCancelled, actor.ID, now.UnixMilli(), "preempted by "+actor.ID, p.taskID); err != nil {
-					return err
-				}
-			}
-			result, err = getLeaseTx(ctx, tx, sessionID)
-			if err != nil {
-				return err
-			}
-			return appendLeaseEvent(ctx, tx, "lease.preempted", sessionID, actor.ID, newToken, map[string]any{
-				"old_holder": oldHolder, "cancelled_tasks": cancelled,
-			}, now)
+			return appendLeaseEvent(ctx, tx, "lease.preempted", sessionID, actor.ID, newToken,
+				map[string]any{"old_holder": oldHolder, "cancelled_tasks": cancelled}, now)
 		}
 		return ErrLeaseHeld
 	})
@@ -1062,24 +1390,63 @@ func (e *Engine) RenewLease(ctx context.Context, sessionID string, token uint64,
 		ttl = 30 * time.Minute
 	}
 	now := e.now()
+	nowMS := now.UnixMilli()
 	var result *pb.SessionLease
 	err := e.store.Write(ctx, func(tx *sql.Tx) error {
-		lease, err := getLeaseTx(ctx, tx, sessionID)
+		if err := cleanupExpiredLeaseHoldersTx(ctx, tx, sessionID, nowMS); err != nil {
+			return err
+		}
+		lease, err := getLeaseTx(ctx, tx, sessionID, nowMS)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrStaleFencingToken
 		}
 		if err != nil {
 			return err
 		}
-		if lease.HolderId != actorID || lease.FencingToken != token || lease.LockMode == pb.LeaseMode_LEASE_MODE_FREE {
+		if lease.LockMode == pb.LeaseMode_LEASE_MODE_SHARED_READ {
+			h, err := getLeaseHolder(ctx, tx, sessionID, actorID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrStaleFencingToken
+			}
+			if err != nil {
+				return err
+			}
+			if h.FencingToken != token || h.ExpiresAt <= nowMS {
+				return ErrStaleFencingToken
+			}
+			expires := now.Add(ttl).UnixMilli()
+			if h.ExpiresAt > expires {
+				expires = h.ExpiresAt
+			}
+			if _, err := tx.ExecContext(ctx, `
+UPDATE session_lease_holders SET expires_at = ?, updated_at = ? WHERE session_id = ? AND holder_id = ?`,
+				expires, nowMS, sessionID, actorID); err != nil {
+				return err
+			}
+			if err := refreshSharedLeaseTx(ctx, tx, sessionID, nowMS); err != nil {
+				return err
+			}
+			updated, err := getLeaseTx(ctx, tx, sessionID, nowMS)
+			if err != nil {
+				return err
+			}
+			h.ExpiresAt = expires
+			h.UpdatedAt = nowMS
+			result = leaseForHolder(updated, h)
+			return nil
+		}
+		if lease.LockMode != pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE || lease.HolderId != actorID || lease.FencingToken != token {
+			return ErrStaleFencingToken
+		}
+		if lease.ExpiresAt != nil && lease.ExpiresAt.AsTime().UnixMilli() <= nowMS {
 			return ErrStaleFencingToken
 		}
 		bind := now.Add(ttl).UnixMilli()
 		if _, err := tx.ExecContext(ctx, `UPDATE session_leases SET expires_at = ?, updated_at = ? WHERE session_id = ?`,
-			bind, now.UnixMilli(), sessionID); err != nil {
+			bind, nowMS, sessionID); err != nil {
 			return err
 		}
-		result, err = getLeaseTx(ctx, tx, sessionID)
+		result, err = getLeaseTx(ctx, tx, sessionID, nowMS)
 		return err
 	})
 	if err != nil {
@@ -1090,25 +1457,58 @@ func (e *Engine) RenewLease(ctx context.Context, sessionID string, token uint64,
 
 func (e *Engine) ReleaseLease(ctx context.Context, sessionID string, token uint64, actorID string) (*pb.SessionLease, error) {
 	now := e.now()
+	nowMS := now.UnixMilli()
 	var result *pb.SessionLease
 	err := e.store.Write(ctx, func(tx *sql.Tx) error {
-		lease, err := getLeaseTx(ctx, tx, sessionID)
+		if err := cleanupExpiredLeaseHoldersTx(ctx, tx, sessionID, nowMS); err != nil {
+			return err
+		}
+		lease, err := getLeaseTx(ctx, tx, sessionID, nowMS)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("task: lease for %s not found", sessionID)
 		}
 		if err != nil {
 			return err
 		}
-		if lease.HolderId != actorID || lease.FencingToken != token {
+		if lease.LockMode == pb.LeaseMode_LEASE_MODE_SHARED_READ {
+			h, err := getLeaseHolder(ctx, tx, sessionID, actorID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrStaleFencingToken
+			}
+			if err != nil {
+				return err
+			}
+			if h.FencingToken != token || h.ExpiresAt <= nowMS {
+				return ErrStaleFencingToken
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM session_lease_holders WHERE session_id = ? AND holder_id = ?`,
+				sessionID, actorID); err != nil {
+				return err
+			}
+			if err := refreshSharedLeaseTx(ctx, tx, sessionID, nowMS); err != nil {
+				return err
+			}
+			updated, err := getLeaseTx(ctx, tx, sessionID, nowMS)
+			if err != nil {
+				return err
+			}
+			result = updated
+			return appendLeaseEvent(ctx, tx, "lease.released", sessionID, actorID, h.FencingToken,
+				map[string]any{"holders_remaining": len(updated.Holders)}, now)
+		}
+		if lease.LockMode != pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE || lease.HolderId != actorID || lease.FencingToken != token {
 			return ErrStaleFencingToken
 		}
 		if _, err := tx.ExecContext(ctx, `
 UPDATE session_leases SET lock_mode = 'FREE', holder_id = '', holder_priority = 99, holder_kind = '',
        lease_phase = 'IDLE', bound_task_id = '', expires_at = 0, updated_at = ?
-WHERE session_id = ?`, now.UnixMilli(), sessionID); err != nil {
+WHERE session_id = ?`, nowMS, sessionID); err != nil {
 			return err
 		}
-		result, err = getLeaseTx(ctx, tx, sessionID)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM session_lease_holders WHERE session_id = ?`, sessionID); err != nil {
+			return err
+		}
+		result, err = getLeaseTx(ctx, tx, sessionID, nowMS)
 		if err != nil {
 			return err
 		}
@@ -1121,6 +1521,7 @@ WHERE session_id = ?`, now.UnixMilli(), sessionID); err != nil {
 }
 
 func (e *Engine) ListLeases(ctx context.Context) ([]*pb.SessionLease, error) {
+	nowMS := e.now().UnixMilli()
 	rows, err := e.store.DB().QueryContext(ctx, `
 SELECT session_id, lock_mode, holder_id, holder_priority, fencing_token, lease_phase,
        bound_task_id, expires_at, updated_at, holder_kind
@@ -1128,27 +1529,56 @@ FROM session_leases ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []*pb.SessionLease
+	type rawLease struct {
+		sessionID, lockMode, holderID, holderKind, phase, boundTask string
+		holderPriority, fencing, expires, updated                   int64
+	}
+	var rawRows []rawLease
 	for rows.Next() {
-		var sessionID, lockMode, holderID, holderKind, phase, boundTask string
-		var holderPriority, fencing, expires, updated int64
-		if err := rows.Scan(&sessionID, &lockMode, &holderID, &holderPriority, &fencing,
-			&phase, &boundTask, &expires, &updated, &holderKind); err != nil {
+		var r rawLease
+		if err := rows.Scan(&r.sessionID, &r.lockMode, &r.holderID, &r.holderPriority, &r.fencing,
+			&r.phase, &r.boundTask, &r.expires, &r.updated, &r.holderKind); err != nil {
+			rows.Close()
 			return nil, err
 		}
+		rawRows = append(rawRows, r)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	var out []*pb.SessionLease
+	for _, r := range rawRows {
 		lease := &pb.SessionLease{
-			SessionId: sessionID, LockMode: leaseModeFromShort(lockMode), HolderId: holderID,
-			HolderPriority: uint32(holderPriority), FencingToken: uint64(fencing),
-			LeasePhase: leasePhaseFromShort(phase), BoundTaskId: boundTask, HolderKind: holderKind,
-			UpdatedAt: timestamppb.New(time.UnixMilli(updated).UTC()),
+			SessionId: r.sessionID, LockMode: leaseModeFromShort(r.lockMode), HolderId: r.holderID,
+			HolderPriority: uint32(r.holderPriority), FencingToken: uint64(r.fencing),
+			LeasePhase: leasePhaseFromShort(r.phase), BoundTaskId: r.boundTask, HolderKind: r.holderKind,
+			UpdatedAt: timestamppb.New(time.UnixMilli(r.updated).UTC()),
 		}
-		if expires > 0 {
-			lease.ExpiresAt = timestamppb.New(time.UnixMilli(expires).UTC())
+		if r.expires > 0 {
+			lease.ExpiresAt = timestamppb.New(time.UnixMilli(r.expires).UTC())
+		}
+		if lease.LockMode == pb.LeaseMode_LEASE_MODE_SHARED_READ {
+			holders, err := loadActiveLeaseHolders(ctx, e.store.DB(), r.sessionID, nowMS)
+			if err != nil {
+				return nil, err
+			}
+			if len(holders) == 0 {
+				lease.LockMode = pb.LeaseMode_LEASE_MODE_FREE
+				lease.HolderId = ""
+				lease.HolderPriority = 99
+				lease.HolderKind = ""
+				lease.LeasePhase = pb.LeasePhase_LEASE_PHASE_IDLE
+				lease.BoundTaskId = ""
+				lease.ExpiresAt = nil
+			} else {
+				applyLeaseHolders(lease, holders)
+			}
 		}
 		out = append(out, lease)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func checkLeaseForTaskTx(ctx context.Context, tx *sql.Tx, sessionID, actorID, actorKind string,
@@ -1156,13 +1586,15 @@ func checkLeaseForTaskTx(ctx context.Context, tx *sql.Tx, sessionID, actorID, ac
 	if err := ensureLeaseTx(ctx, tx, sessionID, now); err != nil {
 		return err
 	}
-	lease, err := getLeaseTx(ctx, tx, sessionID)
+	nowMS := now.UnixMilli()
+	if err := cleanupExpiredLeaseHoldersTx(ctx, tx, sessionID, nowMS); err != nil {
+		return err
+	}
+	lease, err := getLeaseTx(ctx, tx, sessionID, nowMS)
 	if err != nil {
 		return err
 	}
-	active := lease.LockMode != pb.LeaseMode_LEASE_MODE_FREE &&
-		lease.ExpiresAt != nil && lease.ExpiresAt.AsTime().UnixMilli() > now.UnixMilli()
-	if !active {
+	if lease.LockMode == pb.LeaseMode_LEASE_MODE_FREE {
 		return nil
 	}
 	switch lease.LockMode {
@@ -1174,6 +1606,16 @@ func checkLeaseForTaskTx(ctx context.Context, tx *sql.Tx, sessionID, actorID, ac
 		if needsExclusive {
 			return ErrLeaseHeld
 		}
+		for _, h := range lease.Holders {
+			if h.GetHolderId() != actorID {
+				continue
+			}
+			if fencing == 0 || fencing != h.GetFencingToken() {
+				return ErrStaleFencingToken
+			}
+			return nil
+		}
+		return ErrLeaseHeld
 	}
 	_ = actorKind
 	_ = actorPriority

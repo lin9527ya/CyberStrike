@@ -31,8 +31,8 @@ const (
 	maxTasksPerDispatch = 8
 )
 
-// ErrLeaseHeld is returned when an exclusive mutate lease blocks a new task.
-var ErrLeaseHeld = errors.New("task: session is under an exclusive lease")
+// ErrLeaseHeld is returned when an active lease conflicts with a new task.
+var ErrLeaseHeld = errors.New("task: session is under an active lease")
 
 // CreateInput is one idempotent task submission.
 type CreateInput struct {

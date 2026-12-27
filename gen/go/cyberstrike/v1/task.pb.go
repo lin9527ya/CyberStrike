@@ -904,6 +904,106 @@ func (x *TaskTransition) GetOccurredAt() *timestamppb.Timestamp {
 	return nil
 }
 
+type LeaseHolder struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	HolderId       string                 `protobuf:"bytes,1,opt,name=holder_id,json=holderId,proto3" json:"holder_id,omitempty"`
+	HolderPriority uint32                 `protobuf:"varint,2,opt,name=holder_priority,json=holderPriority,proto3" json:"holder_priority,omitempty"`
+	FencingToken   uint64                 `protobuf:"varint,3,opt,name=fencing_token,json=fencingToken,proto3" json:"fencing_token,omitempty"`
+	LeasePhase     LeasePhase             `protobuf:"varint,4,opt,name=lease_phase,json=leasePhase,proto3,enum=cyberstrike.v1.LeasePhase" json:"lease_phase,omitempty"`
+	HolderKind     string                 `protobuf:"bytes,5,opt,name=holder_kind,json=holderKind,proto3" json:"holder_kind,omitempty"`
+	ExpiresAt      *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	UpdatedAt      *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	BoundTaskId    string                 `protobuf:"bytes,8,opt,name=bound_task_id,json=boundTaskId,proto3" json:"bound_task_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *LeaseHolder) Reset() {
+	*x = LeaseHolder{}
+	mi := &file_cyberstrike_v1_task_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LeaseHolder) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LeaseHolder) ProtoMessage() {}
+
+func (x *LeaseHolder) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_task_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LeaseHolder.ProtoReflect.Descriptor instead.
+func (*LeaseHolder) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_task_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *LeaseHolder) GetHolderId() string {
+	if x != nil {
+		return x.HolderId
+	}
+	return ""
+}
+
+func (x *LeaseHolder) GetHolderPriority() uint32 {
+	if x != nil {
+		return x.HolderPriority
+	}
+	return 0
+}
+
+func (x *LeaseHolder) GetFencingToken() uint64 {
+	if x != nil {
+		return x.FencingToken
+	}
+	return 0
+}
+
+func (x *LeaseHolder) GetLeasePhase() LeasePhase {
+	if x != nil {
+		return x.LeasePhase
+	}
+	return LeasePhase_LEASE_PHASE_UNSPECIFIED
+}
+
+func (x *LeaseHolder) GetHolderKind() string {
+	if x != nil {
+		return x.HolderKind
+	}
+	return ""
+}
+
+func (x *LeaseHolder) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *LeaseHolder) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+func (x *LeaseHolder) GetBoundTaskId() string {
+	if x != nil {
+		return x.BoundTaskId
+	}
+	return ""
+}
+
 type SessionLease struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	SessionId      string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -916,13 +1016,14 @@ type SessionLease struct {
 	ExpiresAt      *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
 	UpdatedAt      *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	HolderKind     string                 `protobuf:"bytes,10,opt,name=holder_kind,json=holderKind,proto3" json:"holder_kind,omitempty"`
+	Holders        []*LeaseHolder         `protobuf:"bytes,11,rep,name=holders,proto3" json:"holders,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SessionLease) Reset() {
 	*x = SessionLease{}
-	mi := &file_cyberstrike_v1_task_proto_msgTypes[5]
+	mi := &file_cyberstrike_v1_task_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -934,7 +1035,7 @@ func (x *SessionLease) String() string {
 func (*SessionLease) ProtoMessage() {}
 
 func (x *SessionLease) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_task_proto_msgTypes[5]
+	mi := &file_cyberstrike_v1_task_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -947,7 +1048,7 @@ func (x *SessionLease) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionLease.ProtoReflect.Descriptor instead.
 func (*SessionLease) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_task_proto_rawDescGZIP(), []int{5}
+	return file_cyberstrike_v1_task_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SessionLease) GetSessionId() string {
@@ -1020,6 +1121,13 @@ func (x *SessionLease) GetHolderKind() string {
 	return ""
 }
 
+func (x *SessionLease) GetHolders() []*LeaseHolder {
+	if x != nil {
+		return x.Holders
+	}
+	return nil
+}
+
 type TargetRateLock struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	LockKey         string                 `protobuf:"bytes,1,opt,name=lock_key,json=lockKey,proto3" json:"lock_key,omitempty"`
@@ -1034,7 +1142,7 @@ type TargetRateLock struct {
 
 func (x *TargetRateLock) Reset() {
 	*x = TargetRateLock{}
-	mi := &file_cyberstrike_v1_task_proto_msgTypes[6]
+	mi := &file_cyberstrike_v1_task_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1046,7 +1154,7 @@ func (x *TargetRateLock) String() string {
 func (*TargetRateLock) ProtoMessage() {}
 
 func (x *TargetRateLock) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_task_proto_msgTypes[6]
+	mi := &file_cyberstrike_v1_task_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1059,7 +1167,7 @@ func (x *TargetRateLock) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TargetRateLock.ProtoReflect.Descriptor instead.
 func (*TargetRateLock) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_task_proto_rawDescGZIP(), []int{6}
+	return file_cyberstrike_v1_task_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *TargetRateLock) GetLockKey() string {
@@ -1171,7 +1279,20 @@ const file_cyberstrike_v1_task_proto_rawDesc = "" +
 	"\bactor_id\x18\x06 \x01(\tR\aactorId\x12\x19\n" +
 	"\btrace_id\x18\a \x01(\tR\atraceId\x12;\n" +
 	"\voccurred_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"occurredAt\"\xc8\x03\n" +
+	"occurredAt\"\xf0\x02\n" +
+	"\vLeaseHolder\x12\x1b\n" +
+	"\tholder_id\x18\x01 \x01(\tR\bholderId\x12'\n" +
+	"\x0fholder_priority\x18\x02 \x01(\rR\x0eholderPriority\x12#\n" +
+	"\rfencing_token\x18\x03 \x01(\x04R\ffencingToken\x12;\n" +
+	"\vlease_phase\x18\x04 \x01(\x0e2\x1a.cyberstrike.v1.LeasePhaseR\n" +
+	"leasePhase\x12\x1f\n" +
+	"\vholder_kind\x18\x05 \x01(\tR\n" +
+	"holderKind\x129\n" +
+	"\n" +
+	"expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x129\n" +
+	"\n" +
+	"updated_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\"\n" +
+	"\rbound_task_id\x18\b \x01(\tR\vboundTaskId\"\xff\x03\n" +
 	"\fSessionLease\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x126\n" +
@@ -1188,7 +1309,8 @@ const file_cyberstrike_v1_task_proto_rawDesc = "" +
 	"updated_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x1f\n" +
 	"\vholder_kind\x18\n" +
 	" \x01(\tR\n" +
-	"holderKind\"\xab\x02\n" +
+	"holderKind\x125\n" +
+	"\aholders\x18\v \x03(\v2\x1b.cyberstrike.v1.LeaseHolderR\aholders\"\xab\x02\n" +
 	"\x0eTargetRateLock\x12\x19\n" +
 	"\block_key\x18\x01 \x01(\tR\alockKey\x12(\n" +
 	"\x10active_holder_id\x18\x02 \x01(\tR\x0eactiveHolderId\x12B\n" +
@@ -1256,7 +1378,7 @@ func file_cyberstrike_v1_task_proto_rawDescGZIP() []byte {
 }
 
 var file_cyberstrike_v1_task_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_cyberstrike_v1_task_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_cyberstrike_v1_task_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_cyberstrike_v1_task_proto_goTypes = []any{
 	(DeliverySemantics)(0),        // 0: cyberstrike.v1.DeliverySemantics
 	(TaskState)(0),                // 1: cyberstrike.v1.TaskState
@@ -1268,11 +1390,12 @@ var file_cyberstrike_v1_task_proto_goTypes = []any{
 	(*PreconditionGuards)(nil),    // 7: cyberstrike.v1.PreconditionGuards
 	(*Task)(nil),                  // 8: cyberstrike.v1.Task
 	(*TaskTransition)(nil),        // 9: cyberstrike.v1.TaskTransition
-	(*SessionLease)(nil),          // 10: cyberstrike.v1.SessionLease
-	(*TargetRateLock)(nil),        // 11: cyberstrike.v1.TargetRateLock
-	(SemanticErrorCode)(0),        // 12: cyberstrike.v1.SemanticErrorCode
-	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
-	(*PolicyVerdict)(nil),         // 14: cyberstrike.v1.PolicyVerdict
+	(*LeaseHolder)(nil),           // 10: cyberstrike.v1.LeaseHolder
+	(*SessionLease)(nil),          // 11: cyberstrike.v1.SessionLease
+	(*TargetRateLock)(nil),        // 12: cyberstrike.v1.TargetRateLock
+	(SemanticErrorCode)(0),        // 13: cyberstrike.v1.SemanticErrorCode
+	(*timestamppb.Timestamp)(nil), // 14: google.protobuf.Timestamp
+	(*PolicyVerdict)(nil),         // 15: cyberstrike.v1.PolicyVerdict
 }
 var file_cyberstrike_v1_task_proto_depIdxs = []int32{
 	2,  // 0: cyberstrike.v1.Actor.kind:type_name -> cyberstrike.v1.ActorKind
@@ -1281,25 +1404,29 @@ var file_cyberstrike_v1_task_proto_depIdxs = []int32{
 	5,  // 3: cyberstrike.v1.Task.actor:type_name -> cyberstrike.v1.Actor
 	0,  // 4: cyberstrike.v1.Task.delivery_semantics:type_name -> cyberstrike.v1.DeliverySemantics
 	1,  // 5: cyberstrike.v1.Task.state:type_name -> cyberstrike.v1.TaskState
-	12, // 6: cyberstrike.v1.Task.error_code:type_name -> cyberstrike.v1.SemanticErrorCode
-	13, // 7: cyberstrike.v1.Task.deadline:type_name -> google.protobuf.Timestamp
-	13, // 8: cyberstrike.v1.Task.created_at:type_name -> google.protobuf.Timestamp
-	13, // 9: cyberstrike.v1.Task.updated_at:type_name -> google.protobuf.Timestamp
-	14, // 10: cyberstrike.v1.Task.policy_verdict:type_name -> cyberstrike.v1.PolicyVerdict
+	13, // 6: cyberstrike.v1.Task.error_code:type_name -> cyberstrike.v1.SemanticErrorCode
+	14, // 7: cyberstrike.v1.Task.deadline:type_name -> google.protobuf.Timestamp
+	14, // 8: cyberstrike.v1.Task.created_at:type_name -> google.protobuf.Timestamp
+	14, // 9: cyberstrike.v1.Task.updated_at:type_name -> google.protobuf.Timestamp
+	15, // 10: cyberstrike.v1.Task.policy_verdict:type_name -> cyberstrike.v1.PolicyVerdict
 	1,  // 11: cyberstrike.v1.TaskTransition.from_state:type_name -> cyberstrike.v1.TaskState
 	1,  // 12: cyberstrike.v1.TaskTransition.to_state:type_name -> cyberstrike.v1.TaskState
-	13, // 13: cyberstrike.v1.TaskTransition.occurred_at:type_name -> google.protobuf.Timestamp
-	3,  // 14: cyberstrike.v1.SessionLease.lock_mode:type_name -> cyberstrike.v1.LeaseMode
-	4,  // 15: cyberstrike.v1.SessionLease.lease_phase:type_name -> cyberstrike.v1.LeasePhase
-	13, // 16: cyberstrike.v1.SessionLease.expires_at:type_name -> google.protobuf.Timestamp
-	13, // 17: cyberstrike.v1.SessionLease.updated_at:type_name -> google.protobuf.Timestamp
-	13, // 18: cyberstrike.v1.TargetRateLock.window_start_at:type_name -> google.protobuf.Timestamp
-	13, // 19: cyberstrike.v1.TargetRateLock.expires_at:type_name -> google.protobuf.Timestamp
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	14, // 13: cyberstrike.v1.TaskTransition.occurred_at:type_name -> google.protobuf.Timestamp
+	4,  // 14: cyberstrike.v1.LeaseHolder.lease_phase:type_name -> cyberstrike.v1.LeasePhase
+	14, // 15: cyberstrike.v1.LeaseHolder.expires_at:type_name -> google.protobuf.Timestamp
+	14, // 16: cyberstrike.v1.LeaseHolder.updated_at:type_name -> google.protobuf.Timestamp
+	3,  // 17: cyberstrike.v1.SessionLease.lock_mode:type_name -> cyberstrike.v1.LeaseMode
+	4,  // 18: cyberstrike.v1.SessionLease.lease_phase:type_name -> cyberstrike.v1.LeasePhase
+	14, // 19: cyberstrike.v1.SessionLease.expires_at:type_name -> google.protobuf.Timestamp
+	14, // 20: cyberstrike.v1.SessionLease.updated_at:type_name -> google.protobuf.Timestamp
+	10, // 21: cyberstrike.v1.SessionLease.holders:type_name -> cyberstrike.v1.LeaseHolder
+	14, // 22: cyberstrike.v1.TargetRateLock.window_start_at:type_name -> google.protobuf.Timestamp
+	14, // 23: cyberstrike.v1.TargetRateLock.expires_at:type_name -> google.protobuf.Timestamp
+	24, // [24:24] is the sub-list for method output_type
+	24, // [24:24] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_cyberstrike_v1_task_proto_init() }
@@ -1315,7 +1442,7 @@ func file_cyberstrike_v1_task_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cyberstrike_v1_task_proto_rawDesc), len(file_cyberstrike_v1_task_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

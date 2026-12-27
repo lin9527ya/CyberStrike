@@ -341,6 +341,21 @@ func (s *Server) leaseMap(lease *pb.SessionLease) map[string]any {
 	if lease.GetExpiresAt() != nil {
 		m["expires_at"] = lease.GetExpiresAt().AsTime().UTC().Format(time.RFC3339)
 	}
+	if len(lease.GetHolders()) > 0 {
+		holders := make([]map[string]any, 0, len(lease.GetHolders()))
+		for _, h := range lease.GetHolders() {
+			item := map[string]any{
+				"holder_id": h.GetHolderId(), "holder_priority": h.GetHolderPriority(),
+				"fencing_token": h.GetFencingToken(), "lease_phase": shortLeasePhase(h.GetLeasePhase()),
+				"holder_kind": h.GetHolderKind(),
+			}
+			if h.GetExpiresAt() != nil {
+				item["expires_at"] = h.GetExpiresAt().AsTime().UTC().Format(time.RFC3339)
+			}
+			holders = append(holders, item)
+		}
+		m["holders"] = holders
+	}
 	return m
 }
 

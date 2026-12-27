@@ -361,3 +361,133 @@ func TestCancelSessionTasksCascadeAcrossSessions(t *testing.T) {
 		t.Fatalf("out-of-subtree task changed: state=%v err=%v", unchanged.GetState(), err)
 	}
 }
+
+func TestSharedReadLeaseHoldersAndPreemption(t *testing.T) {
+	h := newHarness(t)
+	sid := h.checkin(t, "implant-1", "machine-1", []string{"127.0.0.1"})
+
+	readerA := LeaseActor{ID: "ai-reader-a", Kind: "AI_AGENT", Priority: 3}
+	readerB := LeaseActor{ID: "ai-reader-b", Kind: "AI_AGENT", Priority: 3}
+	leaseA, err := h.eng.AcquireLease(h.ctx, sid, pb.LeaseMode_LEASE_MODE_SHARED_READ,
+		10*time.Minute, pb.LeasePhase_LEASE_PHASE_IDLE, readerA)
+	if err != nil {
+		t.Fatalf("reader A acquire: %v", err)
+	}
+	leaseB, err := h.eng.AcquireLease(h.ctx, sid, pb.LeaseMode_LEASE_MODE_SHARED_READ,
+		10*time.Minute, pb.LeasePhase_LEASE_PHASE_IDLE, readerB)
+	if err != nil {
+		t.Fatalf("reader B acquire: %v", err)
+	}
+	tokenA, tokenB := leaseA.GetFencingToken(), leaseB.GetFencingToken()
+	if leaseA.GetLockMode() != pb.LeaseMode_LEASE_MODE_SHARED_READ || leaseA.GetHolderId() != readerA.ID {
+		t.Fatalf("lease A response = %+v", leaseA)
+	}
+	if leaseB.GetHolderId() != readerB.ID || tokenB <= tokenA || len(leaseB.GetHolders()) != 2 {
+		t.Fatalf("lease B response tokenA=%d leaseB=%+v", tokenA, leaseB)
+	}
+	// Re-acquiring by the same reader is a renewal: same token, both holders stay.
+	renewedA, err := h.eng.AcquireLease(h.ctx, sid, pb.LeaseMode_LEASE_MODE_SHARED_READ,
+		10*time.Minute, pb.LeasePhase_LEASE_PHASE_THINKING, readerA)
+	if err != nil || renewedA.GetFencingToken() != tokenA || len(renewedA.GetHolders()) != 2 {
+		t.Fatalf("reader A re-acquire: lease=%+v err=%v", renewedA, err)
+	}
+
+	// Both holders may submit read tasks using their own fencing tokens.
+	createRead := func(actor LeaseActor, key string, token uint64) (*pb.Task, error) {
+		return h.eng.Create(h.ctx, CreateInput{
+			SessionID: sid, CapabilityID: "linux.whoami", ParamsJSON: []byte(`{}`),
+			IdempotencyKey: key, TraceID: "trace-" + key, ActorID: actor.ID,
+			ActorKind: pb.ActorKind_ACTOR_KIND_AI_AGENT, FencingToken: token,
+		})
+	}
+	taskA, err := createRead(readerA, "shared-read-a", tokenA)
+	if err != nil || taskA.GetState() != pb.TaskState_TASK_STATE_QUEUED {
+		t.Fatalf("reader A read task: state=%v err=%v", taskA.GetState(), err)
+	}
+	taskB, err := createRead(readerB, "shared-read-b", tokenB)
+	if err != nil || taskB.GetState() != pb.TaskState_TASK_STATE_QUEUED {
+		t.Fatalf("reader B read task: state=%v err=%v", taskB.GetState(), err)
+	}
+	if _, err := createRead(readerA, "shared-read-no-token", 0); !errorsIs(err, ErrStaleFencingToken) {
+		t.Fatalf("missing shared fencing token error = %v", err)
+	}
+	if _, err := createRead(readerA, "shared-read-wrong-token", tokenB); !errorsIs(err, ErrStaleFencingToken) {
+		t.Fatalf("wrong shared fencing token error = %v", err)
+	}
+	stranger := LeaseActor{ID: "ai-stranger", Kind: "AI_AGENT", Priority: 3}
+	if _, err := createRead(stranger, "shared-read-stranger", tokenA); !errorsIs(err, ErrLeaseHeld) {
+		t.Fatalf("non-holder shared read error = %v", err)
+	}
+
+	// RenewLease uses the per-holder token and actor identity.
+	renewed, err := h.eng.RenewLease(h.ctx, sid, tokenA, 10*time.Minute, readerA.ID)
+	if err != nil || renewed.GetFencingToken() != tokenA || len(renewed.GetHolders()) != 2 {
+		t.Fatalf("renew reader A: lease=%+v err=%v", renewed, err)
+	}
+	if _, err := h.eng.RenewLease(h.ctx, sid, tokenB, 10*time.Minute, readerA.ID); !errorsIs(err, ErrStaleFencingToken) {
+		t.Fatalf("cross-holder renew error = %v", err)
+	}
+
+	// Releasing reader A leaves reader B active and invalidates A's token.
+	afterA, err := h.eng.ReleaseLease(h.ctx, sid, tokenA, readerA.ID)
+	if err != nil || afterA.GetLockMode() != pb.LeaseMode_LEASE_MODE_SHARED_READ || len(afterA.GetHolders()) != 1 {
+		t.Fatalf("release reader A: lease=%+v err=%v", afterA, err)
+	}
+	if _, err := createRead(readerA, "shared-read-after-release", tokenA); !errorsIs(err, ErrLeaseHeld) {
+		t.Fatalf("released reader task error = %v", err)
+	}
+	if _, err := h.eng.ReleaseLease(h.ctx, sid, tokenA, readerA.ID); !errorsIs(err, ErrStaleFencingToken) {
+		t.Fatalf("double release error = %v", err)
+	}
+	if tk, err := h.eng.Create(h.ctx, CreateInput{
+		SessionID: sid, CapabilityID: "linux.hostname", ParamsJSON: []byte(`{}`),
+		IdempotencyKey: "shared-read-b-still-active", TraceID: "trace-b-active", ActorID: readerB.ID,
+		ActorKind: pb.ActorKind_ACTOR_KIND_AI_AGENT, FencingToken: tokenB,
+	}); err != nil || tk.GetState() != pb.TaskState_TASK_STATE_QUEUED {
+		t.Fatalf("remaining reader B task: state=%v err=%v", tk.GetState(), err)
+	}
+
+	// A same-priority actor cannot acquire exclusive while shared readers remain.
+	if _, err := h.eng.AcquireLease(h.ctx, sid, pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE,
+		5*time.Minute, pb.LeasePhase_LEASE_PHASE_THINKING,
+		LeaseActor{ID: "ai-writer", Kind: "AI_AGENT", Priority: 3}); !errorsIs(err, ErrLeaseHeld) {
+		t.Fatalf("same-priority exclusive acquire error = %v", err)
+	}
+
+	// Human priority 1 preempts the remaining shared reader, increments the
+	// session fencing counter, clears all holders and cancels B's queued task.
+	humanLease, err := h.eng.AcquireLease(h.ctx, sid, pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE,
+		10*time.Minute, pb.LeasePhase_LEASE_PHASE_HUMAN_CLAIM,
+		LeaseActor{ID: "alice", Kind: "HUMAN", Priority: 1})
+	if err != nil {
+		t.Fatalf("human exclusive preempt: %v", err)
+	}
+	if humanLease.GetLockMode() != pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE ||
+		humanLease.GetHolderId() != "alice" || len(humanLease.GetHolders()) != 0 ||
+		humanLease.GetFencingToken() <= tokenB {
+		t.Fatalf("human preempt lease = %+v (tokenB=%d)", humanLease, tokenB)
+	}
+	if tk, err := h.eng.GetTask(h.ctx, taskB.GetTaskId()); err != nil ||
+		tk.GetState() != pb.TaskState_TASK_STATE_CANCELLED_PREEMPTED {
+		t.Fatalf("preempted reader task state=%v err=%v", tk.GetState(), err)
+	}
+	var eventCount int
+	if err := h.store.DB().QueryRow(`SELECT COUNT(1) FROM outbox WHERE topic = 'lease.preempted'`).Scan(&eventCount); err != nil || eventCount != 1 {
+		t.Fatalf("lease.preempted outbox count=%d err=%v", eventCount, err)
+	}
+	if _, err := h.eng.RenewLease(h.ctx, sid, tokenB, time.Minute, readerB.ID); !errorsIs(err, ErrStaleFencingToken) {
+		t.Fatalf("preempted reader renew error = %v", err)
+	}
+	released, err := h.eng.ReleaseLease(h.ctx, sid, humanLease.GetFencingToken(), "alice")
+	if err != nil || released.GetLockMode() != pb.LeaseMode_LEASE_MODE_FREE || len(released.GetHolders()) != 0 {
+		t.Fatalf("release human exclusive: lease=%+v err=%v", released, err)
+	}
+	// After FREE, a read task no longer needs a lease token.
+	if tk, err := h.eng.Create(h.ctx, CreateInput{
+		SessionID: sid, CapabilityID: "linux.whoami", ParamsJSON: []byte(`{}`),
+		IdempotencyKey: "shared-read-after-free", TraceID: "trace-after-free", ActorID: "alice",
+	}); err != nil || tk.GetState() != pb.TaskState_TASK_STATE_QUEUED {
+		t.Fatalf("task after lease free: state=%v err=%v", tk.GetState(), err)
+	}
+	_ = taskA
+}
