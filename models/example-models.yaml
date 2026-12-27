@@ -1,0 +1,30 @@
+# Example M6 agentd model routing configuration (OpenAI-compatible endpoints).
+# API keys are read from environment variables named by api_key_env and are
+# never placed in this file. tier=local endpoints must use local: true and
+# are the only endpoints allowed for STRICT_LOCAL / offline_analyst traffic.
+models:
+  - name: fast-primary
+    tier: fast
+    endpoint: https://api.example.invalid/v1/chat/completions
+    model: fast-model
+    api_key_env: CYBERSTRIKE_MODEL_FAST_KEY
+    rpm: 30
+    max_tokens: 1024
+    input_micros_per_mtok: 150000
+    output_micros_per_mtok: 600000
+  - name: deep-primary
+    tier: deep
+    endpoint: https://api.example.invalid/v1/chat/completions
+    model: deep-model
+    api_key_env: CYBERSTRIKE_MODEL_DEEP_KEY
+    rpm: 10
+    max_tokens: 2048
+    input_micros_per_mtok: 3000000
+    output_micros_per_mtok: 15000000
+  - name: local-analyst
+    tier: local
+    endpoint: http://127.0.0.1:11434/v1/chat/completions
+    model: local-model
+    local: true
+    rpm: 0
+    max_tokens: 2048

@@ -196,6 +196,67 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     配置深度审计；能力清单冷端签名强验签、武器库/Playbook/0-day 指纹联动；
     HTML/PDF 报告与 ATT&CK 映射。
 
+- **M6（AI 编排运行时与原生 MCP 适配器完成；外部模型质量与更复杂 Playbook 编排待演进）**：
+  - `internal/redact` 双向可逆语义脱敏：`SEMANTIC_BALANCED`（角色词缀保真 +
+    单调编号）、`PARANOID_BLIND`（纯编号）、`STRICT_LOCAL`（强制本地模型路由）；
+    `SREF_NNN`/`SESS_NNN` 句柄化，Tier 1 凭据永不以明文进入上下文；IPv4 按 /24
+    子网归属映射到 `198.18.0.0/15` 且保留主机位，`/24` 及以上 CIDR 可映射；
+    项目级映射表单调追加并原子持久化（0600，仅本地）。入站 `RestoreJSON` 走
+    JSON AST + Schema 校验，任何不在映射表中的合成词元（如 `H_FAKE_999`、
+    `SREF_888`、未知 `198.18.x.x`）返回 `E_UNMAPPED_REDACTION_TOKEN` 并整包
+    回滚；免费文本 `ProjectText` 对已知真实值做最长优先替换。
+  - 污点隔离：`board` 将世界模型投影为确定性子图（实体/边按固定字节序排序，
+    静态/准静态前缀稳定），目标侧自由文本（Banner、OS build、进程路径、
+    Artifact 摘要等）与可信结构化字段物理拆分；每次请求生成新的 64 位随机
+    边界并转义恶意闭合标记；`TaintFence` 包裹不可信数据块。
+  - 原生 MCP 服务 `internal/mcp`：JSON-RPC 2.0 over stdio 与 HTTP/SSE
+    （POST `/mcp` 与批量请求，GET SSE 服务端通知）；`initialize` / `ping` /
+    `tools/list`（按角色过滤、固定字典序、动态由 `ai_allowed` 能力契约派生）/
+    `tools/call` / `resources/list` / `resources/templates/list` /
+    `resources/read`（`world://vrf/<vrf>/graph`、`world://graph`、
+    `world://vrf/<vrf>/roe`、`cyberstrike://capabilities`、`artifact://<sha>`）/
+    `resources/subscribe` / `resources/unsubscribe`。工具集按角色裁剪：
+    recon 仅低噪只读能力；planner 零执行；executor 可提交 AI 允许能力与租约/
+    取消；evasion 只读+载荷血缘；offline_analyst 只读。绝不暴露 revoke/shred/
+    issue/publish/decide_approval 等管理接口，`force` 参数被硬拒绝。
+  - 异步票据：能力工具只提交任务并立即返回强类型 `TaskTicket`（ticket_id、
+    status、session_ref、fencing_token、timing、governance、approval_card_id、
+    matched_rule、suggested_alternatives、runtime_directive），不等待目标回执；
+    `wait_for_events` 在事件/回执到达时返回紧凑摘要，未终结任务不阻塞 LLM；
+    `task_ticket_status`、`get_artifact_summary`（不返回原始字节）、
+    `query_world_graph`、`query_attack_paths`（确定性 OPSEC 加权最短路）、
+    `query_unexplored_frontier`、`acquire/renew/release_session_lease`、
+    `cancel_task`、`list_payloads`。服务端事件流映射为 `notifications/
+    task_settled`、`approval_decided`、`lease_preempted`、`entity_split` 与
+    `notifications/resources/updated`；新增 `approval.decided` outbox 事件。
+  - AI 编排运行时 `internal/ai` + `cmd/agentd`：五类隔离角色（recon/planner/
+    executor/evasion/offline_analyst）；agentd 必须持 `role=ai` 的短效 mTLS
+    证书；能力执行只经 `mcp.Server` 工具层（`RoleCaller`），不直接调用
+    `CreateTask`。确定性三段式上下文构建（静态指令+工具 Schema → 目标/约束 →
+    动态投影/草稿），工具与 JSON 字段固定排序；本地意图编译器在调用前做
+    Schema/禁用词/`force` 预检（失败不污染 Teamserver 账本）；PENDING_APPROVAL
+    自动生成结构化 `ApprovalCard`（关联清理配方、证据、策略规则）；策略拒绝
+    建议替代能力、人类驳回理由、EDR 拦截与租约抢占转为持久约束注入下一轮。
+    检查点原子持久化（可跨重启恢复 PARKED 状态）、轨迹账本 JSONL 记录模型
+    决策/票据/唤醒/审批卡/策略/Token/费用；`wait_for_events` 停车期间零模型
+    调用；步数/Token/费用/连续无进展与重复结果循环检测触发自动挂起
+    （`budget.steps_exhausted`、`no_progress.loop_detected` 等）。
+  - 分层模型路由：fast/deep/local 三档 + 按角色默认路由、同 Agent 粘滞亲和、
+    RPM 滑动窗口、错误自动降级备用端点；本地隐私锁定（`offline_analyst` 与
+    `STRICT_LOCAL` 永不选中云端端点）；OpenAI 兼容 `/chat/completions`
+    客户端（支持 tool_calls、usage 与费用核算）；`models/example-models.yaml`。
+  - 测试：`internal/redact`、`internal/board`、`internal/mcp`、`internal/ai`
+    单测覆盖映射/幻觉词元/注入边界、角色过滤、票据恢复、Resources、异步等待、
+    SSE/HTTP、通知、检查点重启、预算/循环熔断、模型路由/故障转移/本地锁定；
+    `TestM6MCPAndAgentRuntime` e2e 覆盖真实 mTLS AI 证书、MCP stdio 全链路、
+    等待沉睡 2 秒 Beacon 的异步票据与事件唤醒、高噪能力 HITL 审批与驳回、
+    RoE 硬拒、合成词元拒绝、stdio 服务端通知、agentd 对接模拟 LLM 的完整
+    编排闭环、AI 归属任务与步数预算自动挂起。
+- **M6 后续项**：更多模型供应商原生协议与 TPM 限流；持久化多 Agent 并发调度
+  与 Playbook DAG 执行器；基于世界模型快照的离线回放评测界面；更细粒度
+  置信度与语义脱敏（如自适应 Tier 4 文档分类）；MCP Streamable HTTP 会话
+  头/断线续传与标准客户端兼容矩阵。
+
 ## 目录
 
 ```
@@ -225,8 +286,13 @@ internal/buildfactory/  M5 BuildSpec、变异装配、静态预检、沙箱验�
 internal/sandbox/       unshare/prlimit 受限进程执行与诊断
 internal/analyzer/      M5 离线解析路由、解析器、worker 协调与幂等状态
 internal/report/        M5 Markdown/JSON 评估报告渲染
+internal/redact/        M6 可逆语义脱敏映射、Schema 还原与随机边界污点围栏
+internal/roles/         M6 五类 AI Agent 角色常量与解析
+internal/board/         M6 确定性世界模型投影与不可信文本拆分
+internal/mcp/           M6 原生 MCP 服务（stdio/HTTP+SSE、工具/资源/通知/票据）
+internal/ai/            M6 编排运行时（检查点、调度、意图编译、模型路由、轨迹）
 cmd/{teamserver,c2ctl,agentd,builder,analyzer,analyzer-worker}
-                        Teamserver / CLI / 可选 AI / 构建工厂 / 解析协调器与 worker
+                        Teamserver / CLI / AI 运行时与 MCP / 构建工厂 / 解析协调器与 worker
 implant/workhorse/      Linux Workhorse 与 Windows/Ghost Go 构建档
 implant/abi/            插件 ABI 契约说明
 edge/gateway/           无状态边缘前置二进制（L1 准入/诱饵/mTLS 回源）
@@ -237,6 +303,7 @@ web/                    TypeScript 契约生成物、嵌入式治理台与前端
 policies/               示例策略包（YAML，CEL 表达式）
 capabilities/           示例能力清单（YAML）
 buildspecs/             示例 M5 构建配方（YAML）
+models/                 示例 M6 分层模型路由配置（YAML）
 lab/ agent/             后续/可选组件占位
 Docs/                   设计文档与实施计划
 adr/                    架构决策记录
@@ -253,7 +320,7 @@ make test        # go test ./...
 make build       # go build ./...
 make typecheck   # web 下 tsc --noEmit
 make check       # lint + test + build + typecheck
-make e2e         # 真实二进制端到端测试（Linux/Windows/M3/M4/M5）
+make e2e         # 真实二进制端到端测试（Linux/Windows/M3/M4/M5/M6）
 ```
 
 首次使用前安装生成器：
@@ -491,6 +558,45 @@ go build -o bin/analyzer-worker ./cmd/analyzer-worker
 出现，不包含明文。
 
 端到端自动化：`go test ./tests/e2e -run M5 -v`。
+
+## M6 AI 编排运行时与 MCP 快速验证
+
+```bash
+go build -o bin/agentd ./cmd/agentd
+
+# 签发短效 AI 角色证书（agentd 强制校验 role=ai）
+./bin/c2ctl pki issue-role --role ai --name recon-agent --ttl 12h --out-prefix ./ai-recon
+
+# 方式一：MCP over stdio（面向外部 Agent 宿主）
+./bin/agentd --server 127.0.0.1:7445 \
+  --cert ./ai-recon.crt --key ./ai-recon.key --ca ./ai-recon-ca.crt \
+  --data-dir ./var/agentd-mcp --role executor --mcp-stdio
+
+# 方式二：MCP over HTTP + SSE（POST /mcp + GET SSE 通知流）
+./bin/agentd --server 127.0.0.1:7445 \
+  --cert ./ai-recon.crt --key ./ai-recon.key --ca ./ai-recon-ca.crt \
+  --data-dir ./var/agentd-mcp --role recon --mcp-listen 127.0.0.1:7448
+
+# 方式三：agentd 独立编排循环（OpenAI 兼容模型端点配置）
+cp models/example-models.yaml ./my-models.yaml   # 修改 endpoint / api_key_env
+./bin/agentd --server 127.0.0.1:7445 \
+  --cert ./ai-recon.crt --key ./ai-recon.key --ca ./ai-recon-ca.crt \
+  --data-dir ./var/agentd-run --role executor --agent-id recon-agent \
+  --goal "enumerate the session identity with lowest noise" --vrf vrf-lab \
+  --model-config ./my-models.yaml --max-steps 20 --max-tokens 50000 --resume
+```
+
+MCP 工具按角色最小权限过滤，能力工具由 Teamserver 能力契约动态生成（仅
+`ai_allowed: true`）；`tools/call` 只返回异步 `TaskTicket`，等待通过
+`wait_for_events` 与检查点停车实现，不阻塞大模型。所有合成标识符
+（`H_*`/`U_*`/`SREF_*`/`SESS_*`/`dom*.local`/`198.18.*`）在入站还原时校验，
+臆造词元直接返回 `E_UNMAPPED_REDACTION_TOKEN`；目标侧自由文本永远位于随机
+边界的 `[[UNTRUSTED_TARGET_DATA_<随机>]]` 污点块中。`--redaction-mode
+STRICT_LOCAL` 或 `offline_analyst` 角色只会路由到 `local: true` 的模型端点。
+步数/Tokens/费用/无进展循环触发自动挂起并落盘检查点，`--resume` 后继续。
+`agentd` 完全可选：不启动它时 M0–M5 全人工流程与测试不受影响。
+
+端到端自动化：`go test ./tests/e2e -run M6 -v`。
 
 ## 本地 Wine 运行环境
 

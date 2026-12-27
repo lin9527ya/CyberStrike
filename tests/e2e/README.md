@@ -205,3 +205,37 @@ Builds real `teamserver`, `c2ctl`, `workhorse`, `builder`, `analyzer` and
   the plaintext secret
 
 Skipped with `-short`.
+
+
+## M6 (`TestM6MCPAndAgentRuntime`)
+
+Builds real `teamserver`, `c2ctl`, `workhorse` and `agentd` binaries and
+verifies the AI/MCP boundary end to end:
+
+- `agentd` rejects a non-AI (builder) role certificate and only accepts
+  short-lived `role=ai` mTLS certificates
+- native MCP over stdio: `initialize`, deterministic sorted `tools/list`
+  (executor sees dynamic `cap_*` tools, no revoke/shred/publish/approve tool),
+  redacted `resources/read world://vrf/<vrf>/graph` with synthetic `SESS_*`
+  token and fenced untrusted payload, no raw session id
+- capability tool returns an async `TaskTicket` in well under the 2-second
+  beacon sleep; `wait_for_events` wakes on settlement and returns
+  `COMMITTED`; the task is attributed to `ACTOR_KIND_AI_AGENT`
+- high-noise `linux.upload` via AI returns `PENDING_APPROVAL` with an
+  approval card id/rule and does not touch the target; human `approvals
+  approve` then commits it, human reject returns `REJECTED_HUMAN` with the
+  rejection reason and no target write
+- hallucinated `SESS_999` is rejected as `E_UNMAPPED_REDACTION_TOKEN`,
+  `force` is rejected as `E_FORBIDDEN`, and an out-of-scope RoE session
+  returns `REJECTED_POLICY` / `HARD_DENY` / `roe.scope.strict_boundary`
+- async stdio server notification `notifications/task_settled` is observed
+- `agentd` orchestration against a scripted OpenAI-compatible HTTP model:
+  projection → model tool call → async ticket → park → wake on event → stop;
+  checkpoint reload finds the committed AI task and JSONL trajectory contains
+  `model_decision`, `ticket_pending`, `wake`, `stop`
+- a second orchestration run with `--max-steps 2` auto-suspends with
+  `status=SUSPENDED`, `suspend_reason=budget.steps_exhausted`, and only two
+  model calls
+
+Skipped with `-short`. Unit coverage lives in `internal/redact`,
+`internal/board`, `internal/mcp` and `internal/ai`.

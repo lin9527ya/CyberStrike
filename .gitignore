@@ -28,3 +28,7 @@ var/
 /teamserver
 /workhorse
 /gateway
+/agentd
+/builder
+/analyzer
+/analyzer-worker

@@ -691,6 +691,14 @@ UPDATE approvals SET state = ?, decided_by = ?, decided_at = ?, reason = ? WHERE
 			if err := store.AppendAudit(ctx, tx, traceID, "HUMAN", actorID, "approval.invalidated", "task", taskID, detailJSON, now.UnixMilli()); err != nil {
 				return err
 			}
+			decidedPayload, _ := json.Marshal(map[string]any{
+				"approval_id": approvalID, "task_id": taskID, "session_id": sessionID,
+				"capability_id": capabilityID, "approval_state": approvalInvalidated,
+				"reason": why, "decided_by": actorID,
+			})
+			if _, err := store.AppendOutbox(ctx, tx, "approval.decided", "task", taskID, traceID, decidedPayload, now.UnixMilli()); err != nil {
+				return err
+			}
 			return nil
 		}
 
@@ -722,6 +730,14 @@ UPDATE approvals SET state = ?, decided_by = ?, decided_at = ?, reason = ? WHERE
 		}
 		detailJSON, _ := json.Marshal(map[string]any{"task_id": taskID, "approval_state": approvalState, "reason": reason})
 		if err := store.AppendAudit(ctx, tx, traceID, "HUMAN", actorID, auditAction, "task", taskID, detailJSON, now.UnixMilli()); err != nil {
+			return err
+		}
+		decidedPayload, _ := json.Marshal(map[string]any{
+			"approval_id": approvalID, "task_id": taskID, "session_id": sessionID,
+			"capability_id": capabilityID, "approval_state": approvalState,
+			"reason": reason, "decided_by": actorID,
+		})
+		if _, err := store.AppendOutbox(ctx, tx, "approval.decided", "task", taskID, traceID, decidedPayload, now.UnixMilli()); err != nil {
 			return err
 		}
 		return nil

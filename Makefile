@@ -15,7 +15,7 @@ help:
 	@echo "make build      - go build ./..."
 	@echo "make typecheck  - tsc --noEmit for web generated contracts"
 	@echo "make check      - lint + test + build + typecheck"
-	@echo "make e2e        - build and run the real-binary M1 lifecycle test"
+	@echo "make e2e        - build and run the real-binary e2e suite"
 
 proto:
 	$(BUF) generate
