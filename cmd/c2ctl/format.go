@@ -70,8 +70,32 @@ func printTaskDetail(t *pb.Task) {
 	fmt.Printf("Session:     %s\n", t.GetSessionId())
 	fmt.Printf("Capability:  %s@%s\n", t.GetCapabilityId(), t.GetCapabilityVersion())
 	fmt.Printf("Trace:       %s\n", t.GetTraceId())
+	if t.GetActor() != nil {
+		fmt.Printf("Actor:       %s (%s priority=%d)\n", t.GetActor().GetActorId(),
+			t.GetActor().GetKind().String(), t.GetActorPriority())
+	}
+	if t.GetFencingToken() > 0 {
+		fmt.Printf("Fencing:     %d\n", t.GetFencingToken())
+	}
+	if t.GetEnvelopeId() != "" {
+		fmt.Printf("Envelope:    %s\n", t.GetEnvelopeId())
+	}
+	if t.GetApprovalId() != "" {
+		fmt.Printf("Approval:    %s\n", t.GetApprovalId())
+	}
 	fmt.Printf("Error:       %s %s\n", t.GetErrorCode().String(), t.GetErrorDetail())
 	fmt.Printf("Created:     %s  Updated: %s\n", formatTime(t.GetCreatedAt()), formatTime(t.GetUpdatedAt()))
+	if v := t.GetPolicyVerdict(); v != nil && v.GetVerdict() != pb.PolicyVerdictKind_POLICY_VERDICT_KIND_UNSPECIFIED {
+		fmt.Printf("Policy:      %s rule=%s track=%s\n", v.GetVerdict().String(),
+			v.GetMatchedRuleId(), v.GetTrack().String())
+		if v.GetReason() != "" {
+			fmt.Printf("Policy why:  %s\n", v.GetReason())
+		}
+		for _, alt := range v.GetSuggestedAlternatives() {
+			fmt.Printf("Alternative: %s@%s noise=%d edr=%s\n", alt.GetCapabilityId(),
+				alt.GetVersion(), alt.GetNoiseTier(), alt.GetEdrRating())
+		}
+	}
 	if t.GetResultArtifactId() != "" {
 		fmt.Printf("Artifact:    %s (use `c2ctl artifact get %s --out -`)\n", t.GetResultArtifactId(), t.GetResultArtifactId())
 	}

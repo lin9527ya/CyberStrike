@@ -91,7 +91,7 @@ func (e *e2eEnv) startTeamserver() {
 	cmd := exec.Command(e.teamserver,
 		"--data-dir", e.dataDir,
 		"--admin-addr", e.adminAddr,
-		"--admin-mtls-addr", "127.0.0.1:0",
+		"--admin-mtls-addr", "127.0.0.1:0", "--web-addr", "127.0.0.1:0",
 		"--implant-addr", e.implantAddr,
 		"--edge-addr", "127.0.0.1:0",
 		"--operator-token", "e2e-operator-token",
@@ -571,7 +571,7 @@ func TestM1ManualLifecycle(t *testing.T) {
 	uploadOut := e.mustCtl("run", secondSession, "linux.upload",
 		"--param", "path="+uploadPath,
 		"--param", "data_base64="+base64.StdEncoding.EncodeToString(uploadData),
-		"--wait", "--timeout", "30s")
+		"--force", "--wait", "--timeout", "30s")
 	if !strings.Contains(uploadOut, "COMMITTED") || !strings.Contains(uploadOut, "sha256") {
 		t.Fatalf("upload failed:\n%s", uploadOut)
 	}
@@ -584,7 +584,7 @@ func TestM1ManualLifecycle(t *testing.T) {
 	if !strings.Contains(planOut, uploadPath) || !strings.Contains(planOut, "linux.rm") {
 		t.Fatalf("cleanup plan missing footprint:\n%s", planOut)
 	}
-	cleanOut := e.mustCtl("cleanup", "run", "--session", secondSession, "--timeout", "30s")
+	cleanOut := e.mustCtl("cleanup", "run", "--session", secondSession, "--timeout", "30s", "--force")
 	if !strings.Contains(cleanOut, "verified") {
 		t.Fatalf("cleanup run did not verify:\n%s", cleanOut)
 	}
@@ -640,7 +640,7 @@ func TestM1ManualLifecycle(t *testing.T) {
 
 	// Chunked upload with resume, and exactly one pending footprint per target.
 	uploadRemote := filepath.Join(e.dir, "chunked-uploaded.bin")
-	upCmd := e.mustCtl("upload", sessionID, largePath, uploadRemote, "--chunk-size", "65536")
+	upCmd := e.mustCtl("upload", sessionID, largePath, uploadRemote, "--chunk-size", "65536", "--force")
 	if !strings.Contains(upCmd, "uploaded") {
 		t.Fatalf("chunked upload output unexpected:\n%s", upCmd)
 	}
@@ -671,7 +671,7 @@ func TestM1ManualLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	upResumeCmd := e.mustCtl("upload", sessionID, largePath, uploadResumeRemote,
-		"--chunk-size", "65536", "--state", upStatePath)
+		"--chunk-size", "65536", "--state", upStatePath, "--force")
 	if !strings.Contains(upResumeCmd, "resuming upload at offset 65536") {
 		t.Fatalf("upload did not resume:\n%s", upResumeCmd)
 	}
@@ -687,7 +687,7 @@ func TestM1ManualLifecycle(t *testing.T) {
 	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
 		coffPath := filepath.Join(root, "internal", "coffload", "testdata", "bof_demo.o")
 		bofOut := e.mustCtl("run", sessionID, "linux.bof", "--param", "path="+coffPath,
-			"--wait", "--timeout", "30s")
+			"--force", "--wait", "--timeout", "30s")
 		if !strings.Contains(bofOut, "COMMITTED") || !strings.Contains(bofOut, `"return_value"`) {
 			t.Fatalf("BOF run failed:\n%s", bofOut)
 		}

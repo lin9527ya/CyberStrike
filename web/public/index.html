@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CyberStrike Governance Console</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">CyberStrike <span>Governance Console</span></div>
+    <div class="conn">
+      <span id="conn-status" class="pill">disconnected</span>
+      <button id="logout-btn" class="ghost hidden">logout</button>
+    </div>
+  </header>
+
+  <section id="login-view" class="login-card">
+    <h1>Operator sign-in</h1>
+    <p>Use the operator bootstrap token or an existing access token. The browser talks to the Teamserver through the Connect-compatible JSON endpoint.</p>
+    <form id="login-form">
+      <label>Operator token <input id="login-token" type="password" autocomplete="current-password" required></label>
+      <label>Client name <input id="login-name" type="text" value="web-operator"></label>
+      <button type="submit">Sign in</button>
+      <div id="login-error" class="error"></div>
+    </form>
+  </section>
+
+  <main id="app" class="hidden">
+    <nav id="tabs">
+      <button data-tab="overview" class="active">Overview</button>
+      <button data-tab="console">Console</button>
+      <button data-tab="approvals">Approvals</button>
+      <button data-tab="envelopes">Envelopes</button>
+      <button data-tab="leases">Leases</button>
+      <button data-tab="policy">Policy</button>
+      <button data-tab="events">Audit &amp; Cleanup</button>
+      <button data-tab="evidence">Evidence</button>
+    </nav>
+
+    <section data-panel="overview" class="panel active">
+      <div class="grid two">
+        <div class="card">
+          <div class="card-head"><h2>Sessions</h2><button onclick="loadOverview()">refresh</button></div>
+          <table id="sessions-table"></table>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Graph projection</h2><span id="graph-meta" class="muted"></span></div>
+          <svg id="graph-canvas" viewBox="0 0 640 360" aria-label="world model graph"></svg>
+        </div>
+      </div>
+      <div class="grid two">
+        <div class="card">
+          <div class="card-head"><h2>Listeners &amp; edges</h2></div>
+          <div id="infra-listeners"></div>
+          <div id="infra-edges"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Pending footprints</h2><span class="muted" id="footprint-count"></span></div>
+          <div id="overview-footprints"></div>
+        </div>
+      </div>
+    </section>
+
+    <section data-panel="console" class="panel">
+      <div class="grid two">
+        <div class="card">
+          <h2>Run capability</h2>
+          <label>Session <select id="console-session"></select></label>
+          <label>Capability <select id="console-capability"></select></label>
+          <label>Params JSON <textarea id="console-params" rows="4">{}</textarea></label>
+          <div class="row">
+            <label>Envelope ID <input id="console-envelope" placeholder="optional"></label>
+            <label>Fencing token <input id="console-fencing" type="number" min="0" value="0"></label>
+          </div>
+          <label class="check"><input id="console-force" type="checkbox"> human OPSEC --force (never bypasses RoE)</label>
+          <button id="console-run" class="primary">Create task</button>
+          <div id="console-error" class="error"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Task</h2><button id="console-poll" class="ghost">poll</button></div>
+          <div id="console-task" class="muted">No task yet.</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Recent tasks</h2><button onclick="loadRecentTasks()">refresh</button></div>
+        <table id="tasks-table"></table>
+      </div>
+    </section>
+
+    <section data-panel="approvals" class="panel">
+      <div class="card">
+        <div class="card-head">
+          <h2>HITL approval queue</h2>
+          <label class="check"><input id="approvals-all" type="checkbox" onchange="loadApprovals()"> include decided</label>
+        </div>
+        <table id="approvals-table"></table>
+      </div>
+    </section>
+
+    <section data-panel="envelopes" class="panel">
+      <div class="grid two">
+        <div class="card">
+          <h2>Create tactical envelope</h2>
+          <label>VRF <input id="env-vrf" placeholder="vrf-lab"></label>
+          <div class="row">
+            <label>Capability IDs (comma separated) <input id="env-caps" placeholder="linux.upload"></label>
+            <label>Intent tags <input id="env-tags" placeholder="file_transfer"></label>
+          </div>
+          <div class="row">
+            <label>Max noise tier <input id="env-noise" type="number" min="0" max="4" value="3"></label>
+            <label>Risk budget <input id="env-budget" type="number" min="1" value="100"></label>
+            <label>TTL seconds <input id="env-ttl" type="number" min="1" value="5400"></label>
+          </div>
+          <label>Reason <input id="env-reason"></label>
+          <button id="env-create" class="primary">Issue envelope</button>
+          <div id="env-error" class="error"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Envelopes</h2><button onclick="loadEnvelopes()">refresh</button></div>
+          <table id="envelopes-table"></table>
+        </div>
+      </div>
+    </section>
+
+    <section data-panel="leases" class="panel">
+      <div class="card">
+        <div class="card-head"><h2>Session leases</h2><button onclick="loadLeases()">refresh</button></div>
+        <table id="leases-table"></table>
+      </div>
+    </section>
+
+    <section data-panel="policy" class="panel">
+      <div class="grid two">
+        <div class="card">
+          <div class="card-head"><h2>Policy rules</h2><span id="policy-meta" class="muted"></span></div>
+          <table id="policy-table"></table>
+        </div>
+        <div class="card">
+          <h2>Policy simulator</h2>
+          <label>Session <select id="sim-session"></select></label>
+          <label>Capability <select id="sim-capability"></select></label>
+          <label>Envelope ID <input id="sim-envelope" placeholder="optional"></label>
+          <label class="check"><input id="sim-force" type="checkbox"> simulate human --force</label>
+          <button id="sim-run" class="primary">Simulate</button>
+          <div id="sim-error" class="error"></div>
+          <pre id="sim-result" class="result"></pre>
+        </div>
+      </div>
+    </section>
+
+    <section data-panel="events" class="panel">
+      <div class="grid two">
+        <div class="card">
+          <div class="card-head"><h2>Audit / outbox timeline</h2><button onclick="loadEvents()">refresh</button></div>
+          <div id="events-list" class="scroll"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Cleanup plan</h2><button onclick="loadFootprints()">refresh</button></div>
+          <table id="footprints-table"></table>
+        </div>
+      </div>
+    </section>
+
+    <section data-panel="evidence" class="panel">
+      <div class="grid two">
+        <div class="card">
+          <h2>Artifact / Blob inspector</h2>
+          <label>Artifact ID <input id="artifact-id" placeholder="64-char sha256 artifact id"></label>
+          <button id="artifact-fetch" class="primary">Fetch</button>
+          <div id="artifact-error" class="error"></div>
+          <pre id="artifact-view" class="result"></pre>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Payload lineage</h2><button onclick="loadPayloads()">refresh</button></div>
+          <table id="payloads-table"></table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="./app.js"></script>
+</body>
+</html>

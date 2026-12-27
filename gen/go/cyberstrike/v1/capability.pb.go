@@ -403,8 +403,11 @@ type IoContract struct {
 	ParamsSchemaJson string `protobuf:"bytes,1,opt,name=params_schema_json,json=paramsSchemaJson,proto3" json:"params_schema_json,omitempty"`
 	OutputNormalizer string `protobuf:"bytes,2,opt,name=output_normalizer,json=outputNormalizer,proto3" json:"output_normalizer,omitempty"`
 	TaintOutput      bool   `protobuf:"varint,3,opt,name=taint_output,json=taintOutput,proto3" json:"taint_output,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// blob_route explicitly routes large/tainted output to the offline blob
+	// pipeline instead of a named normalizer.
+	BlobRoute     bool `protobuf:"varint,4,opt,name=blob_route,json=blobRoute,proto3" json:"blob_route,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IoContract) Reset() {
@@ -454,6 +457,13 @@ func (x *IoContract) GetOutputNormalizer() string {
 func (x *IoContract) GetTaintOutput() bool {
 	if x != nil {
 		return x.TaintOutput
+	}
+	return false
+}
+
+func (x *IoContract) GetBlobRoute() bool {
+	if x != nil {
+		return x.BlobRoute
 	}
 	return false
 }
@@ -930,12 +940,14 @@ const file_cyberstrike_v1_capability_proto_rawDesc = "" +
 	"\rmin_integrity\x18\x05 \x01(\x0e2\x1e.cyberstrike.v1.IntegrityLevelR\fminIntegrity\x12/\n" +
 	"\x13required_privileges\x18\x06 \x03(\tR\x12requiredPrivileges\x12'\n" +
 	"\x0fartifact_sha256\x18\a \x01(\tR\x0eartifactSha256\x12*\n" +
-	"\x11extra_dll_imports\x18\b \x03(\tR\x0fextraDllImports\"\x8a\x01\n" +
+	"\x11extra_dll_imports\x18\b \x03(\tR\x0fextraDllImports\"\xa9\x01\n" +
 	"\n" +
 	"IoContract\x12,\n" +
 	"\x12params_schema_json\x18\x01 \x01(\tR\x10paramsSchemaJson\x12+\n" +
 	"\x11output_normalizer\x18\x02 \x01(\tR\x10outputNormalizer\x12!\n" +
-	"\ftaint_output\x18\x03 \x01(\bR\vtaintOutput\"\xde\x01\n" +
+	"\ftaint_output\x18\x03 \x01(\bR\vtaintOutput\x12\x1d\n" +
+	"\n" +
+	"blob_route\x18\x04 \x01(\bR\tblobRoute\"\xde\x01\n" +
 	"\x10RuntimeSemantics\x12=\n" +
 	"\bdelivery\x18\x01 \x01(\x0e2!.cyberstrike.v1.DeliverySemanticsR\bdelivery\x128\n" +
 	"\n" +

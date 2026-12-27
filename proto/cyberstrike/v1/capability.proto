@@ -63,6 +63,9 @@ message IoContract {
   string params_schema_json = 1;
   string output_normalizer = 2;
   bool taint_output = 3;
+  // blob_route explicitly routes large/tainted output to the offline blob
+  // pipeline instead of a named normalizer.
+  bool blob_route = 4;
 }
 
 message RuntimeSemantics {

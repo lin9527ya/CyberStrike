@@ -22,9 +22,11 @@ import (
 )
 
 var bofFlags struct {
-	entry   string
-	args    []string
-	timeout time.Duration
+	entry    string
+	args     []string
+	timeout  time.Duration
+	force    bool
+	envelope string
 }
 
 var bofCmd = &cobra.Command{
@@ -62,7 +64,8 @@ var bofCmd = &cobra.Command{
 		defer cancel()
 		created, err := client.CreateTask(ctx, &pb.CreateTaskRequest{
 			SessionId: sessionID, CapabilityId: "linux.bof", ParamsJson: params,
-			IdempotencyKey: id.New(), TraceId: id.New(),
+			IdempotencyKey: id.New(), TraceId: id.New(), Force: bofFlags.force,
+			EnvelopeId: bofFlags.envelope,
 		})
 		if err != nil {
 			return err
@@ -109,6 +112,8 @@ func init() {
 	bofCmd.Flags().StringArrayVar(&bofFlags.args, "arg", nil,
 		"packed BOF argument: s:<string>, z:<nul-terminated string>, b:<base64>, i:<int32>, S:<int16>")
 	bofCmd.Flags().DurationVar(&bofFlags.timeout, "timeout", 30*time.Second, "wait timeout")
+	bofCmd.Flags().BoolVar(&bofFlags.force, "force", false, "human OPSEC override for high-noise BOF execution")
+	bofCmd.Flags().StringVar(&bofFlags.envelope, "envelope", "", "tactical envelope id covering this BOF task")
 }
 
 func packBOFArgs(specs []string) ([]byte, error) {

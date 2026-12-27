@@ -111,7 +111,7 @@ func TestWindowsGhostBOF(t *testing.T) {
 
 	bofOut := e.mustCtl("bof", sessionID,
 		filepath.Join(root, "tests", "e2e", "testdata", "bof_beacon_demo.o"),
-		"--arg", "z:world", "--arg", "i:42")
+		"--arg", "z:world", "--arg", "i:42", "--force")
 	if !strings.Contains(bofOut, "hello world 42 pid=") ||
 		!strings.Contains(bofOut, "fmt:42") ||
 		!strings.Contains(bofOut, "raw-output") {

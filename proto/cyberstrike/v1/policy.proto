@@ -1,0 +1,77 @@
+syntax = "proto3";
+
+package cyberstrike.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1";
+
+enum PolicyVerdictKind {
+  POLICY_VERDICT_KIND_UNSPECIFIED = 0;
+  POLICY_VERDICT_KIND_ALLOW = 1;
+  POLICY_VERDICT_KIND_ALLOW_WITH_WARNING = 2;
+  POLICY_VERDICT_KIND_REQUIRE_HITL = 3;
+  POLICY_VERDICT_KIND_DENY_WITH_ALTERNATIVE = 4;
+  POLICY_VERDICT_KIND_HARD_DENY = 5;
+}
+
+enum PolicyTrack {
+  POLICY_TRACK_UNSPECIFIED = 0;
+  POLICY_TRACK_CONTRACT = 1;
+  POLICY_TRACK_ROE = 2;
+  POLICY_TRACK_OPSEC = 3;
+  POLICY_TRACK_VELOCITY = 4;
+}
+
+message PolicyAlternative {
+  string capability_id = 1;
+  string version = 2;
+  uint32 noise_tier = 3;
+  string edr_rating = 4;
+  string why = 5;
+}
+
+// PolicyVerdict is the structured result of the deterministic policy pipeline.
+// RoE hard denials are never overridable by human --force or by AI actors.
+message PolicyVerdict {
+  PolicyVerdictKind verdict = 1;
+  string matched_rule_id = 2;
+  PolicyTrack track = 3;
+  string policy_version = 4;
+  string roe_version = 5;
+  string reason = 6;
+  string evidence_json = 7;
+  repeated PolicyAlternative suggested_alternatives = 8;
+  bool human_force_allowed = 9;
+  bool can_escalate_to_hitl = 10;
+}
+
+message PolicyRuleInfo {
+  string id = 1;
+  string track = 2;
+  uint32 priority = 3;
+  string action = 4;
+  string when = 5;
+  string reason = 6;
+}
+
+// TacticalEnvelope bounds a multi-step authorization: target space, allowed
+// capabilities/tags, noise tier, risk budget and expiry.
+message TacticalEnvelope {
+  string envelope_id = 1;
+  string issued_by = 2;
+  string vrf_id = 3;
+  repeated string target_entity_ids = 4;
+  repeated string target_cidrs = 5;
+  repeated string capability_ids = 6;
+  repeated string intent_tags = 7;
+  uint32 max_noise_tier = 8;
+  uint32 risk_budget = 9;
+  uint32 risk_spent = 10;
+  string roe_version = 11;
+  string policy_version = 12;
+  string status = 13;
+  string reason = 14;
+  google.protobuf.Timestamp issued_at = 15;
+  google.protobuf.Timestamp expires_at = 16;
+}

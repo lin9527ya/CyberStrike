@@ -1,0 +1,1431 @@
+package task
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"sort"
+	"strings"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/capability"
+	"github.com/cyberstrike/cyberstrike/internal/id"
+	"github.com/cyberstrike/cyberstrike/internal/policy"
+	"github.com/cyberstrike/cyberstrike/internal/store"
+)
+
+// ErrStaleFencingToken rejects a task submission carrying an obsolete lease
+// fencing token (or no token while an exclusive lease is active).
+var ErrStaleFencingToken = errors.New("task: stale fencing token")
+
+const (
+	approvalPending     = "PENDING"
+	approvalApproved    = "APPROVED"
+	approvalRejected    = "REJECTED"
+	approvalInvalidated = "INVALIDATED"
+	approvalCancelled   = "CANCELLED"
+
+	envelopeActive  = "ACTIVE"
+	envelopeRevoked = "REVOKED"
+	envelopeExpired = "EXPIRED"
+	envelopeFrozen  = "FROZEN"
+)
+
+type EvalRequest struct {
+	SessionID     string
+	CapabilityID  string
+	ParamsJSON    []byte
+	ActorID       string
+	ActorKind     pb.ActorKind
+	ActorPriority uint32
+	Force         bool
+	EnvelopeID    string
+	TaskID        string
+}
+
+type sessionPolicyData struct {
+	State        string
+	HostEntityID string
+	VRFID        string
+	ListenerID   string
+	SleepSec     uint32
+	IPs          []string
+	AllowedCIDRs []string
+	ScopeErr     error
+}
+
+type preparedEval struct {
+	Input    policy.Input
+	CapDesc  capability.Builtin
+	Verdict  *pb.PolicyVerdict
+	Envelope *envelopeRow
+	Session  sessionPolicyData
+	Engine   *policy.Engine
+}
+
+type envelopeRow struct {
+	ID              string
+	IssuedBy        string
+	VRFID           string
+	TargetEntityIDs []string
+	TargetCIDRs     []string
+	CapabilityIDs   []string
+	IntentTags      []string
+	MaxNoiseTier    uint32
+	RiskBudget      uint32
+	RiskSpent       uint32
+	ROEVersion      string
+	PolicyVersion   string
+	Status          string
+	Reason          string
+	IssuedAt        int64
+	ExpiresAt       int64
+}
+
+func parseStringList(raw string) []string {
+	var out []string
+	if strings.TrimSpace(raw) == "" {
+		return out
+	}
+	_ = json.Unmarshal([]byte(raw), &out)
+	return out
+}
+
+func containsString(list []string, v string) bool {
+	for _, item := range list {
+		if item == v {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) policyEngine() *policy.Engine {
+	if e.policyHolder != nil {
+		if eng := e.policyHolder.Engine(); eng != nil {
+			return eng
+		}
+	}
+	eng, err := policy.DefaultEngine()
+	if err != nil {
+		panic("task: default policy failed to compile: " + err.Error())
+	}
+	return eng
+}
+
+// SetPolicy installs the hot-reloadable policy holder used by the task engine.
+func (e *Engine) SetPolicy(h *policy.Holder) { e.policyHolder = h }
+
+// Policy returns the current compiled policy engine.
+func (e *Engine) Policy() *policy.Engine { return e.policyEngine() }
+
+func builtinToPolicyCapability(b capability.Builtin) policy.CapabilityInput {
+	edr := map[string]string{}
+	for k, v := range b.EDRMatrix {
+		edr[k] = v
+	}
+	behaviors := map[string]bool{}
+	for k, v := range b.Behaviors {
+		behaviors[k] = v
+	}
+	delivery := "AT_LEAST_ONCE"
+	if b.Delivery == pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE {
+		delivery = "AT_MOST_ONCE"
+	}
+	lease := "SHARED_READ"
+	if b.LeaseMode == pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE {
+		lease = "EXCLUSIVE_MUTATE"
+	}
+	return policy.CapabilityInput{
+		ID: b.ID, Version: b.Version, IntentTags: append([]string(nil), b.IntentTags...),
+		NoiseTier: b.NoiseTier, RiskPoints: b.RiskPoints, MutatesState: b.MutatesState,
+		AIAllowed: b.AIAllowed, MaxDeceptionScore: b.MaxDeceptionScore,
+		RequiresCleanState: b.RequiresCleanState, OutputNormalizer: b.OutputNormalizer,
+		BlobRoute: b.BlobRoute, Delivery: delivery, LeaseMode: lease,
+		EDRMatrix: edr, Behaviors: behaviors,
+		ExecUnit: pbExecUnitString(b.ExecUnit), OS: append([]string(nil), b.OS...),
+		Arch: append([]string(nil), b.Arch...), CleanupRecipeID: b.CleanupRecipeID,
+		FootprintKind: b.FootprintKind,
+	}
+}
+
+func pbExecUnitString(u pb.ExecUnit) string {
+	switch u {
+	case pb.ExecUnit_EXEC_UNIT_COFF_BOF:
+		return "coff_bof"
+	case pb.ExecUnit_EXEC_UNIT_BOF_PE:
+		return "bof_pe"
+	case pb.ExecUnit_EXEC_UNIT_BYTECODE_VM:
+		return "bytecode_vm"
+	case pb.ExecUnit_EXEC_UNIT_CLOUD_API:
+		return "cloud_api"
+	default:
+		return "native"
+	}
+}
+
+func normalizeRoeScope(raw string) string {
+	s := strings.ToUpper(strings.TrimSpace(raw))
+	switch {
+	case strings.Contains(s, "DO_NOT_TOUCH"):
+		return "DO_NOT_TOUCH"
+	case strings.Contains(s, "OUT_OF_SCOPE"):
+		return "OUT_OF_SCOPE"
+	default:
+		return "IN_SCOPE"
+	}
+}
+
+func (e *Engine) loadSessionPolicyData(ctx context.Context, sessionID string) (sessionPolicyData, error) {
+	var d sessionPolicyData
+	var metadataJSON, allowedJSON string
+	err := e.store.DB().QueryRowContext(ctx, `
+SELECT s.state, s.host_entity_id, s.vrf_id, s.listener_id, s.sleep_sec, s.metadata_json,
+       COALESCE(l.allowed_cidrs_json, '[]')
+FROM sessions s LEFT JOIN listeners l ON l.listener_id = s.listener_id
+WHERE s.session_id = ?`, sessionID).Scan(&d.State, &d.HostEntityID, &d.VRFID, &d.ListenerID,
+		&d.SleepSec, &metadataJSON, &allowedJSON)
+	if errors.Is(err, sql.ErrNoRows) {
+		return d, fmt.Errorf("task: session %q not found", sessionID)
+	}
+	if err != nil {
+		return d, fmt.Errorf("task: load session: %w", err)
+	}
+	var meta struct {
+		IPs []string `json:"ips"`
+	}
+	if strings.TrimSpace(metadataJSON) != "" {
+		if err := json.Unmarshal([]byte(metadataJSON), &meta); err != nil {
+			return d, fmt.Errorf("task: session metadata: %w", err)
+		}
+	}
+	d.IPs = meta.IPs
+	d.AllowedCIDRs = parseStringList(allowedJSON)
+	d.ScopeErr = checkRoE(d.IPs, d.AllowedCIDRs)
+	return d, nil
+}
+
+func (e *Engine) loadTargetInput(ctx context.Context, hostEntityID string) (policy.TargetInput, error) {
+	t := policy.TargetInput{EntityID: hostEntityID, RoeScope: "IN_SCOPE"}
+	if hostEntityID == "" {
+		return t, nil
+	}
+	var roeScope, propsJSON string
+	var deception int64
+	var dirty int
+	err := e.store.DB().QueryRowContext(ctx, `
+SELECT epoch, roe_scope, deception_score, state_dirty, props_json
+FROM canonical_nodes WHERE entity_id = ?`, hostEntityID).
+		Scan(&t.Epoch, &roeScope, &deception, &dirty, &propsJSON)
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, nil
+	}
+	if err != nil {
+		return t, fmt.Errorf("task: load target entity: %w", err)
+	}
+	t.RoeScope = normalizeRoeScope(roeScope)
+	t.DeceptionScore = uint32(deception)
+	t.StateDirty = dirty != 0
+	// Optional security-control annotations may be attached to props_json by
+	// integrations; the core world model currently leaves this list empty.
+	var props struct {
+		SecurityControls []struct {
+			Product string `json:"product"`
+			Rating  string `json:"rating"`
+		} `json:"security_controls"`
+	}
+	if strings.TrimSpace(propsJSON) != "" && json.Unmarshal([]byte(propsJSON), &props) == nil {
+		for _, c := range props.SecurityControls {
+			if strings.TrimSpace(c.Product) == "" {
+				continue
+			}
+			rating := strings.ToUpper(strings.TrimSpace(c.Rating))
+			if rating == "" {
+				rating = "UNKNOWN"
+			}
+			t.SecurityControls = append(t.SecurityControls, policy.SecurityControl{Product: c.Product, Rating: rating})
+		}
+	}
+	sort.Slice(t.SecurityControls, func(i, j int) bool {
+		return t.SecurityControls[i].Product < t.SecurityControls[j].Product
+	})
+	sum := sha256.Sum256([]byte(securityControlsFingerprint(t.SecurityControls)))
+	t.EDRFingerprintHash = hex.EncodeToString(sum[:16])
+	return t, nil
+}
+
+func securityControlsFingerprint(controls []policy.SecurityControl) string {
+	var b strings.Builder
+	for _, c := range controls {
+		b.WriteString(c.Product)
+		b.WriteByte(':')
+		b.WriteString(c.Rating)
+		b.WriteByte(';')
+	}
+	return b.String()
+}
+
+func (e *Engine) loadEnvelope(ctx context.Context, envelopeID string) (*envelopeRow, error) {
+	if strings.TrimSpace(envelopeID) == "" {
+		return nil, nil
+	}
+	var row envelopeRow
+	var targets, cidrs, caps, tags string
+	err := e.store.DB().QueryRowContext(ctx, `
+SELECT envelope_id, issued_by, vrf_id, target_entity_ids_json, target_cidrs_json,
+       capability_ids_json, intent_tags_json, max_noise_tier, risk_budget, risk_spent,
+       roe_version, policy_version, status, reason, issued_at, expires_at
+FROM envelopes WHERE envelope_id = ?`, envelopeID).
+		Scan(&row.ID, &row.IssuedBy, &row.VRFID, &targets, &cidrs, &caps, &tags,
+			&row.MaxNoiseTier, &row.RiskBudget, &row.RiskSpent, &row.ROEVersion,
+			&row.PolicyVersion, &row.Status, &row.Reason, &row.IssuedAt, &row.ExpiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &envelopeRow{ID: envelopeID, Status: "NOT_FOUND"}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	row.TargetEntityIDs = parseStringList(targets)
+	row.TargetCIDRs = parseStringList(cidrs)
+	row.CapabilityIDs = parseStringList(caps)
+	row.IntentTags = parseStringList(tags)
+	return &row, nil
+}
+
+func envelopeIPMatches(cidrs, ips []string) bool {
+	if len(cidrs) == 0 {
+		return true
+	}
+	nets := make([]*net.IPNet, 0, len(cidrs))
+	for _, c := range cidrs {
+		if _, n, err := net.ParseCIDR(strings.TrimSpace(c)); err == nil {
+			nets = append(nets, n)
+		}
+	}
+	for _, raw := range ips {
+		ip := net.ParseIP(strings.TrimSpace(raw))
+		if ip == nil {
+			continue
+		}
+		for _, n := range nets {
+			if n.Contains(ip) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func evaluateEnvelope(row *envelopeRow, session sessionPolicyData, capDesc capability.Builtin,
+	eng *policy.Engine, now time.Time) policy.EnvelopeInput {
+	if row == nil {
+		return policy.EnvelopeInput{Provided: false}
+	}
+	in := policy.EnvelopeInput{Provided: true, ID: row.ID, PolicyVersion: row.PolicyVersion,
+		RoeVersion: row.ROEVersion, MaxNoiseTier: row.MaxNoiseTier}
+	fail := func(reason string) policy.EnvelopeInput {
+		in.Valid = false
+		in.Covers = false
+		in.Reason = reason
+		return in
+	}
+	if row.Status == "NOT_FOUND" {
+		return fail("envelope not found")
+	}
+	if row.Status != envelopeActive {
+		return fail("envelope status is " + row.Status)
+	}
+	if row.ExpiresAt > 0 && now.UnixMilli() > row.ExpiresAt {
+		return fail("envelope expired")
+	}
+	if row.VRFID != "" && row.VRFID != session.VRFID {
+		return fail("envelope vrf mismatch")
+	}
+	if row.PolicyVersion != eng.PolicyVersion() {
+		return fail("envelope policy_version is stale")
+	}
+	if row.ROEVersion != eng.RoeVersion() {
+		return fail("envelope roe_version is stale")
+	}
+	if len(row.TargetEntityIDs) > 0 && !containsString(row.TargetEntityIDs, session.HostEntityID) {
+		return fail("target entity is outside envelope scope")
+	}
+	if len(row.TargetCIDRs) > 0 && !envelopeIPMatches(row.TargetCIDRs, session.IPs) {
+		return fail("target IP is outside envelope CIDR scope")
+	}
+	if len(row.CapabilityIDs) > 0 && !containsString(row.CapabilityIDs, capDesc.ID) {
+		return fail("capability_id is not covered by envelope")
+	}
+	if len(row.IntentTags) > 0 {
+		matched := false
+		for _, tag := range capDesc.IntentTags {
+			if containsString(row.IntentTags, tag) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return fail("capability intent tags are not covered by envelope")
+		}
+	}
+	if capDesc.NoiseTier > row.MaxNoiseTier {
+		return fail("capability noise tier exceeds envelope max_noise_tier")
+	}
+	if row.RiskBudget > 0 && row.RiskSpent+capDesc.RiskPoints > row.RiskBudget {
+		return fail("envelope risk budget exhausted")
+	}
+	if row.RiskBudget > row.RiskSpent {
+		in.RemainingRisk = row.RiskBudget - row.RiskSpent
+	}
+	in.Valid = true
+	in.Covers = true
+	in.Reason = "covered"
+	return in
+}
+
+func (e *Engine) computeVelocity(ctx context.Context, session sessionPolicyData, targetEntityID string, now time.Time) policy.VelocityInput {
+	out := policy.VelocityInput{WindowMinutes: 10}
+	windowStart := now.Add(-10 * time.Minute).UnixMilli()
+	rows, err := e.store.DB().QueryContext(ctx, `
+SELECT capability_id FROM tasks
+WHERE created_at >= ? AND session_id IN (SELECT session_id FROM sessions WHERE vrf_id = ?)`,
+		windowStart, session.VRFID)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var cid string
+			if rows.Scan(&cid) == nil {
+				if b, ok := capability.Lookup(cid); ok && b.NoiseTier >= 3 {
+					out.HighNoiseCount++
+				}
+			}
+		}
+	}
+	if targetEntityID != "" {
+		_ = e.store.DB().QueryRowContext(ctx, `
+SELECT COUNT(1) FROM tasks WHERE created_at >= ? AND target_entity_id = ?`,
+			windowStart, targetEntityID).Scan(&out.TargetTaskCount)
+	}
+	return out
+}
+
+func (e *Engine) fillAlternatives(v *pb.PolicyVerdict, capDesc capability.Builtin, target policy.TargetInput) {
+	if v.GetVerdict() != pb.PolicyVerdictKind_POLICY_VERDICT_KIND_DENY_WITH_ALTERNATIVE {
+		return
+	}
+	current, _ := capability.Lookup(capDesc.ID)
+	curPolicy := builtinToPolicyCapability(current)
+	var candidates []policy.CapabilityInput
+	for _, b := range capability.List() {
+		if b.ID == current.ID {
+			continue
+		}
+		candidates = append(candidates, builtinToPolicyCapability(b))
+	}
+	v.SuggestedAlternatives = policy.Alternatives(curPolicy, target, candidates)
+}
+
+func (e *Engine) prepareEval(ctx context.Context, req EvalRequest) (*preparedEval, error) {
+	if strings.TrimSpace(req.SessionID) == "" {
+		return nil, errors.New("task: session_id required")
+	}
+	session, err := e.loadSessionPolicyData(ctx, req.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	if session.State == "CLOSED" || session.State == "REVOKED" {
+		return nil, fmt.Errorf("task: session %q is %s", req.SessionID, session.State)
+	}
+	params := req.ParamsJSON
+	if len(strings.TrimSpace(string(params))) == 0 {
+		params = []byte("{}")
+	}
+	capDesc, ok := capability.Lookup(req.CapabilityID)
+	if !ok {
+		return nil, fmt.Errorf("task: unknown capability %q", req.CapabilityID)
+	}
+	if err := capability.ValidateParams(capDesc, params); err != nil {
+		return nil, fmt.Errorf("task: params for %s: %w", capDesc.ID, err)
+	}
+	now := e.now()
+	eng := e.policyEngine()
+	target, err := e.loadTargetInput(ctx, session.HostEntityID)
+	if err != nil {
+		return nil, err
+	}
+	actorKind := req.ActorKind
+	if actorKind == pb.ActorKind_ACTOR_KIND_UNSPECIFIED {
+		actorKind = pb.ActorKind_ACTOR_KIND_HUMAN
+	}
+	priority := req.ActorPriority
+	if priority == 0 {
+		switch actorKind {
+		case pb.ActorKind_ACTOR_KIND_AI_AGENT:
+			priority = 3
+		case pb.ActorKind_ACTOR_KIND_SERVICE:
+			priority = 2
+		default:
+			priority = 1
+		}
+	}
+	actorID := strings.TrimSpace(req.ActorID)
+	if actorID == "" {
+		actorID = "operator"
+	}
+	isAI := actorKind == pb.ActorKind_ACTOR_KIND_AI_AGENT
+	isHuman := actorKind == pb.ActorKind_ACTOR_KIND_HUMAN
+	force := req.Force && isHuman
+	capInput := builtinToPolicyCapability(capDesc)
+	envRow, err := e.loadEnvelope(ctx, req.EnvelopeID)
+	if err != nil {
+		return nil, err
+	}
+	envInput := evaluateEnvelope(envRow, session, capDesc, eng, now)
+	in := policy.Input{
+		Actor: policy.ActorInput{ID: actorID, Kind: actorKindString(actorKind), Priority: priority,
+			IsAI: isAI, IsHuman: isHuman, Force: force},
+		Capability: capInput,
+		Target:     target,
+		Session:    policy.SessionInput{ID: req.SessionID, VRFID: session.VRFID, IPs: session.IPs, SleepSec: session.SleepSec},
+		Roe: policy.RoeInput{ScopeValid: session.ScopeErr == nil, AllowedCIDRs: session.AllowedCIDRs,
+			AllowDisruptiveActions: false, RoeVersion: eng.RoeVersion()},
+		Envelope: envInput,
+		Velocity: e.computeVelocity(ctx, session, session.HostEntityID, now),
+		Task:     policy.TaskInput{TargetEntityID: session.HostEntityID, CapabilityID: capDesc.ID},
+	}
+	verdict := eng.Evaluate(in)
+	if verdict.Track == pb.PolicyTrack_POLICY_TRACK_OPSEC {
+		// populate alternatives using the original target controls
+		e.fillAlternatives(verdict, capDesc, target)
+	}
+	return &preparedEval{Input: in, CapDesc: capDesc, Verdict: verdict, Envelope: envRow, Session: session, Engine: eng}, nil
+}
+
+func actorKindString(k pb.ActorKind) string {
+	switch k {
+	case pb.ActorKind_ACTOR_KIND_AI_AGENT:
+		return "AI_AGENT"
+	case pb.ActorKind_ACTOR_KIND_SERVICE:
+		return "SERVICE"
+	default:
+		return "HUMAN"
+	}
+}
+
+// SimulatePolicy evaluates the current policy without creating a task.
+func (e *Engine) SimulatePolicy(ctx context.Context, req EvalRequest) (*pb.PolicyVerdict, error) {
+	if req.Force && req.ActorKind == pb.ActorKind_ACTOR_KIND_AI_AGENT {
+		req.Force = false
+	}
+	prep, err := e.prepareEval(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return prep.Verdict, nil
+}
+
+func makePreconditionGuards(ctx context.Context, tx *sql.Tx, hostEntityID string,
+	capDesc capability.Builtin, eng *policy.Engine, now time.Time) ([]byte, error) {
+	guards := &pb.PreconditionGuards{
+		RoeVersion:        eng.RoeVersion(),
+		PolicyVersion:     eng.PolicyVersion(),
+		MaxDeceptionScore: capDesc.MaxDeceptionScore,
+	}
+	if hostEntityID != "" {
+		var epoch uint64
+		err := tx.QueryRowContext(ctx, `SELECT epoch FROM canonical_nodes WHERE entity_id = ?`, hostEntityID).Scan(&epoch)
+		if err == nil {
+			guards.EntityEpochs = append(guards.EntityEpochs, &pb.EntityEpochGuard{EntityId: hostEntityID, Epoch: epoch})
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+	}
+	_ = tx.QueryRowContext(ctx, `SELECT version_seq FROM world_meta WHERE id = 1`).Scan(&guards.WorldVersion)
+	raw, err := protojson.Marshal(guards)
+	if err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+func verifyPreconditionGuards(ctx context.Context, tx *sql.Tx, guardJSON string, eng *policy.Engine, checkWorldVersion bool) (bool, string, error) {
+	if strings.TrimSpace(guardJSON) == "" || guardJSON == "{}" {
+		return true, "", nil
+	}
+	var guards pb.PreconditionGuards
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(guardJSON), &guards); err != nil {
+		return false, "precondition guards unreadable", nil
+	}
+	if guards.GetPolicyVersion() != "" && guards.GetPolicyVersion() != eng.PolicyVersion() {
+		return false, "policy version changed", nil
+	}
+	if guards.GetRoeVersion() != "" && guards.GetRoeVersion() != eng.RoeVersion() {
+		return false, "RoE version changed", nil
+	}
+	if checkWorldVersion && guards.GetWorldVersion() > 0 {
+		var worldVersion uint64
+		if err := tx.QueryRowContext(ctx, `SELECT version_seq FROM world_meta WHERE id = 1`).Scan(&worldVersion); err != nil {
+			return false, "", err
+		}
+		if worldVersion != guards.GetWorldVersion() {
+			return false, "world model changed while pending", nil
+		}
+	}
+	for _, eg := range guards.GetEntityEpochs() {
+		var epoch uint64
+		err := tx.QueryRowContext(ctx, `SELECT epoch FROM canonical_nodes WHERE entity_id = ?`, eg.GetEntityId()).Scan(&epoch)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, "target entity disappeared", nil
+		}
+		if err != nil {
+			return false, "", err
+		}
+		if epoch != eg.GetEpoch() {
+			return false, fmt.Sprintf("target entity epoch changed (%d -> %d)", eg.GetEpoch(), epoch), nil
+		}
+	}
+	return true, "", nil
+}
+
+func consumeEnvelopeTx(ctx context.Context, tx *sql.Tx, env *envelopeRow, capDesc capability.Builtin) error {
+	if env == nil || env.ID == "" || env.Status != envelopeActive {
+		return nil
+	}
+	res, err := tx.ExecContext(ctx, `
+UPDATE envelopes SET risk_spent = risk_spent + ?
+WHERE envelope_id = ? AND status = 'ACTIVE'
+  AND (risk_budget = 0 OR risk_spent + ? <= risk_budget)`,
+		capDesc.RiskPoints, env.ID, capDesc.RiskPoints)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return errors.New("task: envelope risk budget exhausted")
+	}
+	return nil
+}
+
+func enqueueControlTx(ctx context.Context, tx *sql.Tx, sessionID, kind, taskID string,
+	msg *pb.ControlMessage, now time.Time) error {
+	payload, err := proto.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
+INSERT INTO control_outbox (session_id, kind, task_id, payload_blob, created_at) VALUES (?, ?, ?, ?, ?)`,
+		sessionID, kind, taskID, payload, now.UnixMilli())
+	return err
+}
+
+// ---------------------------------------------------------------------------
+// Approvals
+// ---------------------------------------------------------------------------
+
+func (e *Engine) DecideApproval(ctx context.Context, taskID string, approve bool, actorID, reason string) (*pb.Task, error) {
+	if strings.TrimSpace(taskID) == "" {
+		return nil, errors.New("task: task_id required")
+	}
+	now := e.now()
+	eng := e.policyEngine()
+	err := e.store.Write(ctx, func(tx *sql.Tx) error {
+		var state, sessionID, guardJSON, envelopeID, targetEntityID, traceID, capabilityID, policyVerdictJSON string
+		err := tx.QueryRowContext(ctx, `
+SELECT state, session_id, precondition_json, envelope_id, target_entity_id, trace_id, capability_id, policy_verdict_json
+FROM tasks WHERE task_id = ?`, taskID).Scan(&state, &sessionID, &guardJSON, &envelopeID,
+			&targetEntityID, &traceID, &capabilityID, &policyVerdictJSON)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("task: %s not found", taskID)
+		}
+		if err != nil {
+			return err
+		}
+		if state != StatePendingApproval {
+			return fmt.Errorf("task: %s is not pending approval (state %s)", taskID, state)
+		}
+		var approvalID string
+		err = tx.QueryRowContext(ctx, `SELECT approval_id FROM approvals WHERE task_id = ?`, taskID).Scan(&approvalID)
+		if errors.Is(err, sql.ErrNoRows) {
+			approvalID = id.New()
+			if _, err := tx.ExecContext(ctx, `
+INSERT INTO approvals (approval_id, task_id, session_id, capability_id, state, requested_by, requested_at)
+VALUES (?, ?, ?, ?, 'PENDING', 'SYSTEM', ?)`, approvalID, taskID, sessionID, capabilityID, now.UnixMilli()); err != nil {
+				return err
+			}
+		} else if err != nil {
+			return err
+		}
+
+		guardsOK, why, err := verifyPreconditionGuards(ctx, tx, guardJSON, eng, true)
+		if err != nil {
+			return err
+		}
+		if !guardsOK {
+			detail := "approval invalidated: " + why
+			if _, err := tx.ExecContext(ctx, `
+UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at = ? WHERE task_id = ? AND state = ?`,
+				StateInvalidatedStale, detail, now.UnixMilli(), taskID, StatePendingApproval); err != nil {
+				return err
+			}
+			if err := appendTransition(ctx, tx, taskID, StatePendingApproval, StateInvalidatedStale, detail, actorID, traceID, now); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `
+UPDATE approvals SET state = ?, decided_by = ?, decided_at = ?, reason = ? WHERE task_id = ?`,
+				approvalInvalidated, actorID, now.UnixMilli(), why, taskID); err != nil {
+				return err
+			}
+			if err := appendTaskEvent(ctx, tx, taskID, sessionID, StateInvalidatedStale, "", capabilityID, traceID, now); err != nil {
+				return err
+			}
+			detailJSON, _ := json.Marshal(map[string]any{"task_id": taskID, "approval_state": approvalInvalidated, "why": why})
+			if err := store.AppendAudit(ctx, tx, traceID, "HUMAN", actorID, "approval.invalidated", "task", taskID, detailJSON, now.UnixMilli()); err != nil {
+				return err
+			}
+			return nil
+		}
+
+		newState := StateRejectedHuman
+		approvalState := approvalRejected
+		transitionReason := "approval.rejected"
+		auditAction := "approval.reject"
+		if approve {
+			newState = StateQueued
+			approvalState = approvalApproved
+			transitionReason = "approval.approved"
+			auditAction = "approval.approve"
+		}
+		if _, err := tx.ExecContext(ctx, `
+UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at = ? WHERE task_id = ? AND state = ?`,
+			newState, reason, now.UnixMilli(), taskID, StatePendingApproval); err != nil {
+			return err
+		}
+		if err := appendTransition(ctx, tx, taskID, StatePendingApproval, newState, transitionReason, actorID, traceID, now); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+UPDATE approvals SET state = ?, decided_by = ?, decided_at = ?, reason = ? WHERE task_id = ?`,
+			approvalState, actorID, now.UnixMilli(), reason, taskID); err != nil {
+			return err
+		}
+		if err := appendTaskEvent(ctx, tx, taskID, sessionID, newState, "", capabilityID, traceID, now); err != nil {
+			return err
+		}
+		detailJSON, _ := json.Marshal(map[string]any{"task_id": taskID, "approval_state": approvalState, "reason": reason})
+		if err := store.AppendAudit(ctx, tx, traceID, "HUMAN", actorID, auditAction, "task", taskID, detailJSON, now.UnixMilli()); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return e.GetTask(ctx, taskID)
+}
+
+func (e *Engine) ListApprovals(ctx context.Context, includeDecided bool) ([]*pb.Approval, error) {
+	query := `SELECT approval_id, task_id, session_id, capability_id, state, requested_by,
+                     requested_at, decided_by, decided_at, reason FROM approvals`
+	if !includeDecided {
+		query += ` WHERE state = 'PENDING'`
+	}
+	query += ` ORDER BY requested_at DESC`
+	rows, err := e.store.DB().QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*pb.Approval
+	for rows.Next() {
+		var a pb.Approval
+		var requested, decided int64
+		if err := rows.Scan(&a.ApprovalId, &a.TaskId, &a.SessionId, &a.CapabilityId, &a.State,
+			&a.RequestedBy, &requested, &a.DecidedBy, &decided, &a.Reason); err != nil {
+			return nil, err
+		}
+		a.RequestedAt = timestamppb.New(time.UnixMilli(requested).UTC())
+		if decided > 0 {
+			a.DecidedAt = timestamppb.New(time.UnixMilli(decided).UTC())
+		}
+		out = append(out, &a)
+	}
+	return out, rows.Err()
+}
+
+// ---------------------------------------------------------------------------
+// Leases, preemption and fencing tokens
+// ---------------------------------------------------------------------------
+
+type LeaseActor struct {
+	ID       string
+	Kind     string
+	Priority uint32
+}
+
+func leaseModeShort(m pb.LeaseMode) string {
+	switch m {
+	case pb.LeaseMode_LEASE_MODE_SHARED_READ:
+		return "SHARED_READ"
+	case pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE:
+		return "EXCLUSIVE_MUTATE"
+	default:
+		return "FREE"
+	}
+}
+
+func leaseModeFromShort(s string) pb.LeaseMode {
+	switch s {
+	case "SHARED_READ":
+		return pb.LeaseMode_LEASE_MODE_SHARED_READ
+	case "EXCLUSIVE_MUTATE":
+		return pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE
+	default:
+		return pb.LeaseMode_LEASE_MODE_FREE
+	}
+}
+
+func leasePhaseShort(p pb.LeasePhase) string {
+	switch p {
+	case pb.LeasePhase_LEASE_PHASE_THINKING:
+		return "THINKING"
+	case pb.LeasePhase_LEASE_PHASE_AWAITING_TASK:
+		return "AWAITING_TASK"
+	case pb.LeasePhase_LEASE_PHASE_HUMAN_CLAIM:
+		return "HUMAN_CLAIM"
+	default:
+		return "IDLE"
+	}
+}
+
+func leasePhaseFromShort(s string) pb.LeasePhase {
+	switch s {
+	case "THINKING":
+		return pb.LeasePhase_LEASE_PHASE_THINKING
+	case "AWAITING_TASK":
+		return pb.LeasePhase_LEASE_PHASE_AWAITING_TASK
+	case "HUMAN_CLAIM":
+		return pb.LeasePhase_LEASE_PHASE_HUMAN_CLAIM
+	default:
+		return pb.LeasePhase_LEASE_PHASE_IDLE
+	}
+}
+
+func getLeaseTx(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, sessionID string) (*pb.SessionLease, error) {
+	var lockMode, holderID, holderKind, phase, boundTask string
+	var holderPriority, fencing, expires, updated int64
+	err := q.QueryRowContext(ctx, `
+SELECT lock_mode, holder_id, holder_priority, fencing_token, lease_phase, bound_task_id,
+       expires_at, updated_at, holder_kind
+FROM session_leases WHERE session_id = ?`, sessionID).
+		Scan(&lockMode, &holderID, &holderPriority, &fencing, &phase, &boundTask,
+			&expires, &updated, &holderKind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, sql.ErrNoRows
+	}
+	if err != nil {
+		return nil, err
+	}
+	lease := &pb.SessionLease{
+		SessionId: sessionID, LockMode: leaseModeFromShort(lockMode),
+		HolderId: holderID, HolderPriority: uint32(holderPriority),
+		FencingToken: uint64(fencing), LeasePhase: leasePhaseFromShort(phase),
+		BoundTaskId: boundTask, HolderKind: holderKind,
+		UpdatedAt: timestamppb.New(time.UnixMilli(updated).UTC()),
+	}
+	if expires > 0 {
+		lease.ExpiresAt = timestamppb.New(time.UnixMilli(expires).UTC())
+	}
+	return lease, nil
+}
+
+func ensureLeaseTx(ctx context.Context, tx *sql.Tx, sessionID string, now time.Time) error {
+	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO session_leases (session_id, updated_at) VALUES (?, ?)`,
+		sessionID, now.UnixMilli())
+	return err
+}
+
+func (e *Engine) RequireSessionExists(ctx context.Context, sessionID string) error {
+	var state string
+	err := e.store.DB().QueryRowContext(ctx, `SELECT state FROM sessions WHERE session_id = ?`, sessionID).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("task: session %q not found", sessionID)
+	}
+	if err != nil {
+		return err
+	}
+	if state == "CLOSED" || state == "REVOKED" {
+		return fmt.Errorf("task: session %q is %s", sessionID, state)
+	}
+	return nil
+}
+
+// AcquireLease atomically acquires or renews a session lease. A higher
+// priority actor (lower numeric priority, e.g. human=1 over AI=3) preempts an
+// existing exclusive holder, increments the fencing token and cancels the old
+// holder's un-dispatched tasks (QUEUED / PENDING_APPROVAL).
+func (e *Engine) AcquireLease(ctx context.Context, sessionID string, mode pb.LeaseMode,
+	ttl time.Duration, phase pb.LeasePhase, actor LeaseActor) (*pb.SessionLease, error) {
+	if err := e.RequireSessionExists(ctx, sessionID); err != nil {
+		return nil, err
+	}
+	if mode != pb.LeaseMode_LEASE_MODE_SHARED_READ && mode != pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE {
+		return nil, errors.New("task: lock_mode must be SHARED_READ or EXCLUSIVE_MUTATE")
+	}
+	if ttl <= 0 {
+		ttl = 30 * time.Minute
+	}
+	if actor.ID == "" {
+		return nil, errors.New("task: lease actor id required")
+	}
+	if actor.Priority == 0 {
+		if strings.EqualFold(actor.Kind, "AI_AGENT") {
+			actor.Priority = 3
+		} else {
+			actor.Priority = 1
+		}
+	}
+	if phase == pb.LeasePhase_LEASE_PHASE_UNSPECIFIED {
+		if mode == pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE {
+			phase = pb.LeasePhase_LEASE_PHASE_THINKING
+		} else {
+			phase = pb.LeasePhase_LEASE_PHASE_IDLE
+		}
+	}
+	now := e.now()
+	var result *pb.SessionLease
+	err := e.store.Write(ctx, func(tx *sql.Tx) error {
+		if err := ensureLeaseTx(ctx, tx, sessionID, now); err != nil {
+			return err
+		}
+		lease, err := getLeaseTx(ctx, tx, sessionID)
+		if err != nil {
+			return err
+		}
+		active := lease.LockMode != pb.LeaseMode_LEASE_MODE_FREE &&
+			lease.ExpiresAt != nil && lease.ExpiresAt.AsTime().UnixMilli() > now.UnixMilli()
+		if !active {
+			newToken := lease.FencingToken + 1
+			if newToken == 0 {
+				newToken = 1
+			}
+			if _, err := tx.ExecContext(ctx, `
+UPDATE session_leases SET lock_mode = ?, holder_id = ?, holder_priority = ?, holder_kind = ?,
+       fencing_token = ?, lease_phase = ?, bound_task_id = '', expires_at = ?, updated_at = ?
+WHERE session_id = ?`, leaseModeShort(mode), actor.ID, actor.Priority, actor.Kind,
+				newToken, leasePhaseShort(phase), now.Add(ttl).UnixMilli(), now.UnixMilli(), sessionID); err != nil {
+				return err
+			}
+			result, err = getLeaseTx(ctx, tx, sessionID)
+			if err != nil {
+				return err
+			}
+			return appendLeaseEvent(ctx, tx, "lease.acquired", sessionID, actor.ID, newToken, nil, now)
+		}
+		// Same holder (or shared reader) renews without changing the token.
+		if lease.HolderId == actor.ID && lease.LockMode == mode {
+			expires := now.Add(ttl).UnixMilli()
+			if lease.ExpiresAt != nil && lease.ExpiresAt.AsTime().UnixMilli() > expires {
+				expires = lease.ExpiresAt.AsTime().UnixMilli()
+			}
+			if _, err := tx.ExecContext(ctx, `
+UPDATE session_leases SET lease_phase = ?, holder_kind = ?, expires_at = ?, updated_at = ? WHERE session_id = ?`,
+				leasePhaseShort(phase), actor.Kind, expires, now.UnixMilli(), sessionID); err != nil {
+				return err
+			}
+			result, err = getLeaseTx(ctx, tx, sessionID)
+			return err
+		}
+		if mode == pb.LeaseMode_LEASE_MODE_SHARED_READ && lease.LockMode == pb.LeaseMode_LEASE_MODE_SHARED_READ {
+			_, err := tx.ExecContext(ctx, `
+UPDATE session_leases SET holder_id = ?, holder_priority = ?, holder_kind = ?, lease_phase = ?, updated_at = ?
+WHERE session_id = ?`, actor.ID, actor.Priority, actor.Kind, leasePhaseShort(phase), now.UnixMilli(), sessionID)
+			if err != nil {
+				return err
+			}
+			result, err = getLeaseTx(ctx, tx, sessionID)
+			return err
+		}
+		if mode == pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE && actor.Priority < lease.HolderPriority {
+			// Human (or higher-priority) preemption of an AI/other holder.
+			oldHolder := lease.HolderId
+			newToken := lease.FencingToken + 1
+			if _, err := tx.ExecContext(ctx, `
+UPDATE session_leases SET lock_mode = ?, holder_id = ?, holder_priority = ?, holder_kind = ?,
+       fencing_token = ?, lease_phase = ?, bound_task_id = '', expires_at = ?, updated_at = ?
+WHERE session_id = ?`, leaseModeShort(mode), actor.ID, actor.Priority, actor.Kind,
+				newToken, leasePhaseShort(phase), now.Add(ttl).UnixMilli(), now.UnixMilli(), sessionID); err != nil {
+				return err
+			}
+			var cancelled []string
+			rows, err := tx.QueryContext(ctx, `
+SELECT task_id, state, trace_id FROM tasks
+WHERE session_id = ? AND actor_id = ? AND state IN (?, ?)`,
+				sessionID, oldHolder, StateQueued, StatePendingApproval)
+			if err != nil {
+				return err
+			}
+			type pendingTask struct{ taskID, state, traceID string }
+			var pendings []pendingTask
+			for rows.Next() {
+				var p pendingTask
+				if err := rows.Scan(&p.taskID, &p.state, &p.traceID); err != nil {
+					rows.Close()
+					return err
+				}
+				pendings = append(pendings, p)
+			}
+			if err := rows.Err(); err != nil {
+				rows.Close()
+				return err
+			}
+			rows.Close()
+			for _, p := range pendings {
+				res, err := tx.ExecContext(ctx, `
+UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at = ?
+WHERE task_id = ? AND state = ?`, StateCancelledPreempted, "preempted by "+actor.ID,
+					now.UnixMilli(), p.taskID, p.state)
+				if err != nil {
+					return err
+				}
+				if n, _ := res.RowsAffected(); n != 1 {
+					continue
+				}
+				cancelled = append(cancelled, p.taskID)
+				if err := appendTransition(ctx, tx, p.taskID, p.state, StateCancelledPreempted,
+					"lease.preempted by "+actor.ID, actor.ID, p.traceID, now); err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, `
+UPDATE approvals SET state = ?, decided_by = ?, decided_at = ?, reason = ? WHERE task_id = ? AND state = 'PENDING'`,
+					approvalCancelled, actor.ID, now.UnixMilli(), "preempted by "+actor.ID, p.taskID); err != nil {
+					return err
+				}
+			}
+			result, err = getLeaseTx(ctx, tx, sessionID)
+			if err != nil {
+				return err
+			}
+			return appendLeaseEvent(ctx, tx, "lease.preempted", sessionID, actor.ID, newToken, map[string]any{
+				"old_holder": oldHolder, "cancelled_tasks": cancelled,
+			}, now)
+		}
+		return ErrLeaseHeld
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func appendLeaseEvent(ctx context.Context, tx *sql.Tx, topic, sessionID, actorID string,
+	token uint64, extra map[string]any, now time.Time) error {
+	payload := map[string]any{"session_id": sessionID, "actor_id": actorID, "fencing_token": token}
+	for k, v := range extra {
+		payload[k] = v
+	}
+	raw, _ := json.Marshal(payload)
+	if _, err := store.AppendOutbox(ctx, tx, topic, "session", sessionID, "", raw, now.UnixMilli()); err != nil {
+		return err
+	}
+	return store.AppendAudit(ctx, tx, "", "HUMAN", actorID, topic, "session", sessionID, raw, now.UnixMilli())
+}
+
+func (e *Engine) RenewLease(ctx context.Context, sessionID string, token uint64, ttl time.Duration, actorID string) (*pb.SessionLease, error) {
+	if ttl <= 0 {
+		ttl = 30 * time.Minute
+	}
+	now := e.now()
+	var result *pb.SessionLease
+	err := e.store.Write(ctx, func(tx *sql.Tx) error {
+		lease, err := getLeaseTx(ctx, tx, sessionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrStaleFencingToken
+		}
+		if err != nil {
+			return err
+		}
+		if lease.HolderId != actorID || lease.FencingToken != token || lease.LockMode == pb.LeaseMode_LEASE_MODE_FREE {
+			return ErrStaleFencingToken
+		}
+		bind := now.Add(ttl).UnixMilli()
+		if _, err := tx.ExecContext(ctx, `UPDATE session_leases SET expires_at = ?, updated_at = ? WHERE session_id = ?`,
+			bind, now.UnixMilli(), sessionID); err != nil {
+			return err
+		}
+		result, err = getLeaseTx(ctx, tx, sessionID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (e *Engine) ReleaseLease(ctx context.Context, sessionID string, token uint64, actorID string) (*pb.SessionLease, error) {
+	now := e.now()
+	var result *pb.SessionLease
+	err := e.store.Write(ctx, func(tx *sql.Tx) error {
+		lease, err := getLeaseTx(ctx, tx, sessionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("task: lease for %s not found", sessionID)
+		}
+		if err != nil {
+			return err
+		}
+		if lease.HolderId != actorID || lease.FencingToken != token {
+			return ErrStaleFencingToken
+		}
+		if _, err := tx.ExecContext(ctx, `
+UPDATE session_leases SET lock_mode = 'FREE', holder_id = '', holder_priority = 99, holder_kind = '',
+       lease_phase = 'IDLE', bound_task_id = '', expires_at = 0, updated_at = ?
+WHERE session_id = ?`, now.UnixMilli(), sessionID); err != nil {
+			return err
+		}
+		result, err = getLeaseTx(ctx, tx, sessionID)
+		if err != nil {
+			return err
+		}
+		return appendLeaseEvent(ctx, tx, "lease.released", sessionID, actorID, lease.FencingToken, nil, now)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (e *Engine) ListLeases(ctx context.Context) ([]*pb.SessionLease, error) {
+	rows, err := e.store.DB().QueryContext(ctx, `
+SELECT session_id, lock_mode, holder_id, holder_priority, fencing_token, lease_phase,
+       bound_task_id, expires_at, updated_at, holder_kind
+FROM session_leases ORDER BY updated_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*pb.SessionLease
+	for rows.Next() {
+		var sessionID, lockMode, holderID, holderKind, phase, boundTask string
+		var holderPriority, fencing, expires, updated int64
+		if err := rows.Scan(&sessionID, &lockMode, &holderID, &holderPriority, &fencing,
+			&phase, &boundTask, &expires, &updated, &holderKind); err != nil {
+			return nil, err
+		}
+		lease := &pb.SessionLease{
+			SessionId: sessionID, LockMode: leaseModeFromShort(lockMode), HolderId: holderID,
+			HolderPriority: uint32(holderPriority), FencingToken: uint64(fencing),
+			LeasePhase: leasePhaseFromShort(phase), BoundTaskId: boundTask, HolderKind: holderKind,
+			UpdatedAt: timestamppb.New(time.UnixMilli(updated).UTC()),
+		}
+		if expires > 0 {
+			lease.ExpiresAt = timestamppb.New(time.UnixMilli(expires).UTC())
+		}
+		out = append(out, lease)
+	}
+	return out, rows.Err()
+}
+
+func checkLeaseForTaskTx(ctx context.Context, tx *sql.Tx, sessionID, actorID, actorKind string,
+	actorPriority uint32, fencing uint64, needsExclusive bool, now time.Time) error {
+	if err := ensureLeaseTx(ctx, tx, sessionID, now); err != nil {
+		return err
+	}
+	lease, err := getLeaseTx(ctx, tx, sessionID)
+	if err != nil {
+		return err
+	}
+	active := lease.LockMode != pb.LeaseMode_LEASE_MODE_FREE &&
+		lease.ExpiresAt != nil && lease.ExpiresAt.AsTime().UnixMilli() > now.UnixMilli()
+	if !active {
+		return nil
+	}
+	switch lease.LockMode {
+	case pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE:
+		if fencing == 0 || fencing != lease.FencingToken || actorID != lease.HolderId {
+			return ErrStaleFencingToken
+		}
+	case pb.LeaseMode_LEASE_MODE_SHARED_READ:
+		if needsExclusive {
+			return ErrLeaseHeld
+		}
+	}
+	_ = actorKind
+	_ = actorPriority
+	return nil
+}
+
+// ---------------------------------------------------------------------------
+// Cancellation, probing and cross-hop state reconciliation
+// ---------------------------------------------------------------------------
+
+func (e *Engine) CancelTask(ctx context.Context, taskID, reason, actorID string) (*pb.Task, error) {
+	if strings.TrimSpace(taskID) == "" {
+		return nil, errors.New("task: task_id required")
+	}
+	if reason == "" {
+		reason = "cancelled by operator"
+	}
+	now := e.now()
+	err := e.store.Write(ctx, func(tx *sql.Tx) error {
+		var state, sessionID, traceID string
+		err := tx.QueryRowContext(ctx, `SELECT state, session_id, trace_id FROM tasks WHERE task_id = ?`, taskID).
+			Scan(&state, &sessionID, &traceID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("task: %s not found", taskID)
+		}
+		if err != nil {
+			return err
+		}
+		switch state {
+		case StateQueued, StatePendingApproval:
+			res, err := tx.ExecContext(ctx, `
+UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at = ? WHERE task_id = ? AND state = ?`,
+				StateCancelledLocal, reason, now.UnixMilli(), taskID, state)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				return nil
+			}
+			if err := appendTransition(ctx, tx, taskID, state, StateCancelledLocal, "cancel.local: "+reason, actorID, traceID, now); err != nil {
+				return err
+			}
+			if state == StatePendingApproval {
+				if _, err := tx.ExecContext(ctx, `
+UPDATE approvals SET state = ?, decided_by = ?, decided_at = ?, reason = ? WHERE task_id = ? AND state = 'PENDING'`,
+					approvalCancelled, actorID, now.UnixMilli(), reason, taskID); err != nil {
+					return err
+				}
+			}
+			if err := appendTaskEvent(ctx, tx, taskID, sessionID, StateCancelledLocal, "", "", traceID, now); err != nil {
+				return err
+			}
+		case StateDispatched, StateRunning, StateProbingTarget:
+			res, err := tx.ExecContext(ctx, `
+UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at = ? WHERE task_id = ? AND state = ?`,
+				StateCancelRequested, reason, now.UnixMilli(), taskID, state)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				return nil
+			}
+			if err := appendTransition(ctx, tx, taskID, state, StateCancelRequested, "cancel.requested: "+reason, actorID, traceID, now); err != nil {
+				return err
+			}
+			msg := &pb.ControlMessage{Body: &pb.ControlMessage_CancelTask{CancelTask: &pb.CancelTask{TaskId: taskID, Reason: reason}}}
+			if err := enqueueControlTx(ctx, tx, sessionID, "CANCEL_TASK", taskID, msg, now); err != nil {
+				return err
+			}
+			if err := appendTaskEvent(ctx, tx, taskID, sessionID, StateCancelRequested, "", "", traceID, now); err != nil {
+				return err
+			}
+		default:
+			// Terminal or already cancelling state: idempotent no-op.
+			return nil
+		}
+		detail, _ := json.Marshal(map[string]any{"task_id": taskID, "reason": reason, "from_state": state})
+		return store.AppendAudit(ctx, tx, traceID, "HUMAN", actorID, "task.cancel", "task", taskID, detail, now.UnixMilli())
+	})
+	if err != nil {
+		return nil, err
+	}
+	return e.GetTask(ctx, taskID)
+}
+
+func (e *Engine) HandleTaskCancelled(ctx context.Context, sessionID string, tc *pb.TaskCancelled) error {
+	if tc == nil || tc.GetTaskId() == "" {
+		return nil
+	}
+	now := e.now()
+	return e.store.Write(ctx, func(tx *sql.Tx) error {
+		var state, taskSession, traceID string
+		err := tx.QueryRowContext(ctx, `SELECT state, session_id, trace_id FROM tasks WHERE task_id = ?`, tc.GetTaskId()).
+			Scan(&state, &taskSession, &traceID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if taskSession != sessionID || state != StateCancelRequested || !tc.GetCancelled() {
+			return nil
+		}
+		res, err := tx.ExecContext(ctx, `
+UPDATE tasks SET state = ?, version = version + 1, updated_at = ? WHERE task_id = ? AND state = ?`,
+			StateCancelledOnTarget, now.UnixMilli(), tc.GetTaskId(), StateCancelRequested)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil
+		}
+		if err := appendTransition(ctx, tx, tc.GetTaskId(), StateCancelRequested, StateCancelledOnTarget,
+			"target.cancelled", "IMPLANT", traceID, now); err != nil {
+			return err
+		}
+		return appendTaskEvent(ctx, tx, tc.GetTaskId(), sessionID, StateCancelledOnTarget, "", "", traceID, now)
+	})
+}
+
+func (e *Engine) HandleTaskStateReply(ctx context.Context, sessionID string, reply *pb.TaskStateReply) error {
+	if reply == nil || reply.GetTaskId() == "" {
+		return nil
+	}
+	if reply.GetCachedResult() != nil {
+		return e.HandleResults(ctx, sessionID, []*pb.TaskResult{reply.GetCachedResult()})
+	}
+	now := e.now()
+	return e.store.Write(ctx, func(tx *sql.Tx) error {
+		var state, taskSession, traceID, delivery string
+		err := tx.QueryRowContext(ctx, `SELECT state, session_id, trace_id, delivery_semantics FROM tasks WHERE task_id = ?`,
+			reply.GetTaskId()).Scan(&state, &taskSession, &traceID, &delivery)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if taskSession != sessionID || state != StateProbingTarget {
+			return nil
+		}
+		newState := ""
+		reason := ""
+		switch reply.GetState() {
+		case pb.TargetTaskState_TARGET_TASK_STATE_RUNNING:
+			newState = StateRunning
+			reason = "probe.target_running"
+		case pb.TargetTaskState_TARGET_TASK_STATE_NOT_RECEIVED:
+			if delivery == "AT_LEAST_ONCE" {
+				newState = StateQueued
+				reason = "probe.not_received_requeue"
+			} else {
+				newState = StateUncertainManualCheck
+				reason = "probe.not_received_at_most_once"
+			}
+		case pb.TargetTaskState_TARGET_TASK_STATE_UNKNOWN_EVICTED:
+			newState = StateUncertainManualCheck
+			reason = "probe.unknown_evicted"
+		case pb.TargetTaskState_TARGET_TASK_STATE_ALREADY_EXECUTED:
+			newState = StateUncertainManualCheck
+			reason = "probe.already_executed_without_receipt"
+		}
+		if newState == "" {
+			return nil
+		}
+		res, err := tx.ExecContext(ctx, `
+UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at = ? WHERE task_id = ? AND state = ?`,
+			newState, reason, now.UnixMilli(), reply.GetTaskId(), StateProbingTarget)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil
+		}
+		if err := appendTransition(ctx, tx, reply.GetTaskId(), StateProbingTarget, newState, reason, "IMPLANT", traceID, now); err != nil {
+			return err
+		}
+		return appendTaskEvent(ctx, tx, reply.GetTaskId(), sessionID, newState, "", "", traceID, now)
+	})
+}
+
+// ProbeOverdue transitions overdue DISPATCHED/RUNNING tasks to PROBING_TARGET
+// (enqueueing a lightweight P0 ProbeTaskState frame) and unresolved probes to
+// UNCERTAIN_MANUAL_CHECK. It never re-sends the original AT_MOST_ONCE task.
+func (e *Engine) ProbeOverdue(ctx context.Context, sessionID string, now time.Time) error {
+	var sleepSec uint32
+	if err := e.store.DB().QueryRowContext(ctx, `SELECT sleep_sec FROM sessions WHERE session_id = ?`, sessionID).Scan(&sleepSec); err != nil {
+		return nil
+	}
+	if sleepSec == 0 {
+		sleepSec = 1
+	}
+	overdueMS := int64(2*time.Duration(sleepSec)*time.Second/time.Millisecond) + 12_000
+	uncertainMS := int64(60_000)
+	return e.store.Write(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+SELECT task_id, state, trace_id, updated_at FROM tasks
+WHERE session_id = ? AND state IN (?, ?, ?)`, sessionID, StateDispatched, StateRunning, StateProbingTarget)
+		if err != nil {
+			return err
+		}
+		type row struct {
+			taskID, state, traceID string
+			updated                int64
+		}
+		var list []row
+		for rows.Next() {
+			var r row
+			if err := rows.Scan(&r.taskID, &r.state, &r.traceID, &r.updated); err != nil {
+				rows.Close()
+				return err
+			}
+			list = append(list, r)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		for _, r := range list {
+			age := now.UnixMilli() - r.updated
+			switch r.state {
+			case StateDispatched, StateRunning:
+				if age < overdueMS {
+					continue
+				}
+				res, err := tx.ExecContext(ctx, `
+UPDATE tasks SET state = ?, version = version + 1, updated_at = ? WHERE task_id = ? AND state = ?`,
+					StateProbingTarget, now.UnixMilli(), r.taskID, r.state)
+				if err != nil {
+					return err
+				}
+				if n, _ := res.RowsAffected(); n == 0 {
+					continue
+				}
+				if err := appendTransition(ctx, tx, r.taskID, r.state, StateProbingTarget, "probe.overdue", "SYSTEM", r.traceID, now); err != nil {
+					return err
+				}
+				msg := &pb.ControlMessage{Body: &pb.ControlMessage_ProbeTaskState{
+					ProbeTaskState: &pb.ProbeTaskState{TaskId: r.taskID},
+				}}
+				if err := enqueueControlTx(ctx, tx, sessionID, "PROBE_TASK_STATE", r.taskID, msg, now); err != nil {
+					return err
+				}
+				if err := appendTaskEvent(ctx, tx, r.taskID, sessionID, StateProbingTarget, "", "", r.traceID, now); err != nil {
+					return err
+				}
+			case StateProbingTarget:
+				if age < uncertainMS {
+					continue
+				}
+				res, err := tx.ExecContext(ctx, `
+UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at = ? WHERE task_id = ? AND state = ?`,
+					StateUncertainManualCheck, "probe timed out without state reply", now.UnixMilli(), r.taskID, StateProbingTarget)
+				if err != nil {
+					return err
+				}
+				if n, _ := res.RowsAffected(); n == 0 {
+					continue
+				}
+				if err := appendTransition(ctx, tx, r.taskID, StateProbingTarget, StateUncertainManualCheck, "probe.timeout", "SYSTEM", r.traceID, now); err != nil {
+					return err
+				}
+				if err := appendTaskEvent(ctx, tx, r.taskID, sessionID, StateUncertainManualCheck, "", "", r.traceID, now); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}

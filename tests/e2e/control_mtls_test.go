@@ -86,7 +86,7 @@ func TestM3ControlMTLS(t *testing.T) {
 		teamserver: teamserver, c2ctl: c2ctl, adminAddr: adminAddr, implantAddr: implantAddr, tsLog: tsLog,
 	}
 	tsCmd := m3StartLogged(t, teamserver, []string{
-		"--data-dir", dataDir, "--admin-addr", adminAddr, "--admin-mtls-addr", mtlsAddr,
+		"--data-dir", dataDir, "--admin-addr", adminAddr, "--admin-mtls-addr", mtlsAddr, "--web-addr", "127.0.0.1:0",
 		"--implant-addr", implantAddr, "--edge-addr", "127.0.0.1:0",
 		"--operator-token", "mtls-operator-token", "--passphrase-file", passPath,
 	}, tsLog)

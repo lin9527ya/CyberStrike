@@ -188,6 +188,8 @@ func errorCodeShort(c pb.SemanticErrorCode) string {
 		return "CANCELLED"
 	case pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_INVALID_PARAMS:
 		return "INVALID_PARAMS"
+	case pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_STALE_FENCING_TOKEN:
+		return "STALE_FENCING_TOKEN"
 	default:
 		return "INTERNAL"
 	}
@@ -211,6 +213,8 @@ func errorCodeFromShort(s string) pb.SemanticErrorCode {
 		return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_CANCELLED
 	case "INVALID_PARAMS":
 		return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_INVALID_PARAMS
+	case "STALE_FENCING_TOKEN":
+		return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_STALE_FENCING_TOKEN
 	case "INTERNAL":
 		return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_INTERNAL
 	default:

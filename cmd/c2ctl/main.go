@@ -25,7 +25,7 @@ import (
 	"github.com/cyberstrike/cyberstrike/internal/task"
 )
 
-const ctlVersion = "0.1.0-m3"
+const ctlVersion = "0.1.0-m4"
 
 var rootCmd = &cobra.Command{
 	Use:           "c2ctl",
@@ -284,6 +284,9 @@ var runFlags struct {
 	wait                    bool
 	timeout                 time.Duration
 	idempotencyKey, traceID string
+	force                   bool
+	envelopeID              string
+	fencingToken            uint64
 }
 
 var runCmd = &cobra.Command{
@@ -317,7 +320,8 @@ var runCmd = &cobra.Command{
 		}
 		resp, err := client.CreateTask(ctx, &pb.CreateTaskRequest{
 			SessionId: sessionID, CapabilityId: capabilityID, ParamsJson: paramsJSON,
-			IdempotencyKey: idem, TraceId: runFlags.traceID,
+			IdempotencyKey: idem, TraceId: runFlags.traceID, Force: runFlags.force,
+			EnvelopeId: runFlags.envelopeID, FencingToken: runFlags.fencingToken,
 		})
 		if err != nil {
 			return err
@@ -400,7 +404,7 @@ var listTasksCmd = &cobra.Command{
 
 var capabilitiesCmd = &cobra.Command{
 	Use:   "capabilities",
-	Short: "List built-in M1 capabilities",
+	Short: "List registered capabilities",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		client, conn, creds, err := connect()
 		if err != nil {
@@ -579,6 +583,9 @@ func init() {
 	runCmd.Flags().DurationVar(&runFlags.timeout, "timeout", 30*time.Second, "overall wait timeout")
 	runCmd.Flags().StringVar(&runFlags.idempotencyKey, "idempotency-key", "", "client idempotency key (default random)")
 	runCmd.Flags().StringVar(&runFlags.traceID, "trace-id", "", "trace id (default random)")
+	runCmd.Flags().BoolVar(&runFlags.force, "force", false, "human OPSEC override (never bypasses RoE)")
+	runCmd.Flags().StringVar(&runFlags.envelopeID, "envelope", "", "tactical envelope id covering this task")
+	runCmd.Flags().Uint64Var(&runFlags.fencingToken, "fencing-token", 0, "lease fencing token")
 
 	taskCmd.AddCommand(getTaskCmd, listTasksCmd)
 	listTasksCmd.Flags().StringVar(&listTasksFlags.session, "session", "", "filter by session id")

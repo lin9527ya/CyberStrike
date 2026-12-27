@@ -317,9 +317,12 @@ func (c *ControlServer) CreateTask(ctx context.Context, req *pb.CreateTaskReques
 	if traceID == "" {
 		traceID = id.New()
 	}
+	actorID, actorKind, actorPriority := actorFromContext(ctx, operator)
 	tk, err := c.app.tasks.Create(ctx, task.CreateInput{
 		SessionID: req.GetSessionId(), CapabilityID: req.GetCapabilityId(),
-		ParamsJSON: params, IdempotencyKey: idem, TraceID: traceID, ActorID: operator,
+		ParamsJSON: params, IdempotencyKey: idem, TraceID: traceID, ActorID: actorID,
+		ActorKind: actorKind, ActorPriority: actorPriority, Force: req.GetForce(),
+		EnvelopeID: req.GetEnvelopeId(), FencingToken: req.GetFencingToken(),
 	})
 	if err != nil {
 		return nil, mapTaskError(err)
@@ -333,6 +336,8 @@ func mapTaskError(err error) error {
 	}
 	msg := err.Error()
 	switch {
+	case errors.Is(err, task.ErrStaleFencingToken):
+		return status.Error(codes.Aborted, msg)
 	case errors.Is(err, task.ErrLeaseHeld):
 		return status.Error(codes.FailedPrecondition, msg)
 	case strings.Contains(msg, "outside the listener RoE scope"),
@@ -346,8 +351,11 @@ func mapTaskError(err error) error {
 	case strings.Contains(msg, "unknown capability"),
 		strings.Contains(msg, "params for"),
 		strings.Contains(msg, "idempotency_key"),
-		strings.Contains(msg, "session_id required"):
+		strings.Contains(msg, "session_id required"),
+		strings.Contains(msg, "force is only allowed"):
 		return status.Error(codes.InvalidArgument, msg)
+	case strings.Contains(msg, "not pending approval"):
+		return status.Error(codes.FailedPrecondition, msg)
 	default:
 		return status.Error(codes.Internal, msg)
 	}
@@ -384,10 +392,7 @@ func (c *ControlServer) ListCapabilities(ctx context.Context, _ *pb.ListCapabili
 	}
 	resp := &pb.ListCapabilitiesResponse{}
 	for _, b := range capability.List() {
-		resp.Capabilities = append(resp.Capabilities, &pb.CapabilityInfo{
-			Id: b.ID, Version: b.Version, Summary: b.Summary,
-			ParamsSchemaJson: b.ParamsSchemaJSON, NoiseTier: b.NoiseTier, Delivery: b.Delivery,
-		})
+		resp.Capabilities = append(resp.Capabilities, capabilityInfoFromBuiltin(b))
 	}
 	return resp, nil
 }

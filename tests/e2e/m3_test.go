@@ -128,7 +128,7 @@ func TestM3EdgeEnvelopeLifecycle(t *testing.T) {
 	implantAddr := "127.0.0.1:" + itoa(freePort(t))
 	tsLog := filepath.Join(dir, "teamserver.log")
 	tsBaseArgs := []string{
-		"--data-dir", dataDir, "--admin-addr", adminAddr, "--admin-mtls-addr", "127.0.0.1:0",
+		"--data-dir", dataDir, "--admin-addr", adminAddr, "--admin-mtls-addr", "127.0.0.1:0", "--web-addr", "127.0.0.1:0",
 		"--implant-addr", implantAddr,
 		"--edge-addr", "127.0.0.1:0", "--operator-token", "m3-operator-token",
 		"--passphrase-file", passPath,
@@ -511,7 +511,7 @@ func TestM3DeadManFreezeAndUnlock(t *testing.T) {
 	implantAddr := "127.0.0.1:" + itoa(freePort(t))
 	tsLog := filepath.Join(dir, "teamserver.log")
 	args := []string{
-		"--data-dir", dataDir, "--admin-addr", adminAddr, "--admin-mtls-addr", "127.0.0.1:0",
+		"--data-dir", dataDir, "--admin-addr", adminAddr, "--admin-mtls-addr", "127.0.0.1:0", "--web-addr", "127.0.0.1:0",
 		"--implant-addr", implantAddr,
 		"--edge-addr", "127.0.0.1:0", "--operator-token", "deadman-token",
 		"--passphrase-file", passPath, "--deadman-timeout", "3s",
@@ -551,7 +551,7 @@ func TestM3DeadManFreezeAndUnlock(t *testing.T) {
 	admin2 := "127.0.0.1:" + itoa(freePort(t))
 	implant2 := "127.0.0.1:" + itoa(freePort(t))
 	args2 := []string{
-		"--data-dir", dataDir, "--admin-addr", admin2, "--admin-mtls-addr", "127.0.0.1:0",
+		"--data-dir", dataDir, "--admin-addr", admin2, "--admin-mtls-addr", "127.0.0.1:0", "--web-addr", "127.0.0.1:0",
 		"--implant-addr", implant2,
 		"--edge-addr", "127.0.0.1:0", "--operator-token", "deadman-token",
 		"--passphrase-file", passPath,

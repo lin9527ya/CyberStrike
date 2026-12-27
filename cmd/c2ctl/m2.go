@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -95,6 +96,7 @@ var cleanupPlanCmd = &cobra.Command{
 var cleanupRunFlags struct {
 	session string
 	timeout time.Duration
+	force   bool
 }
 
 var cleanupRunCmd = &cobra.Command{
@@ -119,12 +121,16 @@ var cleanupRunCmd = &cobra.Command{
 			return nil
 		}
 		for _, f := range resp.GetFootprints() {
-			params, _ := json.Marshal(map[string]string{"path": f.GetTarget()})
+			params := []byte(f.GetCleanupParamsJson())
+			if len(bytes.TrimSpace(params)) == 0 || string(bytes.TrimSpace(params)) == "null" {
+				params, _ = json.Marshal(map[string]string{"path": f.GetTarget()})
+			}
 			traceID := id.New()
 			createCtx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
 			created, err := client.CreateTask(createCtx, &pb.CreateTaskRequest{
 				SessionId: f.GetSessionId(), CapabilityId: f.GetCleanupCapabilityId(),
 				ParamsJson: params, IdempotencyKey: "cleanup-" + f.GetFootprintId(), TraceId: traceID,
+				Force: cleanupRunFlags.force,
 			})
 			cancel()
 			if err != nil {
@@ -165,4 +171,5 @@ func init() {
 	cleanupPlanCmd.Flags().StringVar(&cleanupPlanFlags.session, "session", "", "filter by session id")
 	cleanupRunCmd.Flags().StringVar(&cleanupRunFlags.session, "session", "", "filter by session id")
 	cleanupRunCmd.Flags().DurationVar(&cleanupRunFlags.timeout, "timeout", 30*time.Second, "timeout per cleanup task")
+	cleanupRunCmd.Flags().BoolVar(&cleanupRunFlags.force, "force", false, "human OPSEC override for high-noise cleanup tasks")
 }

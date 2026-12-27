@@ -1,0 +1,40 @@
+capability:
+  id: "linux.demo.write"
+  version: "1.0.0"
+  intent_tags: ["file_transfer"]
+  summary: "Example state-mutating capability satisfying all three linter gates"
+  execution:
+    os: ["linux"]
+    arch: ["amd64"]
+    exec_unit: "native"
+    implant_classes: ["workhorse"]
+    min_integrity: "low"
+  io_contract:
+    params_schema:
+      type: "object"
+      required: ["path"]
+      properties:
+        path: {type: "string"}
+    output_normalizer: "norm.linux.demo.write.v1"
+    taint_output: false
+  runtime_semantics:
+    delivery: "AT_MOST_ONCE"
+    lease_mode: "EXCLUSIVE_MUTATE"
+    default_timeout_sec: 30
+  opsec_profile:
+    noise_tier: 3
+    risk_points: 25
+    behaviors:
+      drops_file_to_disk: true
+    edr_matrix:
+      crowdstrike_falcon: "HIGH_DETECTION"
+  footprint:
+    mutates_state: true
+    footprint_kind: "FILE"
+    cleanup_recipe_id: "linux.rm"
+    cleanup_param_map:
+      path: "{{params.path}}"
+  ai_governance:
+    ai_allowed: true
+    max_deception_score: 40
+    requires_clean_state: true

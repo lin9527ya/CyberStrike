@@ -20,6 +20,7 @@ func main() {
 	flag.StringVar(&cfg.DataDir, "data-dir", "./var/teamserver", "teamserver data directory")
 	flag.StringVar(&cfg.AdminAddr, "admin-addr", "127.0.0.1:7443", "legacy token-authenticated gRPC control-plane listen address")
 	flag.StringVar(&cfg.AdminMTLSAddr, "admin-mtls-addr", "127.0.0.1:7445", "mTLS role-certificate control-plane listen address (use '-' to disable)")
+	flag.StringVar(&cfg.WebAddr, "web-addr", "127.0.0.1:7446", "Web governance console listen address (use '-' to disable)")
 	flag.Func("admin-mtls-host", "additional DNS name for the control-plane mTLS server certificate (repeatable)", func(v string) error {
 		if v = strings.TrimSpace(v); v != "" {
 			cfg.AdminMTLSHosts = append(cfg.AdminMTLSHosts, v)
@@ -33,6 +34,8 @@ func main() {
 	flag.StringVar(&cfg.EnvelopePassphraseFile, "passphrase-file", "", "passphrase file enabling Argon2id key envelope encryption for DB and Blobs")
 	var deadMan time.Duration
 	flag.DurationVar(&deadMan, "deadman-timeout", 0, "operator inactivity before cold lock; 0 disables")
+	flag.StringVar(&cfg.PolicyFile, "policy-file", "", "YAML policy bundle (default: built-in M4 bundle)")
+	flag.StringVar(&cfg.CapabilityDir, "capability-dir", "", "directory of capability manifest YAML files")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	cfg.DeadManTimeout = deadMan
@@ -49,7 +52,7 @@ func main() {
 		logger.Error("teamserver start failed", "err", err)
 		os.Exit(1)
 	}
-	fmt.Fprintf(os.Stderr, "admin: %s\nadmin-mtls: %s\nimplant: %s\nedge: %s\n", app.AdminAddr(), app.AdminMTLSAddr(), app.ImplantAddr(), app.EdgeAddr())
+	fmt.Fprintf(os.Stderr, "admin: %s\nadmin-mtls: %s\nweb: http://%s/ui/\nimplant: %s\nedge: %s\n", app.AdminAddr(), app.AdminMTLSAddr(), app.WebAddr(), app.ImplantAddr(), app.EdgeAddr())
 	if app.OperatorTokenPath() != "" {
 		fmt.Fprintf(os.Stderr, "operator token file: %s\n", app.OperatorTokenPath())
 	}

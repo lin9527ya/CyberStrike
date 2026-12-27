@@ -12,12 +12,14 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/blob"
 	"github.com/cyberstrike/cyberstrike/internal/capability"
 	"github.com/cyberstrike/cyberstrike/internal/id"
+	"github.com/cyberstrike/cyberstrike/internal/policy"
 	"github.com/cyberstrike/cyberstrike/internal/store"
 	"github.com/cyberstrike/cyberstrike/internal/worldmodel"
 )
@@ -40,21 +42,34 @@ type CreateInput struct {
 	IdempotencyKey string
 	TraceID        string
 	ActorID        string
+	ActorKind      pb.ActorKind
+	ActorPriority  uint32
+	Force          bool
+	EnvelopeID     string
+	FencingToken   uint64
 }
 
 // Engine owns task lifecycle writes.
 type Engine struct {
-	store *store.Store
-	world *worldmodel.Service
-	blobs *blob.Store
-	now   func() time.Time
+	store        *store.Store
+	world        *worldmodel.Service
+	blobs        *blob.Store
+	now          func() time.Time
+	policyHolder *policy.Holder
 }
 
 func New(s *store.Store, w *worldmodel.Service, b *blob.Store) *Engine {
-	return &Engine{store: s, world: w, blobs: b, now: func() time.Time { return time.Now().UTC() }}
+	eng := &Engine{store: s, world: w, blobs: b, now: func() time.Time { return time.Now().UTC() }}
+	if p, err := policy.DefaultEngine(); err == nil {
+		eng.policyHolder = policy.NewHolder(p)
+	}
+	return eng
 }
 
-// Create validates capability + RoE and persists an idempotent task.
+// Create validates the capability contract, runs the deterministic policy
+// pipeline and persists an idempotent task. RoE hard denials and OPSEC denies
+// are persisted as REJECTED_POLICY with a structured PolicyVerdict; high-noise
+// actions without a valid envelope are persisted as PENDING_APPROVAL.
 func (e *Engine) Create(ctx context.Context, in CreateInput) (*pb.Task, error) {
 	if strings.TrimSpace(in.SessionID) == "" {
 		return nil, errors.New("task: session_id required")
@@ -62,48 +77,34 @@ func (e *Engine) Create(ctx context.Context, in CreateInput) (*pb.Task, error) {
 	if strings.TrimSpace(in.IdempotencyKey) == "" {
 		return nil, errors.New("task: idempotency_key required")
 	}
-	now := e.now()
-
-	var sessionState, metadataJSON, hostEntityID, allowedCIDRsJSON string
-	err := e.store.DB().QueryRowContext(ctx, `
-SELECT s.state, s.metadata_json, s.host_entity_id, COALESCE(l.allowed_cidrs_json, '[]')
-FROM sessions s LEFT JOIN listeners l ON l.listener_id = s.listener_id
-WHERE s.session_id = ?`, in.SessionID).Scan(&sessionState, &metadataJSON, &hostEntityID, &allowedCIDRsJSON)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("task: session %q not found", in.SessionID)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("task: load session: %w", err)
-	}
-	if sessionState == "CLOSED" || sessionState == "REVOKED" {
-		return nil, fmt.Errorf("task: session %q is %s", in.SessionID, sessionState)
-	}
-
-	var meta struct {
-		IPs []string `json:"ips"`
-	}
-	if err := json.Unmarshal([]byte(metadataJSON), &meta); err != nil {
-		return nil, fmt.Errorf("task: session metadata: %w", err)
-	}
-	var allowed []string
-	if err := json.Unmarshal([]byte(allowedCIDRsJSON), &allowed); err != nil {
-		return nil, fmt.Errorf("task: listener scope: %w", err)
-	}
-	if err := checkRoE(meta.IPs, allowed); err != nil {
+	// Fast path: idempotent replay returns the original task even if its
+	// policy state was already decided.
+	if existing, err := getTaskByIdempotency(ctx, e.store.DB(), in.IdempotencyKey); err == nil {
+		return existing, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-
-	capDesc, ok := capability.Lookup(in.CapabilityID)
-	if !ok {
-		return nil, fmt.Errorf("task: unknown capability %q", in.CapabilityID)
+	params := in.ParamsJSON
+	if len(strings.TrimSpace(string(params))) == 0 {
+		params = []byte("{}")
 	}
-	if err := capability.ValidateParams(capDesc, in.ParamsJSON); err != nil {
-		return nil, fmt.Errorf("task: params for %s: %w", capDesc.ID, err)
+	in.ParamsJSON = params
+	actorKind := in.ActorKind
+	if actorKind == pb.ActorKind_ACTOR_KIND_UNSPECIFIED {
+		actorKind = pb.ActorKind_ACTOR_KIND_HUMAN
 	}
-	if len(strings.TrimSpace(string(in.ParamsJSON))) == 0 {
-		in.ParamsJSON = []byte("{}")
+	if in.Force && actorKind != pb.ActorKind_ACTOR_KIND_HUMAN {
+		return nil, errors.New("task: force is only allowed for human operators")
 	}
-
+	prep, err := e.prepareEval(ctx, EvalRequest{
+		SessionID: in.SessionID, CapabilityID: in.CapabilityID, ParamsJSON: params,
+		ActorID: in.ActorID, ActorKind: actorKind, ActorPriority: in.ActorPriority,
+		Force: in.Force, EnvelopeID: in.EnvelopeID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	now := e.now()
 	actorID := strings.TrimSpace(in.ActorID)
 	if actorID == "" {
 		actorID = "operator"
@@ -112,7 +113,12 @@ WHERE s.session_id = ?`, in.SessionID).Scan(&sessionState, &metadataJSON, &hostE
 	if traceID == "" {
 		traceID = id.New()
 	}
-
+	capDesc := prep.CapDesc
+	verdict := prep.Verdict
+	verdictJSON, err := protojson.Marshal(verdict)
+	if err != nil {
+		return nil, err
+	}
 	var created *pb.Task
 	err = e.store.Write(ctx, func(tx *sql.Tx) error {
 		existing, err := getTaskByIdempotency(ctx, tx, in.IdempotencyKey)
@@ -123,50 +129,111 @@ WHERE s.session_id = ?`, in.SessionID).Scan(&sessionState, &metadataJSON, &hostE
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-
-		var lockMode string
-		var expiresAt int64
-		err = tx.QueryRowContext(ctx, `SELECT lock_mode, expires_at FROM session_leases WHERE session_id = ?`, in.SessionID).Scan(&lockMode, &expiresAt)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			if _, err := tx.ExecContext(ctx, `
-INSERT INTO session_leases (session_id, updated_at) VALUES (?, ?)`, in.SessionID, now.UnixMilli()); err != nil {
-				return fmt.Errorf("task: init lease: %w", err)
-			}
-		case err != nil:
-			return fmt.Errorf("task: load lease: %w", err)
-		case lockMode == "EXCLUSIVE_MUTATE" && expiresAt > now.UnixMilli():
-			return ErrLeaseHeld
+		needsExclusive := capDesc.MutatesState || capDesc.NoiseTier >= 3 ||
+			capDesc.LeaseMode == pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE
+		if err := checkLeaseForTaskTx(ctx, tx, in.SessionID, actorID, actorKindString(actorKind),
+			prep.Input.Actor.Priority, in.FencingToken, needsExclusive, now); err != nil {
+			return err
 		}
-
+		guardJSON, err := makePreconditionGuards(ctx, tx, prep.Session.HostEntityID, capDesc, prep.Engine, now)
+		if err != nil {
+			return err
+		}
 		taskID := id.New()
 		deadline := now.Add(defaultTaskTimeout)
+		actorPriority := prep.Input.Actor.Priority
+		var approvalID string
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO tasks (task_id, idempotency_key, session_id, target_entity_id, precondition_json,
                    actor_id, actor_kind, actor_priority, fencing_token, capability_id, capability_version,
                    delivery_semantics, params_blob, params_type, state, deadline_at, version,
-                   created_at, updated_at, trace_id)
-VALUES (?, ?, ?, ?, '{}', ?, 'HUMAN', 1, 0, ?, ?, ?, ?, 'application/json', ?, ?, 1, ?, ?, ?)`,
-			taskID, in.IdempotencyKey, in.SessionID, hostEntityID, actorID,
-			capDesc.ID, capDesc.Version, deliveryShort(capDesc.Delivery), in.ParamsJSON,
-			StateCreated, deadline.UnixMilli(), now.UnixMilli(), now.UnixMilli(), traceID); err != nil {
+                   created_at, updated_at, trace_id, approval_id, envelope_id, policy_verdict_json)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'application/json', ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
+			taskID, in.IdempotencyKey, in.SessionID, prep.Session.HostEntityID, string(guardJSON),
+			actorID, actorKindShort(actorKind), actorPriority, in.FencingToken,
+			capDesc.ID, capDesc.Version, deliveryShort(capDesc.Delivery), params,
+			StateCreated, deadline.UnixMilli(), now.UnixMilli(), now.UnixMilli(), traceID,
+			"", in.EnvelopeID, string(verdictJSON)); err != nil {
 			return fmt.Errorf("task: insert: %w", err)
 		}
 		if err := appendTransition(ctx, tx, taskID, "", StateCreated, "task.created", actorID, traceID, now); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE tasks SET state = ?, version = version + 1, updated_at = ? WHERE task_id = ? AND state = ?`,
-			StateQueued, now.UnixMilli(), taskID, StateCreated); err != nil {
-			return fmt.Errorf("task: queue: %w", err)
+			StatePolicyEval, now.UnixMilli(), taskID, StateCreated); err != nil {
+			return fmt.Errorf("task: policy eval: %w", err)
 		}
-		if err := appendTransition(ctx, tx, taskID, StateCreated, StateQueued, "policy.allow", actorID, traceID, now); err != nil {
+		if err := appendTransition(ctx, tx, taskID, StateCreated, StatePolicyEval, "policy.evaluate", actorID, traceID, now); err != nil {
 			return err
 		}
-		if err := appendTaskEvent(ctx, tx, taskID, in.SessionID, StateQueued, "", capDesc.ID, traceID, now); err != nil {
+
+		finalState := StateQueued
+		transitionReason := "policy.allow"
+		switch verdict.Verdict {
+		case pb.PolicyVerdictKind_POLICY_VERDICT_KIND_ALLOW:
+		case pb.PolicyVerdictKind_POLICY_VERDICT_KIND_ALLOW_WITH_WARNING:
+			transitionReason = "policy.allow_with_warning"
+		case pb.PolicyVerdictKind_POLICY_VERDICT_KIND_REQUIRE_HITL:
+			finalState = StatePendingApproval
+			transitionReason = "policy.require_hitl"
+			approvalID = id.New()
+		case pb.PolicyVerdictKind_POLICY_VERDICT_KIND_DENY_WITH_ALTERNATIVE,
+			pb.PolicyVerdictKind_POLICY_VERDICT_KIND_HARD_DENY:
+			finalState = StateRejectedPolicy
+			transitionReason = "policy.rejected"
+		default:
+			finalState = StateRejectedPolicy
+			transitionReason = "policy.invalid_verdict"
+		}
+		if finalState == StatePendingApproval {
+			if _, err := tx.ExecContext(ctx, `
+INSERT INTO approvals (approval_id, task_id, session_id, capability_id, state, requested_by, requested_at)
+VALUES (?, ?, ?, ?, 'PENDING', ?, ?)`, approvalID, taskID, in.SessionID, capDesc.ID, actorID, now.UnixMilli()); err != nil {
+				return fmt.Errorf("task: create approval: %w", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `
+UPDATE tasks SET state = ?, approval_id = ?, error_detail = ?, version = version + 1, updated_at = ?
+WHERE task_id = ? AND state = ?`,
+			finalState, approvalID, verdict.Reason, now.UnixMilli(), taskID, StatePolicyEval); err != nil {
+			return fmt.Errorf("task: apply policy: %w", err)
+		}
+		if err := appendTransition(ctx, tx, taskID, StatePolicyEval, finalState, transitionReason, actorID, traceID, now); err != nil {
 			return err
 		}
-		auditDetail, _ := json.Marshal(map[string]any{"capability_id": capDesc.ID, "session_id": in.SessionID})
-		if err := store.AppendAudit(ctx, tx, traceID, "HUMAN", actorID, "task.create", "task", taskID, auditDetail, now.UnixMilli()); err != nil {
+		if err := appendTaskEvent(ctx, tx, taskID, in.SessionID, finalState, "", capDesc.ID, traceID, now); err != nil {
+			return err
+		}
+		if finalState == StateQueued {
+			if err := consumeEnvelopeTx(ctx, tx, prep.Envelope, capDesc); err != nil {
+				return err
+			}
+			if prep.Input.Actor.IsHuman && prep.Input.Actor.Force &&
+				verdict.Track == pb.PolicyTrack_POLICY_TRACK_OPSEC {
+				if _, err := tx.ExecContext(ctx, `
+UPDATE canonical_nodes SET state_dirty = 1, updated_at = ? WHERE entity_id = ?`,
+					now.UnixMilli(), prep.Session.HostEntityID); err != nil {
+					return err
+				}
+			}
+		}
+		if finalState == StatePendingApproval {
+			payload, _ := json.Marshal(map[string]any{
+				"approval_id": approvalID, "task_id": taskID, "session_id": in.SessionID,
+				"capability_id": capDesc.ID, "verdict": verdict.Verdict.String(),
+				"matched_rule_id": verdict.MatchedRuleId, "reason": verdict.Reason,
+			})
+			if _, err := store.AppendOutbox(ctx, tx, "approval.requested", "task", taskID, traceID, payload, now.UnixMilli()); err != nil {
+				return err
+			}
+		}
+		auditDetail, _ := json.Marshal(map[string]any{
+			"capability_id": capDesc.ID, "session_id": in.SessionID, "state": finalState,
+			"verdict": verdict.Verdict.String(), "matched_rule_id": verdict.MatchedRuleId,
+			"envelope_id": in.EnvelopeID, "fencing_token": in.FencingToken, "force": in.Force,
+		})
+		if err := store.AppendAudit(ctx, tx, traceID, actorKindString(actorKind), actorID,
+			"task.create", "task", taskID, auditDetail, now.UnixMilli()); err != nil {
 			return err
 		}
 		created, err = getTaskByID(ctx, tx, taskID)
@@ -251,7 +318,7 @@ func (e *Engine) DispatchForSession(ctx context.Context, sessionID string) ([]*p
 	err := e.store.Write(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `
 SELECT task_id, capability_id, capability_version, delivery_semantics, params_blob, params_type,
-       deadline_at, state, trace_id
+       deadline_at, state, trace_id, precondition_json, target_entity_id
 FROM tasks
 WHERE session_id = ? AND (
     state = ? OR (state = ? AND delivery_semantics = 'AT_LEAST_ONCE' AND updated_at <= ?)
@@ -263,6 +330,7 @@ ORDER BY created_at LIMIT ?`,
 		}
 		type row struct {
 			taskID, capID, capVersion, delivery, paramsType, state, traceID string
+			guardJSON, targetEntityID                                       string
 			params                                                          []byte
 			deadline                                                        int64
 		}
@@ -270,7 +338,7 @@ ORDER BY created_at LIMIT ?`,
 		for rows.Next() {
 			var r row
 			if err := rows.Scan(&r.taskID, &r.capID, &r.capVersion, &r.delivery, &r.params, &r.paramsType,
-				&r.deadline, &r.state, &r.traceID); err != nil {
+				&r.deadline, &r.state, &r.traceID, &r.guardJSON, &r.targetEntityID); err != nil {
 				rows.Close()
 				return fmt.Errorf("task: scan dispatch: %w", err)
 			}
@@ -282,8 +350,28 @@ ORDER BY created_at LIMIT ?`,
 		}
 		rows.Close()
 
+		eng := e.policyEngine()
 		for _, r := range selected {
 			if r.state == StateQueued {
+				ok, why, err := verifyPreconditionGuards(ctx, tx, r.guardJSON, eng, false)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					detail := "precondition invalid before dispatch: " + why
+					if _, err := tx.ExecContext(ctx, `
+UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at = ?
+WHERE task_id = ? AND state = ?`, StateInvalidatedStale, detail, now.UnixMilli(), r.taskID, StateQueued); err != nil {
+						return fmt.Errorf("task: invalidate stale: %w", err)
+					}
+					if err := appendTransition(ctx, tx, r.taskID, StateQueued, StateInvalidatedStale, detail, "SYSTEM", r.traceID, now); err != nil {
+						return err
+					}
+					if err := appendTaskEvent(ctx, tx, r.taskID, sessionID, StateInvalidatedStale, "", r.capID, r.traceID, now); err != nil {
+						return err
+					}
+					continue
+				}
 				res, err := tx.ExecContext(ctx, `
 UPDATE tasks SET state = ?, version = version + 1, updated_at = ? WHERE task_id = ? AND state = ?`,
 					StateDispatched, now.UnixMilli(), r.taskID, StateQueued)
@@ -345,8 +433,14 @@ SELECT session_id, capability_id, state, trace_id, version, params_blob FROM tas
 			if taskSession != sessionID {
 				continue
 			}
-			if state != StateDispatched && state != StateRunning && state != StateQueued {
+			if state != StateDispatched && state != StateRunning && state != StateQueued &&
+				state != StateProbingTarget && state != StateCancelRequested {
 				continue
+			}
+			originalState := state
+			finalState := StateCommitted
+			if originalState == StateCancelRequested {
+				finalState = StateCompletedAfterCancel
 			}
 
 			errCode := errorCodeShort(res.GetErrorCode())
@@ -422,17 +516,22 @@ WHERE task_id = ? AND state = ?`,
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE tasks SET state = ?, version = version + 1, updated_at = ? WHERE task_id = ? AND state = ?`,
-				StateCommitted, now.UnixMilli(), res.GetTaskId(), StateNormalized); err != nil {
+				finalState, now.UnixMilli(), res.GetTaskId(), StateNormalized); err != nil {
 				return err
 			}
-			if err := appendTransition(ctx, tx, res.GetTaskId(), StateNormalized, StateCommitted, "committed", "SYSTEM", traceID, now); err != nil {
+			finalReason := "committed"
+			if finalState == StateCompletedAfterCancel {
+				finalReason = "completed_after_cancel"
+			}
+			if err := appendTransition(ctx, tx, res.GetTaskId(), StateNormalized, finalState, finalReason, "SYSTEM", traceID, now); err != nil {
 				return err
 			}
-			if err := appendTaskEvent(ctx, tx, res.GetTaskId(), sessionID, StateCommitted, errCode, capabilityID, traceID, now); err != nil {
+			if err := appendTaskEvent(ctx, tx, res.GetTaskId(), sessionID, finalState, errCode, capabilityID, traceID, now); err != nil {
 				return err
 			}
 			auditDetail, _ := json.Marshal(map[string]any{
 				"task_id": res.GetTaskId(), "error_code": errCode, "capability_id": capabilityID,
+				"final_state": finalState,
 			})
 			if err := store.AppendAudit(ctx, tx, traceID, "SYSTEM", "task-engine", "task.result.commit", "task", res.GetTaskId(), auditDetail, now.UnixMilli()); err != nil {
 				return err
@@ -449,7 +548,8 @@ const taskSelect = `
 SELECT task_id, idempotency_key, session_id, target_entity_id, actor_id, actor_kind, actor_priority,
        fencing_token, capability_id, capability_version, delivery_semantics, params_blob, params_type,
        state, error_code, error_detail, result_artifact_id, approval_id, envelope_id, trace_id,
-       deadline_at, version, created_at, updated_at, result_payload, result_payload_type
+       deadline_at, version, created_at, updated_at, result_payload, result_payload_type,
+       precondition_json, policy_verdict_json
 FROM tasks`
 
 type rowScanner interface {
@@ -465,6 +565,7 @@ func scanTask(s rowScanner) (*pb.Task, error) {
 		taskID, idem, sessionID, targetEntity, actorID, actorKind, capabilityID, capabilityVersion string
 		delivery, paramsType, state, errorCode, errorDetail, resultArtifactID, approvalID          string
 		envelopeID, traceID, resultPayloadType                                                     string
+		preconditionJSON, policyVerdictJSON                                                        string
 		params, resultPayload                                                                      []byte
 		actorPriority, fencing                                                                     int64
 		deadline, version, createdAt, updatedAt                                                    int64
@@ -472,8 +573,17 @@ func scanTask(s rowScanner) (*pb.Task, error) {
 	if err := s.Scan(&taskID, &idem, &sessionID, &targetEntity, &actorID, &actorKind, &actorPriority,
 		&fencing, &capabilityID, &capabilityVersion, &delivery, &params, &paramsType,
 		&state, &errorCode, &errorDetail, &resultArtifactID, &approvalID, &envelopeID, &traceID,
-		&deadline, &version, &createdAt, &updatedAt, &resultPayload, &resultPayloadType); err != nil {
+		&deadline, &version, &createdAt, &updatedAt, &resultPayload, &resultPayloadType,
+		&preconditionJSON, &policyVerdictJSON); err != nil {
 		return nil, err
+	}
+	guards := &pb.PreconditionGuards{}
+	if strings.TrimSpace(preconditionJSON) != "" && preconditionJSON != "{}" {
+		_ = (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(preconditionJSON), guards)
+	}
+	verdict := &pb.PolicyVerdict{}
+	if strings.TrimSpace(policyVerdictJSON) != "" && policyVerdictJSON != "{}" {
+		_ = (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(policyVerdictJSON), verdict)
 	}
 	return &pb.Task{
 		TaskId: taskID, IdempotencyKey: idem, SessionId: sessionID, TargetEntityId: targetEntity,
@@ -487,6 +597,7 @@ func scanTask(s rowScanner) (*pb.Task, error) {
 		Version: uint64(version), CreatedAt: timestamppb.New(time.UnixMilli(createdAt).UTC()),
 		UpdatedAt:     timestamppb.New(time.UnixMilli(updatedAt).UTC()),
 		ResultPayload: resultPayload, ResultPayloadType: resultPayloadType,
+		PreconditionGuards: guards, PolicyVerdict: verdict,
 	}, nil
 }
 
@@ -578,63 +689,173 @@ FROM task_transitions WHERE trace_id = ? ORDER BY occurred_at, transition_id`, t
 	return out, rows.Err()
 }
 
-// applyFootprintLifecycle registers a cleanup obligation for state-changing
-// capabilities and verifies cleanup when the matching rm task commits.
+// resolveCleanupParams expands cleanup_param_map templates such as
+// {{params.path}} against the successful task's params. Any unresolved
+// placeholder means no footprint is registered for this task.
+func resolveCleanupParams(template map[string]string, paramsJSON []byte) map[string]string {
+	if len(template) == 0 {
+		return nil
+	}
+	var params map[string]any
+	if err := json.Unmarshal(paramsJSON, &params); err != nil {
+		return nil
+	}
+	out := make(map[string]string, len(template))
+	for key, tmpl := range template {
+		val := strings.TrimSpace(tmpl)
+		if strings.HasPrefix(val, "{{params.") && strings.HasSuffix(val, "}}") {
+			paramKey := strings.TrimSpace(val[len("{{params.") : len(val)-2])
+			raw, ok := params[paramKey]
+			if !ok || raw == nil {
+				return nil
+			}
+			switch v := raw.(type) {
+			case string:
+				if strings.TrimSpace(v) == "" {
+					return nil
+				}
+				out[key] = v
+			default:
+				encoded, err := json.Marshal(v)
+				if err != nil {
+					return nil
+				}
+				out[key] = string(encoded)
+			}
+		} else {
+			out[key] = tmpl
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func jsonObjectEqual(a, b string) bool {
+	var ma, mb map[string]any
+	if json.Unmarshal([]byte(a), &ma) != nil || json.Unmarshal([]byte(b), &mb) != nil {
+		return a == b
+	}
+	if len(ma) != len(mb) {
+		return false
+	}
+	for k, va := range ma {
+		vb, ok := mb[k]
+		if !ok {
+			return false
+		}
+		aJSON, _ := json.Marshal(va)
+		bJSON, _ := json.Marshal(vb)
+		if string(aJSON) != string(bJSON) {
+			return false
+		}
+	}
+	return true
+}
+
+// applyFootprintLifecycle is driven by the capability manifest:
+//   - mutating capabilities resolve footprint.cleanup_param_map and register a
+//     pending footprint bound to cleanup_recipe_id
+//   - cleanup capabilities (footprint_kind CLEANUP) verify matching pending
+//     footprints using their exact cleanup params JSON
 func applyFootprintLifecycle(ctx context.Context, tx *sql.Tx, sessionID, taskID, capabilityID string, paramsJSON []byte, errCode, traceID string, now time.Time) error {
 	if errCode != "OK" {
 		return nil
 	}
-	var params struct {
-		Path string `json:"path"`
-	}
-	if err := json.Unmarshal(paramsJSON, &params); err != nil || params.Path == "" {
+	capDesc, ok := capability.Lookup(capabilityID)
+	if !ok {
 		return nil
 	}
-	switch capabilityID {
-	case "linux.upload", "linux.upload_chunk":
-		var pending int
-		if err := tx.QueryRowContext(ctx, `
-SELECT COUNT(1) FROM footprints WHERE session_id = ? AND target = ? AND status = 'PENDING_CLEANUP'`,
-			sessionID, params.Path).Scan(&pending); err != nil {
-			return fmt.Errorf("task: check pending footprint: %w", err)
+	// Cleanup primitive: mark matching pending footprints as verified.
+	if capDesc.FootprintKind == "CLEANUP" || (capDesc.CleanupRecipeID != "" && capDesc.CleanupRecipeID == capDesc.ID) {
+		rows, err := tx.QueryContext(ctx, `
+SELECT footprint_id, cleanup_params_json, target FROM footprints
+WHERE session_id = ? AND cleanup_capability_id = ? AND status = 'PENDING_CLEANUP'`,
+			sessionID, capDesc.ID)
+		if err != nil {
+			return fmt.Errorf("task: load pending footprints: %w", err)
 		}
-		if pending > 0 {
-			return nil
+		type pending struct{ id, params, target string }
+		var matches []pending
+		for rows.Next() {
+			var p pending
+			if err := rows.Scan(&p.id, &p.params, &p.target); err != nil {
+				rows.Close()
+				return err
+			}
+			if jsonObjectEqual(p.params, string(paramsJSON)) {
+				matches = append(matches, p)
+			}
 		}
-		var hostEntityID string
-		_ = tx.QueryRowContext(ctx, `SELECT host_entity_id FROM sessions WHERE session_id = ?`, sessionID).Scan(&hostEntityID)
-		cleanupParams, _ := json.Marshal(map[string]string{"path": params.Path})
-		footprintID := id.New()
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO footprints (footprint_id, session_id, host_entity_id, task_id, kind, target,
-                        cleanup_capability_id, cleanup_params_json, status, created_at)
-VALUES (?, ?, ?, ?, 'FILE', ?, 'linux.rm', ?, 'PENDING_CLEANUP', ?)`,
-			footprintID, sessionID, hostEntityID, taskID, params.Path, string(cleanupParams), now.UnixMilli()); err != nil {
-			return fmt.Errorf("task: record footprint: %w", err)
-		}
-		payload, _ := json.Marshal(map[string]any{
-			"footprint_id": footprintID, "session_id": sessionID,
-			"target": params.Path, "task_id": taskID,
-		})
-		if _, err := store.AppendOutbox(ctx, tx, "footprint.created", "footprint", footprintID, traceID, payload, now.UnixMilli()); err != nil {
+		if err := rows.Err(); err != nil {
+			rows.Close()
 			return err
 		}
-	case "linux.rm":
-		res, err := tx.ExecContext(ctx, `
-UPDATE footprints SET status = 'VERIFIED_CLEANED', cleaned_at = ?
-WHERE session_id = ? AND target = ? AND status = 'PENDING_CLEANUP'`,
-			now.UnixMilli(), sessionID, params.Path)
-		if err != nil {
-			return fmt.Errorf("task: verify footprint cleanup: %w", err)
-		}
-		if n, _ := res.RowsAffected(); n > 0 {
+		rows.Close()
+		for _, m := range matches {
+			if _, err := tx.ExecContext(ctx, `
+UPDATE footprints SET status = 'VERIFIED_CLEANED', cleaned_at = ? WHERE footprint_id = ? AND status = 'PENDING_CLEANUP'`,
+				now.UnixMilli(), m.id); err != nil {
+				return fmt.Errorf("task: verify footprint cleanup: %w", err)
+			}
 			payload, _ := json.Marshal(map[string]any{
-				"session_id": sessionID, "target": params.Path, "cleaned": n,
+				"footprint_id": m.id, "session_id": sessionID, "target": m.target,
+				"cleanup_capability_id": capDesc.ID,
 			})
-			if _, err := store.AppendOutbox(ctx, tx, "footprint.cleaned", "footprint", params.Path, traceID, payload, now.UnixMilli()); err != nil {
+			if _, err := store.AppendOutbox(ctx, tx, "footprint.cleaned", "footprint", m.id, traceID, payload, now.UnixMilli()); err != nil {
 				return err
 			}
 		}
+		return nil
+	}
+	if !capDesc.MutatesState || capDesc.CleanupRecipeID == "" {
+		return nil
+	}
+	resolved := resolveCleanupParams(capDesc.CleanupParamMap, paramsJSON)
+	if resolved == nil {
+		return nil
+	}
+	cleanupBytes, err := json.Marshal(resolved)
+	if err != nil {
+		return err
+	}
+	cleanupJSON := string(cleanupBytes)
+	target := resolved["path"]
+	if target == "" {
+		target = cleanupJSON
+	}
+	var pending int
+	if err := tx.QueryRowContext(ctx, `
+SELECT COUNT(1) FROM footprints
+WHERE session_id = ? AND cleanup_capability_id = ? AND cleanup_params_json = ? AND status = 'PENDING_CLEANUP'`,
+		sessionID, capDesc.CleanupRecipeID, cleanupJSON).Scan(&pending); err != nil {
+		return fmt.Errorf("task: check pending footprint: %w", err)
+	}
+	if pending > 0 {
+		return nil
+	}
+	var hostEntityID string
+	_ = tx.QueryRowContext(ctx, `SELECT host_entity_id FROM sessions WHERE session_id = ?`, sessionID).Scan(&hostEntityID)
+	footprintID := id.New()
+	kind := capDesc.FootprintKind
+	if kind == "" {
+		kind = "STATE"
+	}
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO footprints (footprint_id, session_id, host_entity_id, task_id, kind, target,
+                        cleanup_capability_id, cleanup_params_json, status, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_CLEANUP', ?)`,
+		footprintID, sessionID, hostEntityID, taskID, kind, target,
+		capDesc.CleanupRecipeID, cleanupJSON, now.UnixMilli()); err != nil {
+		return fmt.Errorf("task: record footprint: %w", err)
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"footprint_id": footprintID, "session_id": sessionID, "target": target,
+		"task_id": taskID, "cleanup_capability_id": capDesc.CleanupRecipeID,
+	})
+	if _, err := store.AppendOutbox(ctx, tx, "footprint.created", "footprint", footprintID, traceID, payload, now.UnixMilli()); err != nil {
+		return err
 	}
 	return nil
 }

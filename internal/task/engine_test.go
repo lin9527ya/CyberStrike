@@ -143,14 +143,25 @@ func TestTaskLifecycleIdempotencyAndScope(t *testing.T) {
 		t.Fatalf("duplicate result appended observations: %d -> %d", afterObs, afterDup)
 	}
 
-	// Out-of-scope target is rejected before any task is written.
+	// Out-of-scope RoE is a hard policy denial persisted as REJECTED_POLICY
+	// with a structured verdict (and is never overridable by --force).
 	outSession := h.checkin(t, "implant-2", "machine-2", []string{"10.0.0.5"})
-	_, err = h.eng.Create(h.ctx, CreateInput{
+	rejected, err := h.eng.Create(h.ctx, CreateInput{
 		SessionID: outSession, CapabilityID: "linux.whoami", ParamsJSON: []byte(`{}`),
-		IdempotencyKey: "idem-out", TraceID: "trace-out", ActorID: "op-1",
+		IdempotencyKey: "idem-out", TraceID: "trace-out", ActorID: "op-1", Force: true,
 	})
-	if err == nil || !strings.Contains(err.Error(), "outside the listener RoE scope") {
-		t.Fatalf("out-of-scope create error = %v", err)
+	if err != nil {
+		t.Fatalf("out-of-scope create returned error: %v", err)
+	}
+	if rejected.GetState() != pb.TaskState_TASK_STATE_REJECTED_POLICY {
+		t.Fatalf("out-of-scope state = %v, want REJECTED_POLICY", rejected.GetState())
+	}
+	if rejected.GetPolicyVerdict().GetVerdict() != pb.PolicyVerdictKind_POLICY_VERDICT_KIND_HARD_DENY ||
+		rejected.GetPolicyVerdict().GetTrack() != pb.PolicyTrack_POLICY_TRACK_ROE {
+		t.Fatalf("out-of-scope verdict = %+v", rejected.GetPolicyVerdict())
+	}
+	if !strings.Contains(rejected.GetErrorDetail(), "RoE") {
+		t.Fatalf("out-of-scope detail = %q", rejected.GetErrorDetail())
 	}
 }
 

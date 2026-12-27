@@ -128,3 +128,40 @@ the legacy token bootstrap listener:
   with the revoked certificate
 
 Skipped with `-short`.
+
+
+## M4 (`TestM4GovernanceLifecycle`, `TestM4WebGovernanceConsole`)
+
+`TestM4GovernanceLifecycle` boots a real encrypted teamserver + workhorse and
+exercises the governance loop:
+
+- capability manifest `lint`/`publish` + linter rejection of a mutating
+  capability without a cleanup recipe
+- `policy list`/`simulate` (ALLOW, REQUIRE_HITL, human `--force` downgrade to
+  ALLOW_WITH_WARNING, simulated AI actor)
+- high-noise upload without envelope -> PENDING_APPROVAL -> approvals list ->
+  approve -> COMMITTED + target file written
+- pending approval across a policy hot reload -> `INVALIDATED_STALE` and no
+  target write; allow-all weak policy rejected by mandatory regression; valid
+  new policy version hot-loaded and persisted
+- tactical envelope covers an upload and consumes its 30-point risk budget;
+  second use exceeds budget -> REQUIRE_HITL; envelope revoke
+- pending task cancellation -> CANCELLED_LOCAL with no target effect
+- AI mTLS role acquires exclusive lease; human operator preempts (higher
+  priority, fencing token increments), AI pending task becomes
+  CANCELLED_PREEMPTED, AI submission with old fencing token is rejected with
+  `stale fencing token`, human task with new token commits, release lease
+- narrow-scope listener session: RoE out-of-scope task with `--force` still
+  yields REJECTED_POLICY / HARD_DENY / `roe.scope.strict_boundary`
+- world graph endpoint returns projection metadata
+
+`TestM4WebGovernanceConsole` checks the embedded `/ui/` page and JS, Connect
+JSON `Login` (401 without token, accessToken with token), `ListSessions`,
+`ListPolicyRules`, `GetWorldGraph`, envelope create/list/revoke,
+`ListApprovals`, and an unimplemented method returning 501 JSON.
+
+Existing M1/M2 e2e calls that exercise noise tier >= 3 human actions
+(`linux.upload`, chunk uploads, `linux.bof`, cleanup `linux.rm`) now pass
+`--force`, matching the M4 default policy (RoE remains enforced).
+
+Both tests are skipped with `-short`.

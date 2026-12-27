@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,29 +25,34 @@ import (
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/blob"
+	"github.com/cyberstrike/cyberstrike/internal/capability"
 	"github.com/cyberstrike/cyberstrike/internal/envelope"
 	"github.com/cyberstrike/cyberstrike/internal/events"
 	"github.com/cyberstrike/cyberstrike/internal/gateway"
 	"github.com/cyberstrike/cyberstrike/internal/pivot"
 	"github.com/cyberstrike/cyberstrike/internal/pki"
+	"github.com/cyberstrike/cyberstrike/internal/policy"
 	"github.com/cyberstrike/cyberstrike/internal/store"
 	"github.com/cyberstrike/cyberstrike/internal/task"
 	"github.com/cyberstrike/cyberstrike/internal/worldmodel"
 )
 
 // Version is the current implementation version.
-const Version = "0.1.0-m3"
+const Version = "0.1.0-m4"
 
 type Config struct {
 	DataDir                string
 	AdminAddr              string
 	AdminMTLSAddr          string
 	AdminMTLSHosts         []string
+	WebAddr                string
 	ImplantAddr            string
 	EdgeAddr               string
 	EdgeAdvertiseAddr      string
 	OperatorToken          string
 	EnvelopePassphraseFile string
+	PolicyFile             string
+	CapabilityDir          string
 	DeadManTimeout         time.Duration
 	Logger                 *slog.Logger
 }
@@ -68,8 +74,11 @@ type App struct {
 	operatorTokenPath string
 	tokens            *tokenStore
 	gateway           *gateway.Gateway
+	policyHolder      *policy.Holder
 	grpcServer        *grpc.Server
 	adminMTLSServer   *grpc.Server
+	webServer         *http.Server
+	webLn             net.Listener
 	httpServer        *http.Server
 	adminLn           net.Listener
 	adminMTLSLn       net.Listener
@@ -105,6 +114,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 	if cfg.AdminMTLSAddr == "" {
 		cfg.AdminMTLSAddr = "127.0.0.1:7445"
 	}
+	if cfg.WebAddr == "" {
+		cfg.WebAddr = "127.0.0.1:7446"
+	}
 	if cfg.ImplantAddr == "" {
 		cfg.ImplantAddr = "127.0.0.1:8080"
 	}
@@ -127,6 +139,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 		blobs       *blob.Store
 		adminLn     net.Listener
 		adminMTLSLn net.Listener
+		webLn       net.Listener
 		implantLn   net.Listener
 		edgeLn      net.Listener
 	)
@@ -153,6 +166,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 		}
 		if adminMTLSLn != nil {
 			_ = adminMTLSLn.Close()
+		}
+		if webLn != nil {
+			_ = webLn.Close()
 		}
 		if implantLn != nil {
 			_ = implantLn.Close()
@@ -234,6 +250,73 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 		return nil, err
 	}
 	st = store.New(db)
+	// M4: load persisted dynamic capability manifests and an optional manifest
+	// directory before registering the policy engine.
+	if rows, qerr := db.QueryContext(ctx, `SELECT manifest_blob FROM capability_manifests ORDER BY created_at`); qerr == nil {
+		for rows.Next() {
+			var raw []byte
+			if rows.Scan(&raw) == nil {
+				if _, regErr := capability.RegisterManifestYAML(raw); regErr != nil {
+					logger.Warn("ignoring persisted capability manifest", "err", regErr)
+				}
+			}
+		}
+		rows.Close()
+	}
+	if cfg.CapabilityDir != "" {
+		entries, readErr := os.ReadDir(cfg.CapabilityDir)
+		if readErr != nil {
+			return nil, fmt.Errorf("server: capability dir: %w", readErr)
+		}
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			name := strings.ToLower(entry.Name())
+			if !strings.HasSuffix(name, ".yaml") && !strings.HasSuffix(name, ".yml") {
+				continue
+			}
+			raw, readFileErr := os.ReadFile(filepath.Join(cfg.CapabilityDir, entry.Name()))
+			if readFileErr != nil {
+				return nil, readFileErr
+			}
+			if _, regErr := capability.RegisterManifestYAML(raw); regErr != nil {
+				return nil, fmt.Errorf("server: capability %s: %w", entry.Name(), regErr)
+			}
+		}
+	}
+	policyBytes := []byte(policy.DefaultBundleYAML)
+	if cfg.PolicyFile != "" {
+		raw, readErr := os.ReadFile(cfg.PolicyFile)
+		if readErr != nil {
+			return nil, fmt.Errorf("server: policy file: %w", readErr)
+		}
+		policyBytes = raw
+	} else {
+		var stored string
+		if err := st.DB().QueryRowContext(ctx, `
+SELECT bundle_yaml FROM policy_bundles WHERE active = 1 ORDER BY loaded_at DESC LIMIT 1`).Scan(&stored); err == nil && strings.TrimSpace(stored) != "" {
+			policyBytes = []byte(stored)
+		}
+	}
+	policyEngine, err := policy.CompileValidated(policyBytes)
+	if err != nil {
+		return nil, fmt.Errorf("server: policy: %w", err)
+	}
+	policyHolder := policy.NewHolder(policyEngine)
+	if err := st.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE policy_bundles SET active = 0 WHERE active = 1`); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `
+INSERT INTO policy_bundles (policy_version_hash, bundle_yaml, active, loaded_at)
+VALUES (?, ?, 1, ?)
+ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yaml, active = 1, loaded_at = excluded.loaded_at`,
+			policyEngine.PolicyHash(), string(policyBytes), time.Now().UTC().UnixMilli())
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("server: persist policy bundle: %w", err)
+	}
 	if env != nil {
 		blobs, err = blob.NewWithKey(filepath.Join(cfg.DataDir, "blobs"), env.BlobKey())
 	} else {
@@ -245,6 +328,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 
 	world := worldmodel.New(st)
 	tasks := task.New(st, world, blobs)
+	tasks.SetPolicy(policyHolder)
 	bus := events.NewBus()
 	projection := worldmodel.NewProjection()
 	if err := projection.Load(ctx, db); err != nil {
@@ -292,6 +376,12 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 	if err != nil {
 		return nil, fmt.Errorf("server: listen edge backhaul: %w", err)
 	}
+	if cfg.WebAddr != "-" {
+		webLn, err = net.Listen("tcp", cfg.WebAddr)
+		if err != nil {
+			return nil, fmt.Errorf("server: listen web ui: %w", err)
+		}
+	}
 	edgeAdvertiseAddr := cfg.EdgeAdvertiseAddr
 	if edgeAdvertiseAddr == "" {
 		edgeAdvertiseAddr = edgeLn.Addr().String()
@@ -338,10 +428,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 	gw := gateway.New(st, world, tasks, serverKey, pivotManager, logger)
 	app := &App{
 		cfg: cfg, logger: logger, store: st, world: world, tasks: tasks, blobs: blobs,
-		pivot: pivotManager, bus: bus, projection: projection, serverKey: serverKey,
+		pivot: pivotManager, policyHolder: policyHolder, bus: bus, projection: projection, serverKey: serverKey,
 		serverID: serverID(serverKey.Public), operatorToken: operatorToken,
 		operatorTokenPath: tokenPath, tokens: newTokenStore(), gateway: gw,
-		adminLn: adminLn, adminMTLSLn: adminMTLSLn, implantLn: implantLn, edgeLn: edgeLn,
+		adminLn: adminLn, adminMTLSLn: adminMTLSLn, webLn: webLn, implantLn: implantLn, edgeLn: edgeLn,
 		edgeAdvertiseAddr: edgeAdvertiseAddr, pkiMgr: pkiMgr, envelope: env,
 		envelopePath: envPath, vfsClose: vfsClose, envelopeEncrypted: envelopeEncrypted,
 		done: make(chan struct{}), deadManTimeout: cfg.DeadManTimeout,
@@ -381,6 +471,16 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 		dispatcher.Run(appCtx)
 	}()
 	app.httpServer = &http.Server{Handler: gw, ReadHeaderTimeout: 10 * time.Second}
+	if webLn != nil {
+		app.webServer = &http.Server{Handler: newConnectWeb(app).handler(), ReadHeaderTimeout: 10 * time.Second}
+	}
+	if app.webServer != nil {
+		go func() {
+			if err := app.webServer.Serve(webLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("web ui server stopped", "err", err)
+			}
+		}()
+	}
 
 	go func() {
 		if err := app.grpcServer.Serve(adminLn); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
@@ -410,7 +510,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 	}
 
 	logger.Info("teamserver started", "admin_addr", app.AdminAddr(), "admin_mtls_addr", app.AdminMTLSAddr(),
-		"implant_addr", app.ImplantAddr(), "edge_addr", app.EdgeAddr(), "envelope_encrypted", envelopeEncrypted,
+		"web_addr", app.WebAddr(), "implant_addr", app.ImplantAddr(), "edge_addr", app.EdgeAddr(), "envelope_encrypted", envelopeEncrypted,
 		"operator_token_file", app.operatorTokenPath)
 	return app, nil
 }
@@ -426,6 +526,12 @@ func (a *App) AdminMTLSAddr() string {
 		return ""
 	}
 	return a.adminMTLSLn.Addr().String()
+}
+func (a *App) WebAddr() string {
+	if a.webLn == nil {
+		return ""
+	}
+	return a.webLn.Addr().String()
 }
 func (a *App) ImplantAddr() string                { return a.implantLn.Addr().String() }
 func (a *App) EdgeAddr() string                   { return a.edgeLn.Addr().String() }
@@ -518,6 +624,11 @@ func (a *App) Close() error {
 		}
 		if a.adminMTLSServer != nil {
 			a.adminMTLSServer.Stop()
+		}
+		if a.webServer != nil {
+			if err := a.webServer.Shutdown(shutdownCtx); err != nil && closeErr == nil {
+				closeErr = err
+			}
 		}
 		if a.edgeServer != nil {
 			a.edgeServer.Stop()

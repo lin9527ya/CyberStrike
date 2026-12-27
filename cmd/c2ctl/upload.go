@@ -25,6 +25,7 @@ var uploadFlags struct {
 	rateKBps  uint32
 	state     string
 	noResume  bool
+	force     bool
 }
 
 type uploadState struct {
@@ -49,6 +50,7 @@ func init() {
 	uploadCmd.Flags().Uint32Var(&uploadFlags.rateKBps, "rate-kbps", 0, "optional rate limit in KiB/s (0 = unlimited)")
 	uploadCmd.Flags().StringVar(&uploadFlags.state, "state", "", "resume state file (default <local_path>.upload.json)")
 	uploadCmd.Flags().BoolVar(&uploadFlags.noResume, "no-resume", false, "ignore any existing state and start over")
+	uploadCmd.Flags().BoolVar(&uploadFlags.force, "force", false, "human OPSEC override for high-noise upload chunks")
 }
 
 func runUploadCommand(cmd *cobra.Command, args []string) error {
@@ -151,7 +153,7 @@ func runUploadCommand(cmd *cobra.Command, args []string) error {
 		created, err := client.CreateTask(createCtx, &pb.CreateTaskRequest{
 			SessionId: sessionID, CapabilityId: "linux.upload_chunk", ParamsJson: params,
 			IdempotencyKey: fmt.Sprintf("upload-%s-%d", state.UploadID, state.Offset),
-			TraceId:        id.New(),
+			TraceId:        id.New(), Force: uploadFlags.force,
 		})
 		cancel()
 		if err != nil {

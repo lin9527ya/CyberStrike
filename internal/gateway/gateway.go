@@ -264,6 +264,20 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "session mismatch", http.StatusForbidden)
 				return
 			}
+			if tc := cm.GetTaskCancelled(); tc != nil {
+				if err := g.tasks.HandleTaskCancelled(r.Context(), t.sessionID, tc); err != nil {
+					g.logger.Error("task cancelled handling failed", "session_id", t.sessionID, "err", err)
+					http.Error(w, "cancel handling failed", http.StatusInternalServerError)
+					return
+				}
+			}
+			if rr := cm.GetTaskStateReply(); rr != nil {
+				if err := g.tasks.HandleTaskStateReply(r.Context(), t.sessionID, rr); err != nil {
+					g.logger.Error("task state reply handling failed", "session_id", t.sessionID, "err", err)
+					http.Error(w, "state reply handling failed", http.StatusInternalServerError)
+					return
+				}
+			}
 		case pb.FrameType_FRAME_TYPE_TASK:
 			var res pb.TaskResult
 			if err := proto.Unmarshal(frame.GetPayload(), &res); err != nil {
@@ -291,6 +305,10 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "result handling failed", http.StatusInternalServerError)
 		return
 	}
+	now := g.now()
+	if err := g.tasks.ProbeOverdue(r.Context(), t.sessionID, now); err != nil {
+		g.logger.Warn("probe overdue scan failed", "session_id", t.sessionID, "err", err)
+	}
 	dispatches, err := g.tasks.DispatchForSession(r.Context(), t.sessionID)
 	if err != nil {
 		g.logger.Error("task dispatch failed", "session_id", t.sessionID, "err", err)
@@ -302,7 +320,18 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		g.logger.Warn("endpoint update lookup failed", "session_id", t.sessionID, "err", err)
 	}
-	respBundle, err := buildDispatchBundle(dispatches, pivotFrames, endpointFrame)
+	controlFrames, err := g.drainControlOutbox(r.Context(), t.sessionID, now)
+	if err != nil {
+		g.logger.Error("control outbox drain failed", "session_id", t.sessionID, "err", err)
+		http.Error(w, "control outbox failed", http.StatusInternalServerError)
+		return
+	}
+	extraFrames := make([]*pb.Frame, 0, 1+len(controlFrames))
+	if endpointFrame != nil {
+		extraFrames = append(extraFrames, endpointFrame)
+	}
+	extraFrames = append(extraFrames, controlFrames...)
+	respBundle, err := buildDispatchBundle(dispatches, pivotFrames, extraFrames...)
 	if err != nil {
 		http.Error(w, "dispatch encode failed", http.StatusInternalServerError)
 		return
@@ -326,6 +355,54 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", contentTypeProtobuf)
 	_, _ = w.Write(out)
+}
+
+func (g *Gateway) drainControlOutbox(ctx context.Context, sessionID string, now time.Time) ([]*pb.Frame, error) {
+	var frames []*pb.Frame
+	err := g.store.Write(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+SELECT queue_id, payload_blob FROM control_outbox
+WHERE session_id = ? AND sent_at = 0 ORDER BY queue_id LIMIT 32`, sessionID)
+		if err != nil {
+			return err
+		}
+		type row struct {
+			id      int64
+			payload []byte
+		}
+		var pending []row
+		for rows.Next() {
+			var r row
+			if err := rows.Scan(&r.id, &r.payload); err != nil {
+				rows.Close()
+				return err
+			}
+			pending = append(pending, r)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		for i, r := range pending {
+			if _, err := tx.ExecContext(ctx, `UPDATE control_outbox SET sent_at = ? WHERE queue_id = ?`, now.UnixMilli(), r.id); err != nil {
+				return err
+			}
+			frames = append(frames, &pb.Frame{
+				Header: &pb.FrameHeader{
+					Version: wire.FrameVersion, Type: pb.FrameType_FRAME_TYPE_CONTROL,
+					Priority: pb.FramePriority_FRAME_PRIORITY_P0, Sequence: uint64(100 + i),
+					PayloadSize: uint32(len(r.payload)),
+				},
+				Payload: r.payload,
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return frames, nil
 }
 
 func (g *Gateway) touchSession(ctx context.Context, sessionID string, now time.Time) error {

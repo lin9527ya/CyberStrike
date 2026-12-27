@@ -3,6 +3,7 @@ syntax = "proto3";
 package cyberstrike.v1;
 
 import "cyberstrike/v1/edge.proto";
+import "cyberstrike/v1/policy.proto";
 import "cyberstrike/v1/task.proto";
 import "cyberstrike/v1/wire.proto";
 import "google/protobuf/timestamp.proto";
@@ -47,6 +48,24 @@ service ControlService {
   rpc ListCertificates(ListCertificatesRequest) returns (ListCertificatesResponse);
   rpc ShredEnvelope(ShredEnvelopeRequest) returns (ShredEnvelopeResponse);
   rpc Keepalive(KeepaliveRequest) returns (KeepaliveResponse);
+
+  // M4 governance loop: policy, capabilities, HITL, envelopes, leases, cancel
+  // and the read-only world graph projection.
+  rpc SimulatePolicy(SimulatePolicyRequest) returns (SimulatePolicyResponse);
+  rpc ReloadPolicy(ReloadPolicyRequest) returns (ReloadPolicyResponse);
+  rpc ListPolicyRules(ListPolicyRulesRequest) returns (ListPolicyRulesResponse);
+  rpc CreateEnvelope(CreateEnvelopeRequest) returns (CreateEnvelopeResponse);
+  rpc ListEnvelopes(ListEnvelopesRequest) returns (ListEnvelopesResponse);
+  rpc RevokeEnvelope(RevokeEnvelopeRequest) returns (RevokeEnvelopeResponse);
+  rpc ListApprovals(ListApprovalsRequest) returns (ListApprovalsResponse);
+  rpc DecideApproval(DecideApprovalRequest) returns (DecideApprovalResponse);
+  rpc AcquireLease(AcquireLeaseRequest) returns (AcquireLeaseResponse);
+  rpc RenewLease(RenewLeaseRequest) returns (RenewLeaseResponse);
+  rpc ReleaseLease(ReleaseLeaseRequest) returns (ReleaseLeaseResponse);
+  rpc ListLeases(ListLeasesRequest) returns (ListLeasesResponse);
+  rpc CancelTask(CancelTaskRequest) returns (CancelTaskResponse);
+  rpc PublishCapability(PublishCapabilityRequest) returns (PublishCapabilityResponse);
+  rpc GetWorldGraph(GetWorldGraphRequest) returns (GetWorldGraphResponse);
 }
 
 message LoginRequest {
@@ -163,6 +182,8 @@ message CreateTaskRequest {
   string idempotency_key = 4;
   string trace_id = 5;
   bool force = 6;
+  string envelope_id = 7;
+  uint64 fencing_token = 8;
 }
 
 message CreateTaskResponse {
@@ -193,6 +214,7 @@ message CapabilityInfo {
   string params_schema_json = 4;
   uint32 noise_tier = 5;
   DeliverySemantics delivery = 6;
+  string manifest_json = 7;
 }
 
 message ListCapabilitiesRequest {}
@@ -504,4 +526,201 @@ message KeepaliveRequest {}
 
 message KeepaliveResponse {
   google.protobuf.Timestamp server_time = 1;
+}
+
+// M4 policy and capability governance ---------------------------------------
+
+message SimulatePolicyRequest {
+  string session_id = 1;
+  string capability_id = 2;
+  bytes params_json = 3;
+  bool force = 4;
+  string envelope_id = 5;
+  string actor_id = 6;
+  string actor_kind = 7;
+}
+
+message SimulatePolicyResponse {
+  PolicyVerdict verdict = 1;
+}
+
+message ReloadPolicyRequest {
+  string bundle_yaml = 1;
+}
+
+message ReloadPolicyResponse {
+  string policy_version = 1;
+  string policy_hash = 2;
+  string roe_version = 3;
+  uint32 rule_count = 4;
+}
+
+message ListPolicyRulesRequest {}
+
+message ListPolicyRulesResponse {
+  string policy_version = 1;
+  string policy_hash = 2;
+  string roe_version = 3;
+  repeated PolicyRuleInfo rules = 4;
+}
+
+message CreateEnvelopeRequest {
+  string vrf_id = 1;
+  repeated string target_entity_ids = 2;
+  repeated string target_cidrs = 3;
+  repeated string capability_ids = 4;
+  repeated string intent_tags = 5;
+  uint32 max_noise_tier = 6;
+  uint32 risk_budget = 7;
+  uint32 ttl_seconds = 8;
+  string reason = 9;
+}
+
+message CreateEnvelopeResponse {
+  TacticalEnvelope envelope = 1;
+}
+
+message ListEnvelopesRequest {
+  string vrf_id = 1;
+  bool active_only = 2;
+}
+
+message ListEnvelopesResponse {
+  repeated TacticalEnvelope envelopes = 1;
+}
+
+message RevokeEnvelopeRequest {
+  string envelope_id = 1;
+  string reason = 2;
+}
+
+message RevokeEnvelopeResponse {
+  TacticalEnvelope envelope = 1;
+}
+
+// M4 HITL approvals ----------------------------------------------------------
+
+message Approval {
+  string approval_id = 1;
+  string task_id = 2;
+  string session_id = 3;
+  string capability_id = 4;
+  string state = 5;
+  string requested_by = 6;
+  google.protobuf.Timestamp requested_at = 7;
+  string decided_by = 8;
+  google.protobuf.Timestamp decided_at = 9;
+  string reason = 10;
+}
+
+message ListApprovalsRequest {
+  bool include_decided = 1;
+}
+
+message ListApprovalsResponse {
+  repeated Approval approvals = 1;
+}
+
+message DecideApprovalRequest {
+  string task_id = 1;
+  bool approve = 2;
+  string reason = 3;
+}
+
+message DecideApprovalResponse {
+  Task task = 1;
+}
+
+// M4 leases, fencing and cancellation ---------------------------------------
+
+message AcquireLeaseRequest {
+  string session_id = 1;
+  LeaseMode lock_mode = 2;
+  uint32 ttl_seconds = 3;
+  LeasePhase phase = 4;
+}
+
+message AcquireLeaseResponse {
+  SessionLease lease = 1;
+}
+
+message RenewLeaseRequest {
+  string session_id = 1;
+  uint64 fencing_token = 2;
+  uint32 ttl_seconds = 3;
+}
+
+message RenewLeaseResponse {
+  SessionLease lease = 1;
+}
+
+message ReleaseLeaseRequest {
+  string session_id = 1;
+  uint64 fencing_token = 2;
+}
+
+message ReleaseLeaseResponse {
+  SessionLease lease = 1;
+}
+
+message ListLeasesRequest {}
+
+message ListLeasesResponse {
+  repeated SessionLease leases = 1;
+}
+
+message CancelTaskRequest {
+  string task_id = 1;
+  string reason = 2;
+}
+
+message CancelTaskResponse {
+  Task task = 1;
+}
+
+// M4 capability registry -----------------------------------------------------
+
+message PublishCapabilityRequest {
+  string manifest_yaml = 1;
+  bytes signature = 2;
+}
+
+message PublishCapabilityResponse {
+  CapabilityInfo capability = 1;
+  string manifest_sha256 = 2;
+}
+
+// M4 world graph read model --------------------------------------------------
+
+message GraphNode {
+  string entity_id = 1;
+  string entity_type = 2;
+  string vrf_id = 3;
+  uint64 epoch = 4;
+  string status = 5;
+  string roe_scope = 6;
+  uint32 deception_score = 7;
+  bool state_dirty = 8;
+  string props_json = 9;
+  uint64 version_seq = 10;
+}
+
+message GraphEdge {
+  string edge_id = 1;
+  string src_entity_id = 2;
+  string dst_entity_id = 3;
+  string edge_type = 4;
+  string verification = 5;
+  string props_json = 6;
+  uint64 version_seq = 7;
+}
+
+message GetWorldGraphRequest {
+  string vrf_id = 1;
+}
+
+message GetWorldGraphResponse {
+  repeated GraphNode nodes = 1;
+  repeated GraphEdge edges = 2;
+  uint64 world_version = 3;
 }

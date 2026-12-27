@@ -105,6 +105,52 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
   MCP 衔接；真实 GeoIP/ASN 情报源；ACME 证书与云 API IaC 编排/域名资产池；
   塑形低频词典编码与金丝雀字节码；DoH/Dead-Drop 备用载体；进程内无重启解锁
   （当前冷锁后需重启进程并重新输入口令）；一次性载荷托管。
+- **M4（治理闭环核心完成；完整 React/Connect 二进制与跨跳拓扑联动待补）**：
+  - 能力注册中心：内置能力带完整契约字段；支持 YAML manifest 解析与三条硬
+    Linter 门禁（有状态必有 cleanup_recipe_id 与 cleanup_param_map；有状态或
+    noise_tier ≥ 3 必须 AT_MOST_ONCE；必须有 output_normalizer 或 blob_route）；
+    `--capability-dir` 启动加载、`c2ctl capability lint/publish`、DB 持久化与
+    `ListCapabilities.manifest_json`。清理足迹由 manifest 的 footprint 合约
+    驱动，`cleanup run` 使用足迹保存的 cleanup_params_json。
+  - CEL 策略引擎（`cel.dev/cel-go`）：五阶段确定性裁决管线；代码级 RoE 硬
+    围栏（CIDR 越界、OUT_OF_SCOPE/DO_NOT_TOUCH、无 disruptive 许可的 L4）永远
+    HARD_DENY，AI 与人类 `--force` 均不可越过；`--force` 只把 OPSEC 裁决降级
+    为 ALLOW_WITH_WARNING 并将目标标记 StateDirty。结构化 `PolicyVerdict` 含
+    命中规则、track、policy/roe 版本、evidence JSON 与同意图低噪替代能力。
+    `c2ctl policy simulate/list/apply`；热重载前强制跑回归用例（弱策略包被
+    拒绝），新策略包持久化到 `policy_bundles` 并在重启后保持活动。
+  - HITL 与战术包络：`envelopes` 支持 VRF/目标实体/CIDR/能力/意图标签/最大
+    噪级/风险预算/过期时间/策略版本绑定；风险预算原子扣减，耗尽/过期/撤销
+    即失效。L3/L4 无有效包络进入 `PENDING_APPROVAL` 与审批队列；
+    `c2ctl approvals list/approve/reject`。审批时校验实体 epoch、policy/roe
+    版本与 world version（审批期间图谱或策略变化 -> `INVALIDATED_STALE`），
+    派发前再次校验实体 epoch 与策略版本。
+  - 租约与栅栏令牌：`AcquireLease/RenewLease/ReleaseLease/ListLeases` 与
+    `c2ctl lease acquire/renew/release/list`；人类优先级 1 自动抢占 AI 优先级 3，
+    fencing_token 单调递增并取消旧持有者未派发任务为 `CANCELLED_PREEMPTED`；
+    旧令牌提交返回 `Aborted: stale fencing token`。
+  - 任务状态机补全：`PENDING_APPROVAL -> QUEUED/REJECTED_HUMAN/INVALIDATED_STALE`；
+    `CancelTask` 对未派发任务本地取消、对已派发任务发送 P0 `CancelTask` 控制帧，
+    目标确认 `CANCELLED_ON_TARGET`，竞态回执收敛为 `COMPLETED_AFTER_CANCEL`
+    且照常清洗/登记足迹；超时任务转 `PROBING_TARGET` 并发送 P0
+    `ProbeTaskState`（缓存回执可找回；AT_MOST_ONCE 未收到/已逐出进入
+    `UNCERTAIN_MANUAL_CHECK`，绝不盲目重发）。
+  - Web 治理台：Teamserver `--web-addr`（默认 `127.0.0.1:7446`）提供
+    `/ui/` 零构建嵌入式控制台与 Connect 兼容一元 JSON 端点
+    `/cyberstrike.v1.ControlService/<Method>`（复用同一套 Protobuf/protojson
+    与鉴权）。页面包含态势图/会话、任务控制台（JSON 参数、包络、force、
+    fencing token）、HITL 审批、战术包络、租约、策略规则/模拟、审计事件、
+    清理计划、证据/载荷血缘。
+  - 测试：`internal/policy`、`internal/capability`、`internal/task` 补齐单测；
+    `tests/e2e` 新增 `TestM4GovernanceLifecycle`（linter、策略模拟/热重载回归/
+    弱策略拒绝、HITL 审批与失效、包络预算、取消、AI 租约被人类抢占与旧令牌
+    拒绝、RoE --force 硬拒、世界图）与 `TestM4WebGovernanceConsole`（静态 UI、
+    Connect-JSON 登录/策略/世界图/包络/审批/错误码）。
+- **M4 后续项**：P2P 父子拓扑关联后的跨跳级联取消；共享读租约目前使用单行
+  近似（独占抢占/栅栏完整）；能力清单签名仅存储未接入冷端公钥强验签；
+  Web 控制台为原生 JS 单页（尚未迁移 React 与 Connect 二进制流/实时推送），
+  审批与租约通过轮询刷新；CEL 变量为动态 map + 编译期样例求值校验，尚未
+  使用强类型 Protobuf 声明。
 
 ## 目录
 
@@ -125,6 +171,7 @@ internal/memlock/       mlock 锁页内存（KEK/DEK，免 GC/免 swap/core）
 internal/pki/           控制面/边缘分域 CA、角色证书、冷端 Ed25519 签名
 internal/shaping/       结构化 L1 流量 Profile、时间窗 HMAC 令牌与编解码
 internal/edge/          边缘准入、JA3、防重放、诱饵、回源流与 WebSocket
+internal/policy/        CEL 五阶段策略引擎、默认规则包、回归与替代推荐
 internal/server/        Teamserver 启动、gRPC 控制面、鉴权与令牌
 internal/noisechan/     Noise_IK 配置与显式 nonce 封装
 internal/blob/          内容寻址 Blob 存储
@@ -137,7 +184,9 @@ edge/gateway/           无状态边缘前置二进制（L1 准入/诱饵/mTLS �
 profiles/               结构化 L1 塑形 Profile 示例
 scripts/wine-local.sh   本地用户态 Wine 启动器（Wine 不随仓库分发）
 tests/e2e/              端到端测试（Linux 生命周期 + Windows Ghost/BOF）
-web/                    TypeScript 契约生成物与前端工程
+web/                    TypeScript 契约生成物、嵌入式治理台与前端工程
+policies/               示例策略包（YAML，CEL 表达式）
+capabilities/           示例能力清单（YAML）
 edge/ builder/ analyzer/ agent/   后续里程碑
 Docs/                   设计文档与实施计划
 adr/                    架构决策记录
@@ -154,7 +203,7 @@ make test        # go test ./...
 make build       # go build ./...
 make typecheck   # web 下 tsc --noEmit
 make check       # lint + test + build + typecheck
-make e2e         # 真实二进制端到端测试（Linux 生命周期 + Windows/Wine）
+make e2e         # 真实二进制端到端测试（Linux/Windows/M3/M4）
 ```
 
 首次使用前安装生成器：
@@ -294,6 +343,56 @@ HTTP/2（ALPN `h2`）。`--deadman-timeout 30m` 启用可逆冷锁；`key shred`
 显式 `--confirm`。
 
 端到端自动化见 `tests/e2e`（`make e2e` / `go test ./tests/e2e -run M3 -v`）。
+
+## M4 治理闭环快速验证
+
+```bash
+go build -o bin/teamserver ./cmd/teamserver
+go build -o bin/c2ctl ./cmd/c2ctl
+./bin/teamserver --data-dir ./var/teamserver --operator-token devtoken \
+  --policy-file ./policies/example-policy.yaml &
+./bin/c2ctl login --server 127.0.0.1:7443 --token devtoken
+
+# 能力清单 lint / 发布（三条硬门禁）
+./bin/c2ctl capability lint --file capabilities/example-manifest.yaml
+./bin/c2ctl capability publish --file capabilities/example-manifest.yaml
+./bin/c2ctl capabilities
+
+# 策略查看与干跑
+./bin/c2ctl policy list
+./bin/c2ctl policy simulate --session <session_id> --capability linux.upload \
+  --param path=/tmp/demo --param data_base64=aGk=
+./bin/c2ctl policy simulate --session <session_id> --capability linux.upload \
+  --param path=/tmp/demo --param data_base64=aGk= --force
+./bin/c2ctl policy apply --file ./policies/example-policy.yaml   # 先回归校验再热加载
+
+# 高噪动作 -> HITL 审批；或签发战术包络
+./bin/c2ctl run <session_id> linux.upload \
+  --param path=/tmp/demo --param data_base64=aGk=
+./bin/c2ctl approvals list
+./bin/c2ctl approvals approve <task_id> --reason reviewed
+./bin/c2ctl envelope create --vrf vrf-lab --capability linux.upload \
+  --max-noise 3 --risk-budget 100 --ttl 30m --reason wave-1
+./bin/c2ctl run <session_id> linux.upload \
+  --param path=/tmp/demo2 --param data_base64=aGk= --envelope <envelope_id> --wait
+
+# 租约/栅栏、取消、清理与图谱
+./bin/c2ctl lease acquire <session_id> --mode exclusive --ttl 10m
+./bin/c2ctl run <session_id> linux.whoami --fencing-token <token> --wait
+./bin/c2ctl lease release <session_id> --token <token>
+./bin/c2ctl task cancel <task_id> --reason withdraw
+./bin/c2ctl cleanup plan
+./bin/c2ctl cleanup run --force
+./bin/c2ctl graph --vrf vrf-lab
+```
+
+浏览器打开 `http://127.0.0.1:7446/ui/`，输入 operator token 即可使用治理台；
+页面通过 `/cyberstrike.v1.ControlService/<Method>` 的 Connect 兼容 JSON 端点
+调用同一套 Protobuf 接口。`--web-addr -` 可关闭 Web 监听，`--web-addr
+127.0.0.1:0` 可用于端口探测/测试。高噪能力（noise_tier >= 3）由人类显式
+`--force` 或有效包络覆盖；RoE 越界与 `--force` 无关，永远返回 HARD_DENY。
+
+端到端自动化：`go test ./tests/e2e -run M4 -v`。
 
 ## 本地 Wine 运行环境
 

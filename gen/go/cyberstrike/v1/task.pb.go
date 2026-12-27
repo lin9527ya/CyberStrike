@@ -577,8 +577,9 @@ type Task struct {
 	EnvelopeId         string                 `protobuf:"bytes,24,opt,name=envelope_id,json=envelopeId,proto3" json:"envelope_id,omitempty"`
 	// result_payload is the normalized, structured result returned by the
 	// implant when the capability output is small enough to stay inline.
-	ResultPayload     []byte `protobuf:"bytes,25,opt,name=result_payload,json=resultPayload,proto3" json:"result_payload,omitempty"`
-	ResultPayloadType string `protobuf:"bytes,26,opt,name=result_payload_type,json=resultPayloadType,proto3" json:"result_payload_type,omitempty"`
+	ResultPayload     []byte         `protobuf:"bytes,25,opt,name=result_payload,json=resultPayload,proto3" json:"result_payload,omitempty"`
+	ResultPayloadType string         `protobuf:"bytes,26,opt,name=result_payload_type,json=resultPayloadType,proto3" json:"result_payload_type,omitempty"`
+	PolicyVerdict     *PolicyVerdict `protobuf:"bytes,27,opt,name=policy_verdict,json=policyVerdict,proto3" json:"policy_verdict,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -795,6 +796,13 @@ func (x *Task) GetResultPayloadType() string {
 	return ""
 }
 
+func (x *Task) GetPolicyVerdict() *PolicyVerdict {
+	if x != nil {
+		return x.PolicyVerdict
+	}
+	return nil
+}
+
 // TaskTransition is an append-only audit record for every state change.
 type TaskTransition struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -907,6 +915,7 @@ type SessionLease struct {
 	BoundTaskId    string                 `protobuf:"bytes,7,opt,name=bound_task_id,json=boundTaskId,proto3" json:"bound_task_id,omitempty"`
 	ExpiresAt      *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
 	UpdatedAt      *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	HolderKind     string                 `protobuf:"bytes,10,opt,name=holder_kind,json=holderKind,proto3" json:"holder_kind,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -1004,6 +1013,13 @@ func (x *SessionLease) GetUpdatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *SessionLease) GetHolderKind() string {
+	if x != nil {
+		return x.HolderKind
+	}
+	return ""
+}
+
 type TargetRateLock struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	LockKey         string                 `protobuf:"bytes,1,opt,name=lock_key,json=lockKey,proto3" json:"lock_key,omitempty"`
@@ -1092,7 +1108,7 @@ var File_cyberstrike_v1_task_proto protoreflect.FileDescriptor
 
 const file_cyberstrike_v1_task_proto_rawDesc = "" +
 	"\n" +
-	"\x19cyberstrike/v1/task.proto\x12\x0ecyberstrike.v1\x1a\x1bcyberstrike/v1/common.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x81\x01\n" +
+	"\x19cyberstrike/v1/task.proto\x12\x0ecyberstrike.v1\x1a\x1bcyberstrike/v1/common.proto\x1a\x1bcyberstrike/v1/policy.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x81\x01\n" +
 	"\x05Actor\x12\x19\n" +
 	"\bactor_id\x18\x01 \x01(\tR\aactorId\x12-\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x19.cyberstrike.v1.ActorKindR\x04kind\x12\x12\n" +
@@ -1108,7 +1124,7 @@ const file_cyberstrike_v1_task_proto_rawDesc = "" +
 	"roeVersion\x12%\n" +
 	"\x0epolicy_version\x18\x04 \x01(\tR\rpolicyVersion\x12#\n" +
 	"\rworld_version\x18\x05 \x01(\x04R\fworldVersion\x12.\n" +
-	"\x13max_deception_score\x18\x06 \x01(\rR\x11maxDeceptionScore\"\xfe\b\n" +
+	"\x13max_deception_score\x18\x06 \x01(\rR\x11maxDeceptionScore\"\xc4\t\n" +
 	"\x04Task\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12'\n" +
 	"\x0fidempotency_key\x18\x02 \x01(\tR\x0eidempotencyKey\x12\x1d\n" +
@@ -1143,7 +1159,8 @@ const file_cyberstrike_v1_task_proto_rawDesc = "" +
 	"\venvelope_id\x18\x18 \x01(\tR\n" +
 	"envelopeId\x12%\n" +
 	"\x0eresult_payload\x18\x19 \x01(\fR\rresultPayload\x12.\n" +
-	"\x13result_payload_type\x18\x1a \x01(\tR\x11resultPayloadType\"\xc9\x02\n" +
+	"\x13result_payload_type\x18\x1a \x01(\tR\x11resultPayloadType\x12D\n" +
+	"\x0epolicy_verdict\x18\x1b \x01(\v2\x1d.cyberstrike.v1.PolicyVerdictR\rpolicyVerdict\"\xc9\x02\n" +
 	"\x0eTaskTransition\x12#\n" +
 	"\rtransition_id\x18\x01 \x01(\tR\ftransitionId\x12\x17\n" +
 	"\atask_id\x18\x02 \x01(\tR\x06taskId\x128\n" +
@@ -1154,7 +1171,7 @@ const file_cyberstrike_v1_task_proto_rawDesc = "" +
 	"\bactor_id\x18\x06 \x01(\tR\aactorId\x12\x19\n" +
 	"\btrace_id\x18\a \x01(\tR\atraceId\x12;\n" +
 	"\voccurred_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"occurredAt\"\xa7\x03\n" +
+	"occurredAt\"\xc8\x03\n" +
 	"\fSessionLease\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x126\n" +
@@ -1168,7 +1185,10 @@ const file_cyberstrike_v1_task_proto_rawDesc = "" +
 	"\n" +
 	"expires_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x129\n" +
 	"\n" +
-	"updated_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\xab\x02\n" +
+	"updated_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x1f\n" +
+	"\vholder_kind\x18\n" +
+	" \x01(\tR\n" +
+	"holderKind\"\xab\x02\n" +
 	"\x0eTargetRateLock\x12\x19\n" +
 	"\block_key\x18\x01 \x01(\tR\alockKey\x12(\n" +
 	"\x10active_holder_id\x18\x02 \x01(\tR\x0eactiveHolderId\x12B\n" +
@@ -1252,6 +1272,7 @@ var file_cyberstrike_v1_task_proto_goTypes = []any{
 	(*TargetRateLock)(nil),        // 11: cyberstrike.v1.TargetRateLock
 	(SemanticErrorCode)(0),        // 12: cyberstrike.v1.SemanticErrorCode
 	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
+	(*PolicyVerdict)(nil),         // 14: cyberstrike.v1.PolicyVerdict
 }
 var file_cyberstrike_v1_task_proto_depIdxs = []int32{
 	2,  // 0: cyberstrike.v1.Actor.kind:type_name -> cyberstrike.v1.ActorKind
@@ -1264,20 +1285,21 @@ var file_cyberstrike_v1_task_proto_depIdxs = []int32{
 	13, // 7: cyberstrike.v1.Task.deadline:type_name -> google.protobuf.Timestamp
 	13, // 8: cyberstrike.v1.Task.created_at:type_name -> google.protobuf.Timestamp
 	13, // 9: cyberstrike.v1.Task.updated_at:type_name -> google.protobuf.Timestamp
-	1,  // 10: cyberstrike.v1.TaskTransition.from_state:type_name -> cyberstrike.v1.TaskState
-	1,  // 11: cyberstrike.v1.TaskTransition.to_state:type_name -> cyberstrike.v1.TaskState
-	13, // 12: cyberstrike.v1.TaskTransition.occurred_at:type_name -> google.protobuf.Timestamp
-	3,  // 13: cyberstrike.v1.SessionLease.lock_mode:type_name -> cyberstrike.v1.LeaseMode
-	4,  // 14: cyberstrike.v1.SessionLease.lease_phase:type_name -> cyberstrike.v1.LeasePhase
-	13, // 15: cyberstrike.v1.SessionLease.expires_at:type_name -> google.protobuf.Timestamp
-	13, // 16: cyberstrike.v1.SessionLease.updated_at:type_name -> google.protobuf.Timestamp
-	13, // 17: cyberstrike.v1.TargetRateLock.window_start_at:type_name -> google.protobuf.Timestamp
-	13, // 18: cyberstrike.v1.TargetRateLock.expires_at:type_name -> google.protobuf.Timestamp
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	14, // 10: cyberstrike.v1.Task.policy_verdict:type_name -> cyberstrike.v1.PolicyVerdict
+	1,  // 11: cyberstrike.v1.TaskTransition.from_state:type_name -> cyberstrike.v1.TaskState
+	1,  // 12: cyberstrike.v1.TaskTransition.to_state:type_name -> cyberstrike.v1.TaskState
+	13, // 13: cyberstrike.v1.TaskTransition.occurred_at:type_name -> google.protobuf.Timestamp
+	3,  // 14: cyberstrike.v1.SessionLease.lock_mode:type_name -> cyberstrike.v1.LeaseMode
+	4,  // 15: cyberstrike.v1.SessionLease.lease_phase:type_name -> cyberstrike.v1.LeasePhase
+	13, // 16: cyberstrike.v1.SessionLease.expires_at:type_name -> google.protobuf.Timestamp
+	13, // 17: cyberstrike.v1.SessionLease.updated_at:type_name -> google.protobuf.Timestamp
+	13, // 18: cyberstrike.v1.TargetRateLock.window_start_at:type_name -> google.protobuf.Timestamp
+	13, // 19: cyberstrike.v1.TargetRateLock.expires_at:type_name -> google.protobuf.Timestamp
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_cyberstrike_v1_task_proto_init() }
@@ -1286,6 +1308,7 @@ func file_cyberstrike_v1_task_proto_init() {
 		return
 	}
 	file_cyberstrike_v1_common_proto_init()
+	file_cyberstrike_v1_policy_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

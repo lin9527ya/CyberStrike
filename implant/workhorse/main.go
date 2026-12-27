@@ -56,6 +56,7 @@ func run(ctx context.Context, c *implantClient, logger *slog.Logger) error {
 	ring := newExecutedRing(128)
 	pivots := newImplantPivot(logger)
 	var pending []*pb.TaskResult
+	var pendingControls []*pb.ControlMessage
 	backoff := time.Second
 	const maxBackoff = 15 * time.Second
 
@@ -85,7 +86,7 @@ func run(ctx context.Context, c *implantClient, logger *slog.Logger) error {
 			logger.Info("session established", "session_id", c.sessionID, "transport", "ready")
 		}
 
-		bundle, err := buildPollBundle(c, pending, pivots.DrainOutbound(32, 256<<10))
+		bundle, err := buildPollBundle(c, pending, pendingControls, pivots.DrainOutbound(32, 256<<10))
 		if err != nil {
 			return err
 		}
@@ -147,7 +148,7 @@ func run(ctx context.Context, c *implantClient, logger *slog.Logger) error {
 				"error_code", result.GetErrorCode().String())
 		}
 
-		if len(pending) > 0 || pivots.Active() > 0 || pivots.Pending() {
+		if len(pending) > 0 || len(pendingControls) > 0 || pivots.Active() > 0 || pivots.Pending() {
 			if !sleepCtx(ctx, 50*time.Millisecond) {
 				return nil
 			}
@@ -157,7 +158,7 @@ func run(ctx context.Context, c *implantClient, logger *slog.Logger) error {
 	}
 }
 
-func buildPollBundle(c *implantClient, pending []*pb.TaskResult, pivotFrames []*pb.Frame) (*pb.FrameBundle, error) {
+func buildPollBundle(c *implantClient, pending []*pb.TaskResult, controls []*pb.ControlMessage, pivotFrames []*pb.Frame) (*pb.FrameBundle, error) {
 	bundle := &pb.FrameBundle{Version: wire.BundleVersion}
 	hb := &pb.Heartbeat{
 		SessionId: c.sessionID, SleepSec: c.sleepSec, JitterPct: c.jitterPct,
@@ -174,7 +175,22 @@ func buildPollBundle(c *implantClient, pending []*pb.TaskResult, pivotFrames []*
 		},
 		Payload: hbPayload,
 	})
-	for i, res := range pending {
+	seq := uint64(2)
+	for _, cm := range controls {
+		payload, err := wire.MarshalDeterministic(cm)
+		if err != nil {
+			return nil, err
+		}
+		bundle.Frames = append(bundle.Frames, &pb.Frame{
+			Header: &pb.FrameHeader{
+				Version: wire.FrameVersion, Type: pb.FrameType_FRAME_TYPE_CONTROL,
+				Priority: pb.FramePriority_FRAME_PRIORITY_P0, Sequence: seq, PayloadSize: uint32(len(payload)),
+			},
+			Payload: payload,
+		})
+		seq++
+	}
+	for _, res := range pending {
 		payload, err := wire.MarshalDeterministic(res)
 		if err != nil {
 			return nil, err
@@ -182,11 +198,12 @@ func buildPollBundle(c *implantClient, pending []*pb.TaskResult, pivotFrames []*
 		bundle.Frames = append(bundle.Frames, &pb.Frame{
 			Header: &pb.FrameHeader{
 				Version: wire.FrameVersion, Type: pb.FrameType_FRAME_TYPE_TASK,
-				Priority: pb.FramePriority_FRAME_PRIORITY_TASK_RESULT, Sequence: uint64(i + 2),
+				Priority: pb.FramePriority_FRAME_PRIORITY_TASK_RESULT, Sequence: seq,
 				TaskId: res.GetTaskId(), PayloadSize: uint32(len(payload)),
 			},
 			Payload: payload,
 		})
+		seq++
 	}
 	bundle.Frames = append(bundle.Frames, pivotFrames...)
 	return bundle, nil

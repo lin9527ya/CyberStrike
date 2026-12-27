@@ -14,7 +14,9 @@ import (
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 )
 
-// Builtin describes one built-in, read-only capability.
+// Builtin describes one registered capability. The first group of fields is
+// consumed by the M1/M2 task/gateway path; the remaining fields drive M4
+// policy, lease, footprint and Web/MCP derivation.
 type Builtin struct {
 	ID               string
 	Version          string
@@ -24,34 +26,83 @@ type Builtin struct {
 	Delivery         pb.DeliverySemantics
 	RequiredParams   []string
 	TaintOutput      bool
+
+	IntentTags         []string
+	RiskPoints         uint32
+	MutatesState       bool
+	FootprintKind      string
+	CleanupRecipeID    string
+	CleanupParamMap    map[string]string
+	OutputNormalizer   string
+	BlobRoute          bool
+	AIAllowed          bool
+	MaxDeceptionScore  uint32
+	RequiresCleanState bool
+	EDRMatrix          map[string]string
+	Behaviors          map[string]bool
+	LeaseMode          pb.LeaseMode
+	ExecUnit           pb.ExecUnit
+	OS                 []string
+	Arch               []string
+	ImplantClasses     []pb.ImplantClass
+	MinIntegrity       pb.IntegrityLevel
+	RequiredPrivileges []string
+	ArtifactSHA256     string
+	ExtraDLLImports    []string
+	RuntimeTargetLocks []string
+	DefaultTimeoutSec  uint32
 }
+
+const defaultSchemaEmpty = `{"type":"object","properties":{},"additionalProperties":false}`
 
 var builtins = []Builtin{
 	{
 		ID: "linux.whoami", Version: "0.1.0",
 		Summary:          "Return the current uid/gid/username using native OS calls.",
-		ParamsSchemaJSON: `{"type":"object","properties":{},"additionalProperties":false}`,
+		ParamsSchemaJSON: defaultSchemaEmpty,
 		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"discovery", "identity"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.whoami.v1", AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 	},
 	{
 		ID: "linux.hostname", Version: "0.1.0",
 		Summary:          "Return the hostname using the hostname syscall.",
-		ParamsSchemaJSON: `{"type":"object","properties":{},"additionalProperties":false}`,
+		ParamsSchemaJSON: defaultSchemaEmpty,
 		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"discovery", "host"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.hostname.v1", AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 	},
 	{
 		ID: "linux.ps", Version: "0.1.0",
 		Summary:          "Enumerate processes from /proc without spawning a shell.",
-		ParamsSchemaJSON: `{"type":"object","properties":{},"additionalProperties":false}`,
+		ParamsSchemaJSON: defaultSchemaEmpty,
 		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
-		TaintOutput: true,
+		IntentTags: []string{"discovery", "process"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.ps.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 	},
 	{
 		ID: "linux.ls", Version: "0.1.0",
 		Summary:          "List a directory using os.ReadDir without spawning a shell.",
 		ParamsSchemaJSON: `{"type":"object","properties":{"path":{"type":"string","default":"."}},"additionalProperties":false}`,
 		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
-		TaintOutput: true,
+		IntentTags: []string{"discovery", "filesystem"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.ls.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 	},
 	{
 		ID: "linux.cat", Version: "0.2.0",
@@ -59,7 +110,12 @@ var builtins = []Builtin{
 		ParamsSchemaJSON: `{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0,"default":0},"max_bytes":{"type":"integer","minimum":1,"maximum":1048576,"default":65536}},"additionalProperties":false}`,
 		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
 		RequiredParams: []string{"path"},
-		TaintOutput:    true,
+		IntentTags:     []string{"discovery", "filesystem", "collection"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.cat.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 	},
 	{
 		ID: "linux.upload", Version: "0.2.0",
@@ -67,6 +123,16 @@ var builtins = []Builtin{
 		ParamsSchemaJSON: `{"type":"object","required":["path","data_base64"],"properties":{"path":{"type":"string"},"data_base64":{"type":"string"},"mode":{"type":"string"}},"additionalProperties":false}`,
 		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
 		RequiredParams: []string{"path", "data_base64"},
+		IntentTags:     []string{"file_transfer", "persistence"}, RiskPoints: 30,
+		MutatesState: true, FootprintKind: "FILE", CleanupRecipeID: "linux.rm",
+		CleanupParamMap:  map[string]string{"path": "{{params.path}}"},
+		OutputNormalizer: "norm.linux.upload.v1", AIAllowed: true, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		Behaviors:      map[string]bool{"drops_file_to_disk": true},
 	},
 	{
 		ID: "linux.rm", Version: "0.2.0",
@@ -74,12 +140,31 @@ var builtins = []Builtin{
 		ParamsSchemaJSON: `{"type":"object","required":["path"],"properties":{"path":{"type":"string"}},"additionalProperties":false}`,
 		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
 		RequiredParams: []string{"path"},
+		IntentTags:     []string{"cleanup", "file_transfer"}, RiskPoints: 30,
+		MutatesState: true, FootprintKind: "CLEANUP", CleanupRecipeID: "linux.rm",
+		CleanupParamMap:  map[string]string{"path": "{{params.path}}"},
+		OutputNormalizer: "norm.linux.rm.v1", AIAllowed: true, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		Behaviors:      map[string]bool{"drops_file_to_disk": true},
 	},
 	{
 		ID: "linux.bof", Version: "0.3.0",
 		Summary:          "Load and execute an x86-64 COFF object (BOF) from a path or inline base64.",
 		ParamsSchemaJSON: `{"type":"object","properties":{"path":{"type":"string"},"coff_base64":{"type":"string"},"args_base64":{"type":"string"},"entry":{"type":"string","default":"go"}},"additionalProperties":false}`,
 		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		IntentTags: []string{"execution", "code_execution"}, RiskPoints: 30,
+		MutatesState: true, FootprintKind: "FILE", CleanupRecipeID: "linux.rm",
+		CleanupParamMap:  map[string]string{"path": "{{params.path}}"},
+		OutputNormalizer: "norm.linux.bof.v1", TaintOutput: true,
+		AIAllowed: true, MaxDeceptionScore: 40, RequiresCleanState: true,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_COFF_BOF,
+		OS: []string{"linux"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 	},
 	{
 		ID: "linux.p2p_listen", Version: "0.2.0",
@@ -87,13 +172,29 @@ var builtins = []Builtin{
 		ParamsSchemaJSON: `{"type":"object","required":["listen","target"],"properties":{"listen":{"type":"string"},"target":{"type":"string"}},"additionalProperties":false}`,
 		NoiseTier:        2, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
 		RequiredParams: []string{"listen", "target"},
+		IntentTags:     []string{"pivot", "network"}, RiskPoints: 20,
+		OutputNormalizer: "norm.linux.p2p_listen.v1", AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 	},
 	{
 		ID: "linux.upload_chunk", Version: "0.2.0",
 		Summary:          "Write one upload chunk at an offset (resumable upload).",
 		ParamsSchemaJSON: `{"type":"object","required":["path","offset"],"properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0},"data_base64":{"type":"string"},"mode":{"type":"string"},"truncate":{"type":"boolean"}},"additionalProperties":false}`,
-		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
 		RequiredParams: []string{"path"},
+		IntentTags:     []string{"file_transfer", "persistence"}, RiskPoints: 30,
+		MutatesState: true, FootprintKind: "FILE", CleanupRecipeID: "linux.rm",
+		CleanupParamMap:  map[string]string{"path": "{{params.path}}"},
+		OutputNormalizer: "norm.linux.upload_chunk.v1", AIAllowed: true, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		Behaviors:      map[string]bool{"drops_file_to_disk": true},
 	},
 }
 
@@ -103,11 +204,48 @@ var aliases = map[string]string{
 	"p2p_listen": "linux.p2p_listen", "upload_chunk": "linux.upload_chunk",
 }
 
-// List returns a copy of all built-in descriptors.
+// List returns a copy of all registered descriptors (built-ins + dynamically
+// published manifests).
 func List() []Builtin {
-	out := make([]Builtin, len(builtins))
-	copy(out, builtins)
+	regMu.RLock()
+	out := make([]Builtin, 0, len(builtins))
+	for _, b := range builtins {
+		out = append(out, cloneBuiltin(b))
+	}
+	for _, b := range dynamic {
+		out = append(out, cloneBuiltin(b))
+	}
+	regMu.RUnlock()
 	return out
+}
+
+func cloneBuiltin(b Builtin) Builtin {
+	b.IntentTags = append([]string(nil), b.IntentTags...)
+	b.RequiredParams = append([]string(nil), b.RequiredParams...)
+	b.OS = append([]string(nil), b.OS...)
+	b.Arch = append([]string(nil), b.Arch...)
+	b.ImplantClasses = append([]pb.ImplantClass(nil), b.ImplantClasses...)
+	b.RequiredPrivileges = append([]string(nil), b.RequiredPrivileges...)
+	b.ExtraDLLImports = append([]string(nil), b.ExtraDLLImports...)
+	b.RuntimeTargetLocks = append([]string(nil), b.RuntimeTargetLocks...)
+	if b.CleanupParamMap != nil {
+		b.CleanupParamMap = copyStringMap(b.CleanupParamMap)
+	}
+	if b.EDRMatrix != nil {
+		m := make(map[string]string, len(b.EDRMatrix))
+		for k, v := range b.EDRMatrix {
+			m[k] = v
+		}
+		b.EDRMatrix = m
+	}
+	if b.Behaviors != nil {
+		m := make(map[string]bool, len(b.Behaviors))
+		for k, v := range b.Behaviors {
+			m[k] = v
+		}
+		b.Behaviors = m
+	}
+	return b
 }
 
 // Lookup resolves a capability id or a short alias.
@@ -118,8 +256,14 @@ func Lookup(id string) (Builtin, bool) {
 	}
 	for _, b := range builtins {
 		if b.ID == id {
-			return b, true
+			return cloneBuiltin(b), true
 		}
+	}
+	regMu.RLock()
+	b, ok := dynamic[id]
+	regMu.RUnlock()
+	if ok {
+		return cloneBuiltin(b), true
 	}
 	return Builtin{}, false
 }
@@ -267,6 +411,14 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 			var b bool
 			if err := json.Unmarshal(v, &b); err != nil {
 				return fmt.Errorf("truncate must be a boolean")
+			}
+		}
+	default:
+		if len(b.RequiredParams) > 0 {
+			for _, key := range b.RequiredParams {
+				if _, ok := raw[key]; !ok {
+					return fmt.Errorf("missing required param %q", key)
+				}
 			}
 		}
 	}

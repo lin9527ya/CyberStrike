@@ -253,43 +253,46 @@ func (SourceKind) EnumDescriptor() ([]byte, []int) {
 type SemanticErrorCode int32
 
 const (
-	SemanticErrorCode_SEMANTIC_ERROR_CODE_UNSPECIFIED    SemanticErrorCode = 0
-	SemanticErrorCode_SEMANTIC_ERROR_CODE_OK             SemanticErrorCode = 1
-	SemanticErrorCode_SEMANTIC_ERROR_CODE_ACCESS_DENIED  SemanticErrorCode = 2
-	SemanticErrorCode_SEMANTIC_ERROR_CODE_EDR_BLOCKED    SemanticErrorCode = 3
-	SemanticErrorCode_SEMANTIC_ERROR_CODE_NOT_FOUND      SemanticErrorCode = 4
-	SemanticErrorCode_SEMANTIC_ERROR_CODE_TIMEOUT        SemanticErrorCode = 5
-	SemanticErrorCode_SEMANTIC_ERROR_CODE_PLUGIN_CRASHED SemanticErrorCode = 6
-	SemanticErrorCode_SEMANTIC_ERROR_CODE_CANCELLED      SemanticErrorCode = 7
-	SemanticErrorCode_SEMANTIC_ERROR_CODE_INVALID_PARAMS SemanticErrorCode = 8
-	SemanticErrorCode_SEMANTIC_ERROR_CODE_INTERNAL       SemanticErrorCode = 9
+	SemanticErrorCode_SEMANTIC_ERROR_CODE_UNSPECIFIED         SemanticErrorCode = 0
+	SemanticErrorCode_SEMANTIC_ERROR_CODE_OK                  SemanticErrorCode = 1
+	SemanticErrorCode_SEMANTIC_ERROR_CODE_ACCESS_DENIED       SemanticErrorCode = 2
+	SemanticErrorCode_SEMANTIC_ERROR_CODE_EDR_BLOCKED         SemanticErrorCode = 3
+	SemanticErrorCode_SEMANTIC_ERROR_CODE_NOT_FOUND           SemanticErrorCode = 4
+	SemanticErrorCode_SEMANTIC_ERROR_CODE_TIMEOUT             SemanticErrorCode = 5
+	SemanticErrorCode_SEMANTIC_ERROR_CODE_PLUGIN_CRASHED      SemanticErrorCode = 6
+	SemanticErrorCode_SEMANTIC_ERROR_CODE_CANCELLED           SemanticErrorCode = 7
+	SemanticErrorCode_SEMANTIC_ERROR_CODE_INVALID_PARAMS      SemanticErrorCode = 8
+	SemanticErrorCode_SEMANTIC_ERROR_CODE_INTERNAL            SemanticErrorCode = 9
+	SemanticErrorCode_SEMANTIC_ERROR_CODE_STALE_FENCING_TOKEN SemanticErrorCode = 10
 )
 
 // Enum value maps for SemanticErrorCode.
 var (
 	SemanticErrorCode_name = map[int32]string{
-		0: "SEMANTIC_ERROR_CODE_UNSPECIFIED",
-		1: "SEMANTIC_ERROR_CODE_OK",
-		2: "SEMANTIC_ERROR_CODE_ACCESS_DENIED",
-		3: "SEMANTIC_ERROR_CODE_EDR_BLOCKED",
-		4: "SEMANTIC_ERROR_CODE_NOT_FOUND",
-		5: "SEMANTIC_ERROR_CODE_TIMEOUT",
-		6: "SEMANTIC_ERROR_CODE_PLUGIN_CRASHED",
-		7: "SEMANTIC_ERROR_CODE_CANCELLED",
-		8: "SEMANTIC_ERROR_CODE_INVALID_PARAMS",
-		9: "SEMANTIC_ERROR_CODE_INTERNAL",
+		0:  "SEMANTIC_ERROR_CODE_UNSPECIFIED",
+		1:  "SEMANTIC_ERROR_CODE_OK",
+		2:  "SEMANTIC_ERROR_CODE_ACCESS_DENIED",
+		3:  "SEMANTIC_ERROR_CODE_EDR_BLOCKED",
+		4:  "SEMANTIC_ERROR_CODE_NOT_FOUND",
+		5:  "SEMANTIC_ERROR_CODE_TIMEOUT",
+		6:  "SEMANTIC_ERROR_CODE_PLUGIN_CRASHED",
+		7:  "SEMANTIC_ERROR_CODE_CANCELLED",
+		8:  "SEMANTIC_ERROR_CODE_INVALID_PARAMS",
+		9:  "SEMANTIC_ERROR_CODE_INTERNAL",
+		10: "SEMANTIC_ERROR_CODE_STALE_FENCING_TOKEN",
 	}
 	SemanticErrorCode_value = map[string]int32{
-		"SEMANTIC_ERROR_CODE_UNSPECIFIED":    0,
-		"SEMANTIC_ERROR_CODE_OK":             1,
-		"SEMANTIC_ERROR_CODE_ACCESS_DENIED":  2,
-		"SEMANTIC_ERROR_CODE_EDR_BLOCKED":    3,
-		"SEMANTIC_ERROR_CODE_NOT_FOUND":      4,
-		"SEMANTIC_ERROR_CODE_TIMEOUT":        5,
-		"SEMANTIC_ERROR_CODE_PLUGIN_CRASHED": 6,
-		"SEMANTIC_ERROR_CODE_CANCELLED":      7,
-		"SEMANTIC_ERROR_CODE_INVALID_PARAMS": 8,
-		"SEMANTIC_ERROR_CODE_INTERNAL":       9,
+		"SEMANTIC_ERROR_CODE_UNSPECIFIED":         0,
+		"SEMANTIC_ERROR_CODE_OK":                  1,
+		"SEMANTIC_ERROR_CODE_ACCESS_DENIED":       2,
+		"SEMANTIC_ERROR_CODE_EDR_BLOCKED":         3,
+		"SEMANTIC_ERROR_CODE_NOT_FOUND":           4,
+		"SEMANTIC_ERROR_CODE_TIMEOUT":             5,
+		"SEMANTIC_ERROR_CODE_PLUGIN_CRASHED":      6,
+		"SEMANTIC_ERROR_CODE_CANCELLED":           7,
+		"SEMANTIC_ERROR_CODE_INVALID_PARAMS":      8,
+		"SEMANTIC_ERROR_CODE_INTERNAL":            9,
+		"SEMANTIC_ERROR_CODE_STALE_FENCING_TOKEN": 10,
 	}
 )
 
@@ -567,7 +570,7 @@ const file_cyberstrike_v1_common_proto_rawDesc = "" +
 	"\x16SOURCE_KIND_AUTH_PROTO\x10\x02\x12\x1b\n" +
 	"\x17SOURCE_KIND_ACTIVE_SCAN\x10\x03\x12\x1d\n" +
 	"\x19SOURCE_KIND_OFFLINE_PARSE\x10\x04\x12\x1a\n" +
-	"\x16SOURCE_KIND_HUMAN_NOTE\x10\x05*\xf9\x02\n" +
+	"\x16SOURCE_KIND_HUMAN_NOTE\x10\x05*\xa6\x03\n" +
 	"\x11SemanticErrorCode\x12#\n" +
 	"\x1fSEMANTIC_ERROR_CODE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16SEMANTIC_ERROR_CODE_OK\x10\x01\x12%\n" +
@@ -578,7 +581,9 @@ const file_cyberstrike_v1_common_proto_rawDesc = "" +
 	"\"SEMANTIC_ERROR_CODE_PLUGIN_CRASHED\x10\x06\x12!\n" +
 	"\x1dSEMANTIC_ERROR_CODE_CANCELLED\x10\a\x12&\n" +
 	"\"SEMANTIC_ERROR_CODE_INVALID_PARAMS\x10\b\x12 \n" +
-	"\x1cSEMANTIC_ERROR_CODE_INTERNAL\x10\tBHZFgithub.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1b\x06proto3"
+	"\x1cSEMANTIC_ERROR_CODE_INTERNAL\x10\t\x12+\n" +
+	"'SEMANTIC_ERROR_CODE_STALE_FENCING_TOKEN\x10\n" +
+	"BHZFgithub.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1b\x06proto3"
 
 var (
 	file_cyberstrike_v1_common_proto_rawDescOnce sync.Once

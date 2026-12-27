@@ -1,0 +1,41 @@
+version: "m4-default-1"
+settings:
+  roe_version: "roe-1"
+  allow_disruptive_actions: false
+rules:
+  - id: "opsec.deception.block_ai_canary"
+    track: "OPSEC"
+    priority: 20
+    action: "REQUIRE_HITL"
+    when: 'actor.is_ai && target.deception_score > cap.ai.max_deception_score'
+    reason: "target deception score exceeds the capability AI threshold"
+  - id: "opsec.edr.matrix_high_detection"
+    track: "OPSEC"
+    priority: 30
+    action: "DENY_WITH_ALTERNATIVE"
+    when: 'target.security_controls.exists(c, c.product in cap.opsec.edr_matrix && cap.opsec.edr_matrix[c.product] == "HIGH_DETECTION")'
+    reason: "capability is rated HIGH_DETECTION against a control present on the target"
+  - id: "opsec.ai.not_allowed"
+    track: "OPSEC"
+    priority: 32
+    action: "HARD_DENY"
+    when: 'actor.is_ai && !cap.ai_allowed'
+    reason: "capability is not allowed for AI actors"
+  - id: "opsec.state_dirty.ai"
+    track: "OPSEC"
+    priority: 34
+    action: "REQUIRE_HITL"
+    when: 'actor.is_ai && target.state_dirty && cap.ai.requires_clean_state'
+    reason: "target is StateDirty and the capability requires a clean baseline"
+  - id: "opsec.noise.high_hitl"
+    track: "OPSEC"
+    priority: 40
+    action: "REQUIRE_HITL"
+    when: 'cap.opsec.noise_tier >= 3 && !envelope.covers'
+    reason: "high-noise capability requires a valid tactical envelope or human approval"
+  - id: "opsec.velocity.high_noise"
+    track: "OPSEC"
+    priority: 45
+    action: "REQUIRE_HITL"
+    when: 'velocity.high_noise_count >= 5 && cap.opsec.noise_tier >= 3'
+    reason: "high-noise action velocity in this VRF exceeds the configured threshold"

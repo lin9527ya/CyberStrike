@@ -3,97 +3,280 @@
   "$id": "https://cyberstrike.local/schema/capability.schema.json",
   "title": "CyberStrike Capability Manifest",
   "type": "object",
-  "required": ["capability"],
+  "required": [
+    "capability"
+  ],
   "additionalProperties": false,
   "properties": {
     "capability": {
       "type": "object",
-      "required": ["id", "version", "execution", "io_contract", "runtime_semantics", "opsec_profile", "footprint", "ai_governance"],
+      "required": [
+        "id",
+        "version",
+        "execution",
+        "io_contract",
+        "runtime_semantics",
+        "opsec_profile",
+        "footprint",
+        "ai_governance"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": {"type": "string", "minLength": 1},
-        "version": {"type": "string", "minLength": 1},
-        "intent_tags": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
-        "summary": {"type": "string"},
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "intent_tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
+        "summary": {
+          "type": "string"
+        },
         "execution": {
           "type": "object",
-          "required": ["os", "arch", "exec_unit", "implant_classes", "min_integrity", "artifact_sha256"],
+          "required": [
+            "os",
+            "arch",
+            "exec_unit",
+            "implant_classes",
+            "min_integrity",
+            "artifact_sha256"
+          ],
           "additionalProperties": false,
           "properties": {
-            "os": {"type": "array", "minItems": 1, "items": {"type": "string"}},
-            "arch": {"type": "array", "minItems": 1, "items": {"type": "string"}},
-            "exec_unit": {"enum": ["native", "bytecode_vm", "coff_bof", "bof_pe", "cloud_api"]},
-            "implant_classes": {"type": "array", "minItems": 1, "items": {"enum": ["ghost", "workhorse"]}},
-            "min_integrity": {"enum": ["low", "medium", "high", "system"]},
-            "required_privileges": {"type": "array", "items": {"type": "string"}},
-            "artifact_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-            "extra_dll_imports": {"type": "array", "items": {"type": "string"}}
+            "os": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "arch": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "exec_unit": {
+              "enum": [
+                "native",
+                "bytecode_vm",
+                "coff_bof",
+                "bof_pe",
+                "cloud_api"
+              ]
+            },
+            "implant_classes": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "enum": [
+                  "ghost",
+                  "workhorse"
+                ]
+              }
+            },
+            "min_integrity": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "system"
+              ]
+            },
+            "required_privileges": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "artifact_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "extra_dll_imports": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         },
         "io_contract": {
           "type": "object",
-          "required": ["params_schema", "output_normalizer"],
+          "required": [
+            "params_schema"
+          ],
           "additionalProperties": false,
           "properties": {
-            "params_schema": {"type": "object"},
-            "output_normalizer": {"type": "string", "minLength": 1},
-            "taint_output": {"type": "boolean", "default": false}
-          }
+            "params_schema": {
+              "type": "object"
+            },
+            "output_normalizer": {
+              "type": "string",
+              "minLength": 1
+            },
+            "taint_output": {
+              "type": "boolean",
+              "default": false
+            },
+            "blob_route": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "output_normalizer"
+              ]
+            },
+            {
+              "properties": {
+                "blob_route": {
+                  "const": true
+                }
+              },
+              "required": [
+                "blob_route"
+              ]
+            }
+          ]
         },
         "runtime_semantics": {
           "type": "object",
-          "required": ["delivery", "lease_mode"],
+          "required": [
+            "delivery",
+            "lease_mode"
+          ],
           "additionalProperties": false,
           "properties": {
-            "delivery": {"enum": ["AT_LEAST_ONCE", "AT_MOST_ONCE"]},
-            "lease_mode": {"enum": ["SHARED_READ", "EXCLUSIVE_MUTATE"]},
-            "target_locks": {"type": "array", "items": {"type": "string"}},
-            "default_timeout_sec": {"type": "integer", "minimum": 1}
+            "delivery": {
+              "enum": [
+                "AT_LEAST_ONCE",
+                "AT_MOST_ONCE"
+              ]
+            },
+            "lease_mode": {
+              "enum": [
+                "SHARED_READ",
+                "EXCLUSIVE_MUTATE"
+              ]
+            },
+            "target_locks": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "default_timeout_sec": {
+              "type": "integer",
+              "minimum": 1
+            }
           }
         },
         "opsec_profile": {
           "type": "object",
-          "required": ["noise_tier", "risk_points"],
+          "required": [
+            "noise_tier",
+            "risk_points"
+          ],
           "additionalProperties": false,
           "properties": {
-            "noise_tier": {"type": "integer", "minimum": 0, "maximum": 4},
-            "risk_points": {"type": "integer", "minimum": 0},
+            "noise_tier": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4
+            },
+            "risk_points": {
+              "type": "integer",
+              "minimum": 0
+            },
             "behaviors": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "spawns_child_process": {"type": "boolean"},
-                "drops_file_to_disk": {"type": "boolean"},
-                "touches_lsass": {"type": "boolean"},
-                "modifies_remote_registry_or_scm": {"type": "boolean"},
-                "requires_interactive_boost": {"type": "boolean"}
+                "spawns_child_process": {
+                  "type": "boolean"
+                },
+                "drops_file_to_disk": {
+                  "type": "boolean"
+                },
+                "touches_lsass": {
+                  "type": "boolean"
+                },
+                "modifies_remote_registry_or_scm": {
+                  "type": "boolean"
+                },
+                "requires_interactive_boost": {
+                  "type": "boolean"
+                }
               }
             },
             "edr_matrix": {
               "type": "object",
-              "additionalProperties": {"enum": ["EVADED_VERIFIED", "MEDIUM_ALERT", "HIGH_DETECTION", "UNKNOWN"]}
+              "additionalProperties": {
+                "enum": [
+                  "EVADED_VERIFIED",
+                  "MEDIUM_ALERT",
+                  "HIGH_DETECTION",
+                  "UNKNOWN"
+                ]
+              }
             }
           }
         },
         "footprint": {
           "type": "object",
-          "required": ["mutates_state"],
+          "required": [
+            "mutates_state"
+          ],
           "additionalProperties": false,
           "properties": {
-            "mutates_state": {"type": "boolean"},
-            "footprint_kind": {"type": "string"},
-            "cleanup_recipe_id": {"type": "string"},
-            "cleanup_param_map": {"type": "object", "additionalProperties": {"type": "string"}}
+            "mutates_state": {
+              "type": "boolean"
+            },
+            "footprint_kind": {
+              "type": "string"
+            },
+            "cleanup_recipe_id": {
+              "type": "string"
+            },
+            "cleanup_param_map": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
           }
         },
         "ai_governance": {
           "type": "object",
-          "required": ["ai_allowed"],
+          "required": [
+            "ai_allowed"
+          ],
           "additionalProperties": false,
           "properties": {
-            "ai_allowed": {"type": "boolean"},
-            "max_deception_score": {"type": "integer", "minimum": 0, "maximum": 100},
-            "requires_clean_state": {"type": "boolean"}
+            "ai_allowed": {
+              "type": "boolean"
+            },
+            "max_deception_score": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "requires_clean_state": {
+              "type": "boolean"
+            }
           }
         }
       }

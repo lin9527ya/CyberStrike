@@ -68,6 +68,7 @@ enum SemanticErrorCode {
   SEMANTIC_ERROR_CODE_CANCELLED = 7;
   SEMANTIC_ERROR_CODE_INVALID_PARAMS = 8;
   SEMANTIC_ERROR_CODE_INTERNAL = 9;
+  SEMANTIC_ERROR_CODE_STALE_FENCING_TOKEN = 10;
 }
 
 // MetaEnvelope is carried by every world-model node attribute and edge.
