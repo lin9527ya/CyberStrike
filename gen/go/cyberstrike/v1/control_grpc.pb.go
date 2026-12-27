@@ -19,27 +19,39 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ControlService_Login_FullMethodName            = "/cyberstrike.v1.ControlService/Login"
-	ControlService_GetServerInfo_FullMethodName    = "/cyberstrike.v1.ControlService/GetServerInfo"
-	ControlService_CreateListener_FullMethodName   = "/cyberstrike.v1.ControlService/CreateListener"
-	ControlService_ListListeners_FullMethodName    = "/cyberstrike.v1.ControlService/ListListeners"
-	ControlService_EnrollImplant_FullMethodName    = "/cyberstrike.v1.ControlService/EnrollImplant"
-	ControlService_GetImplant_FullMethodName       = "/cyberstrike.v1.ControlService/GetImplant"
-	ControlService_ListSessions_FullMethodName     = "/cyberstrike.v1.ControlService/ListSessions"
-	ControlService_CreateTask_FullMethodName       = "/cyberstrike.v1.ControlService/CreateTask"
-	ControlService_GetTask_FullMethodName          = "/cyberstrike.v1.ControlService/GetTask"
-	ControlService_ListTasks_FullMethodName        = "/cyberstrike.v1.ControlService/ListTasks"
-	ControlService_ListCapabilities_FullMethodName = "/cyberstrike.v1.ControlService/ListCapabilities"
-	ControlService_ListEvents_FullMethodName       = "/cyberstrike.v1.ControlService/ListEvents"
-	ControlService_WatchEvents_FullMethodName      = "/cyberstrike.v1.ControlService/WatchEvents"
-	ControlService_GetTrace_FullMethodName         = "/cyberstrike.v1.ControlService/GetTrace"
-	ControlService_GetArtifact_FullMethodName      = "/cyberstrike.v1.ControlService/GetArtifact"
-	ControlService_Tunnel_FullMethodName           = "/cyberstrike.v1.ControlService/Tunnel"
-	ControlService_RecordPayload_FullMethodName    = "/cyberstrike.v1.ControlService/RecordPayload"
-	ControlService_ListPayloads_FullMethodName     = "/cyberstrike.v1.ControlService/ListPayloads"
-	ControlService_ListFootprints_FullMethodName   = "/cyberstrike.v1.ControlService/ListFootprints"
-	ControlService_RevokeImplant_FullMethodName    = "/cyberstrike.v1.ControlService/RevokeImplant"
-	ControlService_CloseSession_FullMethodName     = "/cyberstrike.v1.ControlService/CloseSession"
+	ControlService_Login_FullMethodName                 = "/cyberstrike.v1.ControlService/Login"
+	ControlService_GetServerInfo_FullMethodName         = "/cyberstrike.v1.ControlService/GetServerInfo"
+	ControlService_CreateListener_FullMethodName        = "/cyberstrike.v1.ControlService/CreateListener"
+	ControlService_ListListeners_FullMethodName         = "/cyberstrike.v1.ControlService/ListListeners"
+	ControlService_EnrollImplant_FullMethodName         = "/cyberstrike.v1.ControlService/EnrollImplant"
+	ControlService_GetImplant_FullMethodName            = "/cyberstrike.v1.ControlService/GetImplant"
+	ControlService_ListSessions_FullMethodName          = "/cyberstrike.v1.ControlService/ListSessions"
+	ControlService_CreateTask_FullMethodName            = "/cyberstrike.v1.ControlService/CreateTask"
+	ControlService_GetTask_FullMethodName               = "/cyberstrike.v1.ControlService/GetTask"
+	ControlService_ListTasks_FullMethodName             = "/cyberstrike.v1.ControlService/ListTasks"
+	ControlService_ListCapabilities_FullMethodName      = "/cyberstrike.v1.ControlService/ListCapabilities"
+	ControlService_ListEvents_FullMethodName            = "/cyberstrike.v1.ControlService/ListEvents"
+	ControlService_WatchEvents_FullMethodName           = "/cyberstrike.v1.ControlService/WatchEvents"
+	ControlService_GetTrace_FullMethodName              = "/cyberstrike.v1.ControlService/GetTrace"
+	ControlService_GetArtifact_FullMethodName           = "/cyberstrike.v1.ControlService/GetArtifact"
+	ControlService_Tunnel_FullMethodName                = "/cyberstrike.v1.ControlService/Tunnel"
+	ControlService_RecordPayload_FullMethodName         = "/cyberstrike.v1.ControlService/RecordPayload"
+	ControlService_ListPayloads_FullMethodName          = "/cyberstrike.v1.ControlService/ListPayloads"
+	ControlService_ListFootprints_FullMethodName        = "/cyberstrike.v1.ControlService/ListFootprints"
+	ControlService_RevokeImplant_FullMethodName         = "/cyberstrike.v1.ControlService/RevokeImplant"
+	ControlService_CloseSession_FullMethodName          = "/cyberstrike.v1.ControlService/CloseSession"
+	ControlService_CreateEdgeNode_FullMethodName        = "/cyberstrike.v1.ControlService/CreateEdgeNode"
+	ControlService_ListEdgeNodes_FullMethodName         = "/cyberstrike.v1.ControlService/ListEdgeNodes"
+	ControlService_RevokeEdgeNode_FullMethodName        = "/cyberstrike.v1.ControlService/RevokeEdgeNode"
+	ControlService_PublishShapingProfile_FullMethodName = "/cyberstrike.v1.ControlService/PublishShapingProfile"
+	ControlService_ListShapingProfiles_FullMethodName   = "/cyberstrike.v1.ControlService/ListShapingProfiles"
+	ControlService_GetEdgeBundle_FullMethodName         = "/cyberstrike.v1.ControlService/GetEdgeBundle"
+	ControlService_SetListenerEndpoints_FullMethodName  = "/cyberstrike.v1.ControlService/SetListenerEndpoints"
+	ControlService_IssueRoleCertificate_FullMethodName  = "/cyberstrike.v1.ControlService/IssueRoleCertificate"
+	ControlService_RevokeCertificate_FullMethodName     = "/cyberstrike.v1.ControlService/RevokeCertificate"
+	ControlService_ListCertificates_FullMethodName      = "/cyberstrike.v1.ControlService/ListCertificates"
+	ControlService_ShredEnvelope_FullMethodName         = "/cyberstrike.v1.ControlService/ShredEnvelope"
+	ControlService_Keepalive_FullMethodName             = "/cyberstrike.v1.ControlService/Keepalive"
 )
 
 // ControlServiceClient is the client API for ControlService service.
@@ -67,6 +79,20 @@ type ControlServiceClient interface {
 	ListFootprints(ctx context.Context, in *ListFootprintsRequest, opts ...grpc.CallOption) (*ListFootprintsResponse, error)
 	RevokeImplant(ctx context.Context, in *RevokeImplantRequest, opts ...grpc.CallOption) (*RevokeImplantResponse, error)
 	CloseSession(ctx context.Context, in *CloseSessionRequest, opts ...grpc.CallOption) (*CloseSessionResponse, error)
+	// M3 edge orchestration, shaping profiles and endpoint migration.
+	CreateEdgeNode(ctx context.Context, in *CreateEdgeNodeRequest, opts ...grpc.CallOption) (*CreateEdgeNodeResponse, error)
+	ListEdgeNodes(ctx context.Context, in *ListEdgeNodesRequest, opts ...grpc.CallOption) (*ListEdgeNodesResponse, error)
+	RevokeEdgeNode(ctx context.Context, in *RevokeEdgeNodeRequest, opts ...grpc.CallOption) (*RevokeEdgeNodeResponse, error)
+	PublishShapingProfile(ctx context.Context, in *PublishShapingProfileRequest, opts ...grpc.CallOption) (*PublishShapingProfileResponse, error)
+	ListShapingProfiles(ctx context.Context, in *ListShapingProfilesRequest, opts ...grpc.CallOption) (*ListShapingProfilesResponse, error)
+	GetEdgeBundle(ctx context.Context, in *GetEdgeBundleRequest, opts ...grpc.CallOption) (*GetEdgeBundleResponse, error)
+	SetListenerEndpoints(ctx context.Context, in *SetListenerEndpointsRequest, opts ...grpc.CallOption) (*SetListenerEndpointsResponse, error)
+	// M3 PKI role certificates, envelope shredding and dead-man keepalive.
+	IssueRoleCertificate(ctx context.Context, in *IssueRoleCertificateRequest, opts ...grpc.CallOption) (*IssueRoleCertificateResponse, error)
+	RevokeCertificate(ctx context.Context, in *RevokeCertificateRequest, opts ...grpc.CallOption) (*RevokeCertificateResponse, error)
+	ListCertificates(ctx context.Context, in *ListCertificatesRequest, opts ...grpc.CallOption) (*ListCertificatesResponse, error)
+	ShredEnvelope(ctx context.Context, in *ShredEnvelopeRequest, opts ...grpc.CallOption) (*ShredEnvelopeResponse, error)
+	Keepalive(ctx context.Context, in *KeepaliveRequest, opts ...grpc.CallOption) (*KeepaliveResponse, error)
 }
 
 type controlServiceClient struct {
@@ -299,6 +325,126 @@ func (c *controlServiceClient) CloseSession(ctx context.Context, in *CloseSessio
 	return out, nil
 }
 
+func (c *controlServiceClient) CreateEdgeNode(ctx context.Context, in *CreateEdgeNodeRequest, opts ...grpc.CallOption) (*CreateEdgeNodeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateEdgeNodeResponse)
+	err := c.cc.Invoke(ctx, ControlService_CreateEdgeNode_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListEdgeNodes(ctx context.Context, in *ListEdgeNodesRequest, opts ...grpc.CallOption) (*ListEdgeNodesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListEdgeNodesResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListEdgeNodes_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) RevokeEdgeNode(ctx context.Context, in *RevokeEdgeNodeRequest, opts ...grpc.CallOption) (*RevokeEdgeNodeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RevokeEdgeNodeResponse)
+	err := c.cc.Invoke(ctx, ControlService_RevokeEdgeNode_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) PublishShapingProfile(ctx context.Context, in *PublishShapingProfileRequest, opts ...grpc.CallOption) (*PublishShapingProfileResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PublishShapingProfileResponse)
+	err := c.cc.Invoke(ctx, ControlService_PublishShapingProfile_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListShapingProfiles(ctx context.Context, in *ListShapingProfilesRequest, opts ...grpc.CallOption) (*ListShapingProfilesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListShapingProfilesResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListShapingProfiles_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) GetEdgeBundle(ctx context.Context, in *GetEdgeBundleRequest, opts ...grpc.CallOption) (*GetEdgeBundleResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetEdgeBundleResponse)
+	err := c.cc.Invoke(ctx, ControlService_GetEdgeBundle_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) SetListenerEndpoints(ctx context.Context, in *SetListenerEndpointsRequest, opts ...grpc.CallOption) (*SetListenerEndpointsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetListenerEndpointsResponse)
+	err := c.cc.Invoke(ctx, ControlService_SetListenerEndpoints_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) IssueRoleCertificate(ctx context.Context, in *IssueRoleCertificateRequest, opts ...grpc.CallOption) (*IssueRoleCertificateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(IssueRoleCertificateResponse)
+	err := c.cc.Invoke(ctx, ControlService_IssueRoleCertificate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) RevokeCertificate(ctx context.Context, in *RevokeCertificateRequest, opts ...grpc.CallOption) (*RevokeCertificateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RevokeCertificateResponse)
+	err := c.cc.Invoke(ctx, ControlService_RevokeCertificate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListCertificates(ctx context.Context, in *ListCertificatesRequest, opts ...grpc.CallOption) (*ListCertificatesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListCertificatesResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListCertificates_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ShredEnvelope(ctx context.Context, in *ShredEnvelopeRequest, opts ...grpc.CallOption) (*ShredEnvelopeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ShredEnvelopeResponse)
+	err := c.cc.Invoke(ctx, ControlService_ShredEnvelope_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) Keepalive(ctx context.Context, in *KeepaliveRequest, opts ...grpc.CallOption) (*KeepaliveResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(KeepaliveResponse)
+	err := c.cc.Invoke(ctx, ControlService_Keepalive_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ControlServiceServer is the server API for ControlService service.
 // All implementations must embed UnimplementedControlServiceServer
 // for forward compatibility.
@@ -324,6 +470,20 @@ type ControlServiceServer interface {
 	ListFootprints(context.Context, *ListFootprintsRequest) (*ListFootprintsResponse, error)
 	RevokeImplant(context.Context, *RevokeImplantRequest) (*RevokeImplantResponse, error)
 	CloseSession(context.Context, *CloseSessionRequest) (*CloseSessionResponse, error)
+	// M3 edge orchestration, shaping profiles and endpoint migration.
+	CreateEdgeNode(context.Context, *CreateEdgeNodeRequest) (*CreateEdgeNodeResponse, error)
+	ListEdgeNodes(context.Context, *ListEdgeNodesRequest) (*ListEdgeNodesResponse, error)
+	RevokeEdgeNode(context.Context, *RevokeEdgeNodeRequest) (*RevokeEdgeNodeResponse, error)
+	PublishShapingProfile(context.Context, *PublishShapingProfileRequest) (*PublishShapingProfileResponse, error)
+	ListShapingProfiles(context.Context, *ListShapingProfilesRequest) (*ListShapingProfilesResponse, error)
+	GetEdgeBundle(context.Context, *GetEdgeBundleRequest) (*GetEdgeBundleResponse, error)
+	SetListenerEndpoints(context.Context, *SetListenerEndpointsRequest) (*SetListenerEndpointsResponse, error)
+	// M3 PKI role certificates, envelope shredding and dead-man keepalive.
+	IssueRoleCertificate(context.Context, *IssueRoleCertificateRequest) (*IssueRoleCertificateResponse, error)
+	RevokeCertificate(context.Context, *RevokeCertificateRequest) (*RevokeCertificateResponse, error)
+	ListCertificates(context.Context, *ListCertificatesRequest) (*ListCertificatesResponse, error)
+	ShredEnvelope(context.Context, *ShredEnvelopeRequest) (*ShredEnvelopeResponse, error)
+	Keepalive(context.Context, *KeepaliveRequest) (*KeepaliveResponse, error)
 	mustEmbedUnimplementedControlServiceServer()
 }
 
@@ -396,6 +556,42 @@ func (UnimplementedControlServiceServer) RevokeImplant(context.Context, *RevokeI
 }
 func (UnimplementedControlServiceServer) CloseSession(context.Context, *CloseSessionRequest) (*CloseSessionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CloseSession not implemented")
+}
+func (UnimplementedControlServiceServer) CreateEdgeNode(context.Context, *CreateEdgeNodeRequest) (*CreateEdgeNodeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateEdgeNode not implemented")
+}
+func (UnimplementedControlServiceServer) ListEdgeNodes(context.Context, *ListEdgeNodesRequest) (*ListEdgeNodesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListEdgeNodes not implemented")
+}
+func (UnimplementedControlServiceServer) RevokeEdgeNode(context.Context, *RevokeEdgeNodeRequest) (*RevokeEdgeNodeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RevokeEdgeNode not implemented")
+}
+func (UnimplementedControlServiceServer) PublishShapingProfile(context.Context, *PublishShapingProfileRequest) (*PublishShapingProfileResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PublishShapingProfile not implemented")
+}
+func (UnimplementedControlServiceServer) ListShapingProfiles(context.Context, *ListShapingProfilesRequest) (*ListShapingProfilesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListShapingProfiles not implemented")
+}
+func (UnimplementedControlServiceServer) GetEdgeBundle(context.Context, *GetEdgeBundleRequest) (*GetEdgeBundleResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetEdgeBundle not implemented")
+}
+func (UnimplementedControlServiceServer) SetListenerEndpoints(context.Context, *SetListenerEndpointsRequest) (*SetListenerEndpointsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetListenerEndpoints not implemented")
+}
+func (UnimplementedControlServiceServer) IssueRoleCertificate(context.Context, *IssueRoleCertificateRequest) (*IssueRoleCertificateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method IssueRoleCertificate not implemented")
+}
+func (UnimplementedControlServiceServer) RevokeCertificate(context.Context, *RevokeCertificateRequest) (*RevokeCertificateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RevokeCertificate not implemented")
+}
+func (UnimplementedControlServiceServer) ListCertificates(context.Context, *ListCertificatesRequest) (*ListCertificatesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListCertificates not implemented")
+}
+func (UnimplementedControlServiceServer) ShredEnvelope(context.Context, *ShredEnvelopeRequest) (*ShredEnvelopeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ShredEnvelope not implemented")
+}
+func (UnimplementedControlServiceServer) Keepalive(context.Context, *KeepaliveRequest) (*KeepaliveResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Keepalive not implemented")
 }
 func (UnimplementedControlServiceServer) mustEmbedUnimplementedControlServiceServer() {}
 func (UnimplementedControlServiceServer) testEmbeddedByValue()                        {}
@@ -778,6 +974,222 @@ func _ControlService_CloseSession_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_CreateEdgeNode_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateEdgeNodeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).CreateEdgeNode(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_CreateEdgeNode_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).CreateEdgeNode(ctx, req.(*CreateEdgeNodeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListEdgeNodes_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListEdgeNodesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListEdgeNodes(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListEdgeNodes_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListEdgeNodes(ctx, req.(*ListEdgeNodesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_RevokeEdgeNode_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RevokeEdgeNodeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).RevokeEdgeNode(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_RevokeEdgeNode_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).RevokeEdgeNode(ctx, req.(*RevokeEdgeNodeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_PublishShapingProfile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PublishShapingProfileRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).PublishShapingProfile(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_PublishShapingProfile_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).PublishShapingProfile(ctx, req.(*PublishShapingProfileRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListShapingProfiles_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListShapingProfilesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListShapingProfiles(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListShapingProfiles_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListShapingProfiles(ctx, req.(*ListShapingProfilesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_GetEdgeBundle_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetEdgeBundleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).GetEdgeBundle(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_GetEdgeBundle_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).GetEdgeBundle(ctx, req.(*GetEdgeBundleRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_SetListenerEndpoints_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetListenerEndpointsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).SetListenerEndpoints(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_SetListenerEndpoints_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).SetListenerEndpoints(ctx, req.(*SetListenerEndpointsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_IssueRoleCertificate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(IssueRoleCertificateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).IssueRoleCertificate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_IssueRoleCertificate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).IssueRoleCertificate(ctx, req.(*IssueRoleCertificateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_RevokeCertificate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RevokeCertificateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).RevokeCertificate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_RevokeCertificate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).RevokeCertificate(ctx, req.(*RevokeCertificateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListCertificates_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListCertificatesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListCertificates(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListCertificates_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListCertificates(ctx, req.(*ListCertificatesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ShredEnvelope_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ShredEnvelopeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ShredEnvelope(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ShredEnvelope_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ShredEnvelope(ctx, req.(*ShredEnvelopeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_Keepalive_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(KeepaliveRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).Keepalive(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_Keepalive_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).Keepalive(ctx, req.(*KeepaliveRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ControlService_ServiceDesc is the grpc.ServiceDesc for ControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -860,6 +1272,54 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CloseSession",
 			Handler:    _ControlService_CloseSession_Handler,
+		},
+		{
+			MethodName: "CreateEdgeNode",
+			Handler:    _ControlService_CreateEdgeNode_Handler,
+		},
+		{
+			MethodName: "ListEdgeNodes",
+			Handler:    _ControlService_ListEdgeNodes_Handler,
+		},
+		{
+			MethodName: "RevokeEdgeNode",
+			Handler:    _ControlService_RevokeEdgeNode_Handler,
+		},
+		{
+			MethodName: "PublishShapingProfile",
+			Handler:    _ControlService_PublishShapingProfile_Handler,
+		},
+		{
+			MethodName: "ListShapingProfiles",
+			Handler:    _ControlService_ListShapingProfiles_Handler,
+		},
+		{
+			MethodName: "GetEdgeBundle",
+			Handler:    _ControlService_GetEdgeBundle_Handler,
+		},
+		{
+			MethodName: "SetListenerEndpoints",
+			Handler:    _ControlService_SetListenerEndpoints_Handler,
+		},
+		{
+			MethodName: "IssueRoleCertificate",
+			Handler:    _ControlService_IssueRoleCertificate_Handler,
+		},
+		{
+			MethodName: "RevokeCertificate",
+			Handler:    _ControlService_RevokeCertificate_Handler,
+		},
+		{
+			MethodName: "ListCertificates",
+			Handler:    _ControlService_ListCertificates_Handler,
+		},
+		{
+			MethodName: "ShredEnvelope",
+			Handler:    _ControlService_ShredEnvelope_Handler,
+		},
+		{
+			MethodName: "Keepalive",
+			Handler:    _ControlService_Keepalive_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

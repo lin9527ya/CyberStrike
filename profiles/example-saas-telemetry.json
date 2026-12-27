@@ -1,0 +1,30 @@
+{
+  "hosts": ["127.0.0.1", "metrics.cdn-edge-example.com"],
+  "methods": ["POST"],
+  "paths": ["/v2/ingest/events"],
+  "gate": {
+    "token_in": "header",
+    "token_header": "X-Request-Trace",
+    "token_prefix": "tr-",
+    "window_sec": 120,
+    "skew_slices": 1
+  },
+  "upstream": {
+    "encoding": "base64url_nopad",
+    "content_type": "application/json",
+    "payload_field": "meta",
+    "timestamp_field": "ts",
+    "chaff_field": "pad",
+    "extra_fields": {"app": "desktop-sync"},
+    "passthrough_headers": ["X-CS-Transport"]
+  },
+  "downstream": {
+    "status_code": 200,
+    "content_type": "application/json; charset=utf-8",
+    "encoding": "base64url_nopad",
+    "payload_field": "cursor",
+    "chaff_field": "diag",
+    "extra_fields": {"ok": true}
+  },
+  "chaff": {"min_bytes": 16, "max_bytes": 128, "alphabet": "alnum_lower"}
+}

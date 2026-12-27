@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cyberstrike/cyberstrike/internal/shaping"
 	"github.com/flynn/noise"
 )
 
@@ -25,6 +26,47 @@ type ImplantConfig struct {
 	SleepSec        uint32 `json:"sleep_sec"`
 	JitterPct       uint32 `json:"jitter_pct"`
 	KillDateUnix    int64  `json:"kill_date_unix"`
+
+	// Endpoints is the ordered primary/backup endpoint list. When empty the
+	// legacy ServerURL is used as the single direct endpoint.
+	Endpoints []EndpointConfig `json:"endpoints,omitempty"`
+	// Edge enables L1 shaped transport over an edge gateway.
+	Edge *EdgeClientConfig `json:"edge,omitempty"`
+}
+
+// EndpointConfig is one carrier endpoint.
+type EndpointConfig struct {
+	URL       string `json:"url"`
+	Transport string `json:"transport,omitempty"` // edge|http|ws
+	Priority  uint32 `json:"priority,omitempty"`
+}
+
+// EdgeClientConfig holds the per-listener L1 gate key and compiled shaping
+// profiles embedded into an edge-mode payload.
+type EdgeClientConfig struct {
+	GateKey  string              `json:"gate_key"`
+	Profiles []EdgeProfileConfig `json:"profiles"`
+}
+
+// EdgeProfileConfig is one versioned L1 shaping profile.
+type EdgeProfileConfig struct {
+	Version uint32          `json:"version"`
+	Spec    shaping.Profile `json:"spec"`
+}
+
+// EdgeGateKey decodes the L1 gate key.
+func (c ImplantConfig) EdgeGateKey() ([]byte, error) {
+	if c.Edge == nil {
+		return nil, nil
+	}
+	key, err := base64.StdEncoding.DecodeString(c.Edge.GateKey)
+	if err != nil {
+		return nil, fmt.Errorf("provision: decode edge gate key: %w", err)
+	}
+	if len(key) != 32 {
+		return nil, errors.New("provision: edge gate key must be 32 bytes")
+	}
+	return key, nil
 }
 
 // KillDateReached reports whether the configured death date has passed.
@@ -72,9 +114,38 @@ func ParseConfig(data []byte) (ImplantConfig, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return ImplantConfig{}, fmt.Errorf("provision: parse config: %w", err)
 	}
-	if strings.TrimSpace(cfg.ServerURL) == "" || strings.TrimSpace(cfg.ImplantUUID) == "" ||
+	if (strings.TrimSpace(cfg.ServerURL) == "" && len(cfg.Endpoints) == 0) ||
+		strings.TrimSpace(cfg.ImplantUUID) == "" ||
 		strings.TrimSpace(cfg.KeyID) == "" || strings.TrimSpace(cfg.ListenerID) == "" {
 		return ImplantConfig{}, errors.New("provision: config missing required fields")
+	}
+	for i := range cfg.Endpoints {
+		cfg.Endpoints[i].URL = strings.TrimRight(strings.TrimSpace(cfg.Endpoints[i].URL), "/")
+		if cfg.Endpoints[i].URL == "" {
+			return ImplantConfig{}, errors.New("provision: endpoint url is empty")
+		}
+		if cfg.Endpoints[i].Transport == "" {
+			if cfg.Edge != nil {
+				cfg.Endpoints[i].Transport = "edge"
+			} else {
+				cfg.Endpoints[i].Transport = "http"
+			}
+		}
+	}
+	if cfg.Edge != nil {
+		key, err := cfg.EdgeGateKey()
+		if err != nil {
+			return ImplantConfig{}, err
+		}
+		clear(key)
+		if len(cfg.Edge.Profiles) == 0 {
+			return ImplantConfig{}, errors.New("provision: edge config requires at least one profile")
+		}
+		for i := range cfg.Edge.Profiles {
+			if err := cfg.Edge.Profiles[i].Spec.Normalize(); err != nil {
+				return ImplantConfig{}, fmt.Errorf("provision: edge profile[%d]: %w", i, err)
+			}
+		}
 	}
 	if cfg.SleepSec == 0 {
 		cfg.SleepSec = 1

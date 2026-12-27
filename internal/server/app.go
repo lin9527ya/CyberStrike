@@ -4,6 +4,8 @@ package server
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -13,30 +15,40 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/flynn/noise"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/blob"
+	"github.com/cyberstrike/cyberstrike/internal/envelope"
 	"github.com/cyberstrike/cyberstrike/internal/events"
 	"github.com/cyberstrike/cyberstrike/internal/gateway"
 	"github.com/cyberstrike/cyberstrike/internal/pivot"
+	"github.com/cyberstrike/cyberstrike/internal/pki"
 	"github.com/cyberstrike/cyberstrike/internal/store"
 	"github.com/cyberstrike/cyberstrike/internal/task"
 	"github.com/cyberstrike/cyberstrike/internal/worldmodel"
 )
 
-// Version is the M1 implementation version.
-const Version = "0.1.0-m1"
+// Version is the current implementation version.
+const Version = "0.1.0-m3"
 
 type Config struct {
-	DataDir       string
-	AdminAddr     string
-	ImplantAddr   string
-	OperatorToken string
-	Logger        *slog.Logger
+	DataDir                string
+	AdminAddr              string
+	AdminMTLSAddr          string
+	AdminMTLSHosts         []string
+	ImplantAddr            string
+	EdgeAddr               string
+	EdgeAdvertiseAddr      string
+	OperatorToken          string
+	EnvelopePassphraseFile string
+	DeadManTimeout         time.Duration
+	Logger                 *slog.Logger
 }
 
 // App is a running Teamserver process.
@@ -57,24 +69,47 @@ type App struct {
 	tokens            *tokenStore
 	gateway           *gateway.Gateway
 	grpcServer        *grpc.Server
+	adminMTLSServer   *grpc.Server
 	httpServer        *http.Server
 	adminLn           net.Listener
+	adminMTLSLn       net.Listener
 	implantLn         net.Listener
+	edgeLn            net.Listener
+	edgeServer        *grpc.Server
+	edgeHub           *edgeHub
+	controlMTLS       *controlMTLS
+	edgeAdvertiseAddr string
+	pkiMgr            *pki.Manager
+	envelope          *envelope.Envelope
+	envelopePath      string
+	vfsClose          func() error
+	envelopeEncrypted bool
 	cancel            context.CancelFunc
 	dispatcherDone    chan struct{}
+	done              chan struct{}
+	deadManTimeout    time.Duration
+	lastActivity      atomic.Int64
+	locked            atomic.Bool
+	shredding         atomic.Bool
 	closeOnce         sync.Once
 }
 
-// Start opens the data directory, runs migrations and starts both servers.
-func Start(ctx context.Context, cfg Config) (*App, error) {
+// Start opens the data directory, runs migrations and starts all servers.
+func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 	if cfg.DataDir == "" {
 		cfg.DataDir = "./var/teamserver"
 	}
 	if cfg.AdminAddr == "" {
 		cfg.AdminAddr = "127.0.0.1:7443"
 	}
+	if cfg.AdminMTLSAddr == "" {
+		cfg.AdminMTLSAddr = "127.0.0.1:7445"
+	}
 	if cfg.ImplantAddr == "" {
 		cfg.ImplantAddr = "127.0.0.1:8080"
+	}
+	if cfg.EdgeAddr == "" {
+		cfg.EdgeAddr = "127.0.0.1:7444"
 	}
 	logger := cfg.Logger
 	if logger == nil {
@@ -83,70 +118,260 @@ func Start(ctx context.Context, cfg Config) (*App, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("server: create data dir: %w", err)
 	}
-	serverKey, err := loadOrCreateServerKey(filepath.Join(cfg.DataDir, "server_key.json"))
+
+	var (
+		env         *envelope.Envelope
+		vfsClose    func() error
+		db          *sql.DB
+		st          *store.Store
+		blobs       *blob.Store
+		adminLn     net.Listener
+		adminMTLSLn net.Listener
+		implantLn   net.Listener
+		edgeLn      net.Listener
+	)
+	defer func() {
+		if retErr == nil {
+			return
+		}
+		if blobs != nil {
+			_ = blobs.Close()
+		}
+		if st != nil {
+			_ = st.Close()
+		} else if db != nil {
+			_ = db.Close()
+		}
+		if vfsClose != nil {
+			_ = vfsClose()
+		}
+		if env != nil {
+			env.Destroy()
+		}
+		if adminLn != nil {
+			_ = adminLn.Close()
+		}
+		if adminMTLSLn != nil {
+			_ = adminMTLSLn.Close()
+		}
+		if implantLn != nil {
+			_ = implantLn.Close()
+		}
+		if edgeLn != nil {
+			_ = edgeLn.Close()
+		}
+	}()
+
+	envPath := filepath.Join(cfg.DataDir, "key_envelope.sealed")
+	dbPath := filepath.Join(cfg.DataDir, "teamserver.db")
+	envelopeEncrypted := false
+	if cfg.EnvelopePassphraseFile != "" {
+		pass, err := envelope.ReadPassphraseFile(cfg.EnvelopePassphraseFile)
+		if err != nil {
+			return nil, fmt.Errorf("server: read passphrase: %w", err)
+		}
+		if _, statErr := os.Stat(envPath); statErr == nil {
+			env, err = envelope.Open(envPath, pass)
+		} else if errors.Is(statErr, os.ErrNotExist) {
+			if fi, dbErr := os.Stat(dbPath); dbErr == nil && fi.Size() > 0 {
+				clear(pass)
+				return nil, errors.New("server: database exists but key_envelope.sealed is missing (shredded or wrong data dir)")
+			}
+			env, err = envelope.Create(envPath, pass)
+		} else {
+			err = statErr
+		}
+		clear(pass)
+		if err != nil {
+			return nil, fmt.Errorf("server: open key envelope: %w", err)
+		}
+		envelopeEncrypted = true
+	}
+
+	var serverKey noise.DHKey
+	var err error
+	if env != nil {
+		serverKey, err = loadOrCreateServerKeySealed(filepath.Join(cfg.DataDir, "server_key.sealed"), env)
+	} else {
+		serverKey, err = loadOrCreateServerKey(filepath.Join(cfg.DataDir, "server_key.json"))
+	}
 	if err != nil {
 		return nil, err
 	}
+
 	operatorToken := cfg.OperatorToken
 	tokenPath := filepath.Join(cfg.DataDir, "operator.token")
 	if operatorToken == "" {
-		operatorToken, err = loadOrCreateOperatorToken(tokenPath)
-		if err != nil {
-			return nil, err
+		if env != nil {
+			token, tokErr := loadOperatorTokenSealed(filepath.Join(cfg.DataDir, "operator.token.sealed"), env)
+			if errors.Is(tokErr, os.ErrNotExist) {
+				return nil, errors.New("server: --operator-token is required for a new envelope-encrypted data directory")
+			}
+			if tokErr != nil {
+				return nil, tokErr
+			}
+			operatorToken = token
+			tokenPath = ""
+		} else {
+			operatorToken, err = loadOrCreateOperatorToken(tokenPath)
+			if err != nil {
+				return nil, err
+			}
 		}
+	} else {
+		tokenPath = ""
 	}
 
-	db, err := store.Open(filepath.Join(cfg.DataDir, "teamserver.db"))
+	if env != nil {
+		db, vfsClose, err = store.OpenEncrypted(dbPath, env.DBKey())
+	} else {
+		db, err = store.Open(dbPath)
+	}
 	if err != nil {
 		return nil, err
 	}
-	cleanupDB := true
-	defer func() {
-		if cleanupDB {
-			_ = db.Close()
-		}
-	}()
 	if err := store.Migrate(ctx, db); err != nil {
 		return nil, err
 	}
-	st := store.New(db)
-	blobs, err := blob.New(filepath.Join(cfg.DataDir, "blobs"))
+	st = store.New(db)
+	if env != nil {
+		blobs, err = blob.NewWithKey(filepath.Join(cfg.DataDir, "blobs"), env.BlobKey())
+	} else {
+		blobs, err = blob.New(filepath.Join(cfg.DataDir, "blobs"))
+	}
 	if err != nil {
-		_ = st.Close()
 		return nil, err
 	}
+
 	world := worldmodel.New(st)
 	tasks := task.New(st, world, blobs)
 	bus := events.NewBus()
 	projection := worldmodel.NewProjection()
 	if err := projection.Load(ctx, db); err != nil {
-		_ = st.Close()
 		return nil, err
 	}
 
-	adminLn, err := net.Listen("tcp", cfg.AdminAddr)
+	var fileCipher pki.FileCipher
+	if env != nil {
+		fileCipher = env
+	}
+	pkiMgr, err := pki.LoadOrCreateManager(filepath.Join(cfg.DataDir, "pki"), fileCipher)
 	if err != nil {
-		_ = st.Close()
+		return nil, fmt.Errorf("server: pkI init: %w", err)
+	}
+
+	adminLn, err = net.Listen("tcp", cfg.AdminAddr)
+	if err != nil {
 		return nil, fmt.Errorf("server: listen admin: %w", err)
 	}
-	implantLn, err := net.Listen("tcp", cfg.ImplantAddr)
+	var controlServerCert tls.Certificate
+	if cfg.AdminMTLSAddr != "-" {
+		adminMTLSLn, err = net.Listen("tcp", cfg.AdminMTLSAddr)
+		if err != nil {
+			return nil, fmt.Errorf("server: listen admin mTLS: %w", err)
+		}
+		controlHosts := append([]string{"127.0.0.1", "localhost"}, cfg.AdminMTLSHosts...)
+		if host, _, splitErr := net.SplitHostPort(cfg.AdminMTLSAddr); splitErr == nil &&
+			host != "" && host != "0.0.0.0" && host != "::" && host != "127.0.0.1" {
+			controlHosts = append(controlHosts, host)
+		}
+		controlBundle, certErr := pkiMgr.IssueControlServer(controlHosts, 24*time.Hour)
+		if certErr != nil {
+			return nil, fmt.Errorf("server: issue control-plane server certificate: %w", certErr)
+		}
+		controlServerCert, err = controlBundle.TLSCertificate()
+		if err != nil {
+			return nil, err
+		}
+	}
+	implantLn, err = net.Listen("tcp", cfg.ImplantAddr)
 	if err != nil {
-		_ = adminLn.Close()
-		_ = st.Close()
 		return nil, fmt.Errorf("server: listen implant: %w", err)
+	}
+	edgeLn, err = net.Listen("tcp", cfg.EdgeAddr)
+	if err != nil {
+		return nil, fmt.Errorf("server: listen edge backhaul: %w", err)
+	}
+	edgeAdvertiseAddr := cfg.EdgeAdvertiseAddr
+	if edgeAdvertiseAddr == "" {
+		edgeAdvertiseAddr = edgeLn.Addr().String()
+	}
+	backhaulHosts := []string{"127.0.0.1", "localhost"}
+	if host, _, splitErr := net.SplitHostPort(edgeAdvertiseAddr); splitErr == nil && host != "" &&
+		host != "0.0.0.0" && host != "::" && host != "127.0.0.1" {
+		backhaulHosts = append(backhaulHosts, host)
+	}
+	backhaulBundle, err := pkiMgr.IssueBackhaulServer(backhaulHosts, 24*time.Hour)
+	if err != nil {
+		return nil, fmt.Errorf("server: issue backhaul server certificate: %w", err)
+	}
+	backhaulCert, err := backhaulBundle.TLSCertificate()
+	if err != nil {
+		return nil, err
+	}
+	edgeTLS := &tls.Config{
+		Certificates: []tls.Certificate{backhaulCert},
+		ClientAuth:   tls.RequireAndVerifyClientCert,
+		ClientCAs:    pkiMgr.Edge.Pool(),
+		MinVersion:   tls.VersionTLS12,
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
+				return errors.New("edge backhaul: missing client certificate")
+			}
+			leaf := cs.PeerCertificates[0]
+			role, ok := pki.RoleFromCertificate(leaf)
+			if !ok || role != pki.RoleEdge {
+				return errors.New("edge backhaul: certificate is not an edge identity")
+			}
+			serial := pki.SerialHex(leaf.SerialNumber)
+			var edgeID, status string
+			err := st.DB().QueryRow(`SELECT edge_id, status FROM edge_nodes WHERE cert_serial = ?`, serial).
+				Scan(&edgeID, &status)
+			if err != nil || edgeID != leaf.Subject.CommonName || status != "ACTIVE" {
+				return errors.New("edge backhaul: edge identity is unknown or revoked")
+			}
+			return nil
+		},
 	}
 
 	pivotManager := pivot.NewManager(logger)
 	gw := gateway.New(st, world, tasks, serverKey, pivotManager, logger)
 	app := &App{
-		cfg: cfg, logger: logger, store: st, world: world, tasks: tasks, blobs: blobs, pivot: pivotManager,
-		bus: bus, projection: projection, serverKey: serverKey, serverID: serverID(serverKey.Public),
-		operatorToken: operatorToken, operatorTokenPath: tokenPath, tokens: newTokenStore(),
-		gateway: gw, adminLn: adminLn, implantLn: implantLn,
+		cfg: cfg, logger: logger, store: st, world: world, tasks: tasks, blobs: blobs,
+		pivot: pivotManager, bus: bus, projection: projection, serverKey: serverKey,
+		serverID: serverID(serverKey.Public), operatorToken: operatorToken,
+		operatorTokenPath: tokenPath, tokens: newTokenStore(), gateway: gw,
+		adminLn: adminLn, adminMTLSLn: adminMTLSLn, implantLn: implantLn, edgeLn: edgeLn,
+		edgeAdvertiseAddr: edgeAdvertiseAddr, pkiMgr: pkiMgr, envelope: env,
+		envelopePath: envPath, vfsClose: vfsClose, envelopeEncrypted: envelopeEncrypted,
+		done: make(chan struct{}), deadManTimeout: cfg.DeadManTimeout,
 	}
-	if cfg.OperatorToken != "" {
-		app.operatorTokenPath = ""
+	hub := newEdgeHub(app)
+	app.edgeHub = hub
+	app.edgeServer = grpc.NewServer(grpc.Creds(credentials.NewTLS(edgeTLS)))
+	pb.RegisterEdgeBackhaulServiceServer(app.edgeServer, hub)
+	app.grpcServer = grpc.NewServer()
+	pb.RegisterControlServiceServer(app.grpcServer, NewControlServer(app))
+	if adminMTLSLn != nil {
+		ctrlMTLS := newControlMTLS(app)
+		app.controlMTLS = ctrlMTLS
+		controlTLS := &tls.Config{
+			Certificates: []tls.Certificate{controlServerCert},
+			ClientAuth:   tls.RequireAndVerifyClientCert,
+			ClientCAs:    pkiMgr.Control.Pool(),
+			MinVersion:   tls.VersionTLS12,
+			VerifyConnection: func(cs tls.ConnectionState) error {
+				return ctrlMTLS.VerifyPeer(cs.PeerCertificates)
+			},
+		}
+		app.adminMTLSServer = grpc.NewServer(
+			grpc.Creds(credentials.NewTLS(controlTLS)),
+			grpc.UnaryInterceptor(ctrlMTLS.unaryInterceptor),
+			grpc.StreamInterceptor(ctrlMTLS.streamInterceptor),
+		)
+		pb.RegisterControlServiceServer(app.adminMTLSServer, NewControlServer(app))
 	}
+
 	appCtx, cancel := context.WithCancel(context.Background())
 	app.cancel = cancel
 	app.dispatcherDone = make(chan struct{})
@@ -155,13 +380,23 @@ func Start(ctx context.Context, cfg Config) (*App, error) {
 		defer close(app.dispatcherDone)
 		dispatcher.Run(appCtx)
 	}()
-
-	app.grpcServer = grpc.NewServer()
-	pb.RegisterControlServiceServer(app.grpcServer, NewControlServer(app))
 	app.httpServer = &http.Server{Handler: gw, ReadHeaderTimeout: 10 * time.Second}
+
 	go func() {
 		if err := app.grpcServer.Serve(adminLn); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
 			logger.Error("grpc server stopped", "err", err)
+		}
+	}()
+	if app.adminMTLSServer != nil {
+		go func() {
+			if err := app.adminMTLSServer.Serve(adminMTLSLn); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+				logger.Error("control mTLS server stopped", "err", err)
+			}
+		}()
+	}
+	go func() {
+		if err := app.edgeServer.Serve(edgeLn); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			logger.Error("edge backhaul server stopped", "err", err)
 		}
 	}()
 	go func() {
@@ -169,9 +404,13 @@ func Start(ctx context.Context, cfg Config) (*App, error) {
 			logger.Error("implant http server stopped", "err", err)
 		}
 	}()
+	if app.deadManTimeout > 0 {
+		app.lastActivity.Store(time.Now().UnixMilli())
+		go app.deadManLoop()
+	}
 
-	cleanupDB = false
-	logger.Info("teamserver started", "admin_addr", app.AdminAddr(), "implant_addr", app.ImplantAddr(),
+	logger.Info("teamserver started", "admin_addr", app.AdminAddr(), "admin_mtls_addr", app.AdminMTLSAddr(),
+		"implant_addr", app.ImplantAddr(), "edge_addr", app.EdgeAddr(), "envelope_encrypted", envelopeEncrypted,
 		"operator_token_file", app.operatorTokenPath)
 	return app, nil
 }
@@ -181,28 +420,126 @@ func serverID(pub []byte) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-func (a *App) AdminAddr() string                  { return a.adminLn.Addr().String() }
+func (a *App) AdminAddr() string { return a.adminLn.Addr().String() }
+func (a *App) AdminMTLSAddr() string {
+	if a.adminMTLSLn == nil {
+		return ""
+	}
+	return a.adminMTLSLn.Addr().String()
+}
 func (a *App) ImplantAddr() string                { return a.implantLn.Addr().String() }
+func (a *App) EdgeAddr() string                   { return a.edgeLn.Addr().String() }
+func (a *App) EdgeBackhaulAddr() string           { return a.edgeAdvertiseAddr }
 func (a *App) ServerID() string                   { return a.serverID }
 func (a *App) ServerPublicKey() []byte            { return append([]byte(nil), a.serverKey.Public...) }
 func (a *App) OperatorToken() string              { return a.operatorToken }
 func (a *App) OperatorTokenPath() string          { return a.operatorTokenPath }
 func (a *App) Projection() *worldmodel.Projection { return a.projection }
+func (a *App) EnvelopeEncrypted() bool            { return a.envelopeEncrypted }
+func (a *App) PKI() *pki.Manager                  { return a.pkiMgr }
+func (a *App) Done() <-chan struct{}              { return a.done }
 
-// Close shuts down servers, the dispatcher and the database.
+// TouchActivity resets the dead-man switch timer.
+func (a *App) TouchActivity() {
+	if a.deadManTimeout > 0 {
+		a.lastActivity.Store(time.Now().UnixMilli())
+	}
+}
+
+func (a *App) deadManLoop() {
+	interval := a.deadManTimeout / 4
+	if interval < 100*time.Millisecond {
+		interval = 100 * time.Millisecond
+	}
+	if interval > 5*time.Second {
+		interval = 5 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-a.done:
+			return
+		case <-ticker.C:
+			last := a.lastActivity.Load()
+			if time.Since(time.UnixMilli(last)) >= a.deadManTimeout && !a.locked.Load() {
+				a.logger.Warn("dead-man switch triggered: locking keys and shutting down",
+					"timeout", a.deadManTimeout.String())
+				_ = a.Close()
+				return
+			}
+		}
+	}
+}
+
+// StartShred schedules crypto-shredding of key_envelope.sealed and process
+// shutdown. The RPC response is allowed to flush before the envelope file is
+// wiped and all keys are destroyed.
+func (a *App) StartShred() error {
+	if a.envelope == nil || a.envelopePath == "" {
+		return errors.New("envelope encryption is not enabled")
+	}
+	if !a.shredding.CompareAndSwap(false, true) {
+		return errors.New("envelope shredding already in progress")
+	}
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		if err := envelope.Shred(a.envelopePath); err != nil {
+			a.logger.Error("envelope shred failed", "err", err)
+		} else {
+			a.logger.Warn("key envelope shredded; database and blobs are now cryptographically unrecoverable")
+		}
+		_ = a.Close()
+	}()
+	return nil
+}
+
+// Close shuts down servers, the dispatcher, blob key, database, VFS key and
+// destroys the in-memory envelope DEKs.
 func (a *App) Close() error {
 	var closeErr error
 	a.closeOnce.Do(func() {
-		a.cancel()
-		<-a.dispatcherDone
+		a.locked.Store(true)
+		if a.cancel != nil {
+			a.cancel()
+		}
+		if a.dispatcherDone != nil {
+			<-a.dispatcherDone
+		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		if err := a.httpServer.Shutdown(shutdownCtx); err != nil {
-			closeErr = err
+		if a.httpServer != nil {
+			if err := a.httpServer.Shutdown(shutdownCtx); err != nil {
+				closeErr = err
+			}
 		}
-		a.grpcServer.Stop()
-		if err := a.store.Close(); err != nil && closeErr == nil {
-			closeErr = err
+		if a.grpcServer != nil {
+			a.grpcServer.Stop()
+		}
+		if a.adminMTLSServer != nil {
+			a.adminMTLSServer.Stop()
+		}
+		if a.edgeServer != nil {
+			a.edgeServer.Stop()
+		}
+		if a.blobs != nil {
+			_ = a.blobs.Close()
+		}
+		if a.store != nil {
+			if err := a.store.Close(); err != nil && closeErr == nil {
+				closeErr = err
+			}
+		}
+		if a.vfsClose != nil {
+			if err := a.vfsClose(); err != nil && closeErr == nil {
+				closeErr = err
+			}
+		}
+		if a.envelope != nil {
+			a.envelope.Destroy()
+		}
+		if a.done != nil {
+			close(a.done)
 		}
 	})
 	return closeErr

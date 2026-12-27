@@ -9,13 +9,17 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver
+	"modernc.org/sqlite/vfs/xts"
 )
 
 //go:embed migrations/*.sql
@@ -34,16 +38,60 @@ func Open(dbPath string) (*sql.DB, error) {
 	if strings.TrimSpace(dbPath) == "" {
 		return nil, errors.New("store: empty database path")
 	}
-	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		return nil, fmt.Errorf("store: open: %w", err)
-	}
-	db.SetMaxOpenConns(1)
-	for _, pragma := range []string{
+	return openAt(dbPath, dbPath, []string{
 		"PRAGMA journal_mode=WAL;",
 		"PRAGMA foreign_keys=ON;",
 		"PRAGMA busy_timeout=5000;",
-	} {
+	})
+}
+
+// OpenEncrypted opens the database through the modernc XTS-AES-256 VFS. The
+// key must be 32 bytes. The returned closer unregisters the VFS and must be
+// called after closing the database. XTS does not support WAL, so encrypted
+// databases use a rollback journal with synchronous=FULL.
+func OpenEncrypted(dbPath string, key []byte) (*sql.DB, func() error, error) {
+	if strings.TrimSpace(dbPath) == "" {
+		return nil, nil, errors.New("store: empty database path")
+	}
+	if len(key) != xts.KeySize {
+		return nil, nil, fmt.Errorf("store: encryption key must be %d bytes", xts.KeySize)
+	}
+	abs, err := filepath.Abs(dbPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(abs), 0o700); err != nil {
+		return nil, nil, err
+	}
+	vfsName, closer, err := xts.Register("", key)
+	if err != nil {
+		return nil, nil, fmt.Errorf("store: register encrypted VFS: %w", err)
+	}
+	u := &url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}
+	q := u.Query()
+	q.Set("vfs", vfsName)
+	u.RawQuery = q.Encode()
+	db, err := openAt(dbPath, u.String(), []string{
+		"PRAGMA journal_mode=DELETE;",
+		"PRAGMA synchronous=FULL;",
+		"PRAGMA temp_store=MEMORY;",
+		"PRAGMA foreign_keys=ON;",
+		"PRAGMA busy_timeout=5000;",
+	})
+	if err != nil {
+		_ = closer.Close()
+		return nil, nil, err
+	}
+	return db, closer.Close, nil
+}
+
+func openAt(dbPath, dsn string, pragmas []string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("store: open %s: %w", dbPath, err)
+	}
+	db.SetMaxOpenConns(1)
+	for _, pragma := range pragmas {
 		if _, err := db.Exec(pragma); err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("store: %s: %w", pragma, err)

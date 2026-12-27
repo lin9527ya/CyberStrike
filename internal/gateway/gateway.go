@@ -34,13 +34,15 @@ const (
 )
 
 type transport struct {
-	mu          sync.Mutex
-	sessionID   string
-	recv        *noise.CipherState
-	send        *noise.CipherState
-	lastRecvSeq uint64
-	nextSendSeq uint64
-	lastSeen    time.Time
+	mu              sync.Mutex
+	sessionID       string
+	listenerID      string
+	lastEndpointGen uint32
+	recv            *noise.CipherState
+	send            *noise.CipherState
+	lastRecvSeq     uint64
+	nextSendSeq     uint64
+	lastSeen        time.Time
 }
 
 // Gateway implements http.Handler for /v1/handshake and /v1/poll.
@@ -185,7 +187,7 @@ SELECT vrf_id, allowed_cidrs_json, status FROM listeners WHERE listener_id = ?`,
 	}
 	g.transportsMu.Lock()
 	g.transports[transportID] = &transport{
-		sessionID: sessionID, recv: recvCS, send: sendCS,
+		sessionID: sessionID, listenerID: listenerID, recv: recvCS, send: sendCS,
 		lastRecvSeq: 0, nextSendSeq: 1, lastSeen: g.now(),
 	}
 	g.transportsMu.Unlock()
@@ -296,7 +298,11 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pivotFrames := g.pivot.DrainOutbound(t.sessionID, 32, 256<<10)
-	respBundle, err := buildDispatchBundle(dispatches, pivotFrames)
+	endpointFrame, err := g.endpointUpdateFrame(r.Context(), t)
+	if err != nil {
+		g.logger.Warn("endpoint update lookup failed", "session_id", t.sessionID, "err", err)
+	}
+	respBundle, err := buildDispatchBundle(dispatches, pivotFrames, endpointFrame)
 	if err != nil {
 		http.Error(w, "dispatch encode failed", http.StatusInternalServerError)
 		return
@@ -337,7 +343,66 @@ WHERE session_id = ?`, now.UnixMilli(), sessionID)
 	})
 }
 
-func buildDispatchBundle(dispatches []*pb.TaskDispatch, pivotFrames []*pb.Frame) (*pb.FrameBundle, error) {
+func (g *Gateway) endpointUpdateFrame(ctx context.Context, t *transport) (*pb.Frame, error) {
+	var gen uint32
+	err := g.store.DB().QueryRowContext(ctx, `SELECT endpoint_generation FROM listeners WHERE listener_id = ?`, t.listenerID).Scan(&gen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if gen <= t.lastEndpointGen {
+		return nil, nil
+	}
+	rows, err := g.store.DB().QueryContext(ctx, `
+SELECT uri, transport, priority, not_before_at, expires_at
+FROM listener_endpoints WHERE listener_id = ? ORDER BY priority, uri`, t.listenerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var endpoints []*pb.EndpointCandidate
+	for rows.Next() {
+		var uri, transport string
+		var priority uint32
+		var notBefore, expires int64
+		if err := rows.Scan(&uri, &transport, &priority, &notBefore, &expires); err != nil {
+			return nil, err
+		}
+		ep := &pb.EndpointCandidate{Uri: uri, Transport: transport, Priority: priority}
+		if notBefore > 0 {
+			ep.NotBefore = timestamppb.New(time.UnixMilli(notBefore).UTC())
+		}
+		if expires > 0 {
+			ep.ExpiresAt = timestamppb.New(time.UnixMilli(expires).UTC())
+		}
+		endpoints = append(endpoints, ep)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	t.lastEndpointGen = gen
+	if len(endpoints) == 0 {
+		return nil, nil
+	}
+	msg := &pb.ControlMessage{Body: &pb.ControlMessage_UpdateEndpoints{
+		UpdateEndpoints: &pb.UpdateEndpoints{Endpoints: endpoints, RolloutGeneration: gen},
+	}}
+	payload, err := wire.MarshalDeterministic(msg)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.Frame{
+		Header: &pb.FrameHeader{
+			Version: wire.FrameVersion, Type: pb.FrameType_FRAME_TYPE_CONTROL,
+			Priority: pb.FramePriority_FRAME_PRIORITY_P0, Sequence: 1, PayloadSize: uint32(len(payload)),
+		},
+		Payload: payload,
+	}, nil
+}
+
+func buildDispatchBundle(dispatches []*pb.TaskDispatch, pivotFrames []*pb.Frame, extraFrames ...*pb.Frame) (*pb.FrameBundle, error) {
 	bundle := &pb.FrameBundle{Version: wire.BundleVersion}
 	for i, d := range dispatches {
 		payload, err := wire.MarshalDeterministic(d)
@@ -354,6 +419,11 @@ func buildDispatchBundle(dispatches []*pb.TaskDispatch, pivotFrames []*pb.Frame)
 		})
 	}
 	bundle.Frames = append(bundle.Frames, pivotFrames...)
+	for _, f := range extraFrames {
+		if f != nil {
+			bundle.Frames = append(bundle.Frames, f)
+		}
+	}
 	return bundle, nil
 }
 

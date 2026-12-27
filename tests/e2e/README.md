@@ -67,3 +67,64 @@ Native C/ASM Windows Ghost Stage-0 and anti-EDR/sleep-obfuscation layers, a
 broader Beacon API/WinAPI BOF surface, L3 `RELAY`-based isolated P2P / SMB
 Named Pipe, full credit-window flow control and OOB/SACK handoff remain
 tracked as later M2/lab work.
+
+
+## M3 (`TestM3EdgeEnvelopeLifecycle`, `TestM3DeadManFreezeAndUnlock`)
+
+`TestM3EdgeEnvelopeLifecycle` builds real `teamserver`, `c2ctl` and `edge`
+binaries and runs the full M3 edge path with envelope-encrypted storage:
+
+- teamserver starts with `--passphrase-file`; DB uses the XTS-encrypted SQLite
+  VFS, blobs use per-artifact HKDF + XChaCha20-Poly1305, and server/CA keys are
+  sealed under the vault DEK
+- listener creation + `c2ctl profile publish` v1; two edges enroll with
+  short-lived edge-CA certificates and connect over the mTLS
+  `EdgeBackhaulService.Connect` stream, receiving the active profile
+- unauthenticated/wrong-host probes are transparently served by a local decoy
+  upstream
+- an edge-built payload checks in through primary, runs `linux.whoami`, then
+  keeps working after profile v2 is hot-published (v1/v2 coexist); a new v2
+  payload checks in alongside it
+- primary edge process is killed: both existing sessions continue over backup
+  with the same session IDs and Noise_IK transports
+- a third edge is started and `c2ctl listener endpoints` makes the gateway push
+  `UpdateEndpoints`; both payloads log `endpoints updated`, then backup is
+  killed and they migrate to the third edge
+- `c2ctl edge revoke` on the active edge cuts its backhaul immediately (edge
+  logs `edge revoked by teamserver`, list shows `REVOKED`); restarting backup
+  restores both sessions
+- `pki issue-role`/`revoke`/`list` are exercised; a large `linux.cat` result
+  creates an encrypted blob which decrypts via `artifact get`; raw DB, blob,
+  sealed server key and sealed CA key files contain no plaintext markers
+- `c2ctl key shred --confirm` exits the server, removes
+  `key_envelope.sealed`, and a restart with the same passphrase refuses to open
+  the existing database; raw DB/blob files remain ciphertext
+
+`TestM3DeadManFreezeAndUnlock` starts a server with `--deadman-timeout 3s`,
+proves `c2ctl keepalive` extends the deadline, waits for the cold-lock exit,
+confirms `key_envelope.sealed` is preserved, and restarts with the same
+passphrase to find the listener intact.
+
+Both tests are skipped with `-short`.
+
+
+## M3 control-plane mTLS (`TestM3ControlMTLS`)
+
+Builds real `teamserver`/`c2ctl` and starts the mTLS admin listener alongside
+the legacy token bootstrap listener:
+
+- plaintext gRPC to the mTLS port is rejected
+- operator/ai/builder/analyzer role certificates are issued through the
+  bootstrap listener and each logs in via `c2ctl login --cert/--key/--ca`
+- operator can create/list listeners; AI can list capabilities/listeners but is
+  denied infrastructure mutation; builder/analyzer are denied session and
+  listener access
+- builder can call `RecordPayload` over mTLS but gets `PermissionDenied` on
+  `ListSessions`; analyzer gets authz-past `NotFound` on an unknown artifact
+  and `PermissionDenied` on `ListSessions`
+- revoking a certificate through the bootstrap listener makes the very next
+  RPC on an already-established mTLS connection return `PermissionDenied`,
+  cancels its active `WatchEvents` stream, and blocks a new TLS connection
+  with the revoked certificate
+
+Skipped with `-short`.

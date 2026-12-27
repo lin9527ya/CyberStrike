@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
@@ -42,6 +43,13 @@ func NewControlServer(app *App) *ControlServer {
 }
 
 func (c *ControlServer) auth(ctx context.Context) (string, error) {
+	if principal, ok := controlPrincipalFromContext(ctx); ok {
+		c.app.TouchActivity()
+		if principal.CommonName != "" {
+			return principal.CommonName, nil
+		}
+		return principal.Role, nil
+	}
 	md, ok := metadata.FromIncomingContext(ctx)
 	if !ok {
 		return "", status.Error(codes.Unauthenticated, "missing metadata")
@@ -58,6 +66,7 @@ func (c *ControlServer) auth(ctx context.Context) (string, error) {
 	if !ok {
 		return "", status.Error(codes.Unauthenticated, "invalid or expired token")
 	}
+	c.app.TouchActivity()
 	return operator, nil
 }
 
@@ -70,6 +79,7 @@ func (c *ControlServer) Login(_ context.Context, req *pb.LoginRequest) (*pb.Logi
 		operator = "operator"
 	}
 	token, expires := c.tokens.Issue(operator, 24*time.Hour)
+	c.app.TouchActivity()
 	return &pb.LoginResponse{AccessToken: token, ExpiresAt: timestamppb.New(expires)}, nil
 }
 
@@ -80,6 +90,8 @@ func (c *ControlServer) GetServerInfo(ctx context.Context, _ *pb.GetServerInfoRe
 	return &pb.GetServerInfoResponse{
 		ServerId: c.app.serverID, ServerPublicKey: c.app.ServerPublicKey(),
 		Version: Version, ServerTime: timestamppb.New(c.now()),
+		EnvelopeEncrypted: c.app.EnvelopeEncrypted(), EdgeBackhaulAddr: c.app.EdgeBackhaulAddr(),
+		AdminMtlsAddr: c.app.AdminMTLSAddr(),
 	}, nil
 }
 
@@ -113,14 +125,18 @@ func (c *ControlServer) CreateListener(ctx context.Context, req *pb.CreateListen
 		cidrs = append(cidrs, cidr)
 	}
 	cidrsJSON, _ := json.Marshal(cidrs)
+	gateKey := make([]byte, 32)
+	if _, err := rand.Read(gateKey); err != nil {
+		return nil, status.Error(codes.Internal, "generate edge gate key failed")
+	}
 	now := c.now()
 	listenerID := id.New()
 	traceID := id.New()
 	err = c.app.store.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO listeners (listener_id, name, kind, url, vrf_id, allowed_cidrs_json, status, created_at, updated_at)
-VALUES (?, ?, 'HTTP', ?, ?, ?, 'ACTIVE', ?, ?)`,
-			listenerID, name, rawURL, vrf, string(cidrsJSON), now.UnixMilli(), now.UnixMilli())
+INSERT INTO listeners (listener_id, name, kind, url, vrf_id, allowed_cidrs_json, status, created_at, updated_at, edge_gate_key)
+VALUES (?, ?, 'HTTP', ?, ?, ?, 'ACTIVE', ?, ?, ?)`,
+			listenerID, name, rawURL, vrf, string(cidrsJSON), now.UnixMilli(), now.UnixMilli(), gateKey)
 		if err != nil {
 			return fmt.Errorf("listener insert: %w", err)
 		}

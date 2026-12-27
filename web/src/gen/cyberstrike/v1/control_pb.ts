@@ -4,8 +4,12 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { EdgeProfile } from "./edge_pb";
+import { file_cyberstrike_v1_edge } from "./edge_pb";
 import type { DeliverySemantics, Task, TaskTransition } from "./task_pb";
 import { file_cyberstrike_v1_task } from "./task_pb";
+import type { EndpointCandidate } from "./wire_pb";
+import { file_cyberstrike_v1_wire } from "./wire_pb";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
@@ -14,7 +18,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file cyberstrike/v1/control.proto.
  */
 export const file_cyberstrike_v1_control: GenFile = /*@__PURE__*/
-  fileDesc("ChxjeWJlcnN0cmlrZS92MS9jb250cm9sLnByb3RvEg5jeWJlcnN0cmlrZS52MSIyCgxMb2dpblJlcXVlc3QSDQoFdG9rZW4YASABKAkSEwoLY2xpZW50X25hbWUYAiABKAkiVQoNTG9naW5SZXNwb25zZRIUCgxhY2Nlc3NfdG9rZW4YASABKAkSLgoKZXhwaXJlc19hdBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiFgoUR2V0U2VydmVySW5mb1JlcXVlc3QihwEKFUdldFNlcnZlckluZm9SZXNwb25zZRIRCglzZXJ2ZXJfaWQYASABKAkSGQoRc2VydmVyX3B1YmxpY19rZXkYAiABKAwSDwoHdmVyc2lvbhgDIAEoCRIvCgtzZXJ2ZXJfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiWQoVQ3JlYXRlTGlzdGVuZXJSZXF1ZXN0EgwKBG5hbWUYASABKAkSCwoDdXJsGAIgASgJEg4KBnZyZl9pZBgDIAEoCRIVCg1hbGxvd2VkX2NpZHJzGAQgAygJIq8BCghMaXN0ZW5lchITCgtsaXN0ZW5lcl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEgwKBGtpbmQYAyABKAkSCwoDdXJsGAQgASgJEg4KBnZyZl9pZBgFIAEoCRIVCg1hbGxvd2VkX2NpZHJzGAYgAygJEg4KBnN0YXR1cxgHIAEoCRIuCgpjcmVhdGVkX2F0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJEChZDcmVhdGVMaXN0ZW5lclJlc3BvbnNlEioKCGxpc3RlbmVyGAEgASgLMhguY3liZXJzdHJpa2UudjEuTGlzdGVuZXIiFgoUTGlzdExpc3RlbmVyc1JlcXVlc3QiRAoVTGlzdExpc3RlbmVyc1Jlc3BvbnNlEisKCWxpc3RlbmVycxgBIAMoCzIYLmN5YmVyc3RyaWtlLnYxLkxpc3RlbmVyIpABChRFbnJvbGxJbXBsYW50UmVxdWVzdBIUCgxpbXBsYW50X3V1aWQYASABKAkSDgoGa2V5X2lkGAIgASgJEhkKEXN0YXRpY19wdWJsaWNfa2V5GAMgASgMEhMKC2xpc3RlbmVyX2lkGAQgASgJEgwKBG5hbWUYBSABKAkSFAoMcHJvZmlsZV9qc29uGAYgASgJIrUBCg9JbXBsYW50SWRlbnRpdHkSFAoMaW1wbGFudF91dWlkGAEgASgJEg4KBmtleV9pZBgCIAEoCRIZChFzdGF0aWNfcHVibGljX2tleRgDIAEoDBITCgtsaXN0ZW5lcl9pZBgEIAEoCRIMCgRuYW1lGAUgASgJEg4KBnN0YXR1cxgGIAEoCRIuCgpjcmVhdGVkX2F0GAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJJChVFbnJvbGxJbXBsYW50UmVzcG9uc2USMAoHaW1wbGFudBgBIAEoCzIfLmN5YmVyc3RyaWtlLnYxLkltcGxhbnRJZGVudGl0eSIpChFHZXRJbXBsYW50UmVxdWVzdBIUCgxpbXBsYW50X3V1aWQYASABKAkiRgoSR2V0SW1wbGFudFJlc3BvbnNlEjAKB2ltcGxhbnQYASABKAsyHy5jeWJlcnN0cmlrZS52MS5JbXBsYW50SWRlbnRpdHkiLQoTTGlzdFNlc3Npb25zUmVxdWVzdBIWCg5pbmNsdWRlX2Nsb3NlZBgBIAEoCCLgAgoOU2Vzc2lvblN1bW1hcnkSEgoKc2Vzc2lvbl9pZBgBIAEoCRIUCgxpbXBsYW50X3V1aWQYAiABKAkSEwoLbGlzdGVuZXJfaWQYAyABKAkSDgoGdnJmX2lkGAQgASgJEhYKDmhvc3RfZW50aXR5X2lkGAUgASgJEhAKCGhvc3RuYW1lGAYgASgJEhAKCHVzZXJuYW1lGAcgASgJEhAKCG9zX2J1aWxkGAggASgJEgwKBGFyY2gYCSABKAkSCwoDaXBzGAogAygJEg0KBXN0YXRlGAsgASgJEhEKCXNsZWVwX3NlYxgMIAEoDRISCgpqaXR0ZXJfcGN0GA0gASgNEjAKDGxhc3Rfc2Vlbl9hdBgOIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKY3JlYXRlZF9hdBgPIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiSAoUTGlzdFNlc3Npb25zUmVzcG9uc2USMAoIc2Vzc2lvbnMYASADKAsyHi5jeWJlcnN0cmlrZS52MS5TZXNzaW9uU3VtbWFyeSKNAQoRQ3JlYXRlVGFza1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIVCg1jYXBhYmlsaXR5X2lkGAIgASgJEhMKC3BhcmFtc19qc29uGAMgASgMEhcKD2lkZW1wb3RlbmN5X2tleRgEIAEoCRIQCgh0cmFjZV9pZBgFIAEoCRINCgVmb3JjZRgGIAEoCCI4ChJDcmVhdGVUYXNrUmVzcG9uc2USIgoEdGFzaxgBIAEoCzIULmN5YmVyc3RyaWtlLnYxLlRhc2siIQoOR2V0VGFza1JlcXVlc3QSDwoHdGFza19pZBgBIAEoCSI1Cg9HZXRUYXNrUmVzcG9uc2USIgoEdGFzaxgBIAEoCzIULmN5YmVyc3RyaWtlLnYxLlRhc2siNQoQTGlzdFRhc2tzUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEg0KBWxpbWl0GAIgASgNIjgKEUxpc3RUYXNrc1Jlc3BvbnNlEiMKBXRhc2tzGAEgAygLMhQuY3liZXJzdHJpa2UudjEuVGFzayKjAQoOQ2FwYWJpbGl0eUluZm8SCgoCaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIPCgdzdW1tYXJ5GAMgASgJEhoKEnBhcmFtc19zY2hlbWFfanNvbhgEIAEoCRISCgpub2lzZV90aWVyGAUgASgNEjMKCGRlbGl2ZXJ5GAYgASgOMiEuY3liZXJzdHJpa2UudjEuRGVsaXZlcnlTZW1hbnRpY3MiGQoXTGlzdENhcGFiaWxpdGllc1JlcXVlc3QiUAoYTGlzdENhcGFiaWxpdGllc1Jlc3BvbnNlEjQKDGNhcGFiaWxpdGllcxgBIAMoCzIeLmN5YmVyc3RyaWtlLnYxLkNhcGFiaWxpdHlJbmZvIrwBCgVFdmVudBILCgNzZXEYASABKAQSEAoIZXZlbnRfaWQYAiABKAkSDQoFdG9waWMYAyABKAkSFgoOYWdncmVnYXRlX3R5cGUYBCABKAkSFAoMYWdncmVnYXRlX2lkGAUgASgJEhAKCHRyYWNlX2lkGAYgASgJEi8KC29jY3VycmVkX2F0GAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgxwYXlsb2FkX2pzb24YCCABKAwiNQoRTGlzdEV2ZW50c1JlcXVlc3QSEQoJc2luY2Vfc2VxGAEgASgEEg0KBWxpbWl0GAIgASgNIjsKEkxpc3RFdmVudHNSZXNwb25zZRIlCgZldmVudHMYASADKAsyFS5jeWJlcnN0cmlrZS52MS5FdmVudCInChJXYXRjaEV2ZW50c1JlcXVlc3QSEQoJc2luY2Vfc2VxGAEgASgEIjsKE1dhdGNoRXZlbnRzUmVzcG9uc2USJAoFZXZlbnQYASABKAsyFS5jeWJlcnN0cmlrZS52MS5FdmVudCIjCg9HZXRUcmFjZVJlcXVlc3QSEAoIdHJhY2VfaWQYASABKAkipQEKEEdldFRyYWNlUmVzcG9uc2USEAoIdHJhY2VfaWQYASABKAkSIwoFdGFza3MYAiADKAsyFC5jeWJlcnN0cmlrZS52MS5UYXNrEjMKC3RyYW5zaXRpb25zGAMgAygLMh4uY3liZXJzdHJpa2UudjEuVGFza1RyYW5zaXRpb24SJQoGZXZlbnRzGAQgAygLMhUuY3liZXJzdHJpa2UudjEuRXZlbnQiKQoSR2V0QXJ0aWZhY3RSZXF1ZXN0EhMKC2FydGlmYWN0X2lkGAEgASgJIl8KE0dldEFydGlmYWN0UmVzcG9uc2USEwoLYXJ0aWZhY3RfaWQYASABKAkSEQoJbWltZV90eXBlGAIgASgJEhIKCnNpemVfYnl0ZXMYAyABKAQSDAoEZGF0YRgEIAEoDCKdAQoNVHVubmVsUmVxdWVzdBIqCgRvcGVuGAEgASgLMhouY3liZXJzdHJpa2UudjEuVHVubmVsT3BlbkgAEioKBGRhdGEYAiABKAsyGi5jeWJlcnN0cmlrZS52MS5UdW5uZWxEYXRhSAASLAoFY2xvc2UYAyABKAsyGy5jeWJlcnN0cmlrZS52MS5UdW5uZWxDbG9zZUgAQgYKBGJvZHkiPAoKVHVubmVsT3BlbhISCgpzZXNzaW9uX2lkGAEgASgJEgwKBGhvc3QYAiABKAkSDAoEcG9ydBgDIAEoDSIaCgpUdW5uZWxEYXRhEgwKBGRhdGEYASABKAwiHwoLVHVubmVsQ2xvc2USEAoIaXNfcmVzZXQYASABKAgi0gEKDlR1bm5lbFJlc3BvbnNlEjAKBG9wZW4YASABKAsyIC5jeWJlcnN0cmlrZS52MS5UdW5uZWxPcGVuUmVzdWx0SAASKgoEZGF0YRgCIAEoCzIaLmN5YmVyc3RyaWtlLnYxLlR1bm5lbERhdGFIABIsCgVjbG9zZRgDIAEoCzIbLmN5YmVyc3RyaWtlLnYxLlR1bm5lbENsb3NlSAASLAoFZXJyb3IYBCABKAsyGy5jeWJlcnN0cmlrZS52MS5UdW5uZWxFcnJvckgAQgYKBGJvZHkiLQoQVHVubmVsT3BlblJlc3VsdBIKCgJvaxgBIAEoCBINCgVlcnJvchgCIAEoCSIsCgtUdW5uZWxFcnJvchIMCgRjb2RlGAEgASgJEg8KB21lc3NhZ2UYAiABKAkipwEKFFJlY29yZFBheWxvYWRSZXF1ZXN0EhQKDGltcGxhbnRfdXVpZBgBIAEoCRITCgtsaXN0ZW5lcl9pZBgCIAEoCRIMCgRuYW1lGAMgASgJEg4KBnNoYTI1NhgEIAEoCRIXCg9idWlsZF9zcGVjX2pzb24YBSABKAkSLQoJa2lsbF9kYXRlGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLkAQoNUGF5bG9hZFJlY29yZBISCgpwYXlsb2FkX2lkGAEgASgJEhQKDGltcGxhbnRfdXVpZBgCIAEoCRITCgtsaXN0ZW5lcl9pZBgDIAEoCRIMCgRuYW1lGAQgASgJEg4KBnNoYTI1NhgFIAEoCRIXCg9idWlsZF9zcGVjX2pzb24YBiABKAkSLQoJa2lsbF9kYXRlGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpjcmVhdGVkX2F0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJHChVSZWNvcmRQYXlsb2FkUmVzcG9uc2USLgoHcGF5bG9hZBgBIAEoCzIdLmN5YmVyc3RyaWtlLnYxLlBheWxvYWRSZWNvcmQiFQoTTGlzdFBheWxvYWRzUmVxdWVzdCJHChRMaXN0UGF5bG9hZHNSZXNwb25zZRIvCghwYXlsb2FkcxgBIAMoCzIdLmN5YmVyc3RyaWtlLnYxLlBheWxvYWRSZWNvcmQirgIKD0Zvb3RwcmludFJlY29yZBIUCgxmb290cHJpbnRfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRIWCg5ob3N0X2VudGl0eV9pZBgDIAEoCRIPCgd0YXNrX2lkGAQgASgJEgwKBGtpbmQYBSABKAkSDgoGdGFyZ2V0GAYgASgJEh0KFWNsZWFudXBfY2FwYWJpbGl0eV9pZBgHIAEoCRIbChNjbGVhbnVwX3BhcmFtc19qc29uGAggASgJEg4KBnN0YXR1cxgJIAEoCRIuCgpjcmVhdGVkX2F0GAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpjbGVhbmVkX2F0GAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJBChVMaXN0Rm9vdHByaW50c1JlcXVlc3QSFAoMcGVuZGluZ19vbmx5GAEgASgIEhIKCnNlc3Npb25faWQYAiABKAkiTQoWTGlzdEZvb3RwcmludHNSZXNwb25zZRIzCgpmb290cHJpbnRzGAEgAygLMh8uY3liZXJzdHJpa2UudjEuRm9vdHByaW50UmVjb3JkIiwKFFJldm9rZUltcGxhbnRSZXF1ZXN0EhQKDGltcGxhbnRfdXVpZBgBIAEoCSJJChVSZXZva2VJbXBsYW50UmVzcG9uc2USMAoHaW1wbGFudBgBIAEoCzIfLmN5YmVyc3RyaWtlLnYxLkltcGxhbnRJZGVudGl0eSIpChNDbG9zZVNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkiOQoUQ2xvc2VTZXNzaW9uUmVzcG9uc2USEgoKc2Vzc2lvbl9pZBgBIAEoCRINCgVzdGF0ZRgCIAEoCTLRDgoOQ29udHJvbFNlcnZpY2USRAoFTG9naW4SHC5jeWJlcnN0cmlrZS52MS5Mb2dpblJlcXVlc3QaHS5jeWJlcnN0cmlrZS52MS5Mb2dpblJlc3BvbnNlElwKDUdldFNlcnZlckluZm8SJC5jeWJlcnN0cmlrZS52MS5HZXRTZXJ2ZXJJbmZvUmVxdWVzdBolLmN5YmVyc3RyaWtlLnYxLkdldFNlcnZlckluZm9SZXNwb25zZRJfCg5DcmVhdGVMaXN0ZW5lchIlLmN5YmVyc3RyaWtlLnYxLkNyZWF0ZUxpc3RlbmVyUmVxdWVzdBomLmN5YmVyc3RyaWtlLnYxLkNyZWF0ZUxpc3RlbmVyUmVzcG9uc2USXAoNTGlzdExpc3RlbmVycxIkLmN5YmVyc3RyaWtlLnYxLkxpc3RMaXN0ZW5lcnNSZXF1ZXN0GiUuY3liZXJzdHJpa2UudjEuTGlzdExpc3RlbmVyc1Jlc3BvbnNlElwKDUVucm9sbEltcGxhbnQSJC5jeWJlcnN0cmlrZS52MS5FbnJvbGxJbXBsYW50UmVxdWVzdBolLmN5YmVyc3RyaWtlLnYxLkVucm9sbEltcGxhbnRSZXNwb25zZRJTCgpHZXRJbXBsYW50EiEuY3liZXJzdHJpa2UudjEuR2V0SW1wbGFudFJlcXVlc3QaIi5jeWJlcnN0cmlrZS52MS5HZXRJbXBsYW50UmVzcG9uc2USWQoMTGlzdFNlc3Npb25zEiMuY3liZXJzdHJpa2UudjEuTGlzdFNlc3Npb25zUmVxdWVzdBokLmN5YmVyc3RyaWtlLnYxLkxpc3RTZXNzaW9uc1Jlc3BvbnNlElMKCkNyZWF0ZVRhc2sSIS5jeWJlcnN0cmlrZS52MS5DcmVhdGVUYXNrUmVxdWVzdBoiLmN5YmVyc3RyaWtlLnYxLkNyZWF0ZVRhc2tSZXNwb25zZRJKCgdHZXRUYXNrEh4uY3liZXJzdHJpa2UudjEuR2V0VGFza1JlcXVlc3QaHy5jeWJlcnN0cmlrZS52MS5HZXRUYXNrUmVzcG9uc2USUAoJTGlzdFRhc2tzEiAuY3liZXJzdHJpa2UudjEuTGlzdFRhc2tzUmVxdWVzdBohLmN5YmVyc3RyaWtlLnYxLkxpc3RUYXNrc1Jlc3BvbnNlEmUKEExpc3RDYXBhYmlsaXRpZXMSJy5jeWJlcnN0cmlrZS52MS5MaXN0Q2FwYWJpbGl0aWVzUmVxdWVzdBooLmN5YmVyc3RyaWtlLnYxLkxpc3RDYXBhYmlsaXRpZXNSZXNwb25zZRJTCgpMaXN0RXZlbnRzEiEuY3liZXJzdHJpa2UudjEuTGlzdEV2ZW50c1JlcXVlc3QaIi5jeWJlcnN0cmlrZS52MS5MaXN0RXZlbnRzUmVzcG9uc2USWAoLV2F0Y2hFdmVudHMSIi5jeWJlcnN0cmlrZS52MS5XYXRjaEV2ZW50c1JlcXVlc3QaIy5jeWJlcnN0cmlrZS52MS5XYXRjaEV2ZW50c1Jlc3BvbnNlMAESTQoIR2V0VHJhY2USHy5jeWJlcnN0cmlrZS52MS5HZXRUcmFjZVJlcXVlc3QaIC5jeWJlcnN0cmlrZS52MS5HZXRUcmFjZVJlc3BvbnNlElYKC0dldEFydGlmYWN0EiIuY3liZXJzdHJpa2UudjEuR2V0QXJ0aWZhY3RSZXF1ZXN0GiMuY3liZXJzdHJpa2UudjEuR2V0QXJ0aWZhY3RSZXNwb25zZRJLCgZUdW5uZWwSHS5jeWJlcnN0cmlrZS52MS5UdW5uZWxSZXF1ZXN0Gh4uY3liZXJzdHJpa2UudjEuVHVubmVsUmVzcG9uc2UoATABElwKDVJlY29yZFBheWxvYWQSJC5jeWJlcnN0cmlrZS52MS5SZWNvcmRQYXlsb2FkUmVxdWVzdBolLmN5YmVyc3RyaWtlLnYxLlJlY29yZFBheWxvYWRSZXNwb25zZRJZCgxMaXN0UGF5bG9hZHMSIy5jeWJlcnN0cmlrZS52MS5MaXN0UGF5bG9hZHNSZXF1ZXN0GiQuY3liZXJzdHJpa2UudjEuTGlzdFBheWxvYWRzUmVzcG9uc2USXwoOTGlzdEZvb3RwcmludHMSJS5jeWJlcnN0cmlrZS52MS5MaXN0Rm9vdHByaW50c1JlcXVlc3QaJi5jeWJlcnN0cmlrZS52MS5MaXN0Rm9vdHByaW50c1Jlc3BvbnNlElwKDVJldm9rZUltcGxhbnQSJC5jeWJlcnN0cmlrZS52MS5SZXZva2VJbXBsYW50UmVxdWVzdBolLmN5YmVyc3RyaWtlLnYxLlJldm9rZUltcGxhbnRSZXNwb25zZRJZCgxDbG9zZVNlc3Npb24SIy5jeWJlcnN0cmlrZS52MS5DbG9zZVNlc3Npb25SZXF1ZXN0GiQuY3liZXJzdHJpa2UudjEuQ2xvc2VTZXNzaW9uUmVzcG9uc2VCSFpGZ2l0aHViLmNvbS9jeWJlcnN0cmlrZS9jeWJlcnN0cmlrZS9nZW4vZ28vY3liZXJzdHJpa2UvdjE7Y3liZXJzdHJpa2V2MWIGcHJvdG8z", [file_cyberstrike_v1_task, file_google_protobuf_timestamp]);
+  fileDesc("ChxjeWJlcnN0cmlrZS92MS9jb250cm9sLnByb3RvEg5jeWJlcnN0cmlrZS52MSIyCgxMb2dpblJlcXVlc3QSDQoFdG9rZW4YASABKAkSEwoLY2xpZW50X25hbWUYAiABKAkiVQoNTG9naW5SZXNwb25zZRIUCgxhY2Nlc3NfdG9rZW4YASABKAkSLgoKZXhwaXJlc19hdBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiFgoUR2V0U2VydmVySW5mb1JlcXVlc3Qi2AEKFUdldFNlcnZlckluZm9SZXNwb25zZRIRCglzZXJ2ZXJfaWQYASABKAkSGQoRc2VydmVyX3B1YmxpY19rZXkYAiABKAwSDwoHdmVyc2lvbhgDIAEoCRIvCgtzZXJ2ZXJfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGgoSZW52ZWxvcGVfZW5jcnlwdGVkGAUgASgIEhoKEmVkZ2VfYmFja2hhdWxfYWRkchgGIAEoCRIXCg9hZG1pbl9tdGxzX2FkZHIYByABKAkiWQoVQ3JlYXRlTGlzdGVuZXJSZXF1ZXN0EgwKBG5hbWUYASABKAkSCwoDdXJsGAIgASgJEg4KBnZyZl9pZBgDIAEoCRIVCg1hbGxvd2VkX2NpZHJzGAQgAygJIq8BCghMaXN0ZW5lchITCgtsaXN0ZW5lcl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEgwKBGtpbmQYAyABKAkSCwoDdXJsGAQgASgJEg4KBnZyZl9pZBgFIAEoCRIVCg1hbGxvd2VkX2NpZHJzGAYgAygJEg4KBnN0YXR1cxgHIAEoCRIuCgpjcmVhdGVkX2F0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJEChZDcmVhdGVMaXN0ZW5lclJlc3BvbnNlEioKCGxpc3RlbmVyGAEgASgLMhguY3liZXJzdHJpa2UudjEuTGlzdGVuZXIiFgoUTGlzdExpc3RlbmVyc1JlcXVlc3QiRAoVTGlzdExpc3RlbmVyc1Jlc3BvbnNlEisKCWxpc3RlbmVycxgBIAMoCzIYLmN5YmVyc3RyaWtlLnYxLkxpc3RlbmVyIpABChRFbnJvbGxJbXBsYW50UmVxdWVzdBIUCgxpbXBsYW50X3V1aWQYASABKAkSDgoGa2V5X2lkGAIgASgJEhkKEXN0YXRpY19wdWJsaWNfa2V5GAMgASgMEhMKC2xpc3RlbmVyX2lkGAQgASgJEgwKBG5hbWUYBSABKAkSFAoMcHJvZmlsZV9qc29uGAYgASgJIrUBCg9JbXBsYW50SWRlbnRpdHkSFAoMaW1wbGFudF91dWlkGAEgASgJEg4KBmtleV9pZBgCIAEoCRIZChFzdGF0aWNfcHVibGljX2tleRgDIAEoDBITCgtsaXN0ZW5lcl9pZBgEIAEoCRIMCgRuYW1lGAUgASgJEg4KBnN0YXR1cxgGIAEoCRIuCgpjcmVhdGVkX2F0GAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJJChVFbnJvbGxJbXBsYW50UmVzcG9uc2USMAoHaW1wbGFudBgBIAEoCzIfLmN5YmVyc3RyaWtlLnYxLkltcGxhbnRJZGVudGl0eSIpChFHZXRJbXBsYW50UmVxdWVzdBIUCgxpbXBsYW50X3V1aWQYASABKAkiRgoSR2V0SW1wbGFudFJlc3BvbnNlEjAKB2ltcGxhbnQYASABKAsyHy5jeWJlcnN0cmlrZS52MS5JbXBsYW50SWRlbnRpdHkiLQoTTGlzdFNlc3Npb25zUmVxdWVzdBIWCg5pbmNsdWRlX2Nsb3NlZBgBIAEoCCLgAgoOU2Vzc2lvblN1bW1hcnkSEgoKc2Vzc2lvbl9pZBgBIAEoCRIUCgxpbXBsYW50X3V1aWQYAiABKAkSEwoLbGlzdGVuZXJfaWQYAyABKAkSDgoGdnJmX2lkGAQgASgJEhYKDmhvc3RfZW50aXR5X2lkGAUgASgJEhAKCGhvc3RuYW1lGAYgASgJEhAKCHVzZXJuYW1lGAcgASgJEhAKCG9zX2J1aWxkGAggASgJEgwKBGFyY2gYCSABKAkSCwoDaXBzGAogAygJEg0KBXN0YXRlGAsgASgJEhEKCXNsZWVwX3NlYxgMIAEoDRISCgpqaXR0ZXJfcGN0GA0gASgNEjAKDGxhc3Rfc2Vlbl9hdBgOIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKY3JlYXRlZF9hdBgPIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiSAoUTGlzdFNlc3Npb25zUmVzcG9uc2USMAoIc2Vzc2lvbnMYASADKAsyHi5jeWJlcnN0cmlrZS52MS5TZXNzaW9uU3VtbWFyeSKNAQoRQ3JlYXRlVGFza1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIVCg1jYXBhYmlsaXR5X2lkGAIgASgJEhMKC3BhcmFtc19qc29uGAMgASgMEhcKD2lkZW1wb3RlbmN5X2tleRgEIAEoCRIQCgh0cmFjZV9pZBgFIAEoCRINCgVmb3JjZRgGIAEoCCI4ChJDcmVhdGVUYXNrUmVzcG9uc2USIgoEdGFzaxgBIAEoCzIULmN5YmVyc3RyaWtlLnYxLlRhc2siIQoOR2V0VGFza1JlcXVlc3QSDwoHdGFza19pZBgBIAEoCSI1Cg9HZXRUYXNrUmVzcG9uc2USIgoEdGFzaxgBIAEoCzIULmN5YmVyc3RyaWtlLnYxLlRhc2siNQoQTGlzdFRhc2tzUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEg0KBWxpbWl0GAIgASgNIjgKEUxpc3RUYXNrc1Jlc3BvbnNlEiMKBXRhc2tzGAEgAygLMhQuY3liZXJzdHJpa2UudjEuVGFzayKjAQoOQ2FwYWJpbGl0eUluZm8SCgoCaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIPCgdzdW1tYXJ5GAMgASgJEhoKEnBhcmFtc19zY2hlbWFfanNvbhgEIAEoCRISCgpub2lzZV90aWVyGAUgASgNEjMKCGRlbGl2ZXJ5GAYgASgOMiEuY3liZXJzdHJpa2UudjEuRGVsaXZlcnlTZW1hbnRpY3MiGQoXTGlzdENhcGFiaWxpdGllc1JlcXVlc3QiUAoYTGlzdENhcGFiaWxpdGllc1Jlc3BvbnNlEjQKDGNhcGFiaWxpdGllcxgBIAMoCzIeLmN5YmVyc3RyaWtlLnYxLkNhcGFiaWxpdHlJbmZvIrwBCgVFdmVudBILCgNzZXEYASABKAQSEAoIZXZlbnRfaWQYAiABKAkSDQoFdG9waWMYAyABKAkSFgoOYWdncmVnYXRlX3R5cGUYBCABKAkSFAoMYWdncmVnYXRlX2lkGAUgASgJEhAKCHRyYWNlX2lkGAYgASgJEi8KC29jY3VycmVkX2F0GAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgxwYXlsb2FkX2pzb24YCCABKAwiNQoRTGlzdEV2ZW50c1JlcXVlc3QSEQoJc2luY2Vfc2VxGAEgASgEEg0KBWxpbWl0GAIgASgNIjsKEkxpc3RFdmVudHNSZXNwb25zZRIlCgZldmVudHMYASADKAsyFS5jeWJlcnN0cmlrZS52MS5FdmVudCInChJXYXRjaEV2ZW50c1JlcXVlc3QSEQoJc2luY2Vfc2VxGAEgASgEIjsKE1dhdGNoRXZlbnRzUmVzcG9uc2USJAoFZXZlbnQYASABKAsyFS5jeWJlcnN0cmlrZS52MS5FdmVudCIjCg9HZXRUcmFjZVJlcXVlc3QSEAoIdHJhY2VfaWQYASABKAkipQEKEEdldFRyYWNlUmVzcG9uc2USEAoIdHJhY2VfaWQYASABKAkSIwoFdGFza3MYAiADKAsyFC5jeWJlcnN0cmlrZS52MS5UYXNrEjMKC3RyYW5zaXRpb25zGAMgAygLMh4uY3liZXJzdHJpa2UudjEuVGFza1RyYW5zaXRpb24SJQoGZXZlbnRzGAQgAygLMhUuY3liZXJzdHJpa2UudjEuRXZlbnQiKQoSR2V0QXJ0aWZhY3RSZXF1ZXN0EhMKC2FydGlmYWN0X2lkGAEgASgJIl8KE0dldEFydGlmYWN0UmVzcG9uc2USEwoLYXJ0aWZhY3RfaWQYASABKAkSEQoJbWltZV90eXBlGAIgASgJEhIKCnNpemVfYnl0ZXMYAyABKAQSDAoEZGF0YRgEIAEoDCKdAQoNVHVubmVsUmVxdWVzdBIqCgRvcGVuGAEgASgLMhouY3liZXJzdHJpa2UudjEuVHVubmVsT3BlbkgAEioKBGRhdGEYAiABKAsyGi5jeWJlcnN0cmlrZS52MS5UdW5uZWxEYXRhSAASLAoFY2xvc2UYAyABKAsyGy5jeWJlcnN0cmlrZS52MS5UdW5uZWxDbG9zZUgAQgYKBGJvZHkiPAoKVHVubmVsT3BlbhISCgpzZXNzaW9uX2lkGAEgASgJEgwKBGhvc3QYAiABKAkSDAoEcG9ydBgDIAEoDSIaCgpUdW5uZWxEYXRhEgwKBGRhdGEYASABKAwiHwoLVHVubmVsQ2xvc2USEAoIaXNfcmVzZXQYASABKAgi0gEKDlR1bm5lbFJlc3BvbnNlEjAKBG9wZW4YASABKAsyIC5jeWJlcnN0cmlrZS52MS5UdW5uZWxPcGVuUmVzdWx0SAASKgoEZGF0YRgCIAEoCzIaLmN5YmVyc3RyaWtlLnYxLlR1bm5lbERhdGFIABIsCgVjbG9zZRgDIAEoCzIbLmN5YmVyc3RyaWtlLnYxLlR1bm5lbENsb3NlSAASLAoFZXJyb3IYBCABKAsyGy5jeWJlcnN0cmlrZS52MS5UdW5uZWxFcnJvckgAQgYKBGJvZHkiLQoQVHVubmVsT3BlblJlc3VsdBIKCgJvaxgBIAEoCBINCgVlcnJvchgCIAEoCSIsCgtUdW5uZWxFcnJvchIMCgRjb2RlGAEgASgJEg8KB21lc3NhZ2UYAiABKAkipwEKFFJlY29yZFBheWxvYWRSZXF1ZXN0EhQKDGltcGxhbnRfdXVpZBgBIAEoCRITCgtsaXN0ZW5lcl9pZBgCIAEoCRIMCgRuYW1lGAMgASgJEg4KBnNoYTI1NhgEIAEoCRIXCg9idWlsZF9zcGVjX2pzb24YBSABKAkSLQoJa2lsbF9kYXRlGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLkAQoNUGF5bG9hZFJlY29yZBISCgpwYXlsb2FkX2lkGAEgASgJEhQKDGltcGxhbnRfdXVpZBgCIAEoCRITCgtsaXN0ZW5lcl9pZBgDIAEoCRIMCgRuYW1lGAQgASgJEg4KBnNoYTI1NhgFIAEoCRIXCg9idWlsZF9zcGVjX2pzb24YBiABKAkSLQoJa2lsbF9kYXRlGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpjcmVhdGVkX2F0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJHChVSZWNvcmRQYXlsb2FkUmVzcG9uc2USLgoHcGF5bG9hZBgBIAEoCzIdLmN5YmVyc3RyaWtlLnYxLlBheWxvYWRSZWNvcmQiFQoTTGlzdFBheWxvYWRzUmVxdWVzdCJHChRMaXN0UGF5bG9hZHNSZXNwb25zZRIvCghwYXlsb2FkcxgBIAMoCzIdLmN5YmVyc3RyaWtlLnYxLlBheWxvYWRSZWNvcmQirgIKD0Zvb3RwcmludFJlY29yZBIUCgxmb290cHJpbnRfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRIWCg5ob3N0X2VudGl0eV9pZBgDIAEoCRIPCgd0YXNrX2lkGAQgASgJEgwKBGtpbmQYBSABKAkSDgoGdGFyZ2V0GAYgASgJEh0KFWNsZWFudXBfY2FwYWJpbGl0eV9pZBgHIAEoCRIbChNjbGVhbnVwX3BhcmFtc19qc29uGAggASgJEg4KBnN0YXR1cxgJIAEoCRIuCgpjcmVhdGVkX2F0GAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpjbGVhbmVkX2F0GAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJBChVMaXN0Rm9vdHByaW50c1JlcXVlc3QSFAoMcGVuZGluZ19vbmx5GAEgASgIEhIKCnNlc3Npb25faWQYAiABKAkiTQoWTGlzdEZvb3RwcmludHNSZXNwb25zZRIzCgpmb290cHJpbnRzGAEgAygLMh8uY3liZXJzdHJpa2UudjEuRm9vdHByaW50UmVjb3JkIiwKFFJldm9rZUltcGxhbnRSZXF1ZXN0EhQKDGltcGxhbnRfdXVpZBgBIAEoCSJJChVSZXZva2VJbXBsYW50UmVzcG9uc2USMAoHaW1wbGFudBgBIAEoCzIfLmN5YmVyc3RyaWtlLnYxLkltcGxhbnRJZGVudGl0eSIpChNDbG9zZVNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkiOQoUQ2xvc2VTZXNzaW9uUmVzcG9uc2USEgoKc2Vzc2lvbl9pZBgBIAEoCRINCgVzdGF0ZRgCIAEoCSK6AgoIRWRnZU5vZGUSDwoHZWRnZV9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEgwKBGhvc3QYAyABKAkSDgoGc3RhdHVzGAQgASgJEhMKC2NlcnRfc2VyaWFsGAUgASgJEjIKDmNlcnRfbm90X2FmdGVyGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpjcmVhdGVkX2F0GAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZXZva2VkX2F0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIwCgxsYXN0X3NlZW5fYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhYKDnRlbGVtZXRyeV9qc29uGAogASgJIkgKFUNyZWF0ZUVkZ2VOb2RlUmVxdWVzdBIMCgRuYW1lGAEgASgJEgwKBGhvc3QYAiABKAkSEwoLdHRsX3NlY29uZHMYAyABKA0imQEKFkNyZWF0ZUVkZ2VOb2RlUmVzcG9uc2USJgoEbm9kZRgBIAEoCzIYLmN5YmVyc3RyaWtlLnYxLkVkZ2VOb2RlEhcKD2NlcnRpZmljYXRlX3BlbRgCIAEoDBIXCg9wcml2YXRlX2tleV9wZW0YAyABKAwSDgoGY2FfcGVtGAQgASgMEhUKDWJhY2toYXVsX2FkZHIYBSABKAkiFgoUTGlzdEVkZ2VOb2Rlc1JlcXVlc3QiQAoVTGlzdEVkZ2VOb2Rlc1Jlc3BvbnNlEicKBW5vZGVzGAEgAygLMhguY3liZXJzdHJpa2UudjEuRWRnZU5vZGUiKAoVUmV2b2tlRWRnZU5vZGVSZXF1ZXN0Eg8KB2VkZ2VfaWQYASABKAkiQAoWUmV2b2tlRWRnZU5vZGVSZXNwb25zZRImCgRub2RlGAEgASgLMhguY3liZXJzdHJpa2UudjEuRWRnZU5vZGUiewocUHVibGlzaFNoYXBpbmdQcm9maWxlUmVxdWVzdBITCgtsaXN0ZW5lcl9pZBgBIAEoCRISCgpwcm9maWxlX2lkGAIgASgJEg8KB3ZlcnNpb24YAyABKA0SEQoJc3BlY19qc29uGAQgASgJEg4KBmFjdGl2ZRgFIAEoCCJNCh1QdWJsaXNoU2hhcGluZ1Byb2ZpbGVSZXNwb25zZRIsCgdwcm9maWxlGAEgASgLMhsuY3liZXJzdHJpa2UudjEuRWRnZVByb2ZpbGUiMQoaTGlzdFNoYXBpbmdQcm9maWxlc1JlcXVlc3QSEwoLbGlzdGVuZXJfaWQYASABKAkiTAobTGlzdFNoYXBpbmdQcm9maWxlc1Jlc3BvbnNlEi0KCHByb2ZpbGVzGAEgAygLMhsuY3liZXJzdHJpa2UudjEuRWRnZVByb2ZpbGUiKwoUR2V0RWRnZUJ1bmRsZVJlcXVlc3QSEwoLbGlzdGVuZXJfaWQYASABKAkiYQoVR2V0RWRnZUJ1bmRsZVJlc3BvbnNlEhkKEWxpc3RlbmVyX2dhdGVfa2V5GAEgASgMEi0KCHByb2ZpbGVzGAIgAygLMhsuY3liZXJzdHJpa2UudjEuRWRnZVByb2ZpbGUiaAobU2V0TGlzdGVuZXJFbmRwb2ludHNSZXF1ZXN0EhMKC2xpc3RlbmVyX2lkGAEgASgJEjQKCWVuZHBvaW50cxgCIAMoCzIhLmN5YmVyc3RyaWtlLnYxLkVuZHBvaW50Q2FuZGlkYXRlImgKHFNldExpc3RlbmVyRW5kcG9pbnRzUmVzcG9uc2USNAoJZW5kcG9pbnRzGAEgAygLMiEuY3liZXJzdHJpa2UudjEuRW5kcG9pbnRDYW5kaWRhdGUSEgoKZ2VuZXJhdGlvbhgCIAEoDSJVChtJc3N1ZVJvbGVDZXJ0aWZpY2F0ZVJlcXVlc3QSDAoEcm9sZRgBIAEoCRITCgtjb21tb25fbmFtZRgCIAEoCRITCgt0dGxfc2Vjb25kcxgDIAEoDSKgAQocSXNzdWVSb2xlQ2VydGlmaWNhdGVSZXNwb25zZRIOCgZzZXJpYWwYASABKAkSFwoPY2VydGlmaWNhdGVfcGVtGAIgASgMEhcKD3ByaXZhdGVfa2V5X3BlbRgDIAEoDBIOCgZjYV9wZW0YBCABKAwSLgoKZXhwaXJlc19hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiOgoYUmV2b2tlQ2VydGlmaWNhdGVSZXF1ZXN0Eg4KBnNlcmlhbBgBIAEoCRIOCgZyZWFzb24YAiABKAkiPAoZUmV2b2tlQ2VydGlmaWNhdGVSZXNwb25zZRIOCgZzZXJpYWwYASABKAkSDwoHcmV2b2tlZBgCIAEoCCLmAQoRQ2VydGlmaWNhdGVSZWNvcmQSDgoGc2VyaWFsGAEgASgJEg4KBmRvbWFpbhgCIAEoCRIMCgRyb2xlGAMgASgJEhMKC2NvbW1vbl9uYW1lGAQgASgJEi4KCmV4cGlyZXNfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnJldm9rZWRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCmNyZWF0ZWRfYXQYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIikKF0xpc3RDZXJ0aWZpY2F0ZXNSZXF1ZXN0Eg4KBmRvbWFpbhgBIAEoCSJTChhMaXN0Q2VydGlmaWNhdGVzUmVzcG9uc2USNwoMY2VydGlmaWNhdGVzGAEgAygLMiEuY3liZXJzdHJpa2UudjEuQ2VydGlmaWNhdGVSZWNvcmQiJwoUU2hyZWRFbnZlbG9wZVJlcXVlc3QSDwoHY29uZmlybRgBIAEoCCIpChVTaHJlZEVudmVsb3BlUmVzcG9uc2USEAoIYWNjZXB0ZWQYASABKAgiEgoQS2VlcGFsaXZlUmVxdWVzdCJEChFLZWVwYWxpdmVSZXNwb25zZRIvCgtzZXJ2ZXJfdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAynBgKDkNvbnRyb2xTZXJ2aWNlEkQKBUxvZ2luEhwuY3liZXJzdHJpa2UudjEuTG9naW5SZXF1ZXN0Gh0uY3liZXJzdHJpa2UudjEuTG9naW5SZXNwb25zZRJcCg1HZXRTZXJ2ZXJJbmZvEiQuY3liZXJzdHJpa2UudjEuR2V0U2VydmVySW5mb1JlcXVlc3QaJS5jeWJlcnN0cmlrZS52MS5HZXRTZXJ2ZXJJbmZvUmVzcG9uc2USXwoOQ3JlYXRlTGlzdGVuZXISJS5jeWJlcnN0cmlrZS52MS5DcmVhdGVMaXN0ZW5lclJlcXVlc3QaJi5jeWJlcnN0cmlrZS52MS5DcmVhdGVMaXN0ZW5lclJlc3BvbnNlElwKDUxpc3RMaXN0ZW5lcnMSJC5jeWJlcnN0cmlrZS52MS5MaXN0TGlzdGVuZXJzUmVxdWVzdBolLmN5YmVyc3RyaWtlLnYxLkxpc3RMaXN0ZW5lcnNSZXNwb25zZRJcCg1FbnJvbGxJbXBsYW50EiQuY3liZXJzdHJpa2UudjEuRW5yb2xsSW1wbGFudFJlcXVlc3QaJS5jeWJlcnN0cmlrZS52MS5FbnJvbGxJbXBsYW50UmVzcG9uc2USUwoKR2V0SW1wbGFudBIhLmN5YmVyc3RyaWtlLnYxLkdldEltcGxhbnRSZXF1ZXN0GiIuY3liZXJzdHJpa2UudjEuR2V0SW1wbGFudFJlc3BvbnNlElkKDExpc3RTZXNzaW9ucxIjLmN5YmVyc3RyaWtlLnYxLkxpc3RTZXNzaW9uc1JlcXVlc3QaJC5jeWJlcnN0cmlrZS52MS5MaXN0U2Vzc2lvbnNSZXNwb25zZRJTCgpDcmVhdGVUYXNrEiEuY3liZXJzdHJpa2UudjEuQ3JlYXRlVGFza1JlcXVlc3QaIi5jeWJlcnN0cmlrZS52MS5DcmVhdGVUYXNrUmVzcG9uc2USSgoHR2V0VGFzaxIeLmN5YmVyc3RyaWtlLnYxLkdldFRhc2tSZXF1ZXN0Gh8uY3liZXJzdHJpa2UudjEuR2V0VGFza1Jlc3BvbnNlElAKCUxpc3RUYXNrcxIgLmN5YmVyc3RyaWtlLnYxLkxpc3RUYXNrc1JlcXVlc3QaIS5jeWJlcnN0cmlrZS52MS5MaXN0VGFza3NSZXNwb25zZRJlChBMaXN0Q2FwYWJpbGl0aWVzEicuY3liZXJzdHJpa2UudjEuTGlzdENhcGFiaWxpdGllc1JlcXVlc3QaKC5jeWJlcnN0cmlrZS52MS5MaXN0Q2FwYWJpbGl0aWVzUmVzcG9uc2USUwoKTGlzdEV2ZW50cxIhLmN5YmVyc3RyaWtlLnYxLkxpc3RFdmVudHNSZXF1ZXN0GiIuY3liZXJzdHJpa2UudjEuTGlzdEV2ZW50c1Jlc3BvbnNlElgKC1dhdGNoRXZlbnRzEiIuY3liZXJzdHJpa2UudjEuV2F0Y2hFdmVudHNSZXF1ZXN0GiMuY3liZXJzdHJpa2UudjEuV2F0Y2hFdmVudHNSZXNwb25zZTABEk0KCEdldFRyYWNlEh8uY3liZXJzdHJpa2UudjEuR2V0VHJhY2VSZXF1ZXN0GiAuY3liZXJzdHJpa2UudjEuR2V0VHJhY2VSZXNwb25zZRJWCgtHZXRBcnRpZmFjdBIiLmN5YmVyc3RyaWtlLnYxLkdldEFydGlmYWN0UmVxdWVzdBojLmN5YmVyc3RyaWtlLnYxLkdldEFydGlmYWN0UmVzcG9uc2USSwoGVHVubmVsEh0uY3liZXJzdHJpa2UudjEuVHVubmVsUmVxdWVzdBoeLmN5YmVyc3RyaWtlLnYxLlR1bm5lbFJlc3BvbnNlKAEwARJcCg1SZWNvcmRQYXlsb2FkEiQuY3liZXJzdHJpa2UudjEuUmVjb3JkUGF5bG9hZFJlcXVlc3QaJS5jeWJlcnN0cmlrZS52MS5SZWNvcmRQYXlsb2FkUmVzcG9uc2USWQoMTGlzdFBheWxvYWRzEiMuY3liZXJzdHJpa2UudjEuTGlzdFBheWxvYWRzUmVxdWVzdBokLmN5YmVyc3RyaWtlLnYxLkxpc3RQYXlsb2Fkc1Jlc3BvbnNlEl8KDkxpc3RGb290cHJpbnRzEiUuY3liZXJzdHJpa2UudjEuTGlzdEZvb3RwcmludHNSZXF1ZXN0GiYuY3liZXJzdHJpa2UudjEuTGlzdEZvb3RwcmludHNSZXNwb25zZRJcCg1SZXZva2VJbXBsYW50EiQuY3liZXJzdHJpa2UudjEuUmV2b2tlSW1wbGFudFJlcXVlc3QaJS5jeWJlcnN0cmlrZS52MS5SZXZva2VJbXBsYW50UmVzcG9uc2USWQoMQ2xvc2VTZXNzaW9uEiMuY3liZXJzdHJpa2UudjEuQ2xvc2VTZXNzaW9uUmVxdWVzdBokLmN5YmVyc3RyaWtlLnYxLkNsb3NlU2Vzc2lvblJlc3BvbnNlEl8KDkNyZWF0ZUVkZ2VOb2RlEiUuY3liZXJzdHJpa2UudjEuQ3JlYXRlRWRnZU5vZGVSZXF1ZXN0GiYuY3liZXJzdHJpa2UudjEuQ3JlYXRlRWRnZU5vZGVSZXNwb25zZRJcCg1MaXN0RWRnZU5vZGVzEiQuY3liZXJzdHJpa2UudjEuTGlzdEVkZ2VOb2Rlc1JlcXVlc3QaJS5jeWJlcnN0cmlrZS52MS5MaXN0RWRnZU5vZGVzUmVzcG9uc2USXwoOUmV2b2tlRWRnZU5vZGUSJS5jeWJlcnN0cmlrZS52MS5SZXZva2VFZGdlTm9kZVJlcXVlc3QaJi5jeWJlcnN0cmlrZS52MS5SZXZva2VFZGdlTm9kZVJlc3BvbnNlEnQKFVB1Ymxpc2hTaGFwaW5nUHJvZmlsZRIsLmN5YmVyc3RyaWtlLnYxLlB1Ymxpc2hTaGFwaW5nUHJvZmlsZVJlcXVlc3QaLS5jeWJlcnN0cmlrZS52MS5QdWJsaXNoU2hhcGluZ1Byb2ZpbGVSZXNwb25zZRJuChNMaXN0U2hhcGluZ1Byb2ZpbGVzEiouY3liZXJzdHJpa2UudjEuTGlzdFNoYXBpbmdQcm9maWxlc1JlcXVlc3QaKy5jeWJlcnN0cmlrZS52MS5MaXN0U2hhcGluZ1Byb2ZpbGVzUmVzcG9uc2USXAoNR2V0RWRnZUJ1bmRsZRIkLmN5YmVyc3RyaWtlLnYxLkdldEVkZ2VCdW5kbGVSZXF1ZXN0GiUuY3liZXJzdHJpa2UudjEuR2V0RWRnZUJ1bmRsZVJlc3BvbnNlEnEKFFNldExpc3RlbmVyRW5kcG9pbnRzEisuY3liZXJzdHJpa2UudjEuU2V0TGlzdGVuZXJFbmRwb2ludHNSZXF1ZXN0GiwuY3liZXJzdHJpa2UudjEuU2V0TGlzdGVuZXJFbmRwb2ludHNSZXNwb25zZRJxChRJc3N1ZVJvbGVDZXJ0aWZpY2F0ZRIrLmN5YmVyc3RyaWtlLnYxLklzc3VlUm9sZUNlcnRpZmljYXRlUmVxdWVzdBosLmN5YmVyc3RyaWtlLnYxLklzc3VlUm9sZUNlcnRpZmljYXRlUmVzcG9uc2USaAoRUmV2b2tlQ2VydGlmaWNhdGUSKC5jeWJlcnN0cmlrZS52MS5SZXZva2VDZXJ0aWZpY2F0ZVJlcXVlc3QaKS5jeWJlcnN0cmlrZS52MS5SZXZva2VDZXJ0aWZpY2F0ZVJlc3BvbnNlEmUKEExpc3RDZXJ0aWZpY2F0ZXMSJy5jeWJlcnN0cmlrZS52MS5MaXN0Q2VydGlmaWNhdGVzUmVxdWVzdBooLmN5YmVyc3RyaWtlLnYxLkxpc3RDZXJ0aWZpY2F0ZXNSZXNwb25zZRJcCg1TaHJlZEVudmVsb3BlEiQuY3liZXJzdHJpa2UudjEuU2hyZWRFbnZlbG9wZVJlcXVlc3QaJS5jeWJlcnN0cmlrZS52MS5TaHJlZEVudmVsb3BlUmVzcG9uc2USUAoJS2VlcGFsaXZlEiAuY3liZXJzdHJpa2UudjEuS2VlcGFsaXZlUmVxdWVzdBohLmN5YmVyc3RyaWtlLnYxLktlZXBhbGl2ZVJlc3BvbnNlQkhaRmdpdGh1Yi5jb20vY3liZXJzdHJpa2UvY3liZXJzdHJpa2UvZ2VuL2dvL2N5YmVyc3RyaWtlL3YxO2N5YmVyc3RyaWtldjFiBnByb3RvMw", [file_cyberstrike_v1_edge, file_cyberstrike_v1_task, file_cyberstrike_v1_wire, file_google_protobuf_timestamp]);
 
 /**
  * @generated from message cyberstrike.v1.LoginRequest
@@ -96,6 +100,21 @@ export type GetServerInfoResponse = Message<"cyberstrike.v1.GetServerInfoRespons
    * @generated from field: google.protobuf.Timestamp server_time = 4;
    */
   serverTime?: Timestamp | undefined;
+
+  /**
+   * @generated from field: bool envelope_encrypted = 5;
+   */
+  envelopeEncrypted: boolean;
+
+  /**
+   * @generated from field: string edge_backhaul_addr = 6;
+   */
+  edgeBackhaulAddr: string;
+
+  /**
+   * @generated from field: string admin_mtls_addr = 7;
+   */
+  adminMtlsAddr: string;
 };
 
 /**
@@ -1426,6 +1445,620 @@ export const CloseSessionResponseSchema: GenMessage<CloseSessionResponse> = /*@_
   messageDesc(file_cyberstrike_v1_control, 53);
 
 /**
+ * @generated from message cyberstrike.v1.EdgeNode
+ */
+export type EdgeNode = Message<"cyberstrike.v1.EdgeNode"> & {
+  /**
+   * @generated from field: string edge_id = 1;
+   */
+  edgeId: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string host = 3;
+   */
+  host: string;
+
+  /**
+   * @generated from field: string status = 4;
+   */
+  status: string;
+
+  /**
+   * @generated from field: string cert_serial = 5;
+   */
+  certSerial: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp cert_not_after = 6;
+   */
+  certNotAfter?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp created_at = 7;
+   */
+  createdAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp revoked_at = 8;
+   */
+  revokedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp last_seen_at = 9;
+   */
+  lastSeenAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string telemetry_json = 10;
+   */
+  telemetryJson: string;
+};
+
+/**
+ * Describes the message cyberstrike.v1.EdgeNode.
+ * Use `create(EdgeNodeSchema)` to create a new message.
+ */
+export const EdgeNodeSchema: GenMessage<EdgeNode> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 54);
+
+/**
+ * @generated from message cyberstrike.v1.CreateEdgeNodeRequest
+ */
+export type CreateEdgeNodeRequest = Message<"cyberstrike.v1.CreateEdgeNodeRequest"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string host = 2;
+   */
+  host: string;
+
+  /**
+   * @generated from field: uint32 ttl_seconds = 3;
+   */
+  ttlSeconds: number;
+};
+
+/**
+ * Describes the message cyberstrike.v1.CreateEdgeNodeRequest.
+ * Use `create(CreateEdgeNodeRequestSchema)` to create a new message.
+ */
+export const CreateEdgeNodeRequestSchema: GenMessage<CreateEdgeNodeRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 55);
+
+/**
+ * @generated from message cyberstrike.v1.CreateEdgeNodeResponse
+ */
+export type CreateEdgeNodeResponse = Message<"cyberstrike.v1.CreateEdgeNodeResponse"> & {
+  /**
+   * @generated from field: cyberstrike.v1.EdgeNode node = 1;
+   */
+  node?: EdgeNode | undefined;
+
+  /**
+   * @generated from field: bytes certificate_pem = 2;
+   */
+  certificatePem: Uint8Array;
+
+  /**
+   * @generated from field: bytes private_key_pem = 3;
+   */
+  privateKeyPem: Uint8Array;
+
+  /**
+   * @generated from field: bytes ca_pem = 4;
+   */
+  caPem: Uint8Array;
+
+  /**
+   * @generated from field: string backhaul_addr = 5;
+   */
+  backhaulAddr: string;
+};
+
+/**
+ * Describes the message cyberstrike.v1.CreateEdgeNodeResponse.
+ * Use `create(CreateEdgeNodeResponseSchema)` to create a new message.
+ */
+export const CreateEdgeNodeResponseSchema: GenMessage<CreateEdgeNodeResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 56);
+
+/**
+ * @generated from message cyberstrike.v1.ListEdgeNodesRequest
+ */
+export type ListEdgeNodesRequest = Message<"cyberstrike.v1.ListEdgeNodesRequest"> & {
+};
+
+/**
+ * Describes the message cyberstrike.v1.ListEdgeNodesRequest.
+ * Use `create(ListEdgeNodesRequestSchema)` to create a new message.
+ */
+export const ListEdgeNodesRequestSchema: GenMessage<ListEdgeNodesRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 57);
+
+/**
+ * @generated from message cyberstrike.v1.ListEdgeNodesResponse
+ */
+export type ListEdgeNodesResponse = Message<"cyberstrike.v1.ListEdgeNodesResponse"> & {
+  /**
+   * @generated from field: repeated cyberstrike.v1.EdgeNode nodes = 1;
+   */
+  nodes: EdgeNode[];
+};
+
+/**
+ * Describes the message cyberstrike.v1.ListEdgeNodesResponse.
+ * Use `create(ListEdgeNodesResponseSchema)` to create a new message.
+ */
+export const ListEdgeNodesResponseSchema: GenMessage<ListEdgeNodesResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 58);
+
+/**
+ * @generated from message cyberstrike.v1.RevokeEdgeNodeRequest
+ */
+export type RevokeEdgeNodeRequest = Message<"cyberstrike.v1.RevokeEdgeNodeRequest"> & {
+  /**
+   * @generated from field: string edge_id = 1;
+   */
+  edgeId: string;
+};
+
+/**
+ * Describes the message cyberstrike.v1.RevokeEdgeNodeRequest.
+ * Use `create(RevokeEdgeNodeRequestSchema)` to create a new message.
+ */
+export const RevokeEdgeNodeRequestSchema: GenMessage<RevokeEdgeNodeRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 59);
+
+/**
+ * @generated from message cyberstrike.v1.RevokeEdgeNodeResponse
+ */
+export type RevokeEdgeNodeResponse = Message<"cyberstrike.v1.RevokeEdgeNodeResponse"> & {
+  /**
+   * @generated from field: cyberstrike.v1.EdgeNode node = 1;
+   */
+  node?: EdgeNode | undefined;
+};
+
+/**
+ * Describes the message cyberstrike.v1.RevokeEdgeNodeResponse.
+ * Use `create(RevokeEdgeNodeResponseSchema)` to create a new message.
+ */
+export const RevokeEdgeNodeResponseSchema: GenMessage<RevokeEdgeNodeResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 60);
+
+/**
+ * @generated from message cyberstrike.v1.PublishShapingProfileRequest
+ */
+export type PublishShapingProfileRequest = Message<"cyberstrike.v1.PublishShapingProfileRequest"> & {
+  /**
+   * @generated from field: string listener_id = 1;
+   */
+  listenerId: string;
+
+  /**
+   * @generated from field: string profile_id = 2;
+   */
+  profileId: string;
+
+  /**
+   * @generated from field: uint32 version = 3;
+   */
+  version: number;
+
+  /**
+   * @generated from field: string spec_json = 4;
+   */
+  specJson: string;
+
+  /**
+   * @generated from field: bool active = 5;
+   */
+  active: boolean;
+};
+
+/**
+ * Describes the message cyberstrike.v1.PublishShapingProfileRequest.
+ * Use `create(PublishShapingProfileRequestSchema)` to create a new message.
+ */
+export const PublishShapingProfileRequestSchema: GenMessage<PublishShapingProfileRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 61);
+
+/**
+ * @generated from message cyberstrike.v1.PublishShapingProfileResponse
+ */
+export type PublishShapingProfileResponse = Message<"cyberstrike.v1.PublishShapingProfileResponse"> & {
+  /**
+   * @generated from field: cyberstrike.v1.EdgeProfile profile = 1;
+   */
+  profile?: EdgeProfile | undefined;
+};
+
+/**
+ * Describes the message cyberstrike.v1.PublishShapingProfileResponse.
+ * Use `create(PublishShapingProfileResponseSchema)` to create a new message.
+ */
+export const PublishShapingProfileResponseSchema: GenMessage<PublishShapingProfileResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 62);
+
+/**
+ * @generated from message cyberstrike.v1.ListShapingProfilesRequest
+ */
+export type ListShapingProfilesRequest = Message<"cyberstrike.v1.ListShapingProfilesRequest"> & {
+  /**
+   * @generated from field: string listener_id = 1;
+   */
+  listenerId: string;
+};
+
+/**
+ * Describes the message cyberstrike.v1.ListShapingProfilesRequest.
+ * Use `create(ListShapingProfilesRequestSchema)` to create a new message.
+ */
+export const ListShapingProfilesRequestSchema: GenMessage<ListShapingProfilesRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 63);
+
+/**
+ * @generated from message cyberstrike.v1.ListShapingProfilesResponse
+ */
+export type ListShapingProfilesResponse = Message<"cyberstrike.v1.ListShapingProfilesResponse"> & {
+  /**
+   * @generated from field: repeated cyberstrike.v1.EdgeProfile profiles = 1;
+   */
+  profiles: EdgeProfile[];
+};
+
+/**
+ * Describes the message cyberstrike.v1.ListShapingProfilesResponse.
+ * Use `create(ListShapingProfilesResponseSchema)` to create a new message.
+ */
+export const ListShapingProfilesResponseSchema: GenMessage<ListShapingProfilesResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 64);
+
+/**
+ * @generated from message cyberstrike.v1.GetEdgeBundleRequest
+ */
+export type GetEdgeBundleRequest = Message<"cyberstrike.v1.GetEdgeBundleRequest"> & {
+  /**
+   * @generated from field: string listener_id = 1;
+   */
+  listenerId: string;
+};
+
+/**
+ * Describes the message cyberstrike.v1.GetEdgeBundleRequest.
+ * Use `create(GetEdgeBundleRequestSchema)` to create a new message.
+ */
+export const GetEdgeBundleRequestSchema: GenMessage<GetEdgeBundleRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 65);
+
+/**
+ * @generated from message cyberstrike.v1.GetEdgeBundleResponse
+ */
+export type GetEdgeBundleResponse = Message<"cyberstrike.v1.GetEdgeBundleResponse"> & {
+  /**
+   * @generated from field: bytes listener_gate_key = 1;
+   */
+  listenerGateKey: Uint8Array;
+
+  /**
+   * @generated from field: repeated cyberstrike.v1.EdgeProfile profiles = 2;
+   */
+  profiles: EdgeProfile[];
+};
+
+/**
+ * Describes the message cyberstrike.v1.GetEdgeBundleResponse.
+ * Use `create(GetEdgeBundleResponseSchema)` to create a new message.
+ */
+export const GetEdgeBundleResponseSchema: GenMessage<GetEdgeBundleResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 66);
+
+/**
+ * @generated from message cyberstrike.v1.SetListenerEndpointsRequest
+ */
+export type SetListenerEndpointsRequest = Message<"cyberstrike.v1.SetListenerEndpointsRequest"> & {
+  /**
+   * @generated from field: string listener_id = 1;
+   */
+  listenerId: string;
+
+  /**
+   * @generated from field: repeated cyberstrike.v1.EndpointCandidate endpoints = 2;
+   */
+  endpoints: EndpointCandidate[];
+};
+
+/**
+ * Describes the message cyberstrike.v1.SetListenerEndpointsRequest.
+ * Use `create(SetListenerEndpointsRequestSchema)` to create a new message.
+ */
+export const SetListenerEndpointsRequestSchema: GenMessage<SetListenerEndpointsRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 67);
+
+/**
+ * @generated from message cyberstrike.v1.SetListenerEndpointsResponse
+ */
+export type SetListenerEndpointsResponse = Message<"cyberstrike.v1.SetListenerEndpointsResponse"> & {
+  /**
+   * @generated from field: repeated cyberstrike.v1.EndpointCandidate endpoints = 1;
+   */
+  endpoints: EndpointCandidate[];
+
+  /**
+   * @generated from field: uint32 generation = 2;
+   */
+  generation: number;
+};
+
+/**
+ * Describes the message cyberstrike.v1.SetListenerEndpointsResponse.
+ * Use `create(SetListenerEndpointsResponseSchema)` to create a new message.
+ */
+export const SetListenerEndpointsResponseSchema: GenMessage<SetListenerEndpointsResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 68);
+
+/**
+ * @generated from message cyberstrike.v1.IssueRoleCertificateRequest
+ */
+export type IssueRoleCertificateRequest = Message<"cyberstrike.v1.IssueRoleCertificateRequest"> & {
+  /**
+   * @generated from field: string role = 1;
+   */
+  role: string;
+
+  /**
+   * @generated from field: string common_name = 2;
+   */
+  commonName: string;
+
+  /**
+   * @generated from field: uint32 ttl_seconds = 3;
+   */
+  ttlSeconds: number;
+};
+
+/**
+ * Describes the message cyberstrike.v1.IssueRoleCertificateRequest.
+ * Use `create(IssueRoleCertificateRequestSchema)` to create a new message.
+ */
+export const IssueRoleCertificateRequestSchema: GenMessage<IssueRoleCertificateRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 69);
+
+/**
+ * @generated from message cyberstrike.v1.IssueRoleCertificateResponse
+ */
+export type IssueRoleCertificateResponse = Message<"cyberstrike.v1.IssueRoleCertificateResponse"> & {
+  /**
+   * @generated from field: string serial = 1;
+   */
+  serial: string;
+
+  /**
+   * @generated from field: bytes certificate_pem = 2;
+   */
+  certificatePem: Uint8Array;
+
+  /**
+   * @generated from field: bytes private_key_pem = 3;
+   */
+  privateKeyPem: Uint8Array;
+
+  /**
+   * @generated from field: bytes ca_pem = 4;
+   */
+  caPem: Uint8Array;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp expires_at = 5;
+   */
+  expiresAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message cyberstrike.v1.IssueRoleCertificateResponse.
+ * Use `create(IssueRoleCertificateResponseSchema)` to create a new message.
+ */
+export const IssueRoleCertificateResponseSchema: GenMessage<IssueRoleCertificateResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 70);
+
+/**
+ * @generated from message cyberstrike.v1.RevokeCertificateRequest
+ */
+export type RevokeCertificateRequest = Message<"cyberstrike.v1.RevokeCertificateRequest"> & {
+  /**
+   * @generated from field: string serial = 1;
+   */
+  serial: string;
+
+  /**
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message cyberstrike.v1.RevokeCertificateRequest.
+ * Use `create(RevokeCertificateRequestSchema)` to create a new message.
+ */
+export const RevokeCertificateRequestSchema: GenMessage<RevokeCertificateRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 71);
+
+/**
+ * @generated from message cyberstrike.v1.RevokeCertificateResponse
+ */
+export type RevokeCertificateResponse = Message<"cyberstrike.v1.RevokeCertificateResponse"> & {
+  /**
+   * @generated from field: string serial = 1;
+   */
+  serial: string;
+
+  /**
+   * @generated from field: bool revoked = 2;
+   */
+  revoked: boolean;
+};
+
+/**
+ * Describes the message cyberstrike.v1.RevokeCertificateResponse.
+ * Use `create(RevokeCertificateResponseSchema)` to create a new message.
+ */
+export const RevokeCertificateResponseSchema: GenMessage<RevokeCertificateResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 72);
+
+/**
+ * @generated from message cyberstrike.v1.CertificateRecord
+ */
+export type CertificateRecord = Message<"cyberstrike.v1.CertificateRecord"> & {
+  /**
+   * @generated from field: string serial = 1;
+   */
+  serial: string;
+
+  /**
+   * @generated from field: string domain = 2;
+   */
+  domain: string;
+
+  /**
+   * @generated from field: string role = 3;
+   */
+  role: string;
+
+  /**
+   * @generated from field: string common_name = 4;
+   */
+  commonName: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp expires_at = 5;
+   */
+  expiresAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp revoked_at = 6;
+   */
+  revokedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp created_at = 7;
+   */
+  createdAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message cyberstrike.v1.CertificateRecord.
+ * Use `create(CertificateRecordSchema)` to create a new message.
+ */
+export const CertificateRecordSchema: GenMessage<CertificateRecord> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 73);
+
+/**
+ * @generated from message cyberstrike.v1.ListCertificatesRequest
+ */
+export type ListCertificatesRequest = Message<"cyberstrike.v1.ListCertificatesRequest"> & {
+  /**
+   * @generated from field: string domain = 1;
+   */
+  domain: string;
+};
+
+/**
+ * Describes the message cyberstrike.v1.ListCertificatesRequest.
+ * Use `create(ListCertificatesRequestSchema)` to create a new message.
+ */
+export const ListCertificatesRequestSchema: GenMessage<ListCertificatesRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 74);
+
+/**
+ * @generated from message cyberstrike.v1.ListCertificatesResponse
+ */
+export type ListCertificatesResponse = Message<"cyberstrike.v1.ListCertificatesResponse"> & {
+  /**
+   * @generated from field: repeated cyberstrike.v1.CertificateRecord certificates = 1;
+   */
+  certificates: CertificateRecord[];
+};
+
+/**
+ * Describes the message cyberstrike.v1.ListCertificatesResponse.
+ * Use `create(ListCertificatesResponseSchema)` to create a new message.
+ */
+export const ListCertificatesResponseSchema: GenMessage<ListCertificatesResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 75);
+
+/**
+ * @generated from message cyberstrike.v1.ShredEnvelopeRequest
+ */
+export type ShredEnvelopeRequest = Message<"cyberstrike.v1.ShredEnvelopeRequest"> & {
+  /**
+   * @generated from field: bool confirm = 1;
+   */
+  confirm: boolean;
+};
+
+/**
+ * Describes the message cyberstrike.v1.ShredEnvelopeRequest.
+ * Use `create(ShredEnvelopeRequestSchema)` to create a new message.
+ */
+export const ShredEnvelopeRequestSchema: GenMessage<ShredEnvelopeRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 76);
+
+/**
+ * @generated from message cyberstrike.v1.ShredEnvelopeResponse
+ */
+export type ShredEnvelopeResponse = Message<"cyberstrike.v1.ShredEnvelopeResponse"> & {
+  /**
+   * @generated from field: bool accepted = 1;
+   */
+  accepted: boolean;
+};
+
+/**
+ * Describes the message cyberstrike.v1.ShredEnvelopeResponse.
+ * Use `create(ShredEnvelopeResponseSchema)` to create a new message.
+ */
+export const ShredEnvelopeResponseSchema: GenMessage<ShredEnvelopeResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 77);
+
+/**
+ * @generated from message cyberstrike.v1.KeepaliveRequest
+ */
+export type KeepaliveRequest = Message<"cyberstrike.v1.KeepaliveRequest"> & {
+};
+
+/**
+ * Describes the message cyberstrike.v1.KeepaliveRequest.
+ * Use `create(KeepaliveRequestSchema)` to create a new message.
+ */
+export const KeepaliveRequestSchema: GenMessage<KeepaliveRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 78);
+
+/**
+ * @generated from message cyberstrike.v1.KeepaliveResponse
+ */
+export type KeepaliveResponse = Message<"cyberstrike.v1.KeepaliveResponse"> & {
+  /**
+   * @generated from field: google.protobuf.Timestamp server_time = 1;
+   */
+  serverTime?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message cyberstrike.v1.KeepaliveResponse.
+ * Use `create(KeepaliveResponseSchema)` to create a new message.
+ */
+export const KeepaliveResponseSchema: GenMessage<KeepaliveResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_control, 79);
+
+/**
  * @generated from service cyberstrike.v1.ControlService
  */
 export const ControlService: GenService<{
@@ -1596,6 +2229,106 @@ export const ControlService: GenService<{
     methodKind: "unary";
     input: typeof CloseSessionRequestSchema;
     output: typeof CloseSessionResponseSchema;
+  },
+  /**
+   * M3 edge orchestration, shaping profiles and endpoint migration.
+   *
+   * @generated from rpc cyberstrike.v1.ControlService.CreateEdgeNode
+   */
+  createEdgeNode: {
+    methodKind: "unary";
+    input: typeof CreateEdgeNodeRequestSchema;
+    output: typeof CreateEdgeNodeResponseSchema;
+  },
+  /**
+   * @generated from rpc cyberstrike.v1.ControlService.ListEdgeNodes
+   */
+  listEdgeNodes: {
+    methodKind: "unary";
+    input: typeof ListEdgeNodesRequestSchema;
+    output: typeof ListEdgeNodesResponseSchema;
+  },
+  /**
+   * @generated from rpc cyberstrike.v1.ControlService.RevokeEdgeNode
+   */
+  revokeEdgeNode: {
+    methodKind: "unary";
+    input: typeof RevokeEdgeNodeRequestSchema;
+    output: typeof RevokeEdgeNodeResponseSchema;
+  },
+  /**
+   * @generated from rpc cyberstrike.v1.ControlService.PublishShapingProfile
+   */
+  publishShapingProfile: {
+    methodKind: "unary";
+    input: typeof PublishShapingProfileRequestSchema;
+    output: typeof PublishShapingProfileResponseSchema;
+  },
+  /**
+   * @generated from rpc cyberstrike.v1.ControlService.ListShapingProfiles
+   */
+  listShapingProfiles: {
+    methodKind: "unary";
+    input: typeof ListShapingProfilesRequestSchema;
+    output: typeof ListShapingProfilesResponseSchema;
+  },
+  /**
+   * @generated from rpc cyberstrike.v1.ControlService.GetEdgeBundle
+   */
+  getEdgeBundle: {
+    methodKind: "unary";
+    input: typeof GetEdgeBundleRequestSchema;
+    output: typeof GetEdgeBundleResponseSchema;
+  },
+  /**
+   * @generated from rpc cyberstrike.v1.ControlService.SetListenerEndpoints
+   */
+  setListenerEndpoints: {
+    methodKind: "unary";
+    input: typeof SetListenerEndpointsRequestSchema;
+    output: typeof SetListenerEndpointsResponseSchema;
+  },
+  /**
+   * M3 PKI role certificates, envelope shredding and dead-man keepalive.
+   *
+   * @generated from rpc cyberstrike.v1.ControlService.IssueRoleCertificate
+   */
+  issueRoleCertificate: {
+    methodKind: "unary";
+    input: typeof IssueRoleCertificateRequestSchema;
+    output: typeof IssueRoleCertificateResponseSchema;
+  },
+  /**
+   * @generated from rpc cyberstrike.v1.ControlService.RevokeCertificate
+   */
+  revokeCertificate: {
+    methodKind: "unary";
+    input: typeof RevokeCertificateRequestSchema;
+    output: typeof RevokeCertificateResponseSchema;
+  },
+  /**
+   * @generated from rpc cyberstrike.v1.ControlService.ListCertificates
+   */
+  listCertificates: {
+    methodKind: "unary";
+    input: typeof ListCertificatesRequestSchema;
+    output: typeof ListCertificatesResponseSchema;
+  },
+  /**
+   * @generated from rpc cyberstrike.v1.ControlService.ShredEnvelope
+   */
+  shredEnvelope: {
+    methodKind: "unary";
+    input: typeof ShredEnvelopeRequestSchema;
+    output: typeof ShredEnvelopeResponseSchema;
+  },
+  /**
+   * @generated from rpc cyberstrike.v1.ControlService.Keepalive
+   */
+  keepalive: {
+    methodKind: "unary";
+    input: typeof KeepaliveRequestSchema;
+    output: typeof KeepaliveResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_cyberstrike_v1_control, 0);

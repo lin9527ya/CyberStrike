@@ -1,0 +1,89 @@
+syntax = "proto3";
+
+package cyberstrike.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1";
+
+// EdgeBackhaul is the outbound, mTLS-authenticated tunnel initiated by an
+// edge node. It exposes only raw L1-admitted L2 ciphertext forwarding, edge
+// telemetry and profile delivery; it cannot call ControlService.
+service EdgeBackhaulService {
+  rpc Connect(stream ConnectRequest) returns (stream ConnectResponse);
+}
+
+message ConnectRequest {
+  oneof body {
+    EdgeHello hello = 1;
+    EdgeForwardRequest forward = 2;
+    EdgeTelemetry telemetry = 3;
+  }
+}
+
+message ConnectResponse {
+  oneof body {
+    EdgeHelloAck hello_ack = 1;
+    EdgeForwardResponse forward_response = 2;
+    EdgeProfileUpdate profile_update = 3;
+    EdgeRevoked revoked = 4;
+  }
+}
+
+message EdgeHello {
+  string edge_id = 1;
+  string agent_version = 2;
+}
+
+message EdgeHelloAck {
+  string edge_id = 1;
+  google.protobuf.Timestamp server_time = 2;
+  uint32 profile_generation = 3;
+}
+
+message EdgeForwardRequest {
+  string request_id = 1;
+  string method = 2;
+  string path = 3;
+  map<string, string> headers = 4;
+  bytes body = 5;
+  string remote_addr = 6;
+  string tls_fingerprint = 7;
+}
+
+message EdgeForwardResponse {
+  string request_id = 1;
+  int32 status_code = 2;
+  map<string, string> headers = 3;
+  bytes body = 4;
+  string error = 5;
+}
+
+message EdgeTelemetry {
+  uint64 total_requests = 1;
+  uint64 admitted_requests = 2;
+  uint64 decoy_requests = 3;
+  uint64 replay_rejected = 4;
+  uint64 tls_rejected = 5;
+  uint64 asn_rejected = 6;
+  map<string, uint64> counters = 7;
+  google.protobuf.Timestamp observed_at = 8;
+}
+
+message EdgeProfile {
+  string profile_id = 1;
+  string listener_id = 2;
+  uint32 version = 3;
+  string spec_json = 4;
+  bytes gate_key = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message EdgeProfileUpdate {
+  repeated EdgeProfile profiles = 1;
+  uint32 generation = 2;
+}
+
+message EdgeRevoked {
+  string reason = 1;
+}

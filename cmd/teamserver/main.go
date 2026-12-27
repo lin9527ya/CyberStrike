@@ -8,7 +8,9 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
+	"time"
 
 	"github.com/cyberstrike/cyberstrike/internal/server"
 )
@@ -16,11 +18,24 @@ import (
 func main() {
 	var cfg server.Config
 	flag.StringVar(&cfg.DataDir, "data-dir", "./var/teamserver", "teamserver data directory")
-	flag.StringVar(&cfg.AdminAddr, "admin-addr", "127.0.0.1:7443", "gRPC control-plane listen address")
+	flag.StringVar(&cfg.AdminAddr, "admin-addr", "127.0.0.1:7443", "legacy token-authenticated gRPC control-plane listen address")
+	flag.StringVar(&cfg.AdminMTLSAddr, "admin-mtls-addr", "127.0.0.1:7445", "mTLS role-certificate control-plane listen address (use '-' to disable)")
+	flag.Func("admin-mtls-host", "additional DNS name for the control-plane mTLS server certificate (repeatable)", func(v string) error {
+		if v = strings.TrimSpace(v); v != "" {
+			cfg.AdminMTLSHosts = append(cfg.AdminMTLSHosts, v)
+		}
+		return nil
+	})
 	flag.StringVar(&cfg.ImplantAddr, "implant-addr", "127.0.0.1:8080", "implant HTTP carrier listen address")
+	flag.StringVar(&cfg.EdgeAddr, "edge-addr", "127.0.0.1:7444", "mTLS edge backhaul listen address")
+	flag.StringVar(&cfg.EdgeAdvertiseAddr, "edge-advertise-addr", "", "edge backhaul address returned to edge enrollments (default: --edge-addr)")
 	flag.StringVar(&cfg.OperatorToken, "operator-token", "", "operator bootstrap token (default: generated in <data-dir>/operator.token)")
+	flag.StringVar(&cfg.EnvelopePassphraseFile, "passphrase-file", "", "passphrase file enabling Argon2id key envelope encryption for DB and Blobs")
+	var deadMan time.Duration
+	flag.DurationVar(&deadMan, "deadman-timeout", 0, "operator inactivity before cold lock; 0 disables")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
+	cfg.DeadManTimeout = deadMan
 	if *showVersion {
 		fmt.Printf("teamserver %s\n", server.Version)
 		return
@@ -34,12 +49,16 @@ func main() {
 		logger.Error("teamserver start failed", "err", err)
 		os.Exit(1)
 	}
-	fmt.Fprintf(os.Stderr, "admin: %s\nimplant: %s\n", app.AdminAddr(), app.ImplantAddr())
+	fmt.Fprintf(os.Stderr, "admin: %s\nadmin-mtls: %s\nimplant: %s\nedge: %s\n", app.AdminAddr(), app.AdminMTLSAddr(), app.ImplantAddr(), app.EdgeAddr())
 	if app.OperatorTokenPath() != "" {
 		fmt.Fprintf(os.Stderr, "operator token file: %s\n", app.OperatorTokenPath())
 	}
-	<-ctx.Done()
-	if err := app.Close(); err != nil {
-		logger.Warn("shutdown completed with error", "err", err)
+	select {
+	case <-ctx.Done():
+		if err := app.Close(); err != nil {
+			logger.Warn("shutdown completed with error", "err", err)
+		}
+	case <-app.Done():
+		// Dead-man freeze or envelope shred already closed the app.
 	}
 }

@@ -2,7 +2,9 @@ syntax = "proto3";
 
 package cyberstrike.v1;
 
+import "cyberstrike/v1/edge.proto";
 import "cyberstrike/v1/task.proto";
+import "cyberstrike/v1/wire.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1";
@@ -29,6 +31,22 @@ service ControlService {
   rpc ListFootprints(ListFootprintsRequest) returns (ListFootprintsResponse);
   rpc RevokeImplant(RevokeImplantRequest) returns (RevokeImplantResponse);
   rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse);
+
+  // M3 edge orchestration, shaping profiles and endpoint migration.
+  rpc CreateEdgeNode(CreateEdgeNodeRequest) returns (CreateEdgeNodeResponse);
+  rpc ListEdgeNodes(ListEdgeNodesRequest) returns (ListEdgeNodesResponse);
+  rpc RevokeEdgeNode(RevokeEdgeNodeRequest) returns (RevokeEdgeNodeResponse);
+  rpc PublishShapingProfile(PublishShapingProfileRequest) returns (PublishShapingProfileResponse);
+  rpc ListShapingProfiles(ListShapingProfilesRequest) returns (ListShapingProfilesResponse);
+  rpc GetEdgeBundle(GetEdgeBundleRequest) returns (GetEdgeBundleResponse);
+  rpc SetListenerEndpoints(SetListenerEndpointsRequest) returns (SetListenerEndpointsResponse);
+
+  // M3 PKI role certificates, envelope shredding and dead-man keepalive.
+  rpc IssueRoleCertificate(IssueRoleCertificateRequest) returns (IssueRoleCertificateResponse);
+  rpc RevokeCertificate(RevokeCertificateRequest) returns (RevokeCertificateResponse);
+  rpc ListCertificates(ListCertificatesRequest) returns (ListCertificatesResponse);
+  rpc ShredEnvelope(ShredEnvelopeRequest) returns (ShredEnvelopeResponse);
+  rpc Keepalive(KeepaliveRequest) returns (KeepaliveResponse);
 }
 
 message LoginRequest {
@@ -48,6 +66,9 @@ message GetServerInfoResponse {
   bytes server_public_key = 2;
   string version = 3;
   google.protobuf.Timestamp server_time = 4;
+  bool envelope_encrypted = 5;
+  string edge_backhaul_addr = 6;
+  string admin_mtls_addr = 7;
 }
 
 message CreateListenerRequest {
@@ -339,4 +360,148 @@ message CloseSessionRequest {
 message CloseSessionResponse {
   string session_id = 1;
   string state = 2;
+}
+
+// M3 edge nodes -------------------------------------------------------------
+
+message EdgeNode {
+  string edge_id = 1;
+  string name = 2;
+  string host = 3;
+  string status = 4;
+  string cert_serial = 5;
+  google.protobuf.Timestamp cert_not_after = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp revoked_at = 8;
+  google.protobuf.Timestamp last_seen_at = 9;
+  string telemetry_json = 10;
+}
+
+message CreateEdgeNodeRequest {
+  string name = 1;
+  string host = 2;
+  uint32 ttl_seconds = 3;
+}
+
+message CreateEdgeNodeResponse {
+  EdgeNode node = 1;
+  bytes certificate_pem = 2;
+  bytes private_key_pem = 3;
+  bytes ca_pem = 4;
+  string backhaul_addr = 5;
+}
+
+message ListEdgeNodesRequest {}
+
+message ListEdgeNodesResponse {
+  repeated EdgeNode nodes = 1;
+}
+
+message RevokeEdgeNodeRequest {
+  string edge_id = 1;
+}
+
+message RevokeEdgeNodeResponse {
+  EdgeNode node = 1;
+}
+
+// M3 shaping profiles -------------------------------------------------------
+
+message PublishShapingProfileRequest {
+  string listener_id = 1;
+  string profile_id = 2;
+  uint32 version = 3;
+  string spec_json = 4;
+  bool active = 5;
+}
+
+message PublishShapingProfileResponse {
+  EdgeProfile profile = 1;
+}
+
+message ListShapingProfilesRequest {
+  string listener_id = 1;
+}
+
+message ListShapingProfilesResponse {
+  repeated EdgeProfile profiles = 1;
+}
+
+message GetEdgeBundleRequest {
+  string listener_id = 1;
+}
+
+message GetEdgeBundleResponse {
+  bytes listener_gate_key = 1;
+  repeated EdgeProfile profiles = 2;
+}
+
+// M3 endpoint migration -----------------------------------------------------
+
+message SetListenerEndpointsRequest {
+  string listener_id = 1;
+  repeated EndpointCandidate endpoints = 2;
+}
+
+message SetListenerEndpointsResponse {
+  repeated EndpointCandidate endpoints = 1;
+  uint32 generation = 2;
+}
+
+// M3 PKI, envelope shredding and dead-man switch ----------------------------
+
+message IssueRoleCertificateRequest {
+  string role = 1;
+  string common_name = 2;
+  uint32 ttl_seconds = 3;
+}
+
+message IssueRoleCertificateResponse {
+  string serial = 1;
+  bytes certificate_pem = 2;
+  bytes private_key_pem = 3;
+  bytes ca_pem = 4;
+  google.protobuf.Timestamp expires_at = 5;
+}
+
+message RevokeCertificateRequest {
+  string serial = 1;
+  string reason = 2;
+}
+
+message RevokeCertificateResponse {
+  string serial = 1;
+  bool revoked = 2;
+}
+
+message CertificateRecord {
+  string serial = 1;
+  string domain = 2;
+  string role = 3;
+  string common_name = 4;
+  google.protobuf.Timestamp expires_at = 5;
+  google.protobuf.Timestamp revoked_at = 6;
+  google.protobuf.Timestamp created_at = 7;
+}
+
+message ListCertificatesRequest {
+  string domain = 1;
+}
+
+message ListCertificatesResponse {
+  repeated CertificateRecord certificates = 1;
+}
+
+message ShredEnvelopeRequest {
+  bool confirm = 1;
+}
+
+message ShredEnvelopeResponse {
+  bool accepted = 1;
+}
+
+message KeepaliveRequest {}
+
+message KeepaliveResponse {
+  google.protobuf.Timestamp server_time = 1;
 }

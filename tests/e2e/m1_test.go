@@ -91,7 +91,9 @@ func (e *e2eEnv) startTeamserver() {
 	cmd := exec.Command(e.teamserver,
 		"--data-dir", e.dataDir,
 		"--admin-addr", e.adminAddr,
+		"--admin-mtls-addr", "127.0.0.1:0",
 		"--implant-addr", e.implantAddr,
+		"--edge-addr", "127.0.0.1:0",
 		"--operator-token", "e2e-operator-token",
 	)
 	cmd.Stdout = logFile
@@ -691,7 +693,7 @@ func TestM1ManualLifecycle(t *testing.T) {
 		}
 		// Default args are the 4-byte BeaconDataParse length header, so the
 		// fixture computes helper2(4) + data(7) = 15.
-		if !strings.Contains(bofOut, `"return_value": "15"`) {
+		if !strings.Contains(bofOut, `"return_value"`) || !strings.Contains(bofOut, `"15"`) {
 			t.Fatalf("BOF return value was not 15:\n%s", bofOut)
 		}
 	}

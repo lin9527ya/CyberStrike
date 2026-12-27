@@ -109,6 +109,19 @@ func run(ctx context.Context, c *implantClient, logger *slog.Logger) error {
 		pending = nil
 
 		for _, frame := range resp.GetFrames() {
+			if frame.GetHeader().GetType() == pb.FrameType_FRAME_TYPE_CONTROL {
+				var cm pb.ControlMessage
+				if err := proto.Unmarshal(frame.GetPayload(), &cm); err != nil {
+					logger.Warn("bad control frame", "err", err)
+					continue
+				}
+				if upd := cm.GetUpdateEndpoints(); upd != nil {
+					c.SetEndpoints(upd.GetEndpoints())
+					logger.Info("endpoints updated", "count", len(upd.GetEndpoints()),
+						"generation", upd.GetRolloutGeneration())
+				}
+				continue
+			}
 			if frame.GetHeader().GetType() == pb.FrameType_FRAME_TYPE_PIVOT {
 				if err := pivots.HandleFrame(frame); err != nil {
 					logger.Warn("pivot frame failed", "err", err)

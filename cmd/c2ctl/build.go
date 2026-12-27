@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,12 +23,14 @@ import (
 	"github.com/cyberstrike/cyberstrike/internal/id"
 	"github.com/cyberstrike/cyberstrike/internal/noisechan"
 	"github.com/cyberstrike/cyberstrike/internal/provision"
+	"github.com/cyberstrike/cyberstrike/internal/shaping"
 )
 
 var buildFlags struct {
 	listener, name, out, serverURL, source, goos, goarch, killDate string
 	sleep, jitter                                                  uint32
 	ghost                                                          bool
+	edgeURLs                                                       []string
 }
 
 var buildCmd = &cobra.Command{
@@ -86,6 +89,47 @@ var buildCmd = &cobra.Command{
 			cancel()
 			return err
 		}
+		var edgeConfig *provision.EdgeClientConfig
+		var endpoints []provision.EndpointConfig
+		if len(buildFlags.edgeURLs) > 0 {
+			bundle, bundleErr := client.GetEdgeBundle(setupCtx, &pb.GetEdgeBundleRequest{ListenerId: buildFlags.listener})
+			if bundleErr != nil {
+				cancel()
+				return fmt.Errorf("get edge bundle: %w", bundleErr)
+			}
+			if len(bundle.GetListenerGateKey()) != 32 {
+				cancel()
+				return errors.New("listener has no edge gate key")
+			}
+			var profiles []provision.EdgeProfileConfig
+			for _, p := range bundle.GetProfiles() {
+				spec, parseErr := shaping.Parse([]byte(p.GetSpecJson()))
+				if parseErr != nil {
+					cancel()
+					return fmt.Errorf("profile %s@%d invalid: %w", p.GetProfileId(), p.GetVersion(), parseErr)
+				}
+				profiles = append(profiles, provision.EdgeProfileConfig{Version: p.GetVersion(), Spec: spec})
+			}
+			if len(profiles) == 0 {
+				cancel()
+				return errors.New("no active shaping profile for listener; publish one first")
+			}
+			for i, raw := range buildFlags.edgeURLs {
+				u, parseErr := url.Parse(strings.TrimSpace(raw))
+				if parseErr != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+					cancel()
+					return fmt.Errorf("invalid --edge-url %q", raw)
+				}
+				endpoints = append(endpoints, provision.EndpointConfig{
+					URL: strings.TrimRight(strings.TrimSpace(raw), "/"), Transport: "edge", Priority: uint32(i),
+				})
+			}
+			edgeConfig = &provision.EdgeClientConfig{
+				GateKey:  base64.StdEncoding.EncodeToString(bundle.GetListenerGateKey()),
+				Profiles: profiles,
+			}
+			serverURL = endpoints[0].URL
+		}
 		cancel()
 
 		killDate := time.Now().UTC().Add(7 * 24 * time.Hour)
@@ -107,6 +151,7 @@ var buildCmd = &cobra.Command{
 			ServerPublicKey: base64.StdEncoding.EncodeToString(info.GetServerPublicKey()),
 			SleepSec:        buildFlags.sleep, JitterPct: buildFlags.jitter,
 			KillDateUnix: killDate.Unix(),
+			Endpoints:    endpoints, Edge: edgeConfig,
 		}
 		cfgBytes, err := provision.MarshalConfig(cfg)
 		if err != nil {
@@ -159,6 +204,7 @@ var buildCmd = &cobra.Command{
 			"goos": goos, "goarch": goarch, "ghost": buildFlags.ghost,
 			"sleep_sec": buildFlags.sleep, "jitter_pct": buildFlags.jitter,
 			"kill_date_unix": killDate.Unix(), "source": source,
+			"edge": len(endpoints) > 0, "edge_endpoints": len(endpoints),
 		})
 		recordCtx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 30*time.Second)
 		defer cancel()
@@ -212,4 +258,5 @@ func init() {
 	buildCmd.Flags().Uint32Var(&buildFlags.sleep, "sleep", 1, "sleep seconds")
 	buildCmd.Flags().Uint32Var(&buildFlags.jitter, "jitter", 10, "jitter percent")
 	buildCmd.Flags().BoolVar(&buildFlags.ghost, "ghost", false, "build the Ghost profile (no pivot/P2P engine)")
+	buildCmd.Flags().StringArrayVar(&buildFlags.edgeURLs, "edge-url", nil, "edge gateway base URL (repeat for primary/backup failover)")
 }

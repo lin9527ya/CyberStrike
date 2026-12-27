@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -24,7 +25,7 @@ import (
 	"github.com/cyberstrike/cyberstrike/internal/task"
 )
 
-const ctlVersion = "0.1.0-m1"
+const ctlVersion = "0.1.0-m3"
 
 var rootCmd = &cobra.Command{
 	Use:           "c2ctl",
@@ -48,16 +49,56 @@ var versionCmd = &cobra.Command{
 	},
 }
 
-var loginFlags struct{ server, token, name string }
+var loginFlags struct{ server, token, name, cert, key, ca string }
 
 var loginCmd = &cobra.Command{
 	Use:   "login",
-	Short: "Log in to a teamserver and store an access token",
+	Short: "Log in to a teamserver with a token or a short-lived mTLS role certificate",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if loginFlags.server == "" || loginFlags.token == "" {
-			return errors.New("--server and --token are required")
+		if loginFlags.server == "" {
+			return errors.New("--server is required")
 		}
-		conn, err := dial(loginFlags.server)
+		useMTLS := loginFlags.cert != "" || loginFlags.key != "" || loginFlags.ca != ""
+		if useMTLS {
+			if loginFlags.cert == "" || loginFlags.key == "" || loginFlags.ca == "" {
+				return errors.New("--cert, --key and --ca are all required for mTLS login")
+			}
+			abs := func(p string) string {
+				if a, err := filepath.Abs(p); err == nil {
+					return a
+				}
+				return p
+			}
+			certFile, keyFile, caFile := abs(loginFlags.cert), abs(loginFlags.key), abs(loginFlags.ca)
+			conn, err := dialMTLS(loginFlags.server, certFile, keyFile, caFile)
+			if err != nil {
+				return err
+			}
+			defer conn.Close()
+			client := pb.NewControlServiceClient(conn)
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			if _, err := client.GetServerInfo(ctx, &pb.GetServerInfoRequest{}); err != nil {
+				return fmt.Errorf("mTLS login failed: %w", err)
+			}
+			name := loginFlags.name
+			if name == "" {
+				name = "operator"
+			}
+			creds := credentials{
+				Server: loginFlags.server, Operator: name, MTLS: true,
+				CertFile: certFile, KeyFile: keyFile, CAFile: caFile,
+			}
+			if err := saveCredentials(creds); err != nil {
+				return err
+			}
+			fmt.Printf("logged in to %s as %s (mTLS)\n", creds.Server, creds.Operator)
+			return nil
+		}
+		if loginFlags.token == "" {
+			return errors.New("--token or --cert/--key/--ca are required")
+		}
+		conn, err := dialInsecure(loginFlags.server)
 		if err != nil {
 			return err
 		}
@@ -512,6 +553,9 @@ func init() {
 	loginCmd.Flags().StringVar(&loginFlags.server, "server", "", "teamserver gRPC address (host:port)")
 	loginCmd.Flags().StringVar(&loginFlags.token, "token", "", "operator bootstrap token")
 	loginCmd.Flags().StringVar(&loginFlags.name, "name", "operator", "operator name")
+	loginCmd.Flags().StringVar(&loginFlags.cert, "cert", "", "mTLS role client certificate PEM")
+	loginCmd.Flags().StringVar(&loginFlags.key, "key", "", "mTLS role client private key PEM")
+	loginCmd.Flags().StringVar(&loginFlags.ca, "ca", "", "control-plane CA PEM used to verify the mTLS server")
 
 	listenerCmd.AddCommand(createListenerCmd, listListenersCmd)
 	createListenerCmd.Flags().StringVar(&createListenerFlags.name, "name", "", "listener name")
