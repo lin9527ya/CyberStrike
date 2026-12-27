@@ -41,6 +41,8 @@ func TestControlRoleAllowed(t *testing.T) {
 		{pki.RoleAI, op("ShredEnvelope"), false},
 		{pki.RoleAI, op("RevokeCertificate"), false},
 		{pki.RoleAI, op("Login"), false},
+		{pki.RoleAI, op("GetDiagnostics"), false},
+		{pki.RoleAI, op("FreezeServer"), false},
 
 		{pki.RoleBuilder, op("GetServerInfo"), true},
 		{pki.RoleBuilder, op("ListListeners"), true},

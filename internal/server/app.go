@@ -3,6 +3,7 @@ package server
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/tls"
 	"database/sql"
@@ -38,23 +39,24 @@ import (
 )
 
 // Version is the current implementation version.
-const Version = "0.1.0-m4"
+const Version = "0.1.0-m7"
 
 type Config struct {
-	DataDir                string
-	AdminAddr              string
-	AdminMTLSAddr          string
-	AdminMTLSHosts         []string
-	WebAddr                string
-	ImplantAddr            string
-	EdgeAddr               string
-	EdgeAdvertiseAddr      string
-	OperatorToken          string
-	EnvelopePassphraseFile string
-	PolicyFile             string
-	CapabilityDir          string
-	DeadManTimeout         time.Duration
-	Logger                 *slog.Logger
+	DataDir                 string
+	AdminAddr               string
+	AdminMTLSAddr           string
+	AdminMTLSHosts          []string
+	WebAddr                 string
+	ImplantAddr             string
+	EdgeAddr                string
+	EdgeAdvertiseAddr       string
+	OperatorToken           string
+	EnvelopePassphraseFile  string
+	PolicyFile              string
+	CapabilityDir           string
+	DeadManTimeout          time.Duration
+	ShredHardwarePubKeyFile string
+	Logger                  *slog.Logger
 }
 
 // App is a running Teamserver process.
@@ -93,6 +95,7 @@ type App struct {
 	envelopePath      string
 	vfsClose          func() error
 	envelopeEncrypted bool
+	shredPubKey       ed25519.PublicKey
 	cancel            context.CancelFunc
 	dispatcherDone    chan struct{}
 	done              chan struct{}
@@ -426,6 +429,13 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 
 	pivotManager := pivot.NewManager(logger)
 	gw := gateway.New(st, world, tasks, serverKey, pivotManager, logger)
+	var shredPubKey ed25519.PublicKey
+	if strings.TrimSpace(cfg.ShredHardwarePubKeyFile) != "" {
+		shredPubKey, err = pki.LoadEd25519PublicKey(cfg.ShredHardwarePubKeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("server: load shred hardware public key: %w", err)
+		}
+	}
 	app := &App{
 		cfg: cfg, logger: logger, store: st, world: world, tasks: tasks, blobs: blobs,
 		pivot: pivotManager, policyHolder: policyHolder, bus: bus, projection: projection, serverKey: serverKey,
@@ -434,7 +444,7 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 		adminLn: adminLn, adminMTLSLn: adminMTLSLn, webLn: webLn, implantLn: implantLn, edgeLn: edgeLn,
 		edgeAdvertiseAddr: edgeAdvertiseAddr, pkiMgr: pkiMgr, envelope: env,
 		envelopePath: envPath, vfsClose: vfsClose, envelopeEncrypted: envelopeEncrypted,
-		done: make(chan struct{}), deadManTimeout: cfg.DeadManTimeout,
+		shredPubKey: shredPubKey, done: make(chan struct{}), deadManTimeout: cfg.DeadManTimeout,
 	}
 	hub := newEdgeHub(app)
 	app.edgeHub = hub

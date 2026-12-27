@@ -80,7 +80,8 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     字节 DEK；数据库通过 `modernc.org/sqlite/vfs/xts` 使用 AES-256-XTS 页级
     加密（rollback journal + `synchronous=FULL`，加密模式不支持 WAL），Blob
     使用 HKDF-SHA256 派生的逐文件密钥 + XChaCha20-Poly1305，服务端 Noise 静
-    态密钥与 CA 私钥用 vault DEK 密封。`c2ctl key shred --confirm` 覆写并删除
+    态密钥与 CA 私钥用 vault DEK 密封。`c2ctl key shred`（M7 起需 `--confirm` +
+    `--confirm-phrase SHRED-ENVELOPE` + 离线 Ed25519 `--hardware-key` 断言）覆写并删除
     密钥头后 DB/Blob 不可解密；`--deadman-timeout` 默认执行可逆冷锁（关闭服务、
     驱逐内存密钥、保留密钥头，重启输入口令即可恢复），不自动焚毁。
   - 分域 PKI：控制面 CA 与边缘 CA 物理隔离；`c2ctl pki issue-role` 签发
@@ -257,6 +258,40 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
   置信度与语义脱敏（如自适应 Tier 4 文档分类）；MCP Streamable HTTP 会话
   头/断线续传与标准客户端兼容矩阵。
 
+- **M7（硬化与实战前验收完成；长期外场情报与真实硬件 FIDO2 集成可继续演进）**：
+  - 单张诊断视图：ControlService 新增 `GetDiagnostics`（operator 专用，AI 角色
+    明确拒绝）与 `c2ctl diagnose --trace/--task/--session [--format md|json]`；
+    聚合 sessions、tasks/transitions、leases、footprints、outbox events 与
+    audit_ledger，按 control/transport/session、governance.hitl、governance.lease、
+    governance.policy、implant.poll_window、implant.ack_loss、task.manual_check、
+    analyzer.offline_parse、cleanup.footprints 等层输出结构化 findings 与
+    `probable_layer`，可定位“卡在审批、租约、策略、传输/种植体、解析还是清理”。
+  - 失陷处置 Runbook：`internal/runbook` 固化 Docs/31 五级场景（implant/edge/
+    ai/operator/teamserver）；`c2ctl incident list/show/run` 可执行 L1–L4 吊销、
+    任务取消失效、AI 租约人类抢占与 fencing 递增、包络冻结；L5 默认
+    `--mode freeze` 调用可逆 `FreezeServer`（写审计、驱逐内存密钥并退出，保留
+    `key_envelope.sealed`，重启输入口令可恢复）；仅 `--mode shred` 才不可逆。
+  - 不可逆动作强化：`ShredEnvelope` 服务端强制 `confirm=true`、
+    `confirmation_phrase=SHRED-ENVELOPE` 与 Ed25519 硬件密钥断言（Teamserver
+    `--shred-pubkey` 固定离线公钥），验签通过后先写 `key.shred` 审计再覆写删除
+    密钥头；`c2ctl pki cold-root --pub-out` 导出 PKIX 公钥；`c2ctl key shred`
+    缺少任一确认都在本地与服务端双侧拒绝。
+  - 进程/内存与供应链硬化：Teamserver/agentd/builder/analyzer/worker 启动时
+    设置 `RLIMIT_CORE=0`（`internal/harden`，Linux），配合既有 mlock/MADV_DONTDUMP；
+    `scripts/supply-chain-check.sh` 校验 `deps.lock`（go.mod/go.sum SHA-256）、
+    `go mod verify`、无 `replace/exclude`、沙箱零外网接口与 fail-closed 测试、
+    信封/memlock/预检回归；`deps.lock` 固化依赖清单哈希。
+  - 混沌与压力验证：`internal/store/stress_test.go` 16×25 并发事务压测
+    outbox+audit 并 `PRAGMA integrity_check`；`internal/sandbox` 验证隔离网络
+    命名空间仅有 `lo` 无外部接口；`TestM7HardeningDiagnosticsChaosAndRunbooks`
+    e2e 覆盖诊断 Markdown/JSON、HITL probable layer、8 路并发任务、暂停植入体
+    后创建排队任务并硬杀/重启 Teamserver 恢复提交、五级 Runbook 列表、
+    AI 证书吊销+租约抢占+任务 `CANCELLED_PREEMPTED`、可逆冷锁后口令恢复会话。
+  - 交付文档：`Docs/M7失陷处置Runbook.md`、`Docs/M7授权项目启用检查单.md`。
+- **M7 后续项**：FIDO2/WebAuthn 硬件令牌原生断言（当前为等价离线 Ed25519
+  PEM 断言接口）；长周期多日无人值守 soak 与真实公网边缘混沌；全量内存
+  forensic 自检；诊断视图进一步接入 Web 图形化时间线。
+
 ## 目录
 
 ```
@@ -291,6 +326,8 @@ internal/roles/         M6 五类 AI Agent 角色常量与解析
 internal/board/         M6 确定性世界模型投影与不可信文本拆分
 internal/mcp/           M6 原生 MCP 服务（stdio/HTTP+SSE、工具/资源/通知/票据）
 internal/ai/            M6 编排运行时（检查点、调度、意图编译、模型路由、轨迹）
+internal/harden/        进程硬化（Linux RLIMIT_CORE=0）
+internal/runbook/       M7 五级失陷处置 Runbook 定义
 cmd/{teamserver,c2ctl,agentd,builder,analyzer,analyzer-worker}
                         Teamserver / CLI / AI 运行时与 MCP / 构建工厂 / 解析协调器与 worker
 implant/workhorse/      Linux Workhorse 与 Windows/Ghost Go 构建档
@@ -298,7 +335,9 @@ implant/abi/            插件 ABI 契约说明
 edge/gateway/           无状态边缘前置二进制（L1 准入/诱饵/mTLS 回源）
 profiles/               结构化 L1 塑形 Profile 示例
 scripts/wine-local.sh   本地用户态 Wine 启动器（Wine 不随仓库分发）
-tests/e2e/              端到端测试（Linux/Windows/M3/M4/M5）
+scripts/supply-chain-check.sh  依赖锁哈希/零出网/密钥卫生校验
+deps.lock               go.mod / go.sum 的 SHA-256 依赖锁清单
+tests/e2e/              端到端测试（Linux/Windows/M3/M4/M5/M6/M7）
 web/                    TypeScript 契约生成物、嵌入式治理台与前端工程
 policies/               示例策略包（YAML，CEL 表达式）
 capabilities/           示例能力清单（YAML）
@@ -320,7 +359,7 @@ make test        # go test ./...
 make build       # go build ./...
 make typecheck   # web 下 tsc --noEmit
 make check       # lint + test + build + typecheck
-make e2e         # 真实二进制端到端测试（Linux/Windows/M3/M4/M5/M6）
+make e2e         # 真实二进制端到端测试（Linux/Windows/M3/M4/M5/M6/M7）
 ```
 
 首次使用前安装生成器：
@@ -428,7 +467,10 @@ head -c 32 /dev/urandom | base64 > ./passphrase && chmod 600 ./passphrase
 ./bin/c2ctl edge list
 ./bin/c2ctl edge revoke <edge_id>
 ./bin/c2ctl pki issue-role --role ai --name recon --out-prefix ./ai-recon
-./bin/c2ctl key shred --confirm      # 不可逆：删除密钥头并停止 teamserver
+./bin/c2ctl pki cold-root --out operator-signing-key.pem --pub-out operator-signing-pub.pem
+# teamserver 启动时加 --shred-pubkey ./operator-signing-pub.pem
+./bin/c2ctl key shred --confirm --confirm-phrase SHRED-ENVELOPE \
+  --hardware-key operator-signing-key.pem  # 不可逆：双确认 + 硬件密钥断言
 ```
 
 ### 控制面 mTLS 登录
@@ -459,7 +501,8 @@ unset CYBERSTRIKE_CREDENTIALS
 L2 Noise_IK 完成，以兼容企业 SSL 审查代理）。WebSocket 载体使用同一结构化
 Profile，令牌放在 Query 中（`gate.token_in=query`），边默认监听 HTTP/1.1 与
 HTTP/2（ALPN `h2`）。`--deadman-timeout 30m` 启用可逆冷锁；`key shred` 需要
-显式 `--confirm`。
+`--confirm`、`--confirm-phrase SHRED-ENVELOPE`、离线 `--hardware-key` 断言，且
+Teamserver 启动时通过 `--shred-pubkey` 固定公钥。
 
 端到端自动化见 `tests/e2e`（`make e2e` / `go test ./tests/e2e -run M3 -v`）。
 
@@ -597,6 +640,44 @@ STRICT_LOCAL` 或 `offline_analyst` 角色只会路由到 `local: true` 的模�
 `agentd` 完全可选：不启动它时 M0–M5 全人工流程与测试不受影响。
 
 端到端自动化：`go test ./tests/e2e -run M6 -v`。
+
+## M7 硬化与实战前验收快速验证
+
+```bash
+go build -o bin/teamserver ./cmd/teamserver
+go build -o bin/c2ctl ./cmd/c2ctl
+./bin/c2ctl pki cold-root --out operator-signing-key.pem --pub-out operator-signing-pub.pem
+./bin/teamserver --data-dir ./var/teamserver --operator-token devtoken \
+  --passphrase-file ./passphrase.sec --shred-pubkey ./operator-signing-pub.pem &
+./bin/c2ctl login --server 127.0.0.1:7443 --token devtoken
+
+# 单张诊断视图（TraceID / task / session）
+./bin/c2ctl diagnose --trace <trace_id>
+./bin/c2ctl diagnose --task <task_id> --format json
+./bin/c2ctl diagnose --session <session_id>
+
+# 五级失陷 Runbook
+./bin/c2ctl incident list
+./bin/c2ctl incident show teamserver
+./bin/c2ctl incident run implant --implant <implant_uuid>
+./bin/c2ctl incident run edge --edge <edge_id>
+./bin/c2ctl incident run ai --serial <ai_cert_serial> --agent <agent_actor_id>
+./bin/c2ctl incident run operator --serial <operator_cert_serial>
+# 默认可逆冷锁：保留 key_envelope.sealed，重启输入口令恢复
+./bin/c2ctl incident run teamserver --mode freeze
+# 仅明确决定永久放弃时：双确认 + 硬件密钥断言，不可逆密码学焚毁
+./bin/c2ctl incident run teamserver --mode shred \
+  --confirm --confirm-phrase SHRED-ENVELOPE --hardware-key ./operator-signing-key.pem
+
+# 供应链、零出网与密钥卫生回归
+./scripts/supply-chain-check.sh
+```
+
+完整处置步骤见 `Docs/M7失陷处置Runbook.md`，启用前逐项核对见
+`Docs/M7授权项目启用检查单.md`。`FreezeServer`/`GetDiagnostics`/`ShredEnvelope`
+均只对 operator 角色开放，AI/MCP 工具集永不暴露。
+
+端到端自动化：`go test ./tests/e2e -run M7 -v`。
 
 ## 本地 Wine 运行环境
 

@@ -68,6 +68,8 @@ const (
 	ControlService_PublishCapability_FullMethodName     = "/cyberstrike.v1.ControlService/PublishCapability"
 	ControlService_GetWorldGraph_FullMethodName         = "/cyberstrike.v1.ControlService/GetWorldGraph"
 	ControlService_ApplyGraphDiff_FullMethodName        = "/cyberstrike.v1.ControlService/ApplyGraphDiff"
+	ControlService_GetDiagnostics_FullMethodName        = "/cyberstrike.v1.ControlService/GetDiagnostics"
+	ControlService_FreezeServer_FullMethodName          = "/cyberstrike.v1.ControlService/FreezeServer"
 )
 
 // ControlServiceClient is the client API for ControlService service.
@@ -128,6 +130,11 @@ type ControlServiceClient interface {
 	GetWorldGraph(ctx context.Context, in *GetWorldGraphRequest, opts ...grpc.CallOption) (*GetWorldGraphResponse, error)
 	// M5: offline analyzer commits a strictly validated Graph Diff atomically.
 	ApplyGraphDiff(ctx context.Context, in *ApplyGraphDiffRequest, opts ...grpc.CallOption) (*ApplyGraphDiffResponse, error)
+	// M7: single-pane diagnostic view across control/task/lease/event/audit layers.
+	GetDiagnostics(ctx context.Context, in *GetDiagnosticsRequest, opts ...grpc.CallOption) (*GetDiagnosticsResponse, error)
+	// M7: reversible cold-lock (evict in-memory keys and shut down, keeping the
+	// sealed key envelope so a passphrase restart can recover).
+	FreezeServer(ctx context.Context, in *FreezeServerRequest, opts ...grpc.CallOption) (*FreezeServerResponse, error)
 }
 
 type controlServiceClient struct {
@@ -640,6 +647,26 @@ func (c *controlServiceClient) ApplyGraphDiff(ctx context.Context, in *ApplyGrap
 	return out, nil
 }
 
+func (c *controlServiceClient) GetDiagnostics(ctx context.Context, in *GetDiagnosticsRequest, opts ...grpc.CallOption) (*GetDiagnosticsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetDiagnosticsResponse)
+	err := c.cc.Invoke(ctx, ControlService_GetDiagnostics_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) FreezeServer(ctx context.Context, in *FreezeServerRequest, opts ...grpc.CallOption) (*FreezeServerResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FreezeServerResponse)
+	err := c.cc.Invoke(ctx, ControlService_FreezeServer_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ControlServiceServer is the server API for ControlService service.
 // All implementations must embed UnimplementedControlServiceServer
 // for forward compatibility.
@@ -698,6 +725,11 @@ type ControlServiceServer interface {
 	GetWorldGraph(context.Context, *GetWorldGraphRequest) (*GetWorldGraphResponse, error)
 	// M5: offline analyzer commits a strictly validated Graph Diff atomically.
 	ApplyGraphDiff(context.Context, *ApplyGraphDiffRequest) (*ApplyGraphDiffResponse, error)
+	// M7: single-pane diagnostic view across control/task/lease/event/audit layers.
+	GetDiagnostics(context.Context, *GetDiagnosticsRequest) (*GetDiagnosticsResponse, error)
+	// M7: reversible cold-lock (evict in-memory keys and shut down, keeping the
+	// sealed key envelope so a passphrase restart can recover).
+	FreezeServer(context.Context, *FreezeServerRequest) (*FreezeServerResponse, error)
 	mustEmbedUnimplementedControlServiceServer()
 }
 
@@ -854,6 +886,12 @@ func (UnimplementedControlServiceServer) GetWorldGraph(context.Context, *GetWorl
 }
 func (UnimplementedControlServiceServer) ApplyGraphDiff(context.Context, *ApplyGraphDiffRequest) (*ApplyGraphDiffResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ApplyGraphDiff not implemented")
+}
+func (UnimplementedControlServiceServer) GetDiagnostics(context.Context, *GetDiagnosticsRequest) (*GetDiagnosticsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetDiagnostics not implemented")
+}
+func (UnimplementedControlServiceServer) FreezeServer(context.Context, *FreezeServerRequest) (*FreezeServerResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method FreezeServer not implemented")
 }
 func (UnimplementedControlServiceServer) mustEmbedUnimplementedControlServiceServer() {}
 func (UnimplementedControlServiceServer) testEmbeddedByValue()                        {}
@@ -1740,6 +1778,42 @@ func _ControlService_ApplyGraphDiff_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_GetDiagnostics_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetDiagnosticsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).GetDiagnostics(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_GetDiagnostics_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).GetDiagnostics(ctx, req.(*GetDiagnosticsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_FreezeServer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FreezeServerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).FreezeServer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_FreezeServer_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).FreezeServer(ctx, req.(*FreezeServerRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ControlService_ServiceDesc is the grpc.ServiceDesc for ControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1934,6 +2008,14 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ApplyGraphDiff",
 			Handler:    _ControlService_ApplyGraphDiff_Handler,
+		},
+		{
+			MethodName: "GetDiagnostics",
+			Handler:    _ControlService_GetDiagnostics_Handler,
+		},
+		{
+			MethodName: "FreezeServer",
+			Handler:    _ControlService_FreezeServer_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

@@ -518,3 +518,25 @@ func (c *ColdRoot) Sign(msg []byte) []byte {
 func VerifyColdSignature(pub ed25519.PublicKey, msg, sig []byte) bool {
 	return ed25519.Verify(pub, msg, sig)
 }
+
+// LoadEd25519PublicKey reads a PEM-encoded PKIX Ed25519 public key (the
+// verification half of an offline operator hardware/signing key).
+func LoadEd25519PublicKey(path string) (ed25519.PublicKey, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(raw)
+	if block == nil {
+		return nil, errors.New("pki: bad public key PEM")
+	}
+	pub, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	ed, ok := pub.(ed25519.PublicKey)
+	if !ok {
+		return nil, errors.New("pki: public key is not Ed25519")
+	}
+	return ed, nil
+}

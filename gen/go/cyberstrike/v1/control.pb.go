@@ -4531,10 +4531,14 @@ func (x *ListCertificatesResponse) GetCertificates() []*CertificateRecord {
 }
 
 type ShredEnvelopeRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Confirm       bool                   `protobuf:"varint,1,opt,name=confirm,proto3" json:"confirm,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Confirm bool                   `protobuf:"varint,1,opt,name=confirm,proto3" json:"confirm,omitempty"`
+	// M7 hardening: second explicit confirmation phrase plus an Ed25519
+	// hardware-key assertion over envelope.ShredSignMessage(phrase).
+	ConfirmationPhrase string `protobuf:"bytes,2,opt,name=confirmation_phrase,json=confirmationPhrase,proto3" json:"confirmation_phrase,omitempty"`
+	HardwareAssertion  []byte `protobuf:"bytes,3,opt,name=hardware_assertion,json=hardwareAssertion,proto3" json:"hardware_assertion,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ShredEnvelopeRequest) Reset() {
@@ -4572,6 +4576,20 @@ func (x *ShredEnvelopeRequest) GetConfirm() bool {
 		return x.Confirm
 	}
 	return false
+}
+
+func (x *ShredEnvelopeRequest) GetConfirmationPhrase() string {
+	if x != nil {
+		return x.ConfirmationPhrase
+	}
+	return ""
+}
+
+func (x *ShredEnvelopeRequest) GetHardwareAssertion() []byte {
+	if x != nil {
+		return x.HardwareAssertion
+	}
+	return nil
 }
 
 type ShredEnvelopeResponse struct {
@@ -6718,6 +6736,562 @@ func (x *ApplyGraphDiffResponse) GetDuplicate() bool {
 	return false
 }
 
+type GetDiagnosticsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TraceId       string                 `protobuf:"bytes,1,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
+	TaskId        string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	SessionId     string                 `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetDiagnosticsRequest) Reset() {
+	*x = GetDiagnosticsRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[115]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDiagnosticsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDiagnosticsRequest) ProtoMessage() {}
+
+func (x *GetDiagnosticsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[115]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDiagnosticsRequest.ProtoReflect.Descriptor instead.
+func (*GetDiagnosticsRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{115}
+}
+
+func (x *GetDiagnosticsRequest) GetTraceId() string {
+	if x != nil {
+		return x.TraceId
+	}
+	return ""
+}
+
+func (x *GetDiagnosticsRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *GetDiagnosticsRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+type DiagnosticFinding struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Layer         string                 `protobuf:"bytes,1,opt,name=layer,proto3" json:"layer,omitempty"`
+	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"` // OK | INFO | WARN | BLOCKED | FAILED
+	Detail        string                 `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
+	Evidence      map[string]string      `protobuf:"bytes,4,rep,name=evidence,proto3" json:"evidence,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiagnosticFinding) Reset() {
+	*x = DiagnosticFinding{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[116]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiagnosticFinding) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiagnosticFinding) ProtoMessage() {}
+
+func (x *DiagnosticFinding) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[116]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiagnosticFinding.ProtoReflect.Descriptor instead.
+func (*DiagnosticFinding) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{116}
+}
+
+func (x *DiagnosticFinding) GetLayer() string {
+	if x != nil {
+		return x.Layer
+	}
+	return ""
+}
+
+func (x *DiagnosticFinding) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *DiagnosticFinding) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *DiagnosticFinding) GetEvidence() map[string]string {
+	if x != nil {
+		return x.Evidence
+	}
+	return nil
+}
+
+type DiagnosticEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Seq           uint64                 `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
+	Topic         string                 `protobuf:"bytes,2,opt,name=topic,proto3" json:"topic,omitempty"`
+	AggregateType string                 `protobuf:"bytes,3,opt,name=aggregate_type,json=aggregateType,proto3" json:"aggregate_type,omitempty"`
+	AggregateId   string                 `protobuf:"bytes,4,opt,name=aggregate_id,json=aggregateId,proto3" json:"aggregate_id,omitempty"`
+	TraceId       string                 `protobuf:"bytes,5,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
+	OccurredAtMs  int64                  `protobuf:"varint,6,opt,name=occurred_at_ms,json=occurredAtMs,proto3" json:"occurred_at_ms,omitempty"`
+	PayloadJson   string                 `protobuf:"bytes,7,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiagnosticEvent) Reset() {
+	*x = DiagnosticEvent{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[117]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiagnosticEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiagnosticEvent) ProtoMessage() {}
+
+func (x *DiagnosticEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[117]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiagnosticEvent.ProtoReflect.Descriptor instead.
+func (*DiagnosticEvent) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{117}
+}
+
+func (x *DiagnosticEvent) GetSeq() uint64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
+func (x *DiagnosticEvent) GetTopic() string {
+	if x != nil {
+		return x.Topic
+	}
+	return ""
+}
+
+func (x *DiagnosticEvent) GetAggregateType() string {
+	if x != nil {
+		return x.AggregateType
+	}
+	return ""
+}
+
+func (x *DiagnosticEvent) GetAggregateId() string {
+	if x != nil {
+		return x.AggregateId
+	}
+	return ""
+}
+
+func (x *DiagnosticEvent) GetTraceId() string {
+	if x != nil {
+		return x.TraceId
+	}
+	return ""
+}
+
+func (x *DiagnosticEvent) GetOccurredAtMs() int64 {
+	if x != nil {
+		return x.OccurredAtMs
+	}
+	return 0
+}
+
+func (x *DiagnosticEvent) GetPayloadJson() string {
+	if x != nil {
+		return x.PayloadJson
+	}
+	return ""
+}
+
+type DiagnosticAudit struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AuditId       string                 `protobuf:"bytes,1,opt,name=audit_id,json=auditId,proto3" json:"audit_id,omitempty"`
+	TraceId       string                 `protobuf:"bytes,2,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
+	ActorKind     string                 `protobuf:"bytes,3,opt,name=actor_kind,json=actorKind,proto3" json:"actor_kind,omitempty"`
+	ActorId       string                 `protobuf:"bytes,4,opt,name=actor_id,json=actorId,proto3" json:"actor_id,omitempty"`
+	Action        string                 `protobuf:"bytes,5,opt,name=action,proto3" json:"action,omitempty"`
+	TargetType    string                 `protobuf:"bytes,6,opt,name=target_type,json=targetType,proto3" json:"target_type,omitempty"`
+	TargetId      string                 `protobuf:"bytes,7,opt,name=target_id,json=targetId,proto3" json:"target_id,omitempty"`
+	DetailJson    string                 `protobuf:"bytes,8,opt,name=detail_json,json=detailJson,proto3" json:"detail_json,omitempty"`
+	CreatedAtMs   int64                  `protobuf:"varint,9,opt,name=created_at_ms,json=createdAtMs,proto3" json:"created_at_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiagnosticAudit) Reset() {
+	*x = DiagnosticAudit{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[118]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiagnosticAudit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiagnosticAudit) ProtoMessage() {}
+
+func (x *DiagnosticAudit) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[118]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiagnosticAudit.ProtoReflect.Descriptor instead.
+func (*DiagnosticAudit) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{118}
+}
+
+func (x *DiagnosticAudit) GetAuditId() string {
+	if x != nil {
+		return x.AuditId
+	}
+	return ""
+}
+
+func (x *DiagnosticAudit) GetTraceId() string {
+	if x != nil {
+		return x.TraceId
+	}
+	return ""
+}
+
+func (x *DiagnosticAudit) GetActorKind() string {
+	if x != nil {
+		return x.ActorKind
+	}
+	return ""
+}
+
+func (x *DiagnosticAudit) GetActorId() string {
+	if x != nil {
+		return x.ActorId
+	}
+	return ""
+}
+
+func (x *DiagnosticAudit) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *DiagnosticAudit) GetTargetType() string {
+	if x != nil {
+		return x.TargetType
+	}
+	return ""
+}
+
+func (x *DiagnosticAudit) GetTargetId() string {
+	if x != nil {
+		return x.TargetId
+	}
+	return ""
+}
+
+func (x *DiagnosticAudit) GetDetailJson() string {
+	if x != nil {
+		return x.DetailJson
+	}
+	return ""
+}
+
+func (x *DiagnosticAudit) GetCreatedAtMs() int64 {
+	if x != nil {
+		return x.CreatedAtMs
+	}
+	return 0
+}
+
+type GetDiagnosticsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	GeneratedAt   *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=generated_at,json=generatedAt,proto3" json:"generated_at,omitempty"`
+	Query         string                 `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
+	ProbableLayer string                 `protobuf:"bytes,3,opt,name=probable_layer,json=probableLayer,proto3" json:"probable_layer,omitempty"`
+	Summary       string                 `protobuf:"bytes,4,opt,name=summary,proto3" json:"summary,omitempty"`
+	Findings      []*DiagnosticFinding   `protobuf:"bytes,5,rep,name=findings,proto3" json:"findings,omitempty"`
+	Tasks         []*Task                `protobuf:"bytes,6,rep,name=tasks,proto3" json:"tasks,omitempty"`
+	Transitions   []*TaskTransition      `protobuf:"bytes,7,rep,name=transitions,proto3" json:"transitions,omitempty"`
+	Events        []*DiagnosticEvent     `protobuf:"bytes,8,rep,name=events,proto3" json:"events,omitempty"`
+	Audit         []*DiagnosticAudit     `protobuf:"bytes,9,rep,name=audit,proto3" json:"audit,omitempty"`
+	Leases        []*SessionLease        `protobuf:"bytes,10,rep,name=leases,proto3" json:"leases,omitempty"`
+	Footprints    []*FootprintRecord     `protobuf:"bytes,11,rep,name=footprints,proto3" json:"footprints,omitempty"`
+	Sessions      []*SessionSummary      `protobuf:"bytes,12,rep,name=sessions,proto3" json:"sessions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetDiagnosticsResponse) Reset() {
+	*x = GetDiagnosticsResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[119]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDiagnosticsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDiagnosticsResponse) ProtoMessage() {}
+
+func (x *GetDiagnosticsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[119]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDiagnosticsResponse.ProtoReflect.Descriptor instead.
+func (*GetDiagnosticsResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{119}
+}
+
+func (x *GetDiagnosticsResponse) GetGeneratedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.GeneratedAt
+	}
+	return nil
+}
+
+func (x *GetDiagnosticsResponse) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
+func (x *GetDiagnosticsResponse) GetProbableLayer() string {
+	if x != nil {
+		return x.ProbableLayer
+	}
+	return ""
+}
+
+func (x *GetDiagnosticsResponse) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *GetDiagnosticsResponse) GetFindings() []*DiagnosticFinding {
+	if x != nil {
+		return x.Findings
+	}
+	return nil
+}
+
+func (x *GetDiagnosticsResponse) GetTasks() []*Task {
+	if x != nil {
+		return x.Tasks
+	}
+	return nil
+}
+
+func (x *GetDiagnosticsResponse) GetTransitions() []*TaskTransition {
+	if x != nil {
+		return x.Transitions
+	}
+	return nil
+}
+
+func (x *GetDiagnosticsResponse) GetEvents() []*DiagnosticEvent {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
+func (x *GetDiagnosticsResponse) GetAudit() []*DiagnosticAudit {
+	if x != nil {
+		return x.Audit
+	}
+	return nil
+}
+
+func (x *GetDiagnosticsResponse) GetLeases() []*SessionLease {
+	if x != nil {
+		return x.Leases
+	}
+	return nil
+}
+
+func (x *GetDiagnosticsResponse) GetFootprints() []*FootprintRecord {
+	if x != nil {
+		return x.Footprints
+	}
+	return nil
+}
+
+func (x *GetDiagnosticsResponse) GetSessions() []*SessionSummary {
+	if x != nil {
+		return x.Sessions
+	}
+	return nil
+}
+
+type FreezeServerRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Confirm       bool                   `protobuf:"varint,1,opt,name=confirm,proto3" json:"confirm,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FreezeServerRequest) Reset() {
+	*x = FreezeServerRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[120]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FreezeServerRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FreezeServerRequest) ProtoMessage() {}
+
+func (x *FreezeServerRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[120]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FreezeServerRequest.ProtoReflect.Descriptor instead.
+func (*FreezeServerRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{120}
+}
+
+func (x *FreezeServerRequest) GetConfirm() bool {
+	if x != nil {
+		return x.Confirm
+	}
+	return false
+}
+
+func (x *FreezeServerRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type FreezeServerResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Accepted      bool                   `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FreezeServerResponse) Reset() {
+	*x = FreezeServerResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[121]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FreezeServerResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FreezeServerResponse) ProtoMessage() {}
+
+func (x *FreezeServerResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[121]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FreezeServerResponse.ProtoReflect.Descriptor instead.
+func (*FreezeServerResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{121}
+}
+
+func (x *FreezeServerResponse) GetAccepted() bool {
+	if x != nil {
+		return x.Accepted
+	}
+	return false
+}
+
 var File_cyberstrike_v1_control_proto protoreflect.FileDescriptor
 
 const file_cyberstrike_v1_control_proto_rawDesc = "" +
@@ -7070,9 +7644,11 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\x17ListCertificatesRequest\x12\x16\n" +
 	"\x06domain\x18\x01 \x01(\tR\x06domain\"a\n" +
 	"\x18ListCertificatesResponse\x12E\n" +
-	"\fcertificates\x18\x01 \x03(\v2!.cyberstrike.v1.CertificateRecordR\fcertificates\"0\n" +
+	"\fcertificates\x18\x01 \x03(\v2!.cyberstrike.v1.CertificateRecordR\fcertificates\"\x90\x01\n" +
 	"\x14ShredEnvelopeRequest\x12\x18\n" +
-	"\aconfirm\x18\x01 \x01(\bR\aconfirm\"3\n" +
+	"\aconfirm\x18\x01 \x01(\bR\aconfirm\x12/\n" +
+	"\x13confirmation_phrase\x18\x02 \x01(\tR\x12confirmationPhrase\x12-\n" +
+	"\x12hardware_assertion\x18\x03 \x01(\fR\x11hardwareAssertion\"3\n" +
 	"\x15ShredEnvelopeResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\"\x12\n" +
 	"\x10KeepaliveRequest\"P\n" +
@@ -7242,7 +7818,62 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\rfacts_applied\x18\x01 \x01(\rR\ffactsApplied\x12+\n" +
 	"\x11entities_upserted\x18\x02 \x01(\rR\x10entitiesUpserted\x12%\n" +
 	"\x0eedges_upserted\x18\x03 \x01(\rR\redgesUpserted\x12\x1c\n" +
-	"\tduplicate\x18\x04 \x01(\bR\tduplicate2\xf9#\n" +
+	"\tduplicate\x18\x04 \x01(\bR\tduplicate\"j\n" +
+	"\x15GetDiagnosticsRequest\x12\x19\n" +
+	"\btrace_id\x18\x01 \x01(\tR\atraceId\x12\x17\n" +
+	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x03 \x01(\tR\tsessionId\"\xe3\x01\n" +
+	"\x11DiagnosticFinding\x12\x14\n" +
+	"\x05layer\x18\x01 \x01(\tR\x05layer\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12\x16\n" +
+	"\x06detail\x18\x03 \x01(\tR\x06detail\x12K\n" +
+	"\bevidence\x18\x04 \x03(\v2/.cyberstrike.v1.DiagnosticFinding.EvidenceEntryR\bevidence\x1a;\n" +
+	"\rEvidenceEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe7\x01\n" +
+	"\x0fDiagnosticEvent\x12\x10\n" +
+	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x14\n" +
+	"\x05topic\x18\x02 \x01(\tR\x05topic\x12%\n" +
+	"\x0eaggregate_type\x18\x03 \x01(\tR\raggregateType\x12!\n" +
+	"\faggregate_id\x18\x04 \x01(\tR\vaggregateId\x12\x19\n" +
+	"\btrace_id\x18\x05 \x01(\tR\atraceId\x12$\n" +
+	"\x0eoccurred_at_ms\x18\x06 \x01(\x03R\foccurredAtMs\x12!\n" +
+	"\fpayload_json\x18\a \x01(\tR\vpayloadJson\"\x9c\x02\n" +
+	"\x0fDiagnosticAudit\x12\x19\n" +
+	"\baudit_id\x18\x01 \x01(\tR\aauditId\x12\x19\n" +
+	"\btrace_id\x18\x02 \x01(\tR\atraceId\x12\x1d\n" +
+	"\n" +
+	"actor_kind\x18\x03 \x01(\tR\tactorKind\x12\x19\n" +
+	"\bactor_id\x18\x04 \x01(\tR\aactorId\x12\x16\n" +
+	"\x06action\x18\x05 \x01(\tR\x06action\x12\x1f\n" +
+	"\vtarget_type\x18\x06 \x01(\tR\n" +
+	"targetType\x12\x1b\n" +
+	"\ttarget_id\x18\a \x01(\tR\btargetId\x12\x1f\n" +
+	"\vdetail_json\x18\b \x01(\tR\n" +
+	"detailJson\x12\"\n" +
+	"\rcreated_at_ms\x18\t \x01(\x03R\vcreatedAtMs\"\xfe\x04\n" +
+	"\x16GetDiagnosticsResponse\x12=\n" +
+	"\fgenerated_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\vgeneratedAt\x12\x14\n" +
+	"\x05query\x18\x02 \x01(\tR\x05query\x12%\n" +
+	"\x0eprobable_layer\x18\x03 \x01(\tR\rprobableLayer\x12\x18\n" +
+	"\asummary\x18\x04 \x01(\tR\asummary\x12=\n" +
+	"\bfindings\x18\x05 \x03(\v2!.cyberstrike.v1.DiagnosticFindingR\bfindings\x12*\n" +
+	"\x05tasks\x18\x06 \x03(\v2\x14.cyberstrike.v1.TaskR\x05tasks\x12@\n" +
+	"\vtransitions\x18\a \x03(\v2\x1e.cyberstrike.v1.TaskTransitionR\vtransitions\x127\n" +
+	"\x06events\x18\b \x03(\v2\x1f.cyberstrike.v1.DiagnosticEventR\x06events\x125\n" +
+	"\x05audit\x18\t \x03(\v2\x1f.cyberstrike.v1.DiagnosticAuditR\x05audit\x124\n" +
+	"\x06leases\x18\n" +
+	" \x03(\v2\x1c.cyberstrike.v1.SessionLeaseR\x06leases\x12?\n" +
+	"\n" +
+	"footprints\x18\v \x03(\v2\x1f.cyberstrike.v1.FootprintRecordR\n" +
+	"footprints\x12:\n" +
+	"\bsessions\x18\f \x03(\v2\x1e.cyberstrike.v1.SessionSummaryR\bsessions\"G\n" +
+	"\x13FreezeServerRequest\x12\x18\n" +
+	"\aconfirm\x18\x01 \x01(\bR\aconfirm\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"2\n" +
+	"\x14FreezeServerResponse\x12\x1a\n" +
+	"\baccepted\x18\x01 \x01(\bR\baccepted2\xb5%\n" +
 	"\x0eControlService\x12D\n" +
 	"\x05Login\x12\x1c.cyberstrike.v1.LoginRequest\x1a\x1d.cyberstrike.v1.LoginResponse\x12\\\n" +
 	"\rGetServerInfo\x12$.cyberstrike.v1.GetServerInfoRequest\x1a%.cyberstrike.v1.GetServerInfoResponse\x12_\n" +
@@ -7298,7 +7929,9 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"CancelTask\x12!.cyberstrike.v1.CancelTaskRequest\x1a\".cyberstrike.v1.CancelTaskResponse\x12h\n" +
 	"\x11PublishCapability\x12(.cyberstrike.v1.PublishCapabilityRequest\x1a).cyberstrike.v1.PublishCapabilityResponse\x12\\\n" +
 	"\rGetWorldGraph\x12$.cyberstrike.v1.GetWorldGraphRequest\x1a%.cyberstrike.v1.GetWorldGraphResponse\x12_\n" +
-	"\x0eApplyGraphDiff\x12%.cyberstrike.v1.ApplyGraphDiffRequest\x1a&.cyberstrike.v1.ApplyGraphDiffResponseBHZFgithub.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1b\x06proto3"
+	"\x0eApplyGraphDiff\x12%.cyberstrike.v1.ApplyGraphDiffRequest\x1a&.cyberstrike.v1.ApplyGraphDiffResponse\x12_\n" +
+	"\x0eGetDiagnostics\x12%.cyberstrike.v1.GetDiagnosticsRequest\x1a&.cyberstrike.v1.GetDiagnosticsResponse\x12Y\n" +
+	"\fFreezeServer\x12#.cyberstrike.v1.FreezeServerRequest\x1a$.cyberstrike.v1.FreezeServerResponseBHZFgithub.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1b\x06proto3"
 
 var (
 	file_cyberstrike_v1_control_proto_rawDescOnce sync.Once
@@ -7312,7 +7945,7 @@ func file_cyberstrike_v1_control_proto_rawDescGZIP() []byte {
 	return file_cyberstrike_v1_control_proto_rawDescData
 }
 
-var file_cyberstrike_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 115)
+var file_cyberstrike_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 123)
 var file_cyberstrike_v1_control_proto_goTypes = []any{
 	(*LoginRequest)(nil),                  // 0: cyberstrike.v1.LoginRequest
 	(*LoginResponse)(nil),                 // 1: cyberstrike.v1.LoginResponse
@@ -7429,42 +8062,50 @@ var file_cyberstrike_v1_control_proto_goTypes = []any{
 	(*GetWorldGraphResponse)(nil),         // 112: cyberstrike.v1.GetWorldGraphResponse
 	(*ApplyGraphDiffRequest)(nil),         // 113: cyberstrike.v1.ApplyGraphDiffRequest
 	(*ApplyGraphDiffResponse)(nil),        // 114: cyberstrike.v1.ApplyGraphDiffResponse
-	(*timestamppb.Timestamp)(nil),         // 115: google.protobuf.Timestamp
-	(*Task)(nil),                          // 116: cyberstrike.v1.Task
-	(DeliverySemantics)(0),                // 117: cyberstrike.v1.DeliverySemantics
-	(*TaskTransition)(nil),                // 118: cyberstrike.v1.TaskTransition
-	(*EdgeProfile)(nil),                   // 119: cyberstrike.v1.EdgeProfile
-	(*EndpointCandidate)(nil),             // 120: cyberstrike.v1.EndpointCandidate
-	(*PolicyVerdict)(nil),                 // 121: cyberstrike.v1.PolicyVerdict
-	(*PolicyRuleInfo)(nil),                // 122: cyberstrike.v1.PolicyRuleInfo
-	(*TacticalEnvelope)(nil),              // 123: cyberstrike.v1.TacticalEnvelope
-	(LeaseMode)(0),                        // 124: cyberstrike.v1.LeaseMode
-	(LeasePhase)(0),                       // 125: cyberstrike.v1.LeasePhase
-	(*SessionLease)(nil),                  // 126: cyberstrike.v1.SessionLease
-	(*GraphDiff)(nil),                     // 127: cyberstrike.v1.GraphDiff
+	(*GetDiagnosticsRequest)(nil),         // 115: cyberstrike.v1.GetDiagnosticsRequest
+	(*DiagnosticFinding)(nil),             // 116: cyberstrike.v1.DiagnosticFinding
+	(*DiagnosticEvent)(nil),               // 117: cyberstrike.v1.DiagnosticEvent
+	(*DiagnosticAudit)(nil),               // 118: cyberstrike.v1.DiagnosticAudit
+	(*GetDiagnosticsResponse)(nil),        // 119: cyberstrike.v1.GetDiagnosticsResponse
+	(*FreezeServerRequest)(nil),           // 120: cyberstrike.v1.FreezeServerRequest
+	(*FreezeServerResponse)(nil),          // 121: cyberstrike.v1.FreezeServerResponse
+	nil,                                   // 122: cyberstrike.v1.DiagnosticFinding.EvidenceEntry
+	(*timestamppb.Timestamp)(nil),         // 123: google.protobuf.Timestamp
+	(*Task)(nil),                          // 124: cyberstrike.v1.Task
+	(DeliverySemantics)(0),                // 125: cyberstrike.v1.DeliverySemantics
+	(*TaskTransition)(nil),                // 126: cyberstrike.v1.TaskTransition
+	(*EdgeProfile)(nil),                   // 127: cyberstrike.v1.EdgeProfile
+	(*EndpointCandidate)(nil),             // 128: cyberstrike.v1.EndpointCandidate
+	(*PolicyVerdict)(nil),                 // 129: cyberstrike.v1.PolicyVerdict
+	(*PolicyRuleInfo)(nil),                // 130: cyberstrike.v1.PolicyRuleInfo
+	(*TacticalEnvelope)(nil),              // 131: cyberstrike.v1.TacticalEnvelope
+	(LeaseMode)(0),                        // 132: cyberstrike.v1.LeaseMode
+	(LeasePhase)(0),                       // 133: cyberstrike.v1.LeasePhase
+	(*SessionLease)(nil),                  // 134: cyberstrike.v1.SessionLease
+	(*GraphDiff)(nil),                     // 135: cyberstrike.v1.GraphDiff
 }
 var file_cyberstrike_v1_control_proto_depIdxs = []int32{
-	115, // 0: cyberstrike.v1.LoginResponse.expires_at:type_name -> google.protobuf.Timestamp
-	115, // 1: cyberstrike.v1.GetServerInfoResponse.server_time:type_name -> google.protobuf.Timestamp
-	115, // 2: cyberstrike.v1.Listener.created_at:type_name -> google.protobuf.Timestamp
+	123, // 0: cyberstrike.v1.LoginResponse.expires_at:type_name -> google.protobuf.Timestamp
+	123, // 1: cyberstrike.v1.GetServerInfoResponse.server_time:type_name -> google.protobuf.Timestamp
+	123, // 2: cyberstrike.v1.Listener.created_at:type_name -> google.protobuf.Timestamp
 	5,   // 3: cyberstrike.v1.CreateListenerResponse.listener:type_name -> cyberstrike.v1.Listener
 	5,   // 4: cyberstrike.v1.ListListenersResponse.listeners:type_name -> cyberstrike.v1.Listener
-	115, // 5: cyberstrike.v1.ImplantIdentity.created_at:type_name -> google.protobuf.Timestamp
+	123, // 5: cyberstrike.v1.ImplantIdentity.created_at:type_name -> google.protobuf.Timestamp
 	10,  // 6: cyberstrike.v1.EnrollImplantResponse.implant:type_name -> cyberstrike.v1.ImplantIdentity
 	10,  // 7: cyberstrike.v1.GetImplantResponse.implant:type_name -> cyberstrike.v1.ImplantIdentity
-	115, // 8: cyberstrike.v1.SessionSummary.last_seen_at:type_name -> google.protobuf.Timestamp
-	115, // 9: cyberstrike.v1.SessionSummary.created_at:type_name -> google.protobuf.Timestamp
+	123, // 8: cyberstrike.v1.SessionSummary.last_seen_at:type_name -> google.protobuf.Timestamp
+	123, // 9: cyberstrike.v1.SessionSummary.created_at:type_name -> google.protobuf.Timestamp
 	15,  // 10: cyberstrike.v1.ListSessionsResponse.sessions:type_name -> cyberstrike.v1.SessionSummary
-	116, // 11: cyberstrike.v1.CreateTaskResponse.task:type_name -> cyberstrike.v1.Task
-	116, // 12: cyberstrike.v1.GetTaskResponse.task:type_name -> cyberstrike.v1.Task
-	116, // 13: cyberstrike.v1.ListTasksResponse.tasks:type_name -> cyberstrike.v1.Task
-	117, // 14: cyberstrike.v1.CapabilityInfo.delivery:type_name -> cyberstrike.v1.DeliverySemantics
+	124, // 11: cyberstrike.v1.CreateTaskResponse.task:type_name -> cyberstrike.v1.Task
+	124, // 12: cyberstrike.v1.GetTaskResponse.task:type_name -> cyberstrike.v1.Task
+	124, // 13: cyberstrike.v1.ListTasksResponse.tasks:type_name -> cyberstrike.v1.Task
+	125, // 14: cyberstrike.v1.CapabilityInfo.delivery:type_name -> cyberstrike.v1.DeliverySemantics
 	23,  // 15: cyberstrike.v1.ListCapabilitiesResponse.capabilities:type_name -> cyberstrike.v1.CapabilityInfo
-	115, // 16: cyberstrike.v1.Event.occurred_at:type_name -> google.protobuf.Timestamp
+	123, // 16: cyberstrike.v1.Event.occurred_at:type_name -> google.protobuf.Timestamp
 	26,  // 17: cyberstrike.v1.ListEventsResponse.events:type_name -> cyberstrike.v1.Event
 	26,  // 18: cyberstrike.v1.WatchEventsResponse.event:type_name -> cyberstrike.v1.Event
-	116, // 19: cyberstrike.v1.GetTraceResponse.tasks:type_name -> cyberstrike.v1.Task
-	118, // 20: cyberstrike.v1.GetTraceResponse.transitions:type_name -> cyberstrike.v1.TaskTransition
+	124, // 19: cyberstrike.v1.GetTraceResponse.tasks:type_name -> cyberstrike.v1.Task
+	126, // 20: cyberstrike.v1.GetTraceResponse.transitions:type_name -> cyberstrike.v1.TaskTransition
 	26,  // 21: cyberstrike.v1.GetTraceResponse.events:type_name -> cyberstrike.v1.Event
 	36,  // 22: cyberstrike.v1.TunnelRequest.open:type_name -> cyberstrike.v1.TunnelOpen
 	37,  // 23: cyberstrike.v1.TunnelRequest.data:type_name -> cyberstrike.v1.TunnelData
@@ -7473,156 +8114,170 @@ var file_cyberstrike_v1_control_proto_depIdxs = []int32{
 	37,  // 26: cyberstrike.v1.TunnelResponse.data:type_name -> cyberstrike.v1.TunnelData
 	38,  // 27: cyberstrike.v1.TunnelResponse.close:type_name -> cyberstrike.v1.TunnelClose
 	41,  // 28: cyberstrike.v1.TunnelResponse.error:type_name -> cyberstrike.v1.TunnelError
-	115, // 29: cyberstrike.v1.RecordPayloadRequest.kill_date:type_name -> google.protobuf.Timestamp
-	115, // 30: cyberstrike.v1.PayloadRecord.kill_date:type_name -> google.protobuf.Timestamp
-	115, // 31: cyberstrike.v1.PayloadRecord.created_at:type_name -> google.protobuf.Timestamp
+	123, // 29: cyberstrike.v1.RecordPayloadRequest.kill_date:type_name -> google.protobuf.Timestamp
+	123, // 30: cyberstrike.v1.PayloadRecord.kill_date:type_name -> google.protobuf.Timestamp
+	123, // 31: cyberstrike.v1.PayloadRecord.created_at:type_name -> google.protobuf.Timestamp
 	43,  // 32: cyberstrike.v1.RecordPayloadResponse.payload:type_name -> cyberstrike.v1.PayloadRecord
 	43,  // 33: cyberstrike.v1.ListPayloadsResponse.payloads:type_name -> cyberstrike.v1.PayloadRecord
-	115, // 34: cyberstrike.v1.FootprintRecord.created_at:type_name -> google.protobuf.Timestamp
-	115, // 35: cyberstrike.v1.FootprintRecord.cleaned_at:type_name -> google.protobuf.Timestamp
+	123, // 34: cyberstrike.v1.FootprintRecord.created_at:type_name -> google.protobuf.Timestamp
+	123, // 35: cyberstrike.v1.FootprintRecord.cleaned_at:type_name -> google.protobuf.Timestamp
 	47,  // 36: cyberstrike.v1.ListFootprintsResponse.footprints:type_name -> cyberstrike.v1.FootprintRecord
 	10,  // 37: cyberstrike.v1.RevokeImplantResponse.implant:type_name -> cyberstrike.v1.ImplantIdentity
-	115, // 38: cyberstrike.v1.EdgeNode.cert_not_after:type_name -> google.protobuf.Timestamp
-	115, // 39: cyberstrike.v1.EdgeNode.created_at:type_name -> google.protobuf.Timestamp
-	115, // 40: cyberstrike.v1.EdgeNode.revoked_at:type_name -> google.protobuf.Timestamp
-	115, // 41: cyberstrike.v1.EdgeNode.last_seen_at:type_name -> google.protobuf.Timestamp
+	123, // 38: cyberstrike.v1.EdgeNode.cert_not_after:type_name -> google.protobuf.Timestamp
+	123, // 39: cyberstrike.v1.EdgeNode.created_at:type_name -> google.protobuf.Timestamp
+	123, // 40: cyberstrike.v1.EdgeNode.revoked_at:type_name -> google.protobuf.Timestamp
+	123, // 41: cyberstrike.v1.EdgeNode.last_seen_at:type_name -> google.protobuf.Timestamp
 	54,  // 42: cyberstrike.v1.CreateEdgeNodeResponse.node:type_name -> cyberstrike.v1.EdgeNode
 	54,  // 43: cyberstrike.v1.ListEdgeNodesResponse.nodes:type_name -> cyberstrike.v1.EdgeNode
 	54,  // 44: cyberstrike.v1.RevokeEdgeNodeResponse.node:type_name -> cyberstrike.v1.EdgeNode
-	119, // 45: cyberstrike.v1.PublishShapingProfileResponse.profile:type_name -> cyberstrike.v1.EdgeProfile
-	119, // 46: cyberstrike.v1.ListShapingProfilesResponse.profiles:type_name -> cyberstrike.v1.EdgeProfile
-	119, // 47: cyberstrike.v1.GetEdgeBundleResponse.profiles:type_name -> cyberstrike.v1.EdgeProfile
-	120, // 48: cyberstrike.v1.SetListenerEndpointsRequest.endpoints:type_name -> cyberstrike.v1.EndpointCandidate
-	120, // 49: cyberstrike.v1.SetListenerEndpointsResponse.endpoints:type_name -> cyberstrike.v1.EndpointCandidate
-	115, // 50: cyberstrike.v1.IssueRoleCertificateResponse.expires_at:type_name -> google.protobuf.Timestamp
-	115, // 51: cyberstrike.v1.CertificateRecord.expires_at:type_name -> google.protobuf.Timestamp
-	115, // 52: cyberstrike.v1.CertificateRecord.revoked_at:type_name -> google.protobuf.Timestamp
-	115, // 53: cyberstrike.v1.CertificateRecord.created_at:type_name -> google.protobuf.Timestamp
+	127, // 45: cyberstrike.v1.PublishShapingProfileResponse.profile:type_name -> cyberstrike.v1.EdgeProfile
+	127, // 46: cyberstrike.v1.ListShapingProfilesResponse.profiles:type_name -> cyberstrike.v1.EdgeProfile
+	127, // 47: cyberstrike.v1.GetEdgeBundleResponse.profiles:type_name -> cyberstrike.v1.EdgeProfile
+	128, // 48: cyberstrike.v1.SetListenerEndpointsRequest.endpoints:type_name -> cyberstrike.v1.EndpointCandidate
+	128, // 49: cyberstrike.v1.SetListenerEndpointsResponse.endpoints:type_name -> cyberstrike.v1.EndpointCandidate
+	123, // 50: cyberstrike.v1.IssueRoleCertificateResponse.expires_at:type_name -> google.protobuf.Timestamp
+	123, // 51: cyberstrike.v1.CertificateRecord.expires_at:type_name -> google.protobuf.Timestamp
+	123, // 52: cyberstrike.v1.CertificateRecord.revoked_at:type_name -> google.protobuf.Timestamp
+	123, // 53: cyberstrike.v1.CertificateRecord.created_at:type_name -> google.protobuf.Timestamp
 	73,  // 54: cyberstrike.v1.ListCertificatesResponse.certificates:type_name -> cyberstrike.v1.CertificateRecord
-	115, // 55: cyberstrike.v1.KeepaliveResponse.server_time:type_name -> google.protobuf.Timestamp
-	121, // 56: cyberstrike.v1.SimulatePolicyResponse.verdict:type_name -> cyberstrike.v1.PolicyVerdict
-	122, // 57: cyberstrike.v1.ListPolicyRulesResponse.rules:type_name -> cyberstrike.v1.PolicyRuleInfo
-	123, // 58: cyberstrike.v1.CreateEnvelopeResponse.envelope:type_name -> cyberstrike.v1.TacticalEnvelope
-	123, // 59: cyberstrike.v1.ListEnvelopesResponse.envelopes:type_name -> cyberstrike.v1.TacticalEnvelope
-	123, // 60: cyberstrike.v1.RevokeEnvelopeResponse.envelope:type_name -> cyberstrike.v1.TacticalEnvelope
-	115, // 61: cyberstrike.v1.Approval.requested_at:type_name -> google.protobuf.Timestamp
-	115, // 62: cyberstrike.v1.Approval.decided_at:type_name -> google.protobuf.Timestamp
+	123, // 55: cyberstrike.v1.KeepaliveResponse.server_time:type_name -> google.protobuf.Timestamp
+	129, // 56: cyberstrike.v1.SimulatePolicyResponse.verdict:type_name -> cyberstrike.v1.PolicyVerdict
+	130, // 57: cyberstrike.v1.ListPolicyRulesResponse.rules:type_name -> cyberstrike.v1.PolicyRuleInfo
+	131, // 58: cyberstrike.v1.CreateEnvelopeResponse.envelope:type_name -> cyberstrike.v1.TacticalEnvelope
+	131, // 59: cyberstrike.v1.ListEnvelopesResponse.envelopes:type_name -> cyberstrike.v1.TacticalEnvelope
+	131, // 60: cyberstrike.v1.RevokeEnvelopeResponse.envelope:type_name -> cyberstrike.v1.TacticalEnvelope
+	123, // 61: cyberstrike.v1.Approval.requested_at:type_name -> google.protobuf.Timestamp
+	123, // 62: cyberstrike.v1.Approval.decided_at:type_name -> google.protobuf.Timestamp
 	92,  // 63: cyberstrike.v1.ListApprovalsResponse.approvals:type_name -> cyberstrike.v1.Approval
-	116, // 64: cyberstrike.v1.DecideApprovalResponse.task:type_name -> cyberstrike.v1.Task
-	124, // 65: cyberstrike.v1.AcquireLeaseRequest.lock_mode:type_name -> cyberstrike.v1.LeaseMode
-	125, // 66: cyberstrike.v1.AcquireLeaseRequest.phase:type_name -> cyberstrike.v1.LeasePhase
-	126, // 67: cyberstrike.v1.AcquireLeaseResponse.lease:type_name -> cyberstrike.v1.SessionLease
-	126, // 68: cyberstrike.v1.RenewLeaseResponse.lease:type_name -> cyberstrike.v1.SessionLease
-	126, // 69: cyberstrike.v1.ReleaseLeaseResponse.lease:type_name -> cyberstrike.v1.SessionLease
-	126, // 70: cyberstrike.v1.ListLeasesResponse.leases:type_name -> cyberstrike.v1.SessionLease
-	116, // 71: cyberstrike.v1.CancelTaskResponse.task:type_name -> cyberstrike.v1.Task
+	124, // 64: cyberstrike.v1.DecideApprovalResponse.task:type_name -> cyberstrike.v1.Task
+	132, // 65: cyberstrike.v1.AcquireLeaseRequest.lock_mode:type_name -> cyberstrike.v1.LeaseMode
+	133, // 66: cyberstrike.v1.AcquireLeaseRequest.phase:type_name -> cyberstrike.v1.LeasePhase
+	134, // 67: cyberstrike.v1.AcquireLeaseResponse.lease:type_name -> cyberstrike.v1.SessionLease
+	134, // 68: cyberstrike.v1.RenewLeaseResponse.lease:type_name -> cyberstrike.v1.SessionLease
+	134, // 69: cyberstrike.v1.ReleaseLeaseResponse.lease:type_name -> cyberstrike.v1.SessionLease
+	134, // 70: cyberstrike.v1.ListLeasesResponse.leases:type_name -> cyberstrike.v1.SessionLease
+	124, // 71: cyberstrike.v1.CancelTaskResponse.task:type_name -> cyberstrike.v1.Task
 	23,  // 72: cyberstrike.v1.PublishCapabilityResponse.capability:type_name -> cyberstrike.v1.CapabilityInfo
 	109, // 73: cyberstrike.v1.GetWorldGraphResponse.nodes:type_name -> cyberstrike.v1.GraphNode
 	110, // 74: cyberstrike.v1.GetWorldGraphResponse.edges:type_name -> cyberstrike.v1.GraphEdge
-	127, // 75: cyberstrike.v1.ApplyGraphDiffRequest.diff:type_name -> cyberstrike.v1.GraphDiff
-	0,   // 76: cyberstrike.v1.ControlService.Login:input_type -> cyberstrike.v1.LoginRequest
-	2,   // 77: cyberstrike.v1.ControlService.GetServerInfo:input_type -> cyberstrike.v1.GetServerInfoRequest
-	4,   // 78: cyberstrike.v1.ControlService.CreateListener:input_type -> cyberstrike.v1.CreateListenerRequest
-	7,   // 79: cyberstrike.v1.ControlService.ListListeners:input_type -> cyberstrike.v1.ListListenersRequest
-	9,   // 80: cyberstrike.v1.ControlService.EnrollImplant:input_type -> cyberstrike.v1.EnrollImplantRequest
-	12,  // 81: cyberstrike.v1.ControlService.GetImplant:input_type -> cyberstrike.v1.GetImplantRequest
-	14,  // 82: cyberstrike.v1.ControlService.ListSessions:input_type -> cyberstrike.v1.ListSessionsRequest
-	17,  // 83: cyberstrike.v1.ControlService.CreateTask:input_type -> cyberstrike.v1.CreateTaskRequest
-	19,  // 84: cyberstrike.v1.ControlService.GetTask:input_type -> cyberstrike.v1.GetTaskRequest
-	21,  // 85: cyberstrike.v1.ControlService.ListTasks:input_type -> cyberstrike.v1.ListTasksRequest
-	24,  // 86: cyberstrike.v1.ControlService.ListCapabilities:input_type -> cyberstrike.v1.ListCapabilitiesRequest
-	27,  // 87: cyberstrike.v1.ControlService.ListEvents:input_type -> cyberstrike.v1.ListEventsRequest
-	29,  // 88: cyberstrike.v1.ControlService.WatchEvents:input_type -> cyberstrike.v1.WatchEventsRequest
-	31,  // 89: cyberstrike.v1.ControlService.GetTrace:input_type -> cyberstrike.v1.GetTraceRequest
-	33,  // 90: cyberstrike.v1.ControlService.GetArtifact:input_type -> cyberstrike.v1.GetArtifactRequest
-	35,  // 91: cyberstrike.v1.ControlService.Tunnel:input_type -> cyberstrike.v1.TunnelRequest
-	42,  // 92: cyberstrike.v1.ControlService.RecordPayload:input_type -> cyberstrike.v1.RecordPayloadRequest
-	45,  // 93: cyberstrike.v1.ControlService.ListPayloads:input_type -> cyberstrike.v1.ListPayloadsRequest
-	48,  // 94: cyberstrike.v1.ControlService.ListFootprints:input_type -> cyberstrike.v1.ListFootprintsRequest
-	50,  // 95: cyberstrike.v1.ControlService.RevokeImplant:input_type -> cyberstrike.v1.RevokeImplantRequest
-	52,  // 96: cyberstrike.v1.ControlService.CloseSession:input_type -> cyberstrike.v1.CloseSessionRequest
-	55,  // 97: cyberstrike.v1.ControlService.CreateEdgeNode:input_type -> cyberstrike.v1.CreateEdgeNodeRequest
-	57,  // 98: cyberstrike.v1.ControlService.ListEdgeNodes:input_type -> cyberstrike.v1.ListEdgeNodesRequest
-	59,  // 99: cyberstrike.v1.ControlService.RevokeEdgeNode:input_type -> cyberstrike.v1.RevokeEdgeNodeRequest
-	61,  // 100: cyberstrike.v1.ControlService.PublishShapingProfile:input_type -> cyberstrike.v1.PublishShapingProfileRequest
-	63,  // 101: cyberstrike.v1.ControlService.ListShapingProfiles:input_type -> cyberstrike.v1.ListShapingProfilesRequest
-	65,  // 102: cyberstrike.v1.ControlService.GetEdgeBundle:input_type -> cyberstrike.v1.GetEdgeBundleRequest
-	67,  // 103: cyberstrike.v1.ControlService.SetListenerEndpoints:input_type -> cyberstrike.v1.SetListenerEndpointsRequest
-	69,  // 104: cyberstrike.v1.ControlService.IssueRoleCertificate:input_type -> cyberstrike.v1.IssueRoleCertificateRequest
-	71,  // 105: cyberstrike.v1.ControlService.RevokeCertificate:input_type -> cyberstrike.v1.RevokeCertificateRequest
-	74,  // 106: cyberstrike.v1.ControlService.ListCertificates:input_type -> cyberstrike.v1.ListCertificatesRequest
-	76,  // 107: cyberstrike.v1.ControlService.ShredEnvelope:input_type -> cyberstrike.v1.ShredEnvelopeRequest
-	78,  // 108: cyberstrike.v1.ControlService.Keepalive:input_type -> cyberstrike.v1.KeepaliveRequest
-	80,  // 109: cyberstrike.v1.ControlService.SimulatePolicy:input_type -> cyberstrike.v1.SimulatePolicyRequest
-	82,  // 110: cyberstrike.v1.ControlService.ReloadPolicy:input_type -> cyberstrike.v1.ReloadPolicyRequest
-	84,  // 111: cyberstrike.v1.ControlService.ListPolicyRules:input_type -> cyberstrike.v1.ListPolicyRulesRequest
-	86,  // 112: cyberstrike.v1.ControlService.CreateEnvelope:input_type -> cyberstrike.v1.CreateEnvelopeRequest
-	88,  // 113: cyberstrike.v1.ControlService.ListEnvelopes:input_type -> cyberstrike.v1.ListEnvelopesRequest
-	90,  // 114: cyberstrike.v1.ControlService.RevokeEnvelope:input_type -> cyberstrike.v1.RevokeEnvelopeRequest
-	93,  // 115: cyberstrike.v1.ControlService.ListApprovals:input_type -> cyberstrike.v1.ListApprovalsRequest
-	95,  // 116: cyberstrike.v1.ControlService.DecideApproval:input_type -> cyberstrike.v1.DecideApprovalRequest
-	97,  // 117: cyberstrike.v1.ControlService.AcquireLease:input_type -> cyberstrike.v1.AcquireLeaseRequest
-	99,  // 118: cyberstrike.v1.ControlService.RenewLease:input_type -> cyberstrike.v1.RenewLeaseRequest
-	101, // 119: cyberstrike.v1.ControlService.ReleaseLease:input_type -> cyberstrike.v1.ReleaseLeaseRequest
-	103, // 120: cyberstrike.v1.ControlService.ListLeases:input_type -> cyberstrike.v1.ListLeasesRequest
-	105, // 121: cyberstrike.v1.ControlService.CancelTask:input_type -> cyberstrike.v1.CancelTaskRequest
-	107, // 122: cyberstrike.v1.ControlService.PublishCapability:input_type -> cyberstrike.v1.PublishCapabilityRequest
-	111, // 123: cyberstrike.v1.ControlService.GetWorldGraph:input_type -> cyberstrike.v1.GetWorldGraphRequest
-	113, // 124: cyberstrike.v1.ControlService.ApplyGraphDiff:input_type -> cyberstrike.v1.ApplyGraphDiffRequest
-	1,   // 125: cyberstrike.v1.ControlService.Login:output_type -> cyberstrike.v1.LoginResponse
-	3,   // 126: cyberstrike.v1.ControlService.GetServerInfo:output_type -> cyberstrike.v1.GetServerInfoResponse
-	6,   // 127: cyberstrike.v1.ControlService.CreateListener:output_type -> cyberstrike.v1.CreateListenerResponse
-	8,   // 128: cyberstrike.v1.ControlService.ListListeners:output_type -> cyberstrike.v1.ListListenersResponse
-	11,  // 129: cyberstrike.v1.ControlService.EnrollImplant:output_type -> cyberstrike.v1.EnrollImplantResponse
-	13,  // 130: cyberstrike.v1.ControlService.GetImplant:output_type -> cyberstrike.v1.GetImplantResponse
-	16,  // 131: cyberstrike.v1.ControlService.ListSessions:output_type -> cyberstrike.v1.ListSessionsResponse
-	18,  // 132: cyberstrike.v1.ControlService.CreateTask:output_type -> cyberstrike.v1.CreateTaskResponse
-	20,  // 133: cyberstrike.v1.ControlService.GetTask:output_type -> cyberstrike.v1.GetTaskResponse
-	22,  // 134: cyberstrike.v1.ControlService.ListTasks:output_type -> cyberstrike.v1.ListTasksResponse
-	25,  // 135: cyberstrike.v1.ControlService.ListCapabilities:output_type -> cyberstrike.v1.ListCapabilitiesResponse
-	28,  // 136: cyberstrike.v1.ControlService.ListEvents:output_type -> cyberstrike.v1.ListEventsResponse
-	30,  // 137: cyberstrike.v1.ControlService.WatchEvents:output_type -> cyberstrike.v1.WatchEventsResponse
-	32,  // 138: cyberstrike.v1.ControlService.GetTrace:output_type -> cyberstrike.v1.GetTraceResponse
-	34,  // 139: cyberstrike.v1.ControlService.GetArtifact:output_type -> cyberstrike.v1.GetArtifactResponse
-	39,  // 140: cyberstrike.v1.ControlService.Tunnel:output_type -> cyberstrike.v1.TunnelResponse
-	44,  // 141: cyberstrike.v1.ControlService.RecordPayload:output_type -> cyberstrike.v1.RecordPayloadResponse
-	46,  // 142: cyberstrike.v1.ControlService.ListPayloads:output_type -> cyberstrike.v1.ListPayloadsResponse
-	49,  // 143: cyberstrike.v1.ControlService.ListFootprints:output_type -> cyberstrike.v1.ListFootprintsResponse
-	51,  // 144: cyberstrike.v1.ControlService.RevokeImplant:output_type -> cyberstrike.v1.RevokeImplantResponse
-	53,  // 145: cyberstrike.v1.ControlService.CloseSession:output_type -> cyberstrike.v1.CloseSessionResponse
-	56,  // 146: cyberstrike.v1.ControlService.CreateEdgeNode:output_type -> cyberstrike.v1.CreateEdgeNodeResponse
-	58,  // 147: cyberstrike.v1.ControlService.ListEdgeNodes:output_type -> cyberstrike.v1.ListEdgeNodesResponse
-	60,  // 148: cyberstrike.v1.ControlService.RevokeEdgeNode:output_type -> cyberstrike.v1.RevokeEdgeNodeResponse
-	62,  // 149: cyberstrike.v1.ControlService.PublishShapingProfile:output_type -> cyberstrike.v1.PublishShapingProfileResponse
-	64,  // 150: cyberstrike.v1.ControlService.ListShapingProfiles:output_type -> cyberstrike.v1.ListShapingProfilesResponse
-	66,  // 151: cyberstrike.v1.ControlService.GetEdgeBundle:output_type -> cyberstrike.v1.GetEdgeBundleResponse
-	68,  // 152: cyberstrike.v1.ControlService.SetListenerEndpoints:output_type -> cyberstrike.v1.SetListenerEndpointsResponse
-	70,  // 153: cyberstrike.v1.ControlService.IssueRoleCertificate:output_type -> cyberstrike.v1.IssueRoleCertificateResponse
-	72,  // 154: cyberstrike.v1.ControlService.RevokeCertificate:output_type -> cyberstrike.v1.RevokeCertificateResponse
-	75,  // 155: cyberstrike.v1.ControlService.ListCertificates:output_type -> cyberstrike.v1.ListCertificatesResponse
-	77,  // 156: cyberstrike.v1.ControlService.ShredEnvelope:output_type -> cyberstrike.v1.ShredEnvelopeResponse
-	79,  // 157: cyberstrike.v1.ControlService.Keepalive:output_type -> cyberstrike.v1.KeepaliveResponse
-	81,  // 158: cyberstrike.v1.ControlService.SimulatePolicy:output_type -> cyberstrike.v1.SimulatePolicyResponse
-	83,  // 159: cyberstrike.v1.ControlService.ReloadPolicy:output_type -> cyberstrike.v1.ReloadPolicyResponse
-	85,  // 160: cyberstrike.v1.ControlService.ListPolicyRules:output_type -> cyberstrike.v1.ListPolicyRulesResponse
-	87,  // 161: cyberstrike.v1.ControlService.CreateEnvelope:output_type -> cyberstrike.v1.CreateEnvelopeResponse
-	89,  // 162: cyberstrike.v1.ControlService.ListEnvelopes:output_type -> cyberstrike.v1.ListEnvelopesResponse
-	91,  // 163: cyberstrike.v1.ControlService.RevokeEnvelope:output_type -> cyberstrike.v1.RevokeEnvelopeResponse
-	94,  // 164: cyberstrike.v1.ControlService.ListApprovals:output_type -> cyberstrike.v1.ListApprovalsResponse
-	96,  // 165: cyberstrike.v1.ControlService.DecideApproval:output_type -> cyberstrike.v1.DecideApprovalResponse
-	98,  // 166: cyberstrike.v1.ControlService.AcquireLease:output_type -> cyberstrike.v1.AcquireLeaseResponse
-	100, // 167: cyberstrike.v1.ControlService.RenewLease:output_type -> cyberstrike.v1.RenewLeaseResponse
-	102, // 168: cyberstrike.v1.ControlService.ReleaseLease:output_type -> cyberstrike.v1.ReleaseLeaseResponse
-	104, // 169: cyberstrike.v1.ControlService.ListLeases:output_type -> cyberstrike.v1.ListLeasesResponse
-	106, // 170: cyberstrike.v1.ControlService.CancelTask:output_type -> cyberstrike.v1.CancelTaskResponse
-	108, // 171: cyberstrike.v1.ControlService.PublishCapability:output_type -> cyberstrike.v1.PublishCapabilityResponse
-	112, // 172: cyberstrike.v1.ControlService.GetWorldGraph:output_type -> cyberstrike.v1.GetWorldGraphResponse
-	114, // 173: cyberstrike.v1.ControlService.ApplyGraphDiff:output_type -> cyberstrike.v1.ApplyGraphDiffResponse
-	125, // [125:174] is the sub-list for method output_type
-	76,  // [76:125] is the sub-list for method input_type
-	76,  // [76:76] is the sub-list for extension type_name
-	76,  // [76:76] is the sub-list for extension extendee
-	0,   // [0:76] is the sub-list for field type_name
+	135, // 75: cyberstrike.v1.ApplyGraphDiffRequest.diff:type_name -> cyberstrike.v1.GraphDiff
+	122, // 76: cyberstrike.v1.DiagnosticFinding.evidence:type_name -> cyberstrike.v1.DiagnosticFinding.EvidenceEntry
+	123, // 77: cyberstrike.v1.GetDiagnosticsResponse.generated_at:type_name -> google.protobuf.Timestamp
+	116, // 78: cyberstrike.v1.GetDiagnosticsResponse.findings:type_name -> cyberstrike.v1.DiagnosticFinding
+	124, // 79: cyberstrike.v1.GetDiagnosticsResponse.tasks:type_name -> cyberstrike.v1.Task
+	126, // 80: cyberstrike.v1.GetDiagnosticsResponse.transitions:type_name -> cyberstrike.v1.TaskTransition
+	117, // 81: cyberstrike.v1.GetDiagnosticsResponse.events:type_name -> cyberstrike.v1.DiagnosticEvent
+	118, // 82: cyberstrike.v1.GetDiagnosticsResponse.audit:type_name -> cyberstrike.v1.DiagnosticAudit
+	134, // 83: cyberstrike.v1.GetDiagnosticsResponse.leases:type_name -> cyberstrike.v1.SessionLease
+	47,  // 84: cyberstrike.v1.GetDiagnosticsResponse.footprints:type_name -> cyberstrike.v1.FootprintRecord
+	15,  // 85: cyberstrike.v1.GetDiagnosticsResponse.sessions:type_name -> cyberstrike.v1.SessionSummary
+	0,   // 86: cyberstrike.v1.ControlService.Login:input_type -> cyberstrike.v1.LoginRequest
+	2,   // 87: cyberstrike.v1.ControlService.GetServerInfo:input_type -> cyberstrike.v1.GetServerInfoRequest
+	4,   // 88: cyberstrike.v1.ControlService.CreateListener:input_type -> cyberstrike.v1.CreateListenerRequest
+	7,   // 89: cyberstrike.v1.ControlService.ListListeners:input_type -> cyberstrike.v1.ListListenersRequest
+	9,   // 90: cyberstrike.v1.ControlService.EnrollImplant:input_type -> cyberstrike.v1.EnrollImplantRequest
+	12,  // 91: cyberstrike.v1.ControlService.GetImplant:input_type -> cyberstrike.v1.GetImplantRequest
+	14,  // 92: cyberstrike.v1.ControlService.ListSessions:input_type -> cyberstrike.v1.ListSessionsRequest
+	17,  // 93: cyberstrike.v1.ControlService.CreateTask:input_type -> cyberstrike.v1.CreateTaskRequest
+	19,  // 94: cyberstrike.v1.ControlService.GetTask:input_type -> cyberstrike.v1.GetTaskRequest
+	21,  // 95: cyberstrike.v1.ControlService.ListTasks:input_type -> cyberstrike.v1.ListTasksRequest
+	24,  // 96: cyberstrike.v1.ControlService.ListCapabilities:input_type -> cyberstrike.v1.ListCapabilitiesRequest
+	27,  // 97: cyberstrike.v1.ControlService.ListEvents:input_type -> cyberstrike.v1.ListEventsRequest
+	29,  // 98: cyberstrike.v1.ControlService.WatchEvents:input_type -> cyberstrike.v1.WatchEventsRequest
+	31,  // 99: cyberstrike.v1.ControlService.GetTrace:input_type -> cyberstrike.v1.GetTraceRequest
+	33,  // 100: cyberstrike.v1.ControlService.GetArtifact:input_type -> cyberstrike.v1.GetArtifactRequest
+	35,  // 101: cyberstrike.v1.ControlService.Tunnel:input_type -> cyberstrike.v1.TunnelRequest
+	42,  // 102: cyberstrike.v1.ControlService.RecordPayload:input_type -> cyberstrike.v1.RecordPayloadRequest
+	45,  // 103: cyberstrike.v1.ControlService.ListPayloads:input_type -> cyberstrike.v1.ListPayloadsRequest
+	48,  // 104: cyberstrike.v1.ControlService.ListFootprints:input_type -> cyberstrike.v1.ListFootprintsRequest
+	50,  // 105: cyberstrike.v1.ControlService.RevokeImplant:input_type -> cyberstrike.v1.RevokeImplantRequest
+	52,  // 106: cyberstrike.v1.ControlService.CloseSession:input_type -> cyberstrike.v1.CloseSessionRequest
+	55,  // 107: cyberstrike.v1.ControlService.CreateEdgeNode:input_type -> cyberstrike.v1.CreateEdgeNodeRequest
+	57,  // 108: cyberstrike.v1.ControlService.ListEdgeNodes:input_type -> cyberstrike.v1.ListEdgeNodesRequest
+	59,  // 109: cyberstrike.v1.ControlService.RevokeEdgeNode:input_type -> cyberstrike.v1.RevokeEdgeNodeRequest
+	61,  // 110: cyberstrike.v1.ControlService.PublishShapingProfile:input_type -> cyberstrike.v1.PublishShapingProfileRequest
+	63,  // 111: cyberstrike.v1.ControlService.ListShapingProfiles:input_type -> cyberstrike.v1.ListShapingProfilesRequest
+	65,  // 112: cyberstrike.v1.ControlService.GetEdgeBundle:input_type -> cyberstrike.v1.GetEdgeBundleRequest
+	67,  // 113: cyberstrike.v1.ControlService.SetListenerEndpoints:input_type -> cyberstrike.v1.SetListenerEndpointsRequest
+	69,  // 114: cyberstrike.v1.ControlService.IssueRoleCertificate:input_type -> cyberstrike.v1.IssueRoleCertificateRequest
+	71,  // 115: cyberstrike.v1.ControlService.RevokeCertificate:input_type -> cyberstrike.v1.RevokeCertificateRequest
+	74,  // 116: cyberstrike.v1.ControlService.ListCertificates:input_type -> cyberstrike.v1.ListCertificatesRequest
+	76,  // 117: cyberstrike.v1.ControlService.ShredEnvelope:input_type -> cyberstrike.v1.ShredEnvelopeRequest
+	78,  // 118: cyberstrike.v1.ControlService.Keepalive:input_type -> cyberstrike.v1.KeepaliveRequest
+	80,  // 119: cyberstrike.v1.ControlService.SimulatePolicy:input_type -> cyberstrike.v1.SimulatePolicyRequest
+	82,  // 120: cyberstrike.v1.ControlService.ReloadPolicy:input_type -> cyberstrike.v1.ReloadPolicyRequest
+	84,  // 121: cyberstrike.v1.ControlService.ListPolicyRules:input_type -> cyberstrike.v1.ListPolicyRulesRequest
+	86,  // 122: cyberstrike.v1.ControlService.CreateEnvelope:input_type -> cyberstrike.v1.CreateEnvelopeRequest
+	88,  // 123: cyberstrike.v1.ControlService.ListEnvelopes:input_type -> cyberstrike.v1.ListEnvelopesRequest
+	90,  // 124: cyberstrike.v1.ControlService.RevokeEnvelope:input_type -> cyberstrike.v1.RevokeEnvelopeRequest
+	93,  // 125: cyberstrike.v1.ControlService.ListApprovals:input_type -> cyberstrike.v1.ListApprovalsRequest
+	95,  // 126: cyberstrike.v1.ControlService.DecideApproval:input_type -> cyberstrike.v1.DecideApprovalRequest
+	97,  // 127: cyberstrike.v1.ControlService.AcquireLease:input_type -> cyberstrike.v1.AcquireLeaseRequest
+	99,  // 128: cyberstrike.v1.ControlService.RenewLease:input_type -> cyberstrike.v1.RenewLeaseRequest
+	101, // 129: cyberstrike.v1.ControlService.ReleaseLease:input_type -> cyberstrike.v1.ReleaseLeaseRequest
+	103, // 130: cyberstrike.v1.ControlService.ListLeases:input_type -> cyberstrike.v1.ListLeasesRequest
+	105, // 131: cyberstrike.v1.ControlService.CancelTask:input_type -> cyberstrike.v1.CancelTaskRequest
+	107, // 132: cyberstrike.v1.ControlService.PublishCapability:input_type -> cyberstrike.v1.PublishCapabilityRequest
+	111, // 133: cyberstrike.v1.ControlService.GetWorldGraph:input_type -> cyberstrike.v1.GetWorldGraphRequest
+	113, // 134: cyberstrike.v1.ControlService.ApplyGraphDiff:input_type -> cyberstrike.v1.ApplyGraphDiffRequest
+	115, // 135: cyberstrike.v1.ControlService.GetDiagnostics:input_type -> cyberstrike.v1.GetDiagnosticsRequest
+	120, // 136: cyberstrike.v1.ControlService.FreezeServer:input_type -> cyberstrike.v1.FreezeServerRequest
+	1,   // 137: cyberstrike.v1.ControlService.Login:output_type -> cyberstrike.v1.LoginResponse
+	3,   // 138: cyberstrike.v1.ControlService.GetServerInfo:output_type -> cyberstrike.v1.GetServerInfoResponse
+	6,   // 139: cyberstrike.v1.ControlService.CreateListener:output_type -> cyberstrike.v1.CreateListenerResponse
+	8,   // 140: cyberstrike.v1.ControlService.ListListeners:output_type -> cyberstrike.v1.ListListenersResponse
+	11,  // 141: cyberstrike.v1.ControlService.EnrollImplant:output_type -> cyberstrike.v1.EnrollImplantResponse
+	13,  // 142: cyberstrike.v1.ControlService.GetImplant:output_type -> cyberstrike.v1.GetImplantResponse
+	16,  // 143: cyberstrike.v1.ControlService.ListSessions:output_type -> cyberstrike.v1.ListSessionsResponse
+	18,  // 144: cyberstrike.v1.ControlService.CreateTask:output_type -> cyberstrike.v1.CreateTaskResponse
+	20,  // 145: cyberstrike.v1.ControlService.GetTask:output_type -> cyberstrike.v1.GetTaskResponse
+	22,  // 146: cyberstrike.v1.ControlService.ListTasks:output_type -> cyberstrike.v1.ListTasksResponse
+	25,  // 147: cyberstrike.v1.ControlService.ListCapabilities:output_type -> cyberstrike.v1.ListCapabilitiesResponse
+	28,  // 148: cyberstrike.v1.ControlService.ListEvents:output_type -> cyberstrike.v1.ListEventsResponse
+	30,  // 149: cyberstrike.v1.ControlService.WatchEvents:output_type -> cyberstrike.v1.WatchEventsResponse
+	32,  // 150: cyberstrike.v1.ControlService.GetTrace:output_type -> cyberstrike.v1.GetTraceResponse
+	34,  // 151: cyberstrike.v1.ControlService.GetArtifact:output_type -> cyberstrike.v1.GetArtifactResponse
+	39,  // 152: cyberstrike.v1.ControlService.Tunnel:output_type -> cyberstrike.v1.TunnelResponse
+	44,  // 153: cyberstrike.v1.ControlService.RecordPayload:output_type -> cyberstrike.v1.RecordPayloadResponse
+	46,  // 154: cyberstrike.v1.ControlService.ListPayloads:output_type -> cyberstrike.v1.ListPayloadsResponse
+	49,  // 155: cyberstrike.v1.ControlService.ListFootprints:output_type -> cyberstrike.v1.ListFootprintsResponse
+	51,  // 156: cyberstrike.v1.ControlService.RevokeImplant:output_type -> cyberstrike.v1.RevokeImplantResponse
+	53,  // 157: cyberstrike.v1.ControlService.CloseSession:output_type -> cyberstrike.v1.CloseSessionResponse
+	56,  // 158: cyberstrike.v1.ControlService.CreateEdgeNode:output_type -> cyberstrike.v1.CreateEdgeNodeResponse
+	58,  // 159: cyberstrike.v1.ControlService.ListEdgeNodes:output_type -> cyberstrike.v1.ListEdgeNodesResponse
+	60,  // 160: cyberstrike.v1.ControlService.RevokeEdgeNode:output_type -> cyberstrike.v1.RevokeEdgeNodeResponse
+	62,  // 161: cyberstrike.v1.ControlService.PublishShapingProfile:output_type -> cyberstrike.v1.PublishShapingProfileResponse
+	64,  // 162: cyberstrike.v1.ControlService.ListShapingProfiles:output_type -> cyberstrike.v1.ListShapingProfilesResponse
+	66,  // 163: cyberstrike.v1.ControlService.GetEdgeBundle:output_type -> cyberstrike.v1.GetEdgeBundleResponse
+	68,  // 164: cyberstrike.v1.ControlService.SetListenerEndpoints:output_type -> cyberstrike.v1.SetListenerEndpointsResponse
+	70,  // 165: cyberstrike.v1.ControlService.IssueRoleCertificate:output_type -> cyberstrike.v1.IssueRoleCertificateResponse
+	72,  // 166: cyberstrike.v1.ControlService.RevokeCertificate:output_type -> cyberstrike.v1.RevokeCertificateResponse
+	75,  // 167: cyberstrike.v1.ControlService.ListCertificates:output_type -> cyberstrike.v1.ListCertificatesResponse
+	77,  // 168: cyberstrike.v1.ControlService.ShredEnvelope:output_type -> cyberstrike.v1.ShredEnvelopeResponse
+	79,  // 169: cyberstrike.v1.ControlService.Keepalive:output_type -> cyberstrike.v1.KeepaliveResponse
+	81,  // 170: cyberstrike.v1.ControlService.SimulatePolicy:output_type -> cyberstrike.v1.SimulatePolicyResponse
+	83,  // 171: cyberstrike.v1.ControlService.ReloadPolicy:output_type -> cyberstrike.v1.ReloadPolicyResponse
+	85,  // 172: cyberstrike.v1.ControlService.ListPolicyRules:output_type -> cyberstrike.v1.ListPolicyRulesResponse
+	87,  // 173: cyberstrike.v1.ControlService.CreateEnvelope:output_type -> cyberstrike.v1.CreateEnvelopeResponse
+	89,  // 174: cyberstrike.v1.ControlService.ListEnvelopes:output_type -> cyberstrike.v1.ListEnvelopesResponse
+	91,  // 175: cyberstrike.v1.ControlService.RevokeEnvelope:output_type -> cyberstrike.v1.RevokeEnvelopeResponse
+	94,  // 176: cyberstrike.v1.ControlService.ListApprovals:output_type -> cyberstrike.v1.ListApprovalsResponse
+	96,  // 177: cyberstrike.v1.ControlService.DecideApproval:output_type -> cyberstrike.v1.DecideApprovalResponse
+	98,  // 178: cyberstrike.v1.ControlService.AcquireLease:output_type -> cyberstrike.v1.AcquireLeaseResponse
+	100, // 179: cyberstrike.v1.ControlService.RenewLease:output_type -> cyberstrike.v1.RenewLeaseResponse
+	102, // 180: cyberstrike.v1.ControlService.ReleaseLease:output_type -> cyberstrike.v1.ReleaseLeaseResponse
+	104, // 181: cyberstrike.v1.ControlService.ListLeases:output_type -> cyberstrike.v1.ListLeasesResponse
+	106, // 182: cyberstrike.v1.ControlService.CancelTask:output_type -> cyberstrike.v1.CancelTaskResponse
+	108, // 183: cyberstrike.v1.ControlService.PublishCapability:output_type -> cyberstrike.v1.PublishCapabilityResponse
+	112, // 184: cyberstrike.v1.ControlService.GetWorldGraph:output_type -> cyberstrike.v1.GetWorldGraphResponse
+	114, // 185: cyberstrike.v1.ControlService.ApplyGraphDiff:output_type -> cyberstrike.v1.ApplyGraphDiffResponse
+	119, // 186: cyberstrike.v1.ControlService.GetDiagnostics:output_type -> cyberstrike.v1.GetDiagnosticsResponse
+	121, // 187: cyberstrike.v1.ControlService.FreezeServer:output_type -> cyberstrike.v1.FreezeServerResponse
+	137, // [137:188] is the sub-list for method output_type
+	86,  // [86:137] is the sub-list for method input_type
+	86,  // [86:86] is the sub-list for extension type_name
+	86,  // [86:86] is the sub-list for extension extendee
+	0,   // [0:86] is the sub-list for field type_name
 }
 
 func init() { file_cyberstrike_v1_control_proto_init() }
@@ -7652,7 +8307,7 @@ func file_cyberstrike_v1_control_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cyberstrike_v1_control_proto_rawDesc), len(file_cyberstrike_v1_control_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   115,
+			NumMessages:   123,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

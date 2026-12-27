@@ -127,11 +127,29 @@ func TestM3EdgeEnvelopeLifecycle(t *testing.T) {
 	adminAddr := "127.0.0.1:" + itoa(freePort(t))
 	implantAddr := "127.0.0.1:" + itoa(freePort(t))
 	tsLog := filepath.Join(dir, "teamserver.log")
+	// M7 hardening: irreversible envelope shredding requires a second typed
+	// phrase plus an Ed25519 hardware-key assertion verified by Teamserver.
+	shredKey, err := pki.GenerateColdRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	shredPrivPath := filepath.Join(dir, "shred-hardware-key.pem")
+	shredPubPath := filepath.Join(dir, "shred-hardware-pub.pem")
+	if err := shredKey.Save(shredPrivPath); err != nil {
+		t.Fatal(err)
+	}
+	pubDER, err := x509.MarshalPKIXPublicKey(shredKey.Public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shredPubPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	tsBaseArgs := []string{
 		"--data-dir", dataDir, "--admin-addr", adminAddr, "--admin-mtls-addr", "127.0.0.1:0", "--web-addr", "127.0.0.1:0",
 		"--implant-addr", implantAddr,
 		"--edge-addr", "127.0.0.1:0", "--operator-token", "m3-operator-token",
-		"--passphrase-file", passPath,
+		"--passphrase-file", passPath, "--shred-pubkey", shredPubPath,
 	}
 	e := &e2eEnv{
 		t: t, root: root, dir: dir, dataDir: dataDir, xdg: filepath.Join(dir, "xdg"),
@@ -448,7 +466,7 @@ func TestM3EdgeEnvelopeLifecycle(t *testing.T) {
 
 	// Crypto-shredding the key envelope and stopping the server makes DB/Blob
 	// unrecoverable. Restarting with the same passphrase must refuse to run.
-	e.mustCtl("key", "shred", "--confirm")
+	e.mustCtl("key", "shred", "--confirm", "--confirm-phrase", "SHRED-ENVELOPE", "--hardware-key", shredPrivPath)
 	waitCh := make(chan error, 1)
 	exitedCmd := e.tsCmd
 	go func() { waitCh <- exitedCmd.Wait() }()

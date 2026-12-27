@@ -191,3 +191,33 @@ func TestColdRoot(t *testing.T) {
 	// Silence unused import in case URL parsing is changed later.
 	_, _ = url.Parse("spiffe://cyberstrike/edge/x")
 }
+
+func TestLoadEd25519PublicKey(t *testing.T) {
+	root, err := GenerateColdRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	der, err := x509.MarshalPKIXPublicKey(root.Public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubPath := filepath.Join(dir, "pub.pem")
+	if err := os.WriteFile(pubPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadEd25519PublicKey(pubPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(loaded, root.Public) {
+		t.Fatal("loaded public key mismatch")
+	}
+	msg := []byte("canonical message")
+	if !VerifyColdSignature(loaded, msg, root.Sign(msg)) {
+		t.Fatal("signature verification failed with loaded public key")
+	}
+	if _, err := LoadEd25519PublicKey(filepath.Join(dir, "missing.pem")); err == nil {
+		t.Fatal("missing public key accepted")
+	}
+}

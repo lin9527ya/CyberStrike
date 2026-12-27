@@ -12,6 +12,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/cyberstrike/cyberstrike/internal/harden"
 	"log/slog"
 	"net"
 	"net/http"
@@ -123,6 +124,7 @@ func buildServer(client pb.ControlServiceClient, role roles.Role) (*mcp.Server, 
 }
 
 func main() {
+	_ = harden.DisableCoreDumps()
 	flag.StringVar(&flags.server, "server", "", "Teamserver control-plane mTLS address")
 	flag.StringVar(&flags.cert, "cert", "", "AI-role mTLS client certificate PEM")
 	flag.StringVar(&flags.key, "key", "", "AI-role mTLS client private key PEM")

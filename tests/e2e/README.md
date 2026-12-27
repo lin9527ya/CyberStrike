@@ -96,7 +96,8 @@ binaries and runs the full M3 edge path with envelope-encrypted storage:
 - `pki issue-role`/`revoke`/`list` are exercised; a large `linux.cat` result
   creates an encrypted blob which decrypts via `artifact get`; raw DB, blob,
   sealed server key and sealed CA key files contain no plaintext markers
-- `c2ctl key shred --confirm` exits the server, removes
+- `c2ctl key shred --confirm --confirm-phrase SHRED-ENVELOPE --hardware-key <pem>`
+  (server started with `--shred-pubkey <pub.pem>`) exits the server, removes
   `key_envelope.sealed`, and a restart with the same passphrase refuses to open
   the existing database; raw DB/blob files remain ciphertext
 
@@ -239,3 +240,31 @@ verifies the AI/MCP boundary end to end:
 
 Skipped with `-short`. Unit coverage lives in `internal/redact`,
 `internal/board`, `internal/mcp` and `internal/ai`.
+
+
+## M7 (`TestM7HardeningDiagnosticsChaosAndRunbooks`)
+
+Builds real `teamserver`/`c2ctl`/`workhorse` and verifies hardening and
+pre-engagement acceptance:
+
+- `c2ctl diagnose --task` Markdown view and `--trace --format json` show
+  findings, transitions, events, audit and `probable_layer`; HITL pending task
+  reports `governance.hitl`; after rejection the view shows `REJECTED_HUMAN`
+- 8 concurrent `linux.whoami --wait` tasks through real gRPC/SQLite all commit
+- chaos drill: SIGSTOP the implant, create a queued task, SIGKILL/restart the
+  Teamserver on the same encrypted data directory, resume the implant and
+  verify the persisted task eventually commits and diagnoses cleanly
+- `c2ctl incident list/show teamserver` expose the five runbooks and
+  hardware-shred requirements; `key shred --confirm` without the second phrase
+  is rejected locally
+- AI incident response: mTLS AI certificate + exclusive lease + pending task
+  -> `c2ctl incident run ai` revokes the certificate, human-preempts the lease
+  and leaves the task `CANCELLED_PREEMPTED`; revoked AI cert cannot connect
+- reversible `incident run teamserver --mode freeze` exits the server while
+  preserving `key_envelope.sealed`; restarting with the same passphrase
+  recovers the session and diagnostics
+
+Unit coverage: `internal/store/stress_test.go` (16x25 concurrent outbox+audit
+write pressure with `PRAGMA integrity_check`), sandbox network namespace has
+only `lo`, `internal/harden` RLIMIT_CORE=0, `internal/pki` public key loader,
+`internal/runbook` five-scenario invariants, and M3 hardware-key shred e2e.

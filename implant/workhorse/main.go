@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/harden"
 	"github.com/cyberstrike/cyberstrike/internal/provision"
 	"github.com/cyberstrike/cyberstrike/internal/wire"
 )
@@ -27,6 +28,7 @@ import (
 var embeddedConfigB64 string
 
 func main() {
+	_ = harden.DisableCoreDumps()
 	configPath := flag.String("config", "", "path to implant config (default: embedded config, or implant.json)")
 	selfTest := flag.Bool("self-test", false, "run network-free config/capability smoke test and exit")
 	flag.Parse()

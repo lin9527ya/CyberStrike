@@ -6,6 +6,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"github.com/cyberstrike/cyberstrike/internal/harden"
 	"os"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -16,6 +17,7 @@ import (
 const version = "0.1.0-m5"
 
 func main() {
+	_ = harden.DisableCoreDumps()
 	blob := flag.String("blob", "", "read-only artifact blob path")
 	artifactID := flag.String("artifact-id", "", "expected artifact sha256 id")
 	parserVersion := flag.String("parser-version", "", "parser version string")

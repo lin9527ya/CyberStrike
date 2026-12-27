@@ -393,3 +393,13 @@ func (e *Envelope) Open(data []byte) ([]byte, error) {
 	}
 	return OpenData(e.vault.Bytes(), data)
 }
+
+// ShredConfirmationPhrase is the second explicit confirmation required for
+// irreversible crypto-shredding. The first is the typed --confirm flag.
+const ShredConfirmationPhrase = "SHRED-ENVELOPE"
+
+// ShredSignMessage returns the canonical message signed by the offline
+// operator hardware key (Ed25519 in lab/CLI mode) before shredding.
+func ShredSignMessage(phrase string) []byte {
+	return []byte("cyberstrike:envelope-shred:" + phrase)
+}

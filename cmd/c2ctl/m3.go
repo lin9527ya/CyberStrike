@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -16,6 +18,7 @@ import (
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/edge"
+	"github.com/cyberstrike/cyberstrike/internal/envelope"
 	"github.com/cyberstrike/cyberstrike/internal/pki"
 )
 
@@ -366,7 +369,7 @@ var listCertsCmd = &cobra.Command{
 	},
 }
 
-var coldRootFlags struct{ out string }
+var coldRootFlags struct{ out, pubOut string }
 
 var coldRootCmd = &cobra.Command{
 	Use:   "cold-root",
@@ -383,8 +386,20 @@ var coldRootCmd = &cobra.Command{
 		if err := root.Save(out); err != nil {
 			return err
 		}
+		if coldRootFlags.pubOut != "" {
+			der, err := x509.MarshalPKIXPublicKey(root.Public)
+			if err != nil {
+				return err
+			}
+			if err := writeSecretFile(coldRootFlags.pubOut, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})); err != nil {
+				return err
+			}
+		}
 		fmt.Printf("cold root public key: %s\nkey written to %s (mode 0600); keep it offline\n",
 			hex.EncodeToString(root.Public), out)
+		if coldRootFlags.pubOut != "" {
+			fmt.Printf("public key PEM written to %s (safe to copy to teamserver --shred-pubkey)\n", coldRootFlags.pubOut)
+		}
 		return nil
 	},
 }
@@ -393,7 +408,28 @@ var coldRootCmd = &cobra.Command{
 // Key envelope shredding and keepalive
 // ---------------------------------------------------------------------------
 
-var shredFlags struct{ confirm bool }
+var shredFlags struct {
+	confirm       bool
+	confirmPhrase string
+	hardwareKey   string
+}
+
+func shredEnvelopeWithHardware(ctx context.Context, client pb.ControlServiceClient, phrase, hardwareKeyPath string) (*pb.ShredEnvelopeResponse, error) {
+	if phrase != envelope.ShredConfirmationPhrase {
+		return nil, fmt.Errorf("--confirm-phrase must equal %q", envelope.ShredConfirmationPhrase)
+	}
+	if strings.TrimSpace(hardwareKeyPath) == "" {
+		return nil, errors.New("--hardware-key is required: irreversible shredding needs the offline operator signing key")
+	}
+	key, err := pki.LoadColdRoot(hardwareKeyPath)
+	if err != nil {
+		return nil, fmt.Errorf("load hardware signing key: %w", err)
+	}
+	assertion := key.Sign(envelope.ShredSignMessage(phrase))
+	return client.ShredEnvelope(ctx, &pb.ShredEnvelopeRequest{
+		Confirm: true, ConfirmationPhrase: phrase, HardwareAssertion: assertion,
+	})
+}
 
 var shredCmd = &cobra.Command{
 	Use:   "shred",
@@ -402,6 +438,12 @@ var shredCmd = &cobra.Command{
 		if !shredFlags.confirm {
 			return errors.New("--confirm is required: envelope shredding is irreversible")
 		}
+		if shredFlags.confirmPhrase != envelope.ShredConfirmationPhrase {
+			return fmt.Errorf("--confirm-phrase must equal %q (second explicit confirmation)", envelope.ShredConfirmationPhrase)
+		}
+		if strings.TrimSpace(shredFlags.hardwareKey) == "" {
+			return errors.New("--hardware-key is required for irreversible shredding")
+		}
 		client, conn, creds, err := connect()
 		if err != nil {
 			return err
@@ -409,7 +451,7 @@ var shredCmd = &cobra.Command{
 		defer conn.Close()
 		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
 		defer cancel()
-		resp, err := client.ShredEnvelope(ctx, &pb.ShredEnvelopeRequest{Confirm: true})
+		resp, err := shredEnvelopeWithHardware(ctx, client, shredFlags.confirmPhrase, shredFlags.hardwareKey)
 		if err != nil {
 			return err
 		}
@@ -471,10 +513,13 @@ func init() {
 	issueRoleCmd.Flags().DurationVar(&issueRoleFlags.ttl, "ttl", 8*time.Hour, "certificate TTL")
 	issueRoleCmd.Flags().StringVar(&issueRoleFlags.outPrefix, "out-prefix", "", "output path prefix (default role name)")
 	listCertsCmd.Flags().StringVar(&listCertsFlags.domain, "domain", "", "filter by control|edge")
-	coldRootCmd.Flags().StringVar(&coldRootFlags.out, "out", "cold_root.pem", "output key file")
+	coldRootCmd.Flags().StringVar(&coldRootFlags.out, "out", "cold_root.pem", "output private key file")
+	coldRootCmd.Flags().StringVar(&coldRootFlags.pubOut, "pub-out", "", "optional PKIX public key PEM output for --shred-pubkey")
 
 	keyCmd := &cobra.Command{Use: "key", Short: "Manage the at-rest key envelope"}
 	keyCmd.AddCommand(shredCmd)
-	shredCmd.Flags().BoolVar(&shredFlags.confirm, "confirm", false, "confirm irreversible crypto-shredding")
+	shredCmd.Flags().BoolVar(&shredFlags.confirm, "confirm", false, "first explicit confirmation for irreversible crypto-shredding")
+	shredCmd.Flags().StringVar(&shredFlags.confirmPhrase, "confirm-phrase", "", "second explicit confirmation; must be SHRED-ENVELOPE")
+	shredCmd.Flags().StringVar(&shredFlags.hardwareKey, "hardware-key", "", "offline Ed25519 signing key PEM (hardware-key equivalent)")
 	rootCmd.AddCommand(keyCmd, keepaliveCmd)
 }

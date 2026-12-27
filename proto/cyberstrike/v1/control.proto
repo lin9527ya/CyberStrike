@@ -70,6 +70,13 @@ service ControlService {
 
   // M5: offline analyzer commits a strictly validated Graph Diff atomically.
   rpc ApplyGraphDiff(ApplyGraphDiffRequest) returns (ApplyGraphDiffResponse);
+
+  // M7: single-pane diagnostic view across control/task/lease/event/audit layers.
+  rpc GetDiagnostics(GetDiagnosticsRequest) returns (GetDiagnosticsResponse);
+
+  // M7: reversible cold-lock (evict in-memory keys and shut down, keeping the
+  // sealed key envelope so a passphrase restart can recover).
+  rpc FreezeServer(FreezeServerRequest) returns (FreezeServerResponse);
 }
 
 message LoginRequest {
@@ -520,6 +527,10 @@ message ListCertificatesResponse {
 
 message ShredEnvelopeRequest {
   bool confirm = 1;
+  // M7 hardening: second explicit confirmation phrase plus an Ed25519
+  // hardware-key assertion over envelope.ShredSignMessage(phrase).
+  string confirmation_phrase = 2;
+  bytes hardware_assertion = 3;
 }
 
 message ShredEnvelopeResponse {
@@ -738,4 +749,65 @@ message ApplyGraphDiffResponse {
   uint32 entities_upserted = 2;
   uint32 edges_upserted = 3;
   bool duplicate = 4;
+}
+
+// M7 diagnostics -------------------------------------------------------------
+
+message GetDiagnosticsRequest {
+  string trace_id = 1;
+  string task_id = 2;
+  string session_id = 3;
+}
+
+message DiagnosticFinding {
+  string layer = 1;
+  string status = 2; // OK | INFO | WARN | BLOCKED | FAILED
+  string detail = 3;
+  map<string, string> evidence = 4;
+}
+
+message DiagnosticEvent {
+  uint64 seq = 1;
+  string topic = 2;
+  string aggregate_type = 3;
+  string aggregate_id = 4;
+  string trace_id = 5;
+  int64 occurred_at_ms = 6;
+  string payload_json = 7;
+}
+
+message DiagnosticAudit {
+  string audit_id = 1;
+  string trace_id = 2;
+  string actor_kind = 3;
+  string actor_id = 4;
+  string action = 5;
+  string target_type = 6;
+  string target_id = 7;
+  string detail_json = 8;
+  int64 created_at_ms = 9;
+}
+
+message GetDiagnosticsResponse {
+  google.protobuf.Timestamp generated_at = 1;
+  string query = 2;
+  string probable_layer = 3;
+  string summary = 4;
+  repeated DiagnosticFinding findings = 5;
+  repeated Task tasks = 6;
+  repeated TaskTransition transitions = 7;
+  repeated DiagnosticEvent events = 8;
+  repeated DiagnosticAudit audit = 9;
+  repeated SessionLease leases = 10;
+  repeated FootprintRecord footprints = 11;
+  repeated SessionSummary sessions = 12;
+}
+
+message FreezeServerRequest {
+  bool confirm = 1;
+  string reason = 2;
+}
+
+message FreezeServerResponse {
+  bool accepted = 1;
 }

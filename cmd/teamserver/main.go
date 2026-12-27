@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cyberstrike/cyberstrike/internal/harden"
 	"github.com/cyberstrike/cyberstrike/internal/server"
 )
 
@@ -35,6 +36,7 @@ func main() {
 	var deadMan time.Duration
 	flag.DurationVar(&deadMan, "deadman-timeout", 0, "operator inactivity before cold lock; 0 disables")
 	flag.StringVar(&cfg.PolicyFile, "policy-file", "", "YAML policy bundle (default: built-in M4 bundle)")
+	flag.StringVar(&cfg.ShredHardwarePubKeyFile, "shred-pubkey", "", "Ed25519 PKIX public key PEM required to authorize irreversible key-envelope shredding")
 	flag.StringVar(&cfg.CapabilityDir, "capability-dir", "", "directory of capability manifest YAML files")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
@@ -43,6 +45,7 @@ func main() {
 		fmt.Printf("teamserver %s\n", server.Version)
 		return
 	}
+	_ = harden.DisableCoreDumps()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cfg.Logger = logger
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

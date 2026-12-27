@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/ed25519"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/envelope"
 	"github.com/cyberstrike/cyberstrike/internal/id"
 	"github.com/cyberstrike/cyberstrike/internal/pki"
 	"github.com/cyberstrike/cyberstrike/internal/shaping"
@@ -529,11 +531,31 @@ func (c *ControlServer) ListCertificates(ctx context.Context, req *pb.ListCertif
 }
 
 func (c *ControlServer) ShredEnvelope(ctx context.Context, req *pb.ShredEnvelopeRequest) (*pb.ShredEnvelopeResponse, error) {
-	if _, err := c.auth(ctx); err != nil {
+	operator, err := c.auth(ctx)
+	if err != nil {
 		return nil, err
 	}
 	if !req.GetConfirm() {
 		return nil, status.Error(codes.InvalidArgument, "confirm=true is required for envelope shredding")
+	}
+	if req.GetConfirmationPhrase() != envelope.ShredConfirmationPhrase {
+		return nil, status.Errorf(codes.InvalidArgument, "confirmation_phrase must equal %q", envelope.ShredConfirmationPhrase)
+	}
+	if len(c.app.shredPubKey) == 0 {
+		return nil, status.Error(codes.FailedPrecondition, "hardware shred verification key not configured (start teamserver with --shred-pubkey)")
+	}
+	if !ed25519.Verify(c.app.shredPubKey, envelope.ShredSignMessage(req.GetConfirmationPhrase()), req.GetHardwareAssertion()) {
+		return nil, status.Error(codes.PermissionDenied, "invalid hardware key assertion for irreversible shredding")
+	}
+	now := c.now()
+	traceID := id.New()
+	if err := c.app.store.Write(ctx, func(tx *sql.Tx) error {
+		detail, _ := json.Marshal(map[string]any{
+			"phrase_ok": true, "hardware_assertion_verified": true, "envelope_path": c.app.envelopePath,
+		})
+		return store.AppendAudit(ctx, tx, traceID, "HUMAN", operator, "key.shred", "envelope", "key_envelope.sealed", detail, now.UnixMilli())
+	}); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
 	}
 	if err := c.app.StartShred(); err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())

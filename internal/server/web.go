@@ -114,6 +114,8 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.ReleaseLeaseRequest { return &pb.ReleaseLeaseRequest{} }, w.control.ReleaseLease)
 	case "GetWorldGraph":
 		handleJSONUnary(rw, r, ctx, func() *pb.GetWorldGraphRequest { return &pb.GetWorldGraphRequest{} }, w.control.GetWorldGraph)
+	case "GetDiagnostics":
+		handleJSONUnary(rw, r, ctx, func() *pb.GetDiagnosticsRequest { return &pb.GetDiagnosticsRequest{} }, w.control.GetDiagnostics)
 	case "SimulatePolicy":
 		handleJSONUnary(rw, r, ctx, func() *pb.SimulatePolicyRequest { return &pb.SimulatePolicyRequest{} }, w.control.SimulatePolicy)
 	case "ListPolicyRules":

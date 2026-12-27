@@ -11,6 +11,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/cyberstrike/cyberstrike/internal/harden"
 	"log/slog"
 	"net"
 	"os"
@@ -84,6 +85,7 @@ func dial() (*grpc.ClientConn, string, error) {
 }
 
 func main() {
+	_ = harden.DisableCoreDumps()
 	flag.StringVar(&flags.server, "server", "", "Teamserver control-plane address")
 	flag.StringVar(&flags.token, "token", "", "operator bootstrap token")
 	flag.StringVar(&flags.cert, "cert", "", "analyzer mTLS client certificate PEM")

@@ -25,7 +25,7 @@ import (
 	"github.com/cyberstrike/cyberstrike/internal/task"
 )
 
-const ctlVersion = "0.1.0-m4"
+const ctlVersion = "0.1.0-m7"
 
 var rootCmd = &cobra.Command{
 	Use:           "c2ctl",

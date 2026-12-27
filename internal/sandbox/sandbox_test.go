@@ -50,3 +50,22 @@ func TestSandboxFailsClosedWithoutIsolationHelpers(t *testing.T) {
 		t.Fatalf("missing prlimit did not fail closed: %+v", res)
 	}
 }
+
+func TestSandboxNetworkIsolationHasNoExternalInterfaces(t *testing.T) {
+	res := Run(context.Background(), Options{
+		Path: "/bin/sh", Args: []string{"-c", "cat /proc/net/dev"}, Timeout: 2 * time.Second,
+		NetworkIsolate: true, CPUSeconds: 2, OpenFiles: 32, CoreLimitZero: true,
+	})
+	if !res.Passed() || !res.NetworkNS {
+		t.Fatalf("network-isolated run failed: %+v", res)
+	}
+	out := string(res.Stdout)
+	if !strings.Contains(out, "lo:") {
+		t.Fatalf("loopback missing from isolated namespace: %s", out)
+	}
+	for _, iface := range []string{"eth0", "eth1", "ens", "enp", "wlan", "docker", "veth"} {
+		if strings.Contains(out, iface) {
+			t.Fatalf("isolated namespace still exposes external interface %q: %s", iface, out)
+		}
+	}
+}
