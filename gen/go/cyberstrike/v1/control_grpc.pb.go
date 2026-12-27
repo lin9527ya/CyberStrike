@@ -67,6 +67,7 @@ const (
 	ControlService_CancelTask_FullMethodName            = "/cyberstrike.v1.ControlService/CancelTask"
 	ControlService_PublishCapability_FullMethodName     = "/cyberstrike.v1.ControlService/PublishCapability"
 	ControlService_GetWorldGraph_FullMethodName         = "/cyberstrike.v1.ControlService/GetWorldGraph"
+	ControlService_ApplyGraphDiff_FullMethodName        = "/cyberstrike.v1.ControlService/ApplyGraphDiff"
 )
 
 // ControlServiceClient is the client API for ControlService service.
@@ -125,6 +126,8 @@ type ControlServiceClient interface {
 	CancelTask(ctx context.Context, in *CancelTaskRequest, opts ...grpc.CallOption) (*CancelTaskResponse, error)
 	PublishCapability(ctx context.Context, in *PublishCapabilityRequest, opts ...grpc.CallOption) (*PublishCapabilityResponse, error)
 	GetWorldGraph(ctx context.Context, in *GetWorldGraphRequest, opts ...grpc.CallOption) (*GetWorldGraphResponse, error)
+	// M5: offline analyzer commits a strictly validated Graph Diff atomically.
+	ApplyGraphDiff(ctx context.Context, in *ApplyGraphDiffRequest, opts ...grpc.CallOption) (*ApplyGraphDiffResponse, error)
 }
 
 type controlServiceClient struct {
@@ -627,6 +630,16 @@ func (c *controlServiceClient) GetWorldGraph(ctx context.Context, in *GetWorldGr
 	return out, nil
 }
 
+func (c *controlServiceClient) ApplyGraphDiff(ctx context.Context, in *ApplyGraphDiffRequest, opts ...grpc.CallOption) (*ApplyGraphDiffResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ApplyGraphDiffResponse)
+	err := c.cc.Invoke(ctx, ControlService_ApplyGraphDiff_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ControlServiceServer is the server API for ControlService service.
 // All implementations must embed UnimplementedControlServiceServer
 // for forward compatibility.
@@ -683,6 +696,8 @@ type ControlServiceServer interface {
 	CancelTask(context.Context, *CancelTaskRequest) (*CancelTaskResponse, error)
 	PublishCapability(context.Context, *PublishCapabilityRequest) (*PublishCapabilityResponse, error)
 	GetWorldGraph(context.Context, *GetWorldGraphRequest) (*GetWorldGraphResponse, error)
+	// M5: offline analyzer commits a strictly validated Graph Diff atomically.
+	ApplyGraphDiff(context.Context, *ApplyGraphDiffRequest) (*ApplyGraphDiffResponse, error)
 	mustEmbedUnimplementedControlServiceServer()
 }
 
@@ -836,6 +851,9 @@ func (UnimplementedControlServiceServer) PublishCapability(context.Context, *Pub
 }
 func (UnimplementedControlServiceServer) GetWorldGraph(context.Context, *GetWorldGraphRequest) (*GetWorldGraphResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetWorldGraph not implemented")
+}
+func (UnimplementedControlServiceServer) ApplyGraphDiff(context.Context, *ApplyGraphDiffRequest) (*ApplyGraphDiffResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ApplyGraphDiff not implemented")
 }
 func (UnimplementedControlServiceServer) mustEmbedUnimplementedControlServiceServer() {}
 func (UnimplementedControlServiceServer) testEmbeddedByValue()                        {}
@@ -1704,6 +1722,24 @@ func _ControlService_GetWorldGraph_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_ApplyGraphDiff_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApplyGraphDiffRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ApplyGraphDiff(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ApplyGraphDiff_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ApplyGraphDiff(ctx, req.(*ApplyGraphDiffRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ControlService_ServiceDesc is the grpc.ServiceDesc for ControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1894,6 +1930,10 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetWorldGraph",
 			Handler:    _ControlService_GetWorldGraph_Handler,
+		},
+		{
+			MethodName: "ApplyGraphDiff",
+			Handler:    _ControlService_ApplyGraphDiff_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

@@ -118,6 +118,19 @@ var builtins = []Builtin{
 		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 	},
 	{
+		ID: "linux.stat", Version: "0.1.0",
+		Summary:          "Stat a path without modifying it (read-only cleanup verification).",
+		ParamsSchemaJSON: `{"type":"object","required":["path"],"properties":{"path":{"type":"string"}},"additionalProperties":false}`,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		RequiredParams: []string{"path"},
+		IntentTags:     []string{"discovery", "filesystem", "cleanup_verify"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.stat.v1", AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+	},
+	{
 		ID: "linux.upload", Version: "0.2.0",
 		Summary:          "Write a file from inline base64 data.",
 		ParamsSchemaJSON: `{"type":"object","required":["path","data_base64"],"properties":{"path":{"type":"string"},"data_base64":{"type":"string"},"mode":{"type":"string"}},"additionalProperties":false}`,
@@ -200,7 +213,7 @@ var builtins = []Builtin{
 
 var aliases = map[string]string{
 	"whoami": "linux.whoami", "hostname": "linux.hostname", "ps": "linux.ps",
-	"ls": "linux.ls", "cat": "linux.cat", "upload": "linux.upload", "rm": "linux.rm", "bof": "linux.bof",
+	"ls": "linux.ls", "cat": "linux.cat", "stat": "linux.stat", "upload": "linux.upload", "rm": "linux.rm", "bof": "linux.bof",
 	"p2p_listen": "linux.p2p_listen", "upload_chunk": "linux.upload_chunk",
 }
 
@@ -308,6 +321,11 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 			if err := json.Unmarshal(v, &n); err != nil || n < 0 {
 				return fmt.Errorf("param %q must be a non-negative integer", "offset")
 			}
+		}
+	case "linux.stat":
+		var target string
+		if err := json.Unmarshal(raw["path"], &target); err != nil || strings.TrimSpace(target) == "" {
+			return fmt.Errorf("path must be a non-empty string")
 		}
 	case "linux.upload":
 		var data string

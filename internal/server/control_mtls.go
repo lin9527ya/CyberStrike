@@ -67,13 +67,20 @@ var controlRoleMethods = map[string]map[string]bool{
 	},
 	pki.RoleBuilder: {
 		"GetServerInfo": true,
+		"ListListeners": true,
+		"EnrollImplant": true,
+		"GetEdgeBundle": true,
 		"RecordPayload": true,
+		"ListPayloads":  true,
 		"Keepalive":     true,
 	},
 	pki.RoleAnalyzer: {
-		"GetServerInfo": true,
-		"GetArtifact":   true,
-		"Keepalive":     true,
+		"GetServerInfo":  true,
+		"GetArtifact":    true,
+		"ListEvents":     true,
+		"WatchEvents":    true,
+		"ApplyGraphDiff": true,
+		"Keepalive":      true,
 	},
 }
 

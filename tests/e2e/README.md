@@ -117,11 +117,12 @@ the legacy token bootstrap listener:
 - operator/ai/builder/analyzer role certificates are issued through the
   bootstrap listener and each logs in via `c2ctl login --cert/--key/--ca`
 - operator can create/list listeners; AI can list capabilities/listeners but is
-  denied infrastructure mutation; builder/analyzer are denied session and
-  listener access
-- builder can call `RecordPayload` over mTLS but gets `PermissionDenied` on
-  `ListSessions`; analyzer gets authz-past `NotFound` on an unknown artifact
-  and `PermissionDenied` on `ListSessions`
+  denied infrastructure mutation; builder is limited to build-time reads/RPCs
+  and analyzer is denied listener access
+- builder can call `ListListeners` and `RecordPayload` over mTLS but gets
+  `PermissionDenied` on `ListSessions`/`GetArtifact`; analyzer gets authz-past
+  `NotFound` on an unknown artifact and `PermissionDenied` on
+  `ListSessions`/`ListListeners`
 - revoking a certificate through the bootstrap listener makes the very next
   RPC on an already-established mTLS connection return `PermissionDenied`,
   cancels its active `WatchEvents` stream, and blocks a new TLS connection
@@ -165,3 +166,42 @@ Existing M1/M2 e2e calls that exercise noise tier >= 3 human actions
 `--force`, matching the M4 default policy (RoE remains enforced).
 
 Both tests are skipped with `-short`.
+
+
+## M5 (`TestM5BuildFactoryAnalyzerAndCleanup`)
+
+Builds real `teamserver`, `c2ctl`, `workhorse`, `builder`, `analyzer` and
+`analyzer-worker` binaries and verifies the factory/offline-parse loop:
+
+- builder and analyzer authenticate over the control-plane mTLS listener with
+  least-privilege role certificates issued by `c2ctl pki issue-role`
+- `builder` compiles a BuildSpec with L2 mutations, runs the network-isolated
+  `--self-test` sandbox, passes static preflight, records payload lineage and
+  produces functional output; a second seed produces different bytes, sha256
+  and mutation summary
+- `lab_fault: crash` with `max_attempts: 2` is caught by the sandbox with
+  structured diagnostics (`verification.sandbox` FAIL + panic detail), leaves
+  no output file and does not record lineage
+- hygiene `forbidden_strings` (`linux.whoami`) and `forbidden_domains`
+  (`github.com`) fail static preflight and block issuance
+- `linux.cat` of a >16 KiB JSON config creates an `ArtifactCreated` blob; the
+  analyzer worker unwraps the `FileContentResult`, parses the JSON config and
+  emits a strict Graph Diff (4 facts: host, endpoint, identity, secret
+  fingerprint; 1 `VALID_ACCESS` edge); `ApplyGraphDiff` writes observations,
+  graph nodes/edges and outbox events; the plaintext password never appears in
+  the Graph Diff, world graph or report
+- rerunning the analyzer with the same state dir does nothing; a fresh state
+  dir re-parses and gets `duplicate=true` from the server with no duplicate
+  events
+- malicious ZIP (path traversal) and malformed minidump (huge stream count)
+  artifacts are rejected inside the sandboxed worker as failed records; no
+  escaped file is created and no Graph Diff is applied
+- two uploads produce footprints; `cleanup plan` lists them in reverse creation
+  order; `cleanup run` succeeds and appends `linux.stat` secondary verification
+  (`exists=false`) for each; target files are gone and the ledger is
+  `VERIFIED_CLEANED`
+- `c2ctl report --format md|json` renders sessions, graph labels/edges, tasks,
+  footprint cleanup, payload lineage, events and JSON summary without leaking
+  the plaintext secret
+
+Skipped with `-short`.

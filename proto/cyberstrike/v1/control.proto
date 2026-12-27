@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package cyberstrike.v1;
 
+import "cyberstrike/v1/analyzer.proto";
 import "cyberstrike/v1/edge.proto";
 import "cyberstrike/v1/policy.proto";
 import "cyberstrike/v1/task.proto";
@@ -66,6 +67,9 @@ service ControlService {
   rpc CancelTask(CancelTaskRequest) returns (CancelTaskResponse);
   rpc PublishCapability(PublishCapabilityRequest) returns (PublishCapabilityResponse);
   rpc GetWorldGraph(GetWorldGraphRequest) returns (GetWorldGraphResponse);
+
+  // M5: offline analyzer commits a strictly validated Graph Diff atomically.
+  rpc ApplyGraphDiff(ApplyGraphDiffRequest) returns (ApplyGraphDiffResponse);
 }
 
 message LoginRequest {
@@ -723,4 +727,15 @@ message GetWorldGraphResponse {
   repeated GraphNode nodes = 1;
   repeated GraphEdge edges = 2;
   uint64 world_version = 3;
+}
+
+message ApplyGraphDiffRequest {
+  GraphDiff diff = 1;
+}
+
+message ApplyGraphDiffResponse {
+  uint32 facts_applied = 1;
+  uint32 entities_upserted = 2;
+  uint32 edges_upserted = 3;
+  bool duplicate = 4;
 }

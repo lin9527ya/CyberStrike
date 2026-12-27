@@ -1,0 +1,29 @@
+# Example M5 BuildSpec. Copy and set listener_id from `c2ctl listener create`.
+# A seed of 0 (or omission) asks the builder to draw a fresh random seed; a
+# fixed seed makes mutation, fingerprints and output bytes reproducible.
+spec_version: "1"
+listener_id: "replace-with-listener-id"
+source: "."
+target:
+  goos: linux
+  goarch: amd64
+  ghost: false
+  features: []
+mutation:
+  level: 2          # 0 none, 1 link-time salt, 2 generated table, 3 larger table
+  seed: 12345
+  # lab_fault: crash  # lab-only self-test crash injection
+verification:
+  timeout_sec: 20
+  max_attempts: 2
+hygiene:
+  forbidden_strings: []
+  forbidden_domains: []
+  rules: []
+  # rules:
+  #   - id: private-marker
+  #     pattern: "SECRET_INTERNAL_MARKER"
+  #     severity: fail
+sleep_sec: 1
+jitter_pct: 10
+kill_date_hours: 168

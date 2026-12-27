@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
+	"google.golang.org/protobuf/proto"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/id"
@@ -157,10 +159,83 @@ var cleanupRunCmd = &cobra.Command{
 			if tk.GetErrorCode() != pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_OK {
 				return fmt.Errorf("cleanup task %s ended with %s: %s", tk.GetTaskId(), tk.GetErrorCode().String(), tk.GetErrorDetail())
 			}
-			fmt.Printf("cleanup %s verified (task %s COMMITTED)\n", f.GetFootprintId(), tk.GetTaskId())
+			fmt.Printf("cleanup %s verified: task %s COMMITTED\n", f.GetFootprintId(), tk.GetTaskId())
+			// Secondary verification: after the cleanup task commits, re-stat
+			// the target path to confirm the footprint is actually gone.
+			if path := cleanupTargetPath(f); path != "" && strings.HasPrefix(f.GetCleanupCapabilityId(), "linux.") {
+				exists, err := verifyPathAbsent(client, creds, f.GetSessionId(), path, cleanupRunFlags.timeout)
+				if err != nil {
+					return fmt.Errorf("secondary verification for %s failed: %w", f.GetFootprintId(), err)
+				}
+				if exists {
+					return fmt.Errorf("secondary verification failed: %s still exists at %s", f.GetFootprintId(), path)
+				}
+				fmt.Printf("cleanup %s secondary verification passed (linux.stat exists=false path=%s)\n", f.GetFootprintId(), path)
+			}
 		}
 		return nil
 	},
+}
+
+func cleanupTargetPath(f *pb.FootprintRecord) string {
+	var m map[string]any
+	if len(bytes.TrimSpace([]byte(f.GetCleanupParamsJson()))) > 0 {
+		_ = json.Unmarshal([]byte(f.GetCleanupParamsJson()), &m)
+	}
+	if p, ok := m["path"].(string); ok && strings.TrimSpace(p) != "" {
+		return p
+	}
+	if strings.HasPrefix(f.GetTarget(), "/") {
+		return f.GetTarget()
+	}
+	return ""
+}
+
+func verifyPathAbsent(client pb.ControlServiceClient, creds credentials, sessionID, path string, timeout time.Duration) (bool, error) {
+	authCtx := authenticatedContext(context.Background(), creds)
+	params, _ := json.Marshal(map[string]string{"path": path})
+	createCtx, cancel := context.WithTimeout(authCtx, 15*time.Second)
+	created, err := client.CreateTask(createCtx, &pb.CreateTaskRequest{
+		SessionId: sessionID, CapabilityId: "linux.stat", ParamsJson: params,
+		IdempotencyKey: "cleanup-verify-" + id.New(), TraceId: id.New(),
+	})
+	cancel()
+	if err != nil {
+		return false, fmt.Errorf("stat task create: %w", err)
+	}
+	tk := created.GetTask()
+	deadline := time.Now().Add(timeout)
+	for !task.IsTerminal(tk.GetState()) {
+		if time.Now().After(deadline) {
+			return false, errors.New("timed out waiting for stat task " + tk.GetTaskId())
+		}
+		time.Sleep(200 * time.Millisecond)
+		getCtx, cancel := context.WithTimeout(authCtx, 15*time.Second)
+		updated, err := client.GetTask(getCtx, &pb.GetTaskRequest{TaskId: tk.GetTaskId()})
+		cancel()
+		if err != nil {
+			return false, err
+		}
+		tk = updated.GetTask()
+	}
+	if tk.GetErrorCode() != pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_OK {
+		return false, fmt.Errorf("stat task %s ended with %s: %s", tk.GetTaskId(), tk.GetErrorCode().String(), tk.GetErrorDetail())
+	}
+	payload := tk.GetResultPayload()
+	if len(payload) == 0 && tk.GetResultArtifactId() != "" {
+		getCtx, cancel := context.WithTimeout(authCtx, 15*time.Second)
+		art, err := client.GetArtifact(getCtx, &pb.GetArtifactRequest{ArtifactId: tk.GetResultArtifactId()})
+		cancel()
+		if err != nil {
+			return false, fmt.Errorf("fetch stat artifact: %w", err)
+		}
+		payload = art.GetData()
+	}
+	var res pb.FileStatResult
+	if err := proto.Unmarshal(payload, &res); err != nil {
+		return false, fmt.Errorf("decode stat result: %w", err)
+	}
+	return res.GetExists(), nil
 }
 
 func init() {

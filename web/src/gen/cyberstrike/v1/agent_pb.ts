@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file cyberstrike/v1/agent.proto.
  */
 export const file_cyberstrike_v1_agent: GenFile = /*@__PURE__*/
-  fileDesc("ChpjeWJlcnN0cmlrZS92MS9hZ2VudC5wcm90bxIOY3liZXJzdHJpa2UudjEitAIKDUNoZWNraW5SZXBvcnQSFAoMaW1wbGFudF91dWlkGAEgASgJEhAKCGhvc3RuYW1lGAIgASgJEhEKCW9zX2ZhbWlseRgDIAEoCRIQCghvc19idWlsZBgEIAEoCRIMCgRhcmNoGAUgASgJEhAKCHVzZXJuYW1lGAYgASgJEgsKA3VpZBgHIAEoDRISCgptYWNoaW5lX2lkGAggASgJEhUKDWFnZW50X3ZlcnNpb24YCSABKAkSEQoJc2xlZXBfc2VjGAogASgNEhIKCmppdHRlcl9wY3QYCyABKA0SFAoMaXBfYWRkcmVzc2VzGAwgAygJEhEKCWludGVncml0eRgNIAEoCRIuCgpzdGFydGVkX2F0GA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKmAQoKQ2hlY2tpbkFjaxISCgpzZXNzaW9uX2lkGAEgASgJEhQKDHRyYW5zcG9ydF9pZBgCIAEoCRIRCglzbGVlcF9zZWMYAyABKA0SEgoKaml0dGVyX3BjdBgEIAEoDRIvCgtzZXJ2ZXJfdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFgoOcG9saWN5X3ZlcnNpb24YBiABKA0iSgoMV2hvYW1pUmVzdWx0EhAKCHVzZXJuYW1lGAEgASgJEgsKA3VpZBgCIAEoDRILCgNnaWQYAyABKA0SDgoGZ3JvdXBzGAQgAygNIiIKDkhvc3RuYW1lUmVzdWx0EhAKCGhvc3RuYW1lGAEgASgJIlQKC1Byb2Nlc3NJbmZvEgsKA3BpZBgBIAEoDRIMCgRwcGlkGAIgASgNEgwKBG5hbWUYAyABKAkSCwoDdWlkGAQgASgNEg8KB2NtZGxpbmUYBSABKAkiQwoRUHJvY2Vzc0xpc3RSZXN1bHQSLgoJcHJvY2Vzc2VzGAEgAygLMhsuY3liZXJzdHJpa2UudjEuUHJvY2Vzc0luZm8idgoJRmlsZUVudHJ5EgwKBG5hbWUYASABKAkSDgoGaXNfZGlyGAIgASgIEgwKBHNpemUYAyABKAQSDAoEbW9kZRgEIAEoCRIvCgttb2RpZmllZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiZQoWRGlyZWN0b3J5TGlzdGluZ1Jlc3VsdBIMCgRwYXRoGAEgASgJEioKB2VudHJpZXMYAiADKAsyGS5jeWJlcnN0cmlrZS52MS5GaWxlRW50cnkSEQoJdHJ1bmNhdGVkGAMgASgIIlAKEUZpbGVDb250ZW50UmVzdWx0EgwKBHBhdGgYASABKAkSDAoEc2l6ZRgCIAEoBBIMCgRkYXRhGAMgASgMEhEKCXRydW5jYXRlZBgEIAEoCCJEChBGaWxlVXBsb2FkUmVzdWx0EgwKBHBhdGgYASABKAkSEgoKc2l6ZV9ieXRlcxgCIAEoBBIOCgZzaGEyNTYYAyABKAkiMQoQRmlsZURlbGV0ZVJlc3VsdBIMCgRwYXRoGAEgASgJEg8KB2V4aXN0ZWQYAiABKAgiQAoJQm9mUmVzdWx0Eg0KBWVudHJ5GAEgASgJEhQKDHJldHVybl92YWx1ZRgCIAEoBBIOCgZvdXRwdXQYAyABKAkiNgoPUDJQTGlzdGVuUmVzdWx0EhMKC2xpc3Rlbl9hZGRyGAEgASgJEg4KBnRhcmdldBgCIAEoCUJIWkZnaXRodWIuY29tL2N5YmVyc3RyaWtlL2N5YmVyc3RyaWtlL2dlbi9nby9jeWJlcnN0cmlrZS92MTtjeWJlcnN0cmlrZXYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("ChpjeWJlcnN0cmlrZS92MS9hZ2VudC5wcm90bxIOY3liZXJzdHJpa2UudjEitAIKDUNoZWNraW5SZXBvcnQSFAoMaW1wbGFudF91dWlkGAEgASgJEhAKCGhvc3RuYW1lGAIgASgJEhEKCW9zX2ZhbWlseRgDIAEoCRIQCghvc19idWlsZBgEIAEoCRIMCgRhcmNoGAUgASgJEhAKCHVzZXJuYW1lGAYgASgJEgsKA3VpZBgHIAEoDRISCgptYWNoaW5lX2lkGAggASgJEhUKDWFnZW50X3ZlcnNpb24YCSABKAkSEQoJc2xlZXBfc2VjGAogASgNEhIKCmppdHRlcl9wY3QYCyABKA0SFAoMaXBfYWRkcmVzc2VzGAwgAygJEhEKCWludGVncml0eRgNIAEoCRIuCgpzdGFydGVkX2F0GA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKmAQoKQ2hlY2tpbkFjaxISCgpzZXNzaW9uX2lkGAEgASgJEhQKDHRyYW5zcG9ydF9pZBgCIAEoCRIRCglzbGVlcF9zZWMYAyABKA0SEgoKaml0dGVyX3BjdBgEIAEoDRIvCgtzZXJ2ZXJfdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFgoOcG9saWN5X3ZlcnNpb24YBiABKA0iSgoMV2hvYW1pUmVzdWx0EhAKCHVzZXJuYW1lGAEgASgJEgsKA3VpZBgCIAEoDRILCgNnaWQYAyABKA0SDgoGZ3JvdXBzGAQgAygNIiIKDkhvc3RuYW1lUmVzdWx0EhAKCGhvc3RuYW1lGAEgASgJIlQKC1Byb2Nlc3NJbmZvEgsKA3BpZBgBIAEoDRIMCgRwcGlkGAIgASgNEgwKBG5hbWUYAyABKAkSCwoDdWlkGAQgASgNEg8KB2NtZGxpbmUYBSABKAkiQwoRUHJvY2Vzc0xpc3RSZXN1bHQSLgoJcHJvY2Vzc2VzGAEgAygLMhsuY3liZXJzdHJpa2UudjEuUHJvY2Vzc0luZm8idgoJRmlsZUVudHJ5EgwKBG5hbWUYASABKAkSDgoGaXNfZGlyGAIgASgIEgwKBHNpemUYAyABKAQSDAoEbW9kZRgEIAEoCRIvCgttb2RpZmllZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiZQoWRGlyZWN0b3J5TGlzdGluZ1Jlc3VsdBIMCgRwYXRoGAEgASgJEioKB2VudHJpZXMYAiADKAsyGS5jeWJlcnN0cmlrZS52MS5GaWxlRW50cnkSEQoJdHJ1bmNhdGVkGAMgASgIIlAKEUZpbGVDb250ZW50UmVzdWx0EgwKBHBhdGgYASABKAkSDAoEc2l6ZRgCIAEoBBIMCgRkYXRhGAMgASgMEhEKCXRydW5jYXRlZBgEIAEoCCJEChBGaWxlVXBsb2FkUmVzdWx0EgwKBHBhdGgYASABKAkSEgoKc2l6ZV9ieXRlcxgCIAEoBBIOCgZzaGEyNTYYAyABKAkiMQoQRmlsZURlbGV0ZVJlc3VsdBIMCgRwYXRoGAEgASgJEg8KB2V4aXN0ZWQYAiABKAgiUAoORmlsZVN0YXRSZXN1bHQSDAoEcGF0aBgBIAEoCRIOCgZleGlzdHMYAiABKAgSEgoKc2l6ZV9ieXRlcxgDIAEoBBIMCgRtb2RlGAQgASgJIkAKCUJvZlJlc3VsdBINCgVlbnRyeRgBIAEoCRIUCgxyZXR1cm5fdmFsdWUYAiABKAQSDgoGb3V0cHV0GAMgASgJIjYKD1AyUExpc3RlblJlc3VsdBITCgtsaXN0ZW5fYWRkchgBIAEoCRIOCgZ0YXJnZXQYAiABKAlCSFpGZ2l0aHViLmNvbS9jeWJlcnN0cmlrZS9jeWJlcnN0cmlrZS9nZW4vZ28vY3liZXJzdHJpa2UvdjE7Y3liZXJzdHJpa2V2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * CheckinReport is sent inside the first Noise_IK handshake message, so it is
@@ -393,6 +393,38 @@ export const FileDeleteResultSchema: GenMessage<FileDeleteResult> = /*@__PURE__*
   messageDesc(file_cyberstrike_v1_agent, 10);
 
 /**
+ * @generated from message cyberstrike.v1.FileStatResult
+ */
+export type FileStatResult = Message<"cyberstrike.v1.FileStatResult"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: bool exists = 2;
+   */
+  exists: boolean;
+
+  /**
+   * @generated from field: uint64 size_bytes = 3;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * @generated from field: string mode = 4;
+   */
+  mode: string;
+};
+
+/**
+ * Describes the message cyberstrike.v1.FileStatResult.
+ * Use `create(FileStatResultSchema)` to create a new message.
+ */
+export const FileStatResultSchema: GenMessage<FileStatResult> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_agent, 11);
+
+/**
  * @generated from message cyberstrike.v1.BofResult
  */
 export type BofResult = Message<"cyberstrike.v1.BofResult"> & {
@@ -417,7 +449,7 @@ export type BofResult = Message<"cyberstrike.v1.BofResult"> & {
  * Use `create(BofResultSchema)` to create a new message.
  */
 export const BofResultSchema: GenMessage<BofResult> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_agent, 11);
+  messageDesc(file_cyberstrike_v1_agent, 12);
 
 /**
  * @generated from message cyberstrike.v1.P2PListenResult
@@ -439,5 +471,5 @@ export type P2PListenResult = Message<"cyberstrike.v1.P2PListenResult"> & {
  * Use `create(P2PListenResultSchema)` to create a new message.
  */
 export const P2PListenResultSchema: GenMessage<P2PListenResult> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_agent, 12);
+  messageDesc(file_cyberstrike_v1_agent, 13);
 

@@ -806,6 +806,74 @@ func (x *FileDeleteResult) GetExisted() bool {
 	return false
 }
 
+type FileStatResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Exists        bool                   `protobuf:"varint,2,opt,name=exists,proto3" json:"exists,omitempty"`
+	SizeBytes     uint64                 `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Mode          string                 `protobuf:"bytes,4,opt,name=mode,proto3" json:"mode,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileStatResult) Reset() {
+	*x = FileStatResult{}
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileStatResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileStatResult) ProtoMessage() {}
+
+func (x *FileStatResult) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileStatResult.ProtoReflect.Descriptor instead.
+func (*FileStatResult) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_agent_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *FileStatResult) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *FileStatResult) GetExists() bool {
+	if x != nil {
+		return x.Exists
+	}
+	return false
+}
+
+func (x *FileStatResult) GetSizeBytes() uint64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *FileStatResult) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
 type BofResult struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Entry         string                 `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`
@@ -817,7 +885,7 @@ type BofResult struct {
 
 func (x *BofResult) Reset() {
 	*x = BofResult{}
-	mi := &file_cyberstrike_v1_agent_proto_msgTypes[11]
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -829,7 +897,7 @@ func (x *BofResult) String() string {
 func (*BofResult) ProtoMessage() {}
 
 func (x *BofResult) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_agent_proto_msgTypes[11]
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -842,7 +910,7 @@ func (x *BofResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BofResult.ProtoReflect.Descriptor instead.
 func (*BofResult) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_agent_proto_rawDescGZIP(), []int{11}
+	return file_cyberstrike_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *BofResult) GetEntry() string {
@@ -876,7 +944,7 @@ type P2PListenResult struct {
 
 func (x *P2PListenResult) Reset() {
 	*x = P2PListenResult{}
-	mi := &file_cyberstrike_v1_agent_proto_msgTypes[12]
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -888,7 +956,7 @@ func (x *P2PListenResult) String() string {
 func (*P2PListenResult) ProtoMessage() {}
 
 func (x *P2PListenResult) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_agent_proto_msgTypes[12]
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -901,7 +969,7 @@ func (x *P2PListenResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use P2PListenResult.ProtoReflect.Descriptor instead.
 func (*P2PListenResult) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_agent_proto_rawDescGZIP(), []int{12}
+	return file_cyberstrike_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *P2PListenResult) GetListenAddr() string {
@@ -991,7 +1059,13 @@ const file_cyberstrike_v1_agent_proto_rawDesc = "" +
 	"\x06sha256\x18\x03 \x01(\tR\x06sha256\"@\n" +
 	"\x10FileDeleteResult\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
-	"\aexisted\x18\x02 \x01(\bR\aexisted\"\\\n" +
+	"\aexisted\x18\x02 \x01(\bR\aexisted\"o\n" +
+	"\x0eFileStatResult\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
+	"\x06exists\x18\x02 \x01(\bR\x06exists\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x03 \x01(\x04R\tsizeBytes\x12\x12\n" +
+	"\x04mode\x18\x04 \x01(\tR\x04mode\"\\\n" +
 	"\tBofResult\x12\x14\n" +
 	"\x05entry\x18\x01 \x01(\tR\x05entry\x12!\n" +
 	"\freturn_value\x18\x02 \x01(\x04R\vreturnValue\x12\x16\n" +
@@ -1013,7 +1087,7 @@ func file_cyberstrike_v1_agent_proto_rawDescGZIP() []byte {
 	return file_cyberstrike_v1_agent_proto_rawDescData
 }
 
-var file_cyberstrike_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_cyberstrike_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_cyberstrike_v1_agent_proto_goTypes = []any{
 	(*CheckinReport)(nil),          // 0: cyberstrike.v1.CheckinReport
 	(*CheckinAck)(nil),             // 1: cyberstrike.v1.CheckinAck
@@ -1026,15 +1100,16 @@ var file_cyberstrike_v1_agent_proto_goTypes = []any{
 	(*FileContentResult)(nil),      // 8: cyberstrike.v1.FileContentResult
 	(*FileUploadResult)(nil),       // 9: cyberstrike.v1.FileUploadResult
 	(*FileDeleteResult)(nil),       // 10: cyberstrike.v1.FileDeleteResult
-	(*BofResult)(nil),              // 11: cyberstrike.v1.BofResult
-	(*P2PListenResult)(nil),        // 12: cyberstrike.v1.P2PListenResult
-	(*timestamppb.Timestamp)(nil),  // 13: google.protobuf.Timestamp
+	(*FileStatResult)(nil),         // 11: cyberstrike.v1.FileStatResult
+	(*BofResult)(nil),              // 12: cyberstrike.v1.BofResult
+	(*P2PListenResult)(nil),        // 13: cyberstrike.v1.P2PListenResult
+	(*timestamppb.Timestamp)(nil),  // 14: google.protobuf.Timestamp
 }
 var file_cyberstrike_v1_agent_proto_depIdxs = []int32{
-	13, // 0: cyberstrike.v1.CheckinReport.started_at:type_name -> google.protobuf.Timestamp
-	13, // 1: cyberstrike.v1.CheckinAck.server_time:type_name -> google.protobuf.Timestamp
+	14, // 0: cyberstrike.v1.CheckinReport.started_at:type_name -> google.protobuf.Timestamp
+	14, // 1: cyberstrike.v1.CheckinAck.server_time:type_name -> google.protobuf.Timestamp
 	4,  // 2: cyberstrike.v1.ProcessListResult.processes:type_name -> cyberstrike.v1.ProcessInfo
-	13, // 3: cyberstrike.v1.FileEntry.modified_at:type_name -> google.protobuf.Timestamp
+	14, // 3: cyberstrike.v1.FileEntry.modified_at:type_name -> google.protobuf.Timestamp
 	6,  // 4: cyberstrike.v1.DirectoryListingResult.entries:type_name -> cyberstrike.v1.FileEntry
 	5,  // [5:5] is the sub-list for method output_type
 	5,  // [5:5] is the sub-list for method input_type
@@ -1054,7 +1129,7 @@ func file_cyberstrike_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cyberstrike_v1_agent_proto_rawDesc), len(file_cyberstrike_v1_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

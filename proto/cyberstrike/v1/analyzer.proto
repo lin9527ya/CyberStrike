@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package cyberstrike.v1;
+
+import "cyberstrike/v1/common.proto";
+import "cyberstrike/v1/worldmodel.proto";
+
+option go_package = "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1";
+
+// OfflineFact is one strictly typed fact extracted from an artifact by an
+// isolated parser worker. Plaintext secrets must never be placed in claim
+// values; use fingerprints/vault references instead.
+message OfflineFact {
+  EntityType entity_type = 1;
+  string anchor_type = 2;
+  string anchor_value = 3;
+  string claim_key = 4;
+  string claim_value_json = 5;
+  TaintLevel taint_level = 6;
+  Verification verification = 7;
+  string source_parser = 8;
+  string evidence_ref = 9;
+}
+
+message OfflineEdge {
+  EntityType src_entity_type = 1;
+  string src_anchor_type = 2;
+  string src_anchor_value = 3;
+  EntityType dst_entity_type = 4;
+  string dst_anchor_type = 5;
+  string dst_anchor_value = 6;
+  EdgeType edge_type = 7;
+  string props_json = 8;
+}
+
+// GraphDiff is the only schema accepted from an offline parse worker.
+message GraphDiff {
+  string artifact_id = 1;
+  string sha256 = 2;
+  string parser_version = 3;
+  string detector = 4;
+  repeated OfflineFact facts = 5;
+  repeated OfflineEdge edges = 6;
+  string summary = 7;
+}

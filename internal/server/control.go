@@ -723,18 +723,21 @@ func (c *ControlServer) ListFootprints(ctx context.Context, req *pb.ListFootprin
 	if _, err := c.auth(ctx); err != nil {
 		return nil, err
 	}
-	query := `SELECT footprint_id, session_id, host_entity_id, task_id, kind, target,
-                     cleanup_capability_id, cleanup_params_json, status, created_at, cleaned_at
-FROM footprints WHERE 1 = 1`
+	// Cleanup is executed in reverse topological order (heuristic): sessions
+	// created later (pivots/children) are cleaned before their parents, and
+	// footprints within a session are removed LIFO.
+	query := `SELECT f.footprint_id, f.session_id, f.host_entity_id, f.task_id, f.kind, f.target,
+                     f.cleanup_capability_id, f.cleanup_params_json, f.status, f.created_at, f.cleaned_at
+FROM footprints f LEFT JOIN sessions s ON s.session_id = f.session_id WHERE 1 = 1`
 	args := []any{}
 	if req.GetPendingOnly() {
-		query += ` AND status = 'PENDING_CLEANUP'`
+		query += ` AND f.status = 'PENDING_CLEANUP'`
 	}
 	if req.GetSessionId() != "" {
-		query += ` AND session_id = ?`
+		query += ` AND f.session_id = ?`
 		args = append(args, req.GetSessionId())
 	}
-	query += ` ORDER BY created_at DESC, footprint_id`
+	query += ` ORDER BY COALESCE(s.created_at, 0) DESC, f.created_at DESC, f.footprint_id DESC`
 	rows, err := c.app.store.DB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())

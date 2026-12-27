@@ -39,6 +39,8 @@ func formatResult(payload []byte, payloadType string) string {
 		msg = &pb.FileUploadResult{}
 	case "cyberstrike.v1.FileDeleteResult":
 		msg = &pb.FileDeleteResult{}
+	case "cyberstrike.v1.FileStatResult":
+		msg = &pb.FileStatResult{}
 	case "cyberstrike.v1.BofResult":
 		msg = &pb.BofResult{}
 	case "cyberstrike.v1.P2PListenResult":

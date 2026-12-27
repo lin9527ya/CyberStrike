@@ -38,7 +38,7 @@ func collectCheckin(cfg provision.ImplantConfig) *pb.CheckinReport {
 	return &pb.CheckinReport{
 		ImplantUuid: cfg.ImplantUUID, Hostname: hostname, OsFamily: "linux", OsBuild: osBuild,
 		Arch: runtime.GOARCH, Username: username, Uid: uint32(uid), MachineId: machineID,
-		AgentVersion: agentVersion, SleepSec: cfg.SleepSec, JitterPct: cfg.JitterPct,
+		AgentVersion: mutatedAgentVersion(), SleepSec: cfg.SleepSec, JitterPct: cfg.JitterPct,
 		IpAddresses: ipv4Addresses(), Integrity: integrity, StartedAt: timestamppb.New(time.Now().UTC()),
 	}
 }

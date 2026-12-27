@@ -83,6 +83,8 @@ func runCapability(capabilityID string, raw []byte) (capabilityResult, error) {
 		return runDirectoryListing(params)
 	case "linux.cat":
 		return runFileContent(params)
+	case "linux.stat":
+		return runStat(params)
 	case "linux.upload":
 		return runUpload(params)
 	case "linux.upload_chunk":
@@ -243,6 +245,29 @@ func runFileContent(params map[string]json.RawMessage) (capabilityResult, error)
 	return capabilityResult{
 		msg:      &pb.FileContentResult{Path: path, Size: uint64(stat.Size()), Data: data, Truncated: truncated},
 		typeName: "cyberstrike.v1.FileContentResult",
+	}, nil
+}
+
+func runStat(params map[string]json.RawMessage) (capabilityResult, error) {
+	target, err := stringParam(params, "path", "")
+	if err != nil {
+		return capabilityResult{}, err
+	}
+	if strings.TrimSpace(target) == "" {
+		return capabilityResult{}, fmt.Errorf("%w: path required", errInvalidParams)
+	}
+	info, err := os.Lstat(target)
+	if errors.Is(err, os.ErrNotExist) {
+		return capabilityResult{
+			msg: &pb.FileStatResult{Path: target, Exists: false}, typeName: "cyberstrike.v1.FileStatResult",
+		}, nil
+	}
+	if err != nil {
+		return capabilityResult{}, err
+	}
+	return capabilityResult{
+		msg:      &pb.FileStatResult{Path: target, Exists: true, SizeBytes: uint64(info.Size()), Mode: info.Mode().String()},
+		typeName: "cyberstrike.v1.FileStatResult",
 	}, nil
 }
 

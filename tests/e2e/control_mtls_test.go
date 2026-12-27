@@ -201,7 +201,11 @@ func TestM3ControlMTLS(t *testing.T) {
 	// Builder/analyzer roles are minimum-privilege: no session/world or
 	// infrastructure management access.
 	mustDenied(builderXDG, "sessions", "ls")
-	mustDenied(builderXDG, "listener", "list")
+	mustDenied(builderXDG, "artifact", "get", strings.Repeat("0", 64), "--out", "-")
+	// M5: builder may read listeners/edge bundles for BuildSpec assembly.
+	if out := mustMTLS(builderXDG, "listener", "list"); !strings.Contains(out, "mtls-listener") {
+		t.Fatalf("builder listener list missing listener:\n%s", out)
+	}
 	mustDenied(analyzerXDG, "sessions", "ls")
 	mustDenied(analyzerXDG, "listener", "list")
 

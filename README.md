@@ -90,8 +90,10 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     `ControlService`；服务端证书由控制面 CA 签发，客户端必须持已登记、
     未吊销的短效角色证书。每 RPC 复核证书角色/序列号/过期与吊销状态，
     按最小权限矩阵授权（operator 全量；ai 只读+任务编排，禁止管理与 Tunnel；
-    builder 仅 `GetServerInfo/RecordPayload/Keepalive`；analyzer 仅
-    `GetServerInfo/GetArtifact/Keepalive`）。吊销后下一次 RPC 立即
+    builder 允许 `GetServerInfo/ListListeners/EnrollImplant/GetEdgeBundle/
+    RecordPayload/ListPayloads/Keepalive`；analyzer 允许
+    `GetServerInfo/GetArtifact/ListEvents/WatchEvents/ApplyGraphDiff/Keepalive`，
+    M5 按构建与离线解析需要扩展）。吊销后下一次 RPC 立即
     `PermissionDenied`，活动 `WatchEvents` 等服务端流被同步取消。
     `c2ctl login --cert/--key/--ca` 支持证书登录，旧 token 管理端口保留作
     首次签发角色证书的 bootstrap 通道。
@@ -152,6 +154,48 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
   审批与租约通过轮询刷新；CEL 变量为动态 map + 编译期样例求值校验，尚未
   使用强类型 Protobuf 声明。
 
+- **M5（构建验证工厂与离线解析闭环完成；更多语言/解析器与行为靶机待补）**：
+  - 构建工厂 `internal/buildfactory`：声明式 `BuildSpec`（目标 OS/架构/Ghost/
+    特性、监听器/边缘 URL、变异档位 0–3 + seed、验证超时与最大重试、卫生
+    规则、sleep/jitter/kill-date）；`go build -trimpath -buildvcs=false -s -w
+    -buildid=` 且 `GOPROXY=off/GOTOOLCHAIN=local/CGO_ENABLED=0`；L1 链接期盐、
+    L2/L3 确定性变异表经 `-overlay` 替换 `mutation_generated.go`，同种子可复现、
+    不同种子产物字节与变异指纹不同。Workhorse `--self-test` 无网校验内嵌
+    配置/密钥并运行本地能力，心跳与自检携带变异指纹；新增只读 `linux.stat`。
+  - 静态预检与诊断：源码绝对路径泄露、禁用字符串、明文域名（大小写不敏感）、
+    私有正则规则（fail/warn）、ELF/PE RWX 节、可疑节名与节区熵告警；产出结构化
+    `Scorecard`；失败不签发输出、不登记血缘，成功记录 payload lineage
+    （BuildSpec 快照 + Scorecard + kill-date + sha256）。
+  - 执行沙箱 `internal/sandbox`：`unshare -Urn` 用户+网络命名空间、`prlimit`
+    CPU/文件大小/句柄/core=0、超时与进程组强杀、输出截断、结构化诊断；请求的
+    `unshare`/`prlimit` 缺失时 fail-closed 拒绝执行；`cmd/builder` 仅用 builder
+    角色最小权限（token 或 mTLS 证书）调用构建 RPC。
+  - 离线解析：`analyzer.proto` 定义 `OfflineFact/OfflineEdge/GraphDiff`；
+    `ApplyGraphDiff` 校验 artifact sha256、归属 VRF 后在同一事务原子写入
+    observation/锚点/规范节点/边/outbox，按 `(artifact_id, parser_version)` 幂等
+    （重复返回 `duplicate=true`）。`internal/analyzer` 做内容路由：JSON/配置、
+    文本密钥扫描、ZIP（防路径穿越/符号链接/加密/条目数/大小/压缩比/嵌套深度）
+    与 Minidump（头部/流表边界/有界字符串提取），并解包 `FileContentResult`
+    任务产物；事实仅含指纹与脱敏字段，不落明文 secret。
+  - `cmd/analyzer-worker` 只读单个 blob、严格 protojson 输出；`cmd/analyzer`
+    轮询 `artifact.created`、在 `internal/sandbox` 中运行 worker、严格校验
+    Graph Diff 后回写，状态持久化保存 `(artifact_id, parser_version)` 结果，
+    崩溃或恶意输入只记录失败诊断，不退出流水线。
+  - 清理与报告：`ListFootprints` 按会话创建时间倒序 + 足迹 LIFO（启发式拓扑
+    倒序）；`c2ctl cleanup run` 在 `linux.rm` 提交后追加 `linux.stat` 只读二次
+    核销并校验 `exists=false`。`c2ctl report [--format md|json]` 导出确定性
+    报告（会话、世界图 Label/节点/边、任务、清理台账、载荷血缘、Outbox 时间线）。
+    `buildspecs/example-build.yaml` 为示例配方。
+  - 测试：`internal/sandbox`、`internal/analyzer`、`internal/buildfactory`、
+    `internal/report` 单测与 `TestM5BuildFactoryAnalyzerAndCleanup` e2e 覆盖
+    两种子差异/自检、过度变异崩溃诊断、预检拦截明文泄漏、builder/analyzer
+    mTLS 最小权限、ArtifactCreated→解析→GraphDiff 闭环、重复解析幂等、恶意
+    ZIP/Minidump 拒绝、倒序清理+二次核销与报告导出。
+- **M5 后续项**：更多语言/工具链（C/ASM、Rust、Zig）与真实 LLVM Pass 变异、
+    QEMU/KVM 行为回归与 Mock Listener；AD/云 IAM 图谱与带权攻击路径、源码/
+    配置深度审计；能力清单冷端签名强验签、武器库/Playbook/0-day 指纹联动；
+    HTML/PDF 报告与 ATT&CK 映射。
+
 ## 目录
 
 ```
@@ -175,19 +219,25 @@ internal/policy/        CEL 五阶段策略引擎、默认规则包、回归与�
 internal/server/        Teamserver 启动、gRPC 控制面、鉴权与令牌
 internal/noisechan/     Noise_IK 配置与显式 nonce 封装
 internal/blob/          内容寻址 Blob 存储
-internal/capability/    M1 内置能力注册表
+internal/capability/    M1/M4 能力注册表、清单解析与三条硬门禁
 internal/provision/     植入体配置格式（c2ctl 写、植入体读）
-cmd/{teamserver,c2ctl,agentd}  Teamserver / CLI / 可选 AI 运行时入口
+internal/buildfactory/  M5 BuildSpec、变异装配、静态预检、沙箱验证与血缘
+internal/sandbox/       unshare/prlimit 受限进程执行与诊断
+internal/analyzer/      M5 离线解析路由、解析器、worker 协调与幂等状态
+internal/report/        M5 Markdown/JSON 评估报告渲染
+cmd/{teamserver,c2ctl,agentd,builder,analyzer,analyzer-worker}
+                        Teamserver / CLI / 可选 AI / 构建工厂 / 解析协调器与 worker
 implant/workhorse/      Linux Workhorse 与 Windows/Ghost Go 构建档
 implant/abi/            插件 ABI 契约说明
 edge/gateway/           无状态边缘前置二进制（L1 准入/诱饵/mTLS 回源）
 profiles/               结构化 L1 塑形 Profile 示例
 scripts/wine-local.sh   本地用户态 Wine 启动器（Wine 不随仓库分发）
-tests/e2e/              端到端测试（Linux 生命周期 + Windows Ghost/BOF）
+tests/e2e/              端到端测试（Linux/Windows/M3/M4/M5）
 web/                    TypeScript 契约生成物、嵌入式治理台与前端工程
 policies/               示例策略包（YAML，CEL 表达式）
 capabilities/           示例能力清单（YAML）
-edge/ builder/ analyzer/ agent/   后续里程碑
+buildspecs/             示例 M5 构建配方（YAML）
+lab/ agent/             后续/可选组件占位
 Docs/                   设计文档与实施计划
 adr/                    架构决策记录
 ```
@@ -203,7 +253,7 @@ make test        # go test ./...
 make build       # go build ./...
 make typecheck   # web 下 tsc --noEmit
 make check       # lint + test + build + typecheck
-make e2e         # 真实二进制端到端测试（Linux/Windows/M3/M4）
+make e2e         # 真实二进制端到端测试（Linux/Windows/M3/M4/M5）
 ```
 
 首次使用前安装生成器：
@@ -331,9 +381,11 @@ unset CYBERSTRIKE_CREDENTIALS
 
 角色权限：`operator` 可调用全部 `ControlService`；`ai` 可读会话/事件/能力并
 `CreateTask`，但不能创建 Listener/修改边缘或 Profile/吊销或焚毁；`builder`
-仅允许 `GetServerInfo`/`RecordPayload`/`Keepalive`；`analyzer` 仅允许
-`GetServerInfo`/`GetArtifact`/`Keepalive`。`--admin-mtls-addr -` 可关闭 mTLS
-监听，`--admin-mtls-host <dns>`（可重复）追加服务端证书 SAN。
+仅允许构建相关的最小 RPC（`GetServerInfo`/`ListListeners`/`EnrollImplant`/
+`GetEdgeBundle`/`RecordPayload`/`ListPayloads`/`Keepalive`）；`analyzer` 仅允许
+`GetServerInfo`/`GetArtifact`/`ListEvents`/`WatchEvents`/`ApplyGraphDiff`/
+`Keepalive`。`--admin-mtls-addr -` 可关闭 mTLS 监听，
+`--admin-mtls-host <dns>`（可重复）追加服务端证书 SAN。
 
 边缘 `ListenAddr` 是纯 `host:port`，载荷的 `--edge-url` 使用 `https://`（边缘
 节点默认生成内存内一次性自签外层证书；植入体不固定外层证书，真实认证由
@@ -393,6 +445,52 @@ go build -o bin/c2ctl ./cmd/c2ctl
 `--force` 或有效包络覆盖；RoE 越界与 `--force` 无关，永远返回 HARD_DENY。
 
 端到端自动化：`go test ./tests/e2e -run M4 -v`。
+
+## M5 构建验证工厂与离线解析快速验证
+
+```bash
+go build -o bin/teamserver ./cmd/teamserver
+go build -o bin/c2ctl ./cmd/c2ctl
+go build -o bin/builder ./cmd/builder
+go build -o bin/analyzer ./cmd/analyzer
+go build -o bin/analyzer-worker ./cmd/analyzer-worker
+
+./bin/teamserver --data-dir ./var/teamserver --operator-token devtoken \
+  --admin-addr 127.0.0.1:7443 --admin-mtls-addr 127.0.0.1:7445 \
+  --implant-addr 127.0.0.1:7444 --web-addr 127.0.0.1:7446 &
+./bin/c2ctl login --server 127.0.0.1:7443 --token devtoken
+
+# 工厂与解析器只拿最小权限 mTLS 证书
+./bin/c2ctl pki issue-role --role builder --name factory --ttl 1h --out-prefix ./factory
+./bin/c2ctl pki issue-role --role analyzer --name parser --ttl 1h --out-prefix ./parser
+
+# 复制并修改 buildspecs/example-build.yaml 的 listener_id 后构建
+./bin/builder --server 127.0.0.1:7445 \
+  --cert ./factory.crt --key ./factory.key --ca ./factory-ca.crt \
+  --spec ./buildspecs/example-build.yaml --out ./payload.bin --go go
+./bin/c2ctl payloads
+
+# 轮询 ArtifactCreated 并解析已入库产物（--once 处理完当前事件后退出）
+./bin/analyzer --server 127.0.0.1:7445 \
+  --cert ./parser.crt --key ./parser.key --ca ./parser-ca.crt \
+  --data-dir ./var/analyzer --worker ./bin/analyzer-worker \
+  --parser-version m5.0 --once
+./bin/c2ctl events --limit 500
+./bin/c2ctl graph --vrf vrf-lab
+
+# 清理按倒序执行并追加 linux.stat 二次核销；导出报告
+./bin/c2ctl cleanup run --force
+./bin/c2ctl report --vrf vrf-lab --format md --out ./report.md
+```
+
+`mutation.level` 0–3 控制变异档位，`mutation.seed` 固定后同配方产物字节可复现；
+不同 seed 的 sha256 与 `mutation_summary` 不同。`lab_fault: crash` 只用于演练
+沙箱诊断闭环，正常构建不要填写。Analyzer 对 ZIP/Minidump 等不可信输入强制
+运行在无网络、受限 CPU/文件大小/句柄/core=0 的沙箱 worker 中；解析失败与
+恶意样本只记录失败诊断，不触发 Graph Diff。`c2ctl report` 的秘密只以指纹形式
+出现，不包含明文。
+
+端到端自动化：`go test ./tests/e2e -run M5 -v`。
 
 ## 本地 Wine 运行环境
 

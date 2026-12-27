@@ -91,6 +91,13 @@ message FileDeleteResult {
   bool existed = 2;
 }
 
+message FileStatResult {
+  string path = 1;
+  bool exists = 2;
+  uint64 size_bytes = 3;
+  string mode = 4;
+}
+
 message BofResult {
   string entry = 1;
   uint64 return_value = 2;
