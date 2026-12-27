@@ -61,6 +61,41 @@ var closeSessionCmd = &cobra.Command{
 	},
 }
 
+var cancelSessionTasksFlags struct {
+	reason  string
+	cascade bool
+}
+
+var cancelSessionTasksCmd = &cobra.Command{
+	Use:   "cancel-tasks <session_id>",
+	Short: "Cancel active tasks on a session and optionally its P2P descendants",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
+		defer cancel()
+		resp, err := client.CancelSessionTasks(ctx, &pb.CancelSessionTasksRequest{
+			SessionId: args[0], Reason: cancelSessionTasksFlags.reason, Cascade: cancelSessionTasksFlags.cascade,
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("sessions=%s\n", strings.Join(resp.GetSessionIds(), ","))
+		if len(resp.GetTasks()) == 0 {
+			fmt.Println("no active tasks")
+			return nil
+		}
+		for _, tk := range resp.GetTasks() {
+			fmt.Printf("task=%s state=%s\n", tk.GetTaskId(), tk.GetState().String())
+		}
+		return nil
+	},
+}
+
 var cleanupCmd = &cobra.Command{
 	Use:   "cleanup",
 	Short: "Plan or run footprint cleanup",
@@ -240,7 +275,9 @@ func verifyPathAbsent(client pb.ControlServiceClient, creds credentials, session
 
 func init() {
 	implantCmd.AddCommand(revokeImplantCmd)
-	sessionsCmd.AddCommand(closeSessionCmd)
+	sessionsCmd.AddCommand(closeSessionCmd, cancelSessionTasksCmd)
+	cancelSessionTasksCmd.Flags().StringVar(&cancelSessionTasksFlags.reason, "reason", "", "cancellation reason recorded on transitions")
+	cancelSessionTasksCmd.Flags().BoolVar(&cancelSessionTasksFlags.cascade, "cascade", true, "also cancel tasks in P2P descendant sessions")
 	rootCmd.AddCommand(cleanupCmd)
 	cleanupCmd.AddCommand(cleanupPlanCmd, cleanupRunCmd)
 	cleanupPlanCmd.Flags().StringVar(&cleanupPlanFlags.session, "session", "", "filter by session id")

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +16,7 @@ import (
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/capability"
+	"github.com/cyberstrike/cyberstrike/internal/pki"
 )
 
 func printPolicyVerdict(v *pb.PolicyVerdict) {
@@ -495,16 +498,35 @@ var capabilityLintCmd = &cobra.Command{
 	},
 }
 
+var capabilityPublishFlags struct{ file, key, signatureFile string }
+
 var capabilityPublishCmd = &cobra.Command{
 	Use:   "publish",
 	Short: "Lint and publish a capability manifest to the teamserver registry",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if capabilityLintFlags.file == "" {
+		if capabilityPublishFlags.file == "" {
 			return errors.New("--file is required")
 		}
-		raw, err := os.ReadFile(capabilityLintFlags.file)
+		if capabilityPublishFlags.key != "" && capabilityPublishFlags.signatureFile != "" {
+			return errors.New("--key and --signature-file are mutually exclusive")
+		}
+		raw, err := os.ReadFile(capabilityPublishFlags.file)
 		if err != nil {
 			return err
+		}
+		var signature []byte
+		switch {
+		case capabilityPublishFlags.key != "":
+			root, loadErr := pki.LoadColdRoot(capabilityPublishFlags.key)
+			if loadErr != nil {
+				return loadErr
+			}
+			signature = capability.SignManifest(raw, root.Private)
+		case capabilityPublishFlags.signatureFile != "":
+			signature, err = capability.ReadManifestSignatureFile(capabilityPublishFlags.signatureFile)
+			if err != nil {
+				return err
+			}
 		}
 		client, conn, creds, err := connect()
 		if err != nil {
@@ -513,12 +535,43 @@ var capabilityPublishCmd = &cobra.Command{
 		defer conn.Close()
 		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
 		defer cancel()
-		resp, err := client.PublishCapability(ctx, &pb.PublishCapabilityRequest{ManifestYaml: string(raw)})
+		resp, err := client.PublishCapability(ctx, &pb.PublishCapabilityRequest{ManifestYaml: string(raw), Signature: signature})
 		if err != nil {
 			return err
 		}
-		fmt.Printf("capability %s@%s published sha256=%s\n", resp.GetCapability().GetId(),
-			resp.GetCapability().GetVersion(), resp.GetManifestSha256())
+		fmt.Printf("capability %s@%s published sha256=%s signed=%v\n", resp.GetCapability().GetId(),
+			resp.GetCapability().GetVersion(), resp.GetManifestSha256(), len(signature) > 0)
+		return nil
+	},
+}
+
+var capabilitySignFlags struct{ file, key, out string }
+
+var capabilitySignCmd = &cobra.Command{
+	Use:   "sign",
+	Short: "Sign a capability manifest with the offline cold-root Ed25519 key",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if capabilitySignFlags.file == "" || capabilitySignFlags.key == "" {
+			return errors.New("--file and --key are required")
+		}
+		raw, err := os.ReadFile(capabilitySignFlags.file)
+		if err != nil {
+			return err
+		}
+		root, err := pki.LoadColdRoot(capabilitySignFlags.key)
+		if err != nil {
+			return err
+		}
+		sig := capability.SignManifest(raw, root.Private)
+		out := capabilitySignFlags.out
+		if out == "" {
+			out = capabilitySignFlags.file + ".sig"
+		}
+		if err := capability.WriteManifestSignatureFile(out, sig); err != nil {
+			return err
+		}
+		sum := sha256.Sum256(raw)
+		fmt.Printf("signed %s sha256=%s signature=%s\n", capabilitySignFlags.file, hex.EncodeToString(sum[:]), out)
 		return nil
 	},
 }
@@ -613,9 +666,14 @@ func init() {
 	leaseRenewCmd.Flags().DurationVar(&renewLeaseFlags.ttl, "ttl", 30*time.Minute, "lease TTL")
 	leaseReleaseCmd.Flags().Uint64Var(&releaseLeaseFlags.token, "token", 0, "fencing token")
 
-	capabilityCmd.AddCommand(capabilityLintCmd, capabilityPublishCmd)
+	capabilityCmd.AddCommand(capabilityLintCmd, capabilityPublishCmd, capabilitySignCmd)
 	capabilityLintCmd.Flags().StringVar(&capabilityLintFlags.file, "file", "", "manifest YAML file")
-	capabilityPublishCmd.Flags().StringVar(&capabilityLintFlags.file, "file", "", "manifest YAML file")
+	capabilityPublishCmd.Flags().StringVar(&capabilityPublishFlags.file, "file", "", "manifest YAML file")
+	capabilityPublishCmd.Flags().StringVar(&capabilityPublishFlags.key, "key", "", "offline cold-root Ed25519 private key PEM used to sign the manifest")
+	capabilityPublishCmd.Flags().StringVar(&capabilityPublishFlags.signatureFile, "signature-file", "", "detached Ed25519 signature file (64 raw bytes or 128 hex chars)")
+	capabilitySignCmd.Flags().StringVar(&capabilitySignFlags.file, "file", "", "manifest YAML file")
+	capabilitySignCmd.Flags().StringVar(&capabilitySignFlags.key, "key", "", "offline cold-root Ed25519 private key PEM")
+	capabilitySignCmd.Flags().StringVar(&capabilitySignFlags.out, "out", "", "signature output path (default <file>.sig)")
 
 	taskCmd.AddCommand(taskCancelCmd)
 	taskCancelCmd.Flags().StringVar(&taskCancelFlags.reason, "reason", "", "cancellation reason")

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"sort"
 	"strings"
 	"time"
 
@@ -406,6 +407,77 @@ func (c *ControlServer) CancelTask(ctx context.Context, req *pb.CancelTaskReques
 	return &pb.CancelTaskResponse{Task: tk}, nil
 }
 
+// CancelSessionTasks cancels all active tasks in a session and, when cascade
+// is set, in every descendant session linked through P2P relay parentage.
+func (c *ControlServer) CancelSessionTasks(ctx context.Context, req *pb.CancelSessionTasksRequest) (*pb.CancelSessionTasksResponse, error) {
+	operator, err := c.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	root := strings.TrimSpace(req.GetSessionId())
+	if root == "" {
+		return nil, status.Error(codes.InvalidArgument, "session_id required")
+	}
+	var exists int
+	if err := c.app.store.DB().QueryRowContext(ctx, `SELECT 1 FROM sessions WHERE session_id = ?`, root).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, status.Error(codes.NotFound, "session not found")
+		}
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	sessionIDs := []string{root}
+	if req.GetCascade() {
+		rows, err := c.app.store.DB().QueryContext(ctx, `
+WITH RECURSIVE subtree(session_id) AS (
+  SELECT session_id FROM sessions WHERE session_id = ?
+  UNION
+  SELECT s.session_id FROM sessions s JOIN subtree st ON s.parent_session_id = st.session_id
+  WHERE s.state != 'CLOSED'
+)
+SELECT session_id FROM subtree`, root)
+		if err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+		var descendants []string
+		for rows.Next() {
+			var sid string
+			if err := rows.Scan(&sid); err != nil {
+				rows.Close()
+				return nil, status.Error(codes.Internal, err.Error())
+			}
+			if sid != root {
+				descendants = append(descendants, sid)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+		rows.Close()
+		sort.Strings(descendants)
+		sessionIDs = append(sessionIDs, descendants...)
+	}
+	reason := strings.TrimSpace(req.GetReason())
+	if reason == "" {
+		reason = "cascade cancel by operator"
+	}
+	tasks, err := c.app.tasks.CancelSessionTasks(ctx, sessionIDs, reason, operator)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	traceID := id.New()
+	detail, _ := json.Marshal(map[string]any{
+		"session_ids": sessionIDs, "cancelled_tasks": len(tasks),
+		"cascade": req.GetCascade(), "reason": reason,
+	})
+	if err := c.app.store.Write(ctx, func(tx *sql.Tx) error {
+		return store.AppendAudit(ctx, tx, traceID, "HUMAN", operator, "session.cancel_tasks", "session", root, detail, c.now().UnixMilli())
+	}); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &pb.CancelSessionTasksResponse{SessionIds: sessionIDs, Tasks: tasks}, nil
+}
+
 // ---------------------------------------------------------------------------
 // Capability registry publish / world graph read model
 // ---------------------------------------------------------------------------
@@ -419,6 +491,17 @@ func (c *ControlServer) PublishCapability(ctx context.Context, req *pb.PublishCa
 	if len(strings.TrimSpace(string(raw))) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "manifest_yaml required")
 	}
+	signature := req.GetSignature()
+	verified := false
+	if len(c.app.capabilityPubKey) > 0 {
+		if len(signature) == 0 {
+			return nil, status.Error(codes.InvalidArgument, "capability signature required (server capability public key configured)")
+		}
+		if !capability.VerifyManifestSignature(c.app.capabilityPubKey, raw, signature) {
+			return nil, status.Error(codes.PermissionDenied, "capability signature verification failed")
+		}
+		verified = true
+	}
 	b, err := capability.RegisterManifestYAML(raw)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
@@ -426,7 +509,6 @@ func (c *ControlServer) PublishCapability(ctx context.Context, req *pb.PublishCa
 	sum := sha256.Sum256(raw)
 	shaHex := hex.EncodeToString(sum[:])
 	now := c.now()
-	signature := req.GetSignature()
 	if signature == nil {
 		signature = []byte{}
 	}
@@ -440,7 +522,10 @@ ON CONFLICT(capability_id, version) DO UPDATE SET
 			b.ID, b.Version, raw, shaHex, signature, now.UnixMilli()); err != nil {
 			return err
 		}
-		detail, _ := json.Marshal(map[string]any{"capability_id": b.ID, "version": b.Version, "sha256": shaHex})
+		detail, _ := json.Marshal(map[string]any{
+			"capability_id": b.ID, "version": b.Version, "sha256": shaHex,
+			"signed": len(signature) > 0, "signature_verified": verified,
+		})
 		return store.AppendAudit(ctx, tx, id.New(), "HUMAN", operator, "capability.publish", "capability", b.ID, detail, now.UnixMilli())
 	})
 	if err != nil {

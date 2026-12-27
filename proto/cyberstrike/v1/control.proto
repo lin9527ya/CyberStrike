@@ -33,6 +33,7 @@ service ControlService {
   rpc ListFootprints(ListFootprintsRequest) returns (ListFootprintsResponse);
   rpc RevokeImplant(RevokeImplantRequest) returns (RevokeImplantResponse);
   rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse);
+  rpc CancelSessionTasks(CancelSessionTasksRequest) returns (CancelSessionTasksResponse);
 
   // M3 edge orchestration, shaping profiles and endpoint migration.
   rpc CreateEdgeNode(CreateEdgeNodeRequest) returns (CreateEdgeNodeResponse);
@@ -180,6 +181,7 @@ message SessionSummary {
   uint32 jitter_pct = 13;
   google.protobuf.Timestamp last_seen_at = 14;
   google.protobuf.Timestamp created_at = 15;
+  string parent_session_id = 16;
 }
 
 message ListSessionsResponse {
@@ -393,6 +395,17 @@ message CloseSessionRequest {
 message CloseSessionResponse {
   string session_id = 1;
   string state = 2;
+}
+
+message CancelSessionTasksRequest {
+  string session_id = 1;
+  string reason = 2;
+  bool cascade = 3;
+}
+
+message CancelSessionTasksResponse {
+  repeated string session_ids = 1;
+  repeated Task tasks = 2;
 }
 
 // M3 edge nodes -------------------------------------------------------------

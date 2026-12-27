@@ -54,6 +54,7 @@ type Config struct {
 	EnvelopePassphraseFile  string
 	PolicyFile              string
 	CapabilityDir           string
+	CapabilityPubKeyFile    string
 	DeadManTimeout          time.Duration
 	ShredHardwarePubKeyFile string
 	Logger                  *slog.Logger
@@ -96,6 +97,8 @@ type App struct {
 	vfsClose          func() error
 	envelopeEncrypted bool
 	shredPubKey       ed25519.PublicKey
+	capabilityPubKey  ed25519.PublicKey
+	tokenAuthDisabled bool
 	cancel            context.CancelFunc
 	dispatcherDone    chan struct{}
 	done              chan struct{}
@@ -125,6 +128,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 	}
 	if cfg.EdgeAddr == "" {
 		cfg.EdgeAddr = "127.0.0.1:7444"
+	}
+	legacyAdminDisabled := cfg.AdminAddr == "-"
+	if legacyAdminDisabled && cfg.AdminMTLSAddr == "-" {
+		return nil, errors.New("server: at least one control-plane listener (--admin-addr or --admin-mtls-addr) must be enabled")
 	}
 	logger := cfg.Logger
 	if logger == nil {
@@ -253,12 +260,25 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 		return nil, err
 	}
 	st = store.New(db)
+	var capabilityPubKey ed25519.PublicKey
+	if strings.TrimSpace(cfg.CapabilityPubKeyFile) != "" {
+		capabilityPubKey, err = pki.LoadEd25519PublicKey(cfg.CapabilityPubKeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("server: load capability public key: %w", err)
+		}
+	}
 	// M4: load persisted dynamic capability manifests and an optional manifest
-	// directory before registering the policy engine.
-	if rows, qerr := db.QueryContext(ctx, `SELECT manifest_blob FROM capability_manifests ORDER BY created_at`); qerr == nil {
+	// directory before registering the policy engine. When a cold-root public
+	// key is configured, every dynamic manifest must carry a valid Ed25519
+	// signature over its exact YAML bytes.
+	if rows, qerr := db.QueryContext(ctx, `SELECT manifest_blob, signature FROM capability_manifests ORDER BY created_at`); qerr == nil {
 		for rows.Next() {
-			var raw []byte
-			if rows.Scan(&raw) == nil {
+			var raw, sig []byte
+			if rows.Scan(&raw, &sig) == nil {
+				if len(capabilityPubKey) > 0 && !capability.VerifyManifestSignature(capabilityPubKey, raw, sig) {
+					logger.Warn("ignoring persisted capability manifest with invalid signature")
+					continue
+				}
 				if _, regErr := capability.RegisterManifestYAML(raw); regErr != nil {
 					logger.Warn("ignoring persisted capability manifest", "err", regErr)
 				}
@@ -279,9 +299,19 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 			if !strings.HasSuffix(name, ".yaml") && !strings.HasSuffix(name, ".yml") {
 				continue
 			}
-			raw, readFileErr := os.ReadFile(filepath.Join(cfg.CapabilityDir, entry.Name()))
+			fullPath := filepath.Join(cfg.CapabilityDir, entry.Name())
+			raw, readFileErr := os.ReadFile(fullPath)
 			if readFileErr != nil {
 				return nil, readFileErr
+			}
+			if len(capabilityPubKey) > 0 {
+				sig, sigErr := capability.ReadManifestSignatureFile(fullPath + ".sig")
+				if sigErr != nil {
+					return nil, fmt.Errorf("server: capability %s signature: %w", entry.Name(), sigErr)
+				}
+				if !capability.VerifyManifestSignature(capabilityPubKey, raw, sig) {
+					return nil, fmt.Errorf("server: capability %s signature verification failed", entry.Name())
+				}
 			}
 			if _, regErr := capability.RegisterManifestYAML(raw); regErr != nil {
 				return nil, fmt.Errorf("server: capability %s: %w", entry.Name(), regErr)
@@ -347,9 +377,11 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 		return nil, fmt.Errorf("server: pkI init: %w", err)
 	}
 
-	adminLn, err = net.Listen("tcp", cfg.AdminAddr)
-	if err != nil {
-		return nil, fmt.Errorf("server: listen admin: %w", err)
+	if !legacyAdminDisabled {
+		adminLn, err = net.Listen("tcp", cfg.AdminAddr)
+		if err != nil {
+			return nil, fmt.Errorf("server: listen admin: %w", err)
+		}
 	}
 	var controlServerCert tls.Certificate
 	if cfg.AdminMTLSAddr != "-" {
@@ -444,14 +476,17 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 		adminLn: adminLn, adminMTLSLn: adminMTLSLn, webLn: webLn, implantLn: implantLn, edgeLn: edgeLn,
 		edgeAdvertiseAddr: edgeAdvertiseAddr, pkiMgr: pkiMgr, envelope: env,
 		envelopePath: envPath, vfsClose: vfsClose, envelopeEncrypted: envelopeEncrypted,
-		shredPubKey: shredPubKey, done: make(chan struct{}), deadManTimeout: cfg.DeadManTimeout,
+		shredPubKey: shredPubKey, capabilityPubKey: capabilityPubKey, tokenAuthDisabled: legacyAdminDisabled,
+		done: make(chan struct{}), deadManTimeout: cfg.DeadManTimeout,
 	}
 	hub := newEdgeHub(app)
 	app.edgeHub = hub
 	app.edgeServer = grpc.NewServer(grpc.Creds(credentials.NewTLS(edgeTLS)))
 	pb.RegisterEdgeBackhaulServiceServer(app.edgeServer, hub)
-	app.grpcServer = grpc.NewServer()
-	pb.RegisterControlServiceServer(app.grpcServer, NewControlServer(app))
+	if adminLn != nil {
+		app.grpcServer = grpc.NewServer()
+		pb.RegisterControlServiceServer(app.grpcServer, NewControlServer(app))
+	}
 	if adminMTLSLn != nil {
 		ctrlMTLS := newControlMTLS(app)
 		app.controlMTLS = ctrlMTLS
@@ -492,11 +527,13 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 		}()
 	}
 
-	go func() {
-		if err := app.grpcServer.Serve(adminLn); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
-			logger.Error("grpc server stopped", "err", err)
-		}
-	}()
+	if app.grpcServer != nil {
+		go func() {
+			if err := app.grpcServer.Serve(adminLn); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+				logger.Error("grpc server stopped", "err", err)
+			}
+		}()
+	}
 	if app.adminMTLSServer != nil {
 		go func() {
 			if err := app.adminMTLSServer.Serve(adminMTLSLn); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
@@ -530,7 +567,12 @@ func serverID(pub []byte) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-func (a *App) AdminAddr() string { return a.adminLn.Addr().String() }
+func (a *App) AdminAddr() string {
+	if a.adminLn == nil {
+		return "disabled"
+	}
+	return a.adminLn.Addr().String()
+}
 func (a *App) AdminMTLSAddr() string {
 	if a.adminMTLSLn == nil {
 		return ""

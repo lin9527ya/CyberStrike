@@ -36,6 +36,13 @@ const (
 	contentTypeProtobuf = "application/x-protobuf"
 )
 
+type relayParentContextKey struct{}
+
+func relayParentFromContext(ctx context.Context) string {
+	parent, _ := ctx.Value(relayParentContextKey{}).(string)
+	return parent
+}
+
 type transport struct {
 	mu              sync.Mutex
 	sessionID       string
@@ -79,7 +86,7 @@ func New(s *store.Store, w *worldmodel.Service, t *task.Engine, serverKey noise.
 // this same gateway handler. The child's L2 Noise envelope is already intact
 // inside the request body; Teamserver performs the child's real handshake/poll
 // while only the parent's L2 channel carried the RELAY frame.
-func (g *Gateway) serveRelayedHTTP(_ string, req *pb.RelayHTTPRequest) *pb.RelayHTTPResponse {
+func (g *Gateway) serveRelayedHTTP(parentSessionID string, req *pb.RelayHTTPRequest) *pb.RelayHTTPResponse {
 	resp := &pb.RelayHTTPResponse{RequestId: req.GetRequestId()}
 	defer func() {
 		if r := recover(); r != nil {
@@ -116,6 +123,7 @@ func (g *Gateway) serveRelayedHTTP(_ string, req *pb.RelayHTTPRequest) *pb.Relay
 			hreq.Header.Set(k, v)
 		}
 	}
+	hreq = hreq.WithContext(context.WithValue(hreq.Context(), relayParentContextKey{}, parentSessionID))
 	rec := httptest.NewRecorder()
 	g.ServeHTTP(rec, hreq)
 	resp.StatusCode = int32(rec.Code)
@@ -220,7 +228,8 @@ SELECT vrf_id, allowed_cidrs_json, status FROM listeners WHERE listener_id = ?`,
 	traceID := id.New()
 	sessionID, err := g.world.RegisterCheckin(r.Context(), worldmodel.CheckinInput{
 		TraceID: traceID, ListenerID: listenerID, VRFID: vrfID,
-		ImplantUUID: implantUUID, Report: &report, Now: g.now(),
+		ImplantUUID: implantUUID, ParentSessionID: relayParentFromContext(r.Context()),
+		Report: &report, Now: g.now(),
 	})
 	if err != nil {
 		g.logger.Error("check-in registration failed", "trace_id", traceID, "err", err)

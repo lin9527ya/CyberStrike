@@ -41,12 +41,13 @@ type EdgeEvent struct {
 
 // CheckinInput describes one handshake check-in to register.
 type CheckinInput struct {
-	TraceID     string
-	ListenerID  string
-	VRFID       string
-	ImplantUUID string
-	Report      *pb.CheckinReport
-	Now         time.Time
+	TraceID         string
+	ListenerID      string
+	VRFID           string
+	ImplantUUID     string
+	ParentSessionID string
+	Report          *pb.CheckinReport
+	Now             time.Time
 }
 
 // ResultNormalization is a structured task result to fold into the graph.
@@ -126,20 +127,34 @@ ORDER BY created_at DESC LIMIT 1`, in.ImplantUUID).Scan(&sessionID, &sessionEnti
 			return fmt.Errorf("worldmodel: find session: %w", err)
 		}
 
+		parentSessionID := strings.TrimSpace(in.ParentSessionID)
+		parentEntityID := ""
+		if parentSessionID != "" {
+			var parentVRF string
+			err := tx.QueryRowContext(ctx, `
+SELECT entity_id, vrf_id FROM sessions WHERE session_id = ? AND state != 'CLOSED'`, parentSessionID).
+				Scan(&parentEntityID, &parentVRF)
+			if errors.Is(err, sql.ErrNoRows) || (err == nil && parentVRF != in.VRFID) {
+				parentSessionID, parentEntityID = "", ""
+			} else if err != nil {
+				return fmt.Errorf("worldmodel: lookup parent session: %w", err)
+			}
+		}
 		metadata, _ := json.Marshal(map[string]any{
 			"hostname": r.GetHostname(), "username": r.GetUsername(),
 			"os_build": r.GetOsBuild(), "arch": r.GetArch(), "ips": r.GetIpAddresses(),
 		})
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO sessions (session_id, entity_id, implant_uuid, vrf_id, host_entity_id, kind, state,
-                      sleep_sec, jitter_pct, last_seen_at, created_at, listener_id, metadata_json)
-VALUES (?, ?, ?, ?, ?, 'IMPLANT', 'ONLINE', ?, ?, ?, ?, ?, ?)
+                      sleep_sec, jitter_pct, last_seen_at, created_at, listener_id, metadata_json, parent_session_id)
+VALUES (?, ?, ?, ?, ?, 'IMPLANT', 'ONLINE', ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(session_id) DO UPDATE SET
   vrf_id = excluded.vrf_id, host_entity_id = excluded.host_entity_id, state = excluded.state,
   sleep_sec = excluded.sleep_sec, jitter_pct = excluded.jitter_pct, last_seen_at = excluded.last_seen_at,
-  listener_id = excluded.listener_id, metadata_json = excluded.metadata_json`,
+  listener_id = excluded.listener_id, metadata_json = excluded.metadata_json,
+  parent_session_id = CASE WHEN excluded.parent_session_id != '' THEN excluded.parent_session_id ELSE sessions.parent_session_id END`,
 			sessionID, sessionEntityID, in.ImplantUUID, in.VRFID, hostID,
-			r.GetSleepSec(), r.GetJitterPct(), nowMS, nowMS, in.ListenerID, string(metadata)); err != nil {
+			r.GetSleepSec(), r.GetJitterPct(), nowMS, nowMS, in.ListenerID, string(metadata), parentSessionID); err != nil {
 			return fmt.Errorf("worldmodel: upsert session: %w", err)
 		}
 
@@ -157,6 +172,11 @@ ON CONFLICT(session_id) DO UPDATE SET
 		}
 		if err := upsertEdge(ctx, tx, sessionEntityID, hostID, pb.EdgeType_EDGE_TYPE_CONTROLS, in.TraceID, now); err != nil {
 			return err
+		}
+		if parentSessionID != "" && parentEntityID != "" {
+			if err := upsertEdge(ctx, tx, sessionEntityID, parentEntityID, pb.EdgeType_EDGE_TYPE_P2P_CHILD_OF, in.TraceID, now); err != nil {
+				return err
+			}
 		}
 
 		eventPayload, _ := json.Marshal(map[string]any{

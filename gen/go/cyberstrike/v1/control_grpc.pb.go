@@ -40,6 +40,7 @@ const (
 	ControlService_ListFootprints_FullMethodName        = "/cyberstrike.v1.ControlService/ListFootprints"
 	ControlService_RevokeImplant_FullMethodName         = "/cyberstrike.v1.ControlService/RevokeImplant"
 	ControlService_CloseSession_FullMethodName          = "/cyberstrike.v1.ControlService/CloseSession"
+	ControlService_CancelSessionTasks_FullMethodName    = "/cyberstrike.v1.ControlService/CancelSessionTasks"
 	ControlService_CreateEdgeNode_FullMethodName        = "/cyberstrike.v1.ControlService/CreateEdgeNode"
 	ControlService_ListEdgeNodes_FullMethodName         = "/cyberstrike.v1.ControlService/ListEdgeNodes"
 	ControlService_RevokeEdgeNode_FullMethodName        = "/cyberstrike.v1.ControlService/RevokeEdgeNode"
@@ -97,6 +98,7 @@ type ControlServiceClient interface {
 	ListFootprints(ctx context.Context, in *ListFootprintsRequest, opts ...grpc.CallOption) (*ListFootprintsResponse, error)
 	RevokeImplant(ctx context.Context, in *RevokeImplantRequest, opts ...grpc.CallOption) (*RevokeImplantResponse, error)
 	CloseSession(ctx context.Context, in *CloseSessionRequest, opts ...grpc.CallOption) (*CloseSessionResponse, error)
+	CancelSessionTasks(ctx context.Context, in *CancelSessionTasksRequest, opts ...grpc.CallOption) (*CancelSessionTasksResponse, error)
 	// M3 edge orchestration, shaping profiles and endpoint migration.
 	CreateEdgeNode(ctx context.Context, in *CreateEdgeNodeRequest, opts ...grpc.CallOption) (*CreateEdgeNodeResponse, error)
 	ListEdgeNodes(ctx context.Context, in *ListEdgeNodesRequest, opts ...grpc.CallOption) (*ListEdgeNodesResponse, error)
@@ -361,6 +363,16 @@ func (c *controlServiceClient) CloseSession(ctx context.Context, in *CloseSessio
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CloseSessionResponse)
 	err := c.cc.Invoke(ctx, ControlService_CloseSession_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) CancelSessionTasks(ctx context.Context, in *CancelSessionTasksRequest, opts ...grpc.CallOption) (*CancelSessionTasksResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CancelSessionTasksResponse)
+	err := c.cc.Invoke(ctx, ControlService_CancelSessionTasks_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -692,6 +704,7 @@ type ControlServiceServer interface {
 	ListFootprints(context.Context, *ListFootprintsRequest) (*ListFootprintsResponse, error)
 	RevokeImplant(context.Context, *RevokeImplantRequest) (*RevokeImplantResponse, error)
 	CloseSession(context.Context, *CloseSessionRequest) (*CloseSessionResponse, error)
+	CancelSessionTasks(context.Context, *CancelSessionTasksRequest) (*CancelSessionTasksResponse, error)
 	// M3 edge orchestration, shaping profiles and endpoint migration.
 	CreateEdgeNode(context.Context, *CreateEdgeNodeRequest) (*CreateEdgeNodeResponse, error)
 	ListEdgeNodes(context.Context, *ListEdgeNodesRequest) (*ListEdgeNodesResponse, error)
@@ -802,6 +815,9 @@ func (UnimplementedControlServiceServer) RevokeImplant(context.Context, *RevokeI
 }
 func (UnimplementedControlServiceServer) CloseSession(context.Context, *CloseSessionRequest) (*CloseSessionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CloseSession not implemented")
+}
+func (UnimplementedControlServiceServer) CancelSessionTasks(context.Context, *CancelSessionTasksRequest) (*CancelSessionTasksResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelSessionTasks not implemented")
 }
 func (UnimplementedControlServiceServer) CreateEdgeNode(context.Context, *CreateEdgeNodeRequest) (*CreateEdgeNodeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateEdgeNode not implemented")
@@ -1270,6 +1286,24 @@ func _ControlService_CloseSession_Handler(srv interface{}, ctx context.Context, 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ControlServiceServer).CloseSession(ctx, req.(*CloseSessionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_CancelSessionTasks_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelSessionTasksRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).CancelSessionTasks(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_CancelSessionTasks_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).CancelSessionTasks(ctx, req.(*CancelSessionTasksRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1896,6 +1930,10 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CloseSession",
 			Handler:    _ControlService_CloseSession_Handler,
+		},
+		{
+			MethodName: "CancelSessionTasks",
+			Handler:    _ControlService_CancelSessionTasks_Handler,
 		},
 		{
 			MethodName: "CreateEdgeNode",

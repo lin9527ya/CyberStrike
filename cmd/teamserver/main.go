@@ -19,7 +19,7 @@ import (
 func main() {
 	var cfg server.Config
 	flag.StringVar(&cfg.DataDir, "data-dir", "./var/teamserver", "teamserver data directory")
-	flag.StringVar(&cfg.AdminAddr, "admin-addr", "127.0.0.1:7443", "legacy token-authenticated gRPC control-plane listen address")
+	flag.StringVar(&cfg.AdminAddr, "admin-addr", "127.0.0.1:7443", "legacy token-authenticated gRPC control-plane listen address (use '-' to disable and require mTLS)")
 	flag.StringVar(&cfg.AdminMTLSAddr, "admin-mtls-addr", "127.0.0.1:7445", "mTLS role-certificate control-plane listen address (use '-' to disable)")
 	flag.StringVar(&cfg.WebAddr, "web-addr", "127.0.0.1:7446", "Web governance console listen address (use '-' to disable)")
 	flag.Func("admin-mtls-host", "additional DNS name for the control-plane mTLS server certificate (repeatable)", func(v string) error {
@@ -38,6 +38,7 @@ func main() {
 	flag.StringVar(&cfg.PolicyFile, "policy-file", "", "YAML policy bundle (default: built-in M4 bundle)")
 	flag.StringVar(&cfg.ShredHardwarePubKeyFile, "shred-pubkey", "", "Ed25519 PKIX public key PEM required to authorize irreversible key-envelope shredding")
 	flag.StringVar(&cfg.CapabilityDir, "capability-dir", "", "directory of capability manifest YAML files")
+	flag.StringVar(&cfg.CapabilityPubKeyFile, "capability-pubkey", "", "Ed25519 PKIX public key PEM required to verify capability manifest signatures")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	cfg.DeadManTimeout = deadMan

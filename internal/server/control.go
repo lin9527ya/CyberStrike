@@ -58,6 +58,9 @@ func (c *ControlServer) auth(ctx context.Context) (string, error) {
 	if len(vals) == 0 {
 		return "", status.Error(codes.Unauthenticated, "missing authorization")
 	}
+	if c.app.tokenAuthDisabled {
+		return "", status.Error(codes.Unauthenticated, "token auth disabled; use an mTLS role certificate")
+	}
 	token := strings.TrimSpace(strings.TrimPrefix(vals[0], "Bearer "))
 	if token == "" {
 		return "", status.Error(codes.Unauthenticated, "empty token")
@@ -71,6 +74,9 @@ func (c *ControlServer) auth(ctx context.Context) (string, error) {
 }
 
 func (c *ControlServer) Login(_ context.Context, req *pb.LoginRequest) (*pb.LoginResponse, error) {
+	if c.app.tokenAuthDisabled {
+		return nil, status.Error(codes.FailedPrecondition, "legacy token login disabled; use an mTLS role certificate")
+	}
 	if subtle.ConstantTimeCompare([]byte(req.GetToken()), []byte(c.app.operatorToken)) != 1 {
 		return nil, status.Error(codes.Unauthenticated, "invalid operator token")
 	}
@@ -268,7 +274,7 @@ func (c *ControlServer) ListSessions(ctx context.Context, req *pb.ListSessionsRe
 		return nil, err
 	}
 	query := `SELECT session_id, implant_uuid, listener_id, vrf_id, host_entity_id, state,
-                     sleep_sec, jitter_pct, last_seen_at, created_at, metadata_json
+                     sleep_sec, jitter_pct, last_seen_at, created_at, metadata_json, parent_session_id
 FROM sessions`
 	if !req.GetIncludeClosed() {
 		query += ` WHERE state != 'CLOSED'`
@@ -286,7 +292,7 @@ FROM sessions`
 		var lastSeen, created int64
 		var metaJSON string
 		if err := rows.Scan(&s.SessionId, &s.ImplantUuid, &s.ListenerId, &s.VrfId, &s.HostEntityId, &s.State,
-			&sleep, &jitter, &lastSeen, &created, &metaJSON); err != nil {
+			&sleep, &jitter, &lastSeen, &created, &metaJSON, &s.ParentSessionId); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
 		var meta sessionMetadata

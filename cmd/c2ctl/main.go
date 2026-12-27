@@ -269,11 +269,11 @@ var sessionsLsCmd = &cobra.Command{
 			return err
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "SESSION\tSTATE\tHOSTNAME\tUSER\tIPS\tSLEEP\tLAST_SEEN")
+		fmt.Fprintln(w, "SESSION\tSTATE\tHOSTNAME\tUSER\tIPS\tSLEEP\tLAST_SEEN\tPARENT")
 		for _, s := range resp.GetSessions() {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%ds\t%s\n", s.GetSessionId(), s.GetState(),
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%ds\t%s\t%s\n", s.GetSessionId(), s.GetState(),
 				s.GetHostname(), s.GetUsername(), strings.Join(s.GetIps(), ","),
-				s.GetSleepSec(), formatTime(s.GetLastSeenAt()))
+				s.GetSleepSec(), formatTime(s.GetLastSeenAt()), s.GetParentSessionId())
 		}
 		return w.Flush()
 	},

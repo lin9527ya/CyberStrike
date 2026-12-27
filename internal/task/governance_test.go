@@ -303,3 +303,61 @@ func errorsIs(err, target error) bool {
 	}
 	return false
 }
+
+func TestCancelSessionTasksCascadeAcrossSessions(t *testing.T) {
+	h := newHarness(t)
+	rootSID := h.checkin(t, "implant-root", "machine-root", []string{"127.0.0.1"})
+	childSID := h.checkin(t, "implant-child", "machine-child", []string{"127.0.0.1"})
+	otherSID := h.checkin(t, "implant-other", "machine-other", []string{"127.0.0.1"})
+
+	mk := func(sid, key string) *pb.Task {
+		t.Helper()
+		tk, err := h.eng.Create(h.ctx, CreateInput{
+			SessionID: sid, CapabilityID: "linux.whoami", ParamsJSON: []byte(`{}`),
+			IdempotencyKey: key, TraceID: "trace-" + key, ActorID: "alice",
+		})
+		if err != nil {
+			t.Fatalf("create %s: %v", key, err)
+		}
+		return tk
+	}
+	rootQueued := mk(rootSID, "idem-root-q")
+	childActive := mk(childSID, "idem-child-active")
+	if _, err := h.eng.DispatchForSession(h.ctx, childSID); err != nil {
+		t.Fatalf("dispatch child: %v", err)
+	}
+	dispatched, err := h.eng.GetTask(h.ctx, childActive.GetTaskId())
+	if err != nil || dispatched.GetState() != pb.TaskState_TASK_STATE_DISPATCHED {
+		t.Fatalf("child active task state=%v err=%v, want DISPATCHED", dispatched.GetState(), err)
+	}
+	childQueued := mk(childSID, "idem-child-queued")
+	otherTask := mk(otherSID, "idem-other")
+
+	cancelled, err := h.eng.CancelSessionTasks(h.ctx, []string{rootSID, childSID}, "cascade test", "alice")
+	if err != nil {
+		t.Fatalf("CancelSessionTasks: %v", err)
+	}
+	if len(cancelled) != 3 {
+		t.Fatalf("cancelled %d tasks, want 3: %+v", len(cancelled), cancelled)
+	}
+	wantStates := map[string]pb.TaskState{
+		rootQueued.GetTaskId():  pb.TaskState_TASK_STATE_CANCELLED_LOCAL,
+		childQueued.GetTaskId(): pb.TaskState_TASK_STATE_CANCELLED_LOCAL,
+		childActive.GetTaskId(): pb.TaskState_TASK_STATE_CANCEL_REQUESTED,
+	}
+	for taskID, want := range wantStates {
+		got, err := h.eng.GetTask(h.ctx, taskID)
+		if err != nil || got.GetState() != want {
+			t.Fatalf("task %s state=%v err=%v, want %v", taskID, got.GetState(), err, want)
+		}
+	}
+	var cancelOutbox int
+	if err := h.store.DB().QueryRow(`SELECT COUNT(1) FROM control_outbox WHERE task_id = ? AND kind = 'CANCEL_TASK'`,
+		childActive.GetTaskId()).Scan(&cancelOutbox); err != nil || cancelOutbox != 1 {
+		t.Fatalf("control_outbox CANCEL_TASK rows = %d, err=%v", cancelOutbox, err)
+	}
+	unchanged, err := h.eng.GetTask(h.ctx, otherTask.GetTaskId())
+	if err != nil || unchanged.GetState() != pb.TaskState_TASK_STATE_QUEUED {
+		t.Fatalf("out-of-subtree task changed: state=%v err=%v", unchanged.GetState(), err)
+	}
+}

@@ -1259,6 +1259,57 @@ UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at 
 	return e.GetTask(ctx, taskID)
 }
 
+// CancelSessionTasks cancels every non-terminal task owned by the given
+// sessions. It is used by the control plane to propagate a cascade cancel
+// across a P2P session subtree; queued tasks terminate locally while already
+// dispatched tasks receive a P0 CANCEL_TASK control frame on their next poll.
+func (e *Engine) CancelSessionTasks(ctx context.Context, sessionIDs []string, reason, actorID string) ([]*pb.Task, error) {
+	if reason == "" {
+		reason = "cancelled by operator"
+	}
+	seen := map[string]bool{}
+	var taskIDs []string
+	for _, sessionID := range sessionIDs {
+		sessionID = strings.TrimSpace(sessionID)
+		if sessionID == "" {
+			continue
+		}
+		rows, err := e.store.DB().QueryContext(ctx, `
+SELECT task_id, state FROM tasks WHERE session_id = ? ORDER BY created_at, task_id`, sessionID)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var taskID, state string
+			if err := rows.Scan(&taskID, &state); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if IsTerminal(stateFromShort(state)) || state == StateCancelRequested || seen[taskID] {
+				continue
+			}
+			seen[taskID] = true
+			taskIDs = append(taskIDs, taskID)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+	out := make([]*pb.Task, 0, len(taskIDs))
+	for _, taskID := range taskIDs {
+		tk, err := e.CancelTask(ctx, taskID, reason, actorID)
+		if err != nil {
+			return out, err
+		}
+		if tk != nil {
+			out = append(out, tk)
+		}
+	}
+	return out, nil
+}
+
 func (e *Engine) HandleTaskCancelled(ctx context.Context, sessionID string, tc *pb.TaskCancelled) error {
 	if tc == nil || tc.GetTaskId() == "" {
 		return nil

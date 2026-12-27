@@ -127,10 +127,12 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     边缘吊销与恢复、DB/Blob 密文检查与密钥头焚毁；`TestM3DeadManFreezeAndUnlock`
     覆盖死手开关冷锁与口令恢复；`TestM3ControlMTLS` 覆盖证书登录、角色权限
     拒绝、builder/analyzer 受限 RPC、既有连接吊销与活动流取消。
-- **M3 后续项**：关闭 legacy token 管理端口/按具体 Agent 细分角色证书并与
-  MCP 衔接；真实 GeoIP/ASN 情报源；ACME 证书与云 API IaC 编排/域名资产池；
-  塑形低频词典编码与金丝雀字节码；DoH/Dead-Drop 备用载体；进程内无重启解锁
-  （当前冷锁后需重启进程并重新输入口令）；一次性载荷托管。
+- **M3 后续项**：`--admin-addr -` 已支持关闭 legacy token 管理端口并全局
+  禁用 token 登录/鉴权（含 Web Login），仅保留角色证书 mTLS（仍须保留至少
+  一个控制面监听）；仍待按具体 Agent 细分角色证书并与 MCP 衔接；真实
+  GeoIP/ASN 情报源；ACME 证书与云 API IaC 编排/域名资产池；塑形低频词典
+  编码与金丝雀字节码；DoH/Dead-Drop 备用载体；进程内无重启解锁（当前冷锁后
+  需重启进程并重新输入口令）；一次性载荷托管。
 - **M4（治理闭环核心完成；完整 React/Connect 二进制与跨跳拓扑联动待补）**：
   - 能力注册中心：内置能力带完整契约字段；支持 YAML manifest 解析与三条硬
     Linter 门禁（有状态必有 cleanup_recipe_id 与 cleanup_param_map；有状态或
@@ -172,11 +174,15 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     弱策略拒绝、HITL 审批与失效、包络预算、取消、AI 租约被人类抢占与旧令牌
     拒绝、RoE --force 硬拒、世界图）与 `TestM4WebGovernanceConsole`（静态 UI、
     Connect-JSON 登录/策略/世界图/包络/审批/错误码）。
-- **M4 后续项**：P2P 父子拓扑关联后的跨跳级联取消；共享读租约目前使用单行
-  近似（独占抢占/栅栏完整）；能力清单签名仅存储未接入冷端公钥强验签；
-  Web 控制台为原生 JS 单页（尚未迁移 React 与 Connect 二进制流/实时推送），
-  审批与租约通过轮询刷新；CEL 变量为动态 map + 编译期样例求值校验，尚未
-  使用强类型 Protobuf 声明。
+- **M4 后续项**：P2P 子会话经 L3 RELAY 上线时自动登记
+  `parent_session_id` 与 `P2P_CHILD_OF` 边；`CancelSessionTasks` /
+  `c2ctl sessions cancel-tasks --cascade` 可跨跳取消父子会话树中的活跃任务
+  （`QUEUED` 本地取消，已派发任务下发 P0 `CANCEL_TASK` 并进入
+  `CANCEL_REQUESTED`）；能力清单已接入离线 Ed25519 冷端公钥强验签
+  （`--capability-pubkey`、`c2ctl capability sign`、publish
+  `--key/--signature-file`，启动时校验持久化清单与 `--capability-dir` 的
+  `.sig`）。仍待：共享读租约完整实现（当前单行近似）、Web 控制台迁移
+  React/Connect 二进制流与实时推送、CEL 强类型 Protobuf 变量声明。
 
 - **M5（构建验证工厂与离线解析闭环完成；更多语言/解析器与行为靶机待补）**：
   - 构建工厂 `internal/buildfactory`：声明式 `BuildSpec`（目标 OS/架构/Ghost/
@@ -538,7 +544,10 @@ unset CYBERSTRIKE_CREDENTIALS
 `GetEdgeBundle`/`RecordPayload`/`ListPayloads`/`Keepalive`）；`analyzer` 仅允许
 `GetServerInfo`/`GetArtifact`/`ListEvents`/`WatchEvents`/`ApplyGraphDiff`/
 `Keepalive`。`--admin-mtls-addr -` 可关闭 mTLS 监听，
-`--admin-mtls-host <dns>`（可重复）追加服务端证书 SAN。
+`--admin-mtls-host <dns>`（可重复）追加服务端证书 SAN。完成首轮证书签发后，
+可用 `--admin-addr -` 重启 Teamserver 进入严格 mTLS 模式：legacy token gRPC
+不再监听，token 鉴权与 Web `Login` 全部拒绝（`--admin-addr` 与
+`--admin-mtls-addr` 不能同时为 `-`）。
 
 边缘 `ListenAddr` 是纯 `host:port`，载荷的 `--edge-url` 使用 `https://`（边缘
 节点默认生成内存内一次性自签外层证书；植入体不固定外层证书，真实认证由
@@ -590,6 +599,16 @@ go build -o bin/c2ctl ./cmd/c2ctl
 ./bin/c2ctl cleanup plan
 ./bin/c2ctl cleanup run --force
 ./bin/c2ctl graph --vrf vrf-lab
+
+# 冷端 Ed25519 验签能力清单（teamserver 启动时加 --capability-pubkey <pub.pem>）
+./bin/c2ctl pki cold-root --out ./cold_root.pem --pub-out ./cold_root.pub
+./bin/c2ctl capability sign --file capabilities/example-manifest.yaml --key ./cold_root.pem
+./bin/c2ctl capability publish --file capabilities/example-manifest.yaml \
+  --signature-file capabilities/example-manifest.yaml.sig
+
+# P2P 父子会话仅在同一 L3 RELAY/中继链路下建立；PARENT 列显示父会话
+./bin/c2ctl sessions ls
+./bin/c2ctl sessions cancel-tasks <parent_session> --cascade --reason stop
 ```
 
 浏览器打开 `http://127.0.0.1:7446/ui/`，输入 operator token 即可使用治理台；

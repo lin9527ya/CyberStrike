@@ -141,3 +141,55 @@ func TestRegisterCheckinAndNormalize(t *testing.T) {
 		t.Fatalf("projection counts = (%d,%d), want (%d,%d)", nodes, edges, wantNodes, wantEdges)
 	}
 }
+
+func TestRegisterCheckinParentTopology(t *testing.T) {
+	svc, st, ctx := newTestService(t)
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	parentSID, err := svc.RegisterCheckin(ctx, CheckinInput{
+		TraceID: "trace-parent", ListenerID: "listener-1", VRFID: "vrf-1",
+		ImplantUUID: "implant-parent", Report: sampleReport(), Now: now,
+	})
+	if err != nil {
+		t.Fatalf("register parent: %v", err)
+	}
+	childReport := sampleReport()
+	childReport.ImplantUuid = "implant-child"
+	childReport.MachineId = "machine-child"
+	childReport.Hostname = "child-host"
+	childSID, err := svc.RegisterCheckin(ctx, CheckinInput{
+		TraceID: "trace-child", ListenerID: "listener-1", VRFID: "vrf-1",
+		ImplantUUID: "implant-child", ParentSessionID: parentSID,
+		Report: childReport, Now: now.Add(time.Second),
+	})
+	if err != nil {
+		t.Fatalf("register child: %v", err)
+	}
+	var gotParent string
+	if err := st.DB().QueryRow(`SELECT parent_session_id FROM sessions WHERE session_id = ?`, childSID).Scan(&gotParent); err != nil {
+		t.Fatalf("query parent: %v", err)
+	}
+	if gotParent != parentSID {
+		t.Fatalf("child parent_session_id = %q, want %q", gotParent, parentSID)
+	}
+	if n := count(t, st.DB(), `SELECT COUNT(1) FROM canonical_edges WHERE edge_type = 'EDGE_TYPE_P2P_CHILD_OF'`); n != 1 {
+		t.Fatalf("P2P_CHILD_OF edges = %d, want 1", n)
+	}
+	// A closed or unknown parent is ignored rather than creating a dangling edge.
+	orphanReport := sampleReport()
+	orphanReport.ImplantUuid = "implant-orphan"
+	orphanReport.MachineId = "machine-orphan"
+	orphanSID, err := svc.RegisterCheckin(ctx, CheckinInput{
+		TraceID: "trace-orphan", ListenerID: "listener-1", VRFID: "vrf-1",
+		ImplantUUID: "implant-orphan", ParentSessionID: "no-such-parent",
+		Report: orphanReport, Now: now.Add(2 * time.Second),
+	})
+	if err != nil {
+		t.Fatalf("register orphan: %v", err)
+	}
+	if err := st.DB().QueryRow(`SELECT parent_session_id FROM sessions WHERE session_id = ?`, orphanSID).Scan(&gotParent); err != nil {
+		t.Fatalf("query orphan parent: %v", err)
+	}
+	if gotParent != "" {
+		t.Fatalf("orphan parent_session_id = %q, want empty", gotParent)
+	}
+}
