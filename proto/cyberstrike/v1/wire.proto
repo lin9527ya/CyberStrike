@@ -44,6 +44,9 @@ enum FrameType {
   FRAME_TYPE_TELEMETRY = 3;
   FRAME_TYPE_PIVOT = 4;
   FRAME_TYPE_BLOB = 5;
+  // M2: isolated P2P HTTP relay carried inside the parent's authenticated poll
+  // stream instead of opening a direct connection to Teamserver.
+  FRAME_TYPE_RELAY = 6;
 }
 
 // FramePriority encodes the strict scheduling order:
@@ -173,6 +176,10 @@ message BlobAck {
   uint64 next_offset = 2;
   uint32 received_bytes = 3;
   bool complete = 4;
+  // M2: selective acknowledgement bitmap for out-of-order/resumable chunks.
+  bytes sack_bitmap = 5;
+  uint32 chunk_size = 6;
+  uint32 total_chunks = 7;
 }
 
 message ControlMessage {
@@ -197,12 +204,18 @@ message PivotOpenResult {
   string error = 2;
 }
 
+message PivotCredit {
+  // Credit returned by the receiver after consuming/writing this many bytes.
+  uint32 credit_bytes = 1;
+}
+
 message PivotMessage {
   oneof body {
     PivotOpen open = 1;
     PivotData data = 2;
     PivotClose close = 3;
     PivotOpenResult open_result = 4;
+    PivotCredit credit = 5;
   }
 }
 
@@ -227,4 +240,32 @@ message BlobChunk {
   bytes data = 3;
   uint32 crc32 = 4;
   bool last = 5;
+}
+
+// L3 RELAY: isolated P2P HTTP bridge -----------------------------------------
+// A parent implant accepts a child's local HTTP carrier request and tunnels it
+// to Teamserver as a RELAY frame. The child's Noise_IK/SealedEnvelope bytes
+// stay inside the parent's L2 ciphertext; Teamserver executes the request
+// against the normal gateway handler and returns the HTTP response in RELAY.
+message RelayHTTPRequest {
+  uint64 request_id = 1;
+  string method = 2;
+  string path = 3;
+  map<string, string> headers = 4;
+  bytes body = 5;
+}
+
+message RelayHTTPResponse {
+  uint64 request_id = 1;
+  int32 status_code = 2;
+  map<string, string> headers = 3;
+  bytes body = 4;
+  string error = 5;
+}
+
+message RelayMessage {
+  oneof body {
+    RelayHTTPRequest request = 1;
+    RelayHTTPResponse response = 2;
+  }
 }

@@ -111,11 +111,14 @@ func TestWindowsGhostBOF(t *testing.T) {
 
 	bofOut := e.mustCtl("bof", sessionID,
 		filepath.Join(root, "tests", "e2e", "testdata", "bof_beacon_demo.o"),
-		"--arg", "z:world", "--arg", "i:42", "--force")
-	if !strings.Contains(bofOut, "hello world 42 pid=") ||
-		!strings.Contains(bofOut, "fmt:42") ||
-		!strings.Contains(bofOut, "raw-output") {
-		t.Fatalf("Beacon API BOF did not produce expected output:\n%s", bofOut)
+		"--arg", "z:world", "--arg", "i:42", "--arg", "S:7", "--force")
+	for _, want := range []string{
+		"hello world 42 pid=", "fmt:42", "raw-output",
+		"short=7 rem=0 kv=1042 gone=0 admin=", `spawn=C:\Windows\System32\rundll32.exe`,
+	} {
+		if !strings.Contains(bofOut, want) {
+			t.Fatalf("Beacon API BOF output missing %q:\n%s", want, bofOut)
+		}
 	}
 }
 

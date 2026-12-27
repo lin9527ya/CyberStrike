@@ -3,6 +3,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -10,6 +11,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"time"
 
@@ -51,6 +54,7 @@ type Gateway struct {
 	world        *worldmodel.Service
 	tasks        *task.Engine
 	pivot        *pivot.Manager
+	relay        *pivot.RelayManager
 	serverKey    noise.DHKey
 	transportsMu sync.RWMutex
 	transports   map[string]*transport
@@ -62,11 +66,65 @@ func New(s *store.Store, w *worldmodel.Service, t *task.Engine, serverKey noise.
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Gateway{
+	g := &Gateway{
 		store: s, world: w, tasks: t, serverKey: serverKey, pivot: pivotManager,
 		transports: make(map[string]*transport), logger: logger,
 		now: func() time.Time { return time.Now().UTC() },
 	}
+	g.relay = pivot.NewRelayManager(g.serveRelayedHTTP)
+	return g
+}
+
+// serveRelayedHTTP executes a child's relayed HTTP carrier request against
+// this same gateway handler. The child's L2 Noise envelope is already intact
+// inside the request body; Teamserver performs the child's real handshake/poll
+// while only the parent's L2 channel carried the RELAY frame.
+func (g *Gateway) serveRelayedHTTP(_ string, req *pb.RelayHTTPRequest) *pb.RelayHTTPResponse {
+	resp := &pb.RelayHTTPResponse{RequestId: req.GetRequestId()}
+	defer func() {
+		if r := recover(); r != nil {
+			resp.StatusCode = http.StatusInternalServerError
+			resp.Error = fmt.Sprintf("relay handler panic: %v", r)
+		}
+	}()
+	if len(req.GetBody()) > maxBodyBytes {
+		resp.StatusCode = http.StatusRequestEntityTooLarge
+		resp.Error = "relayed body too large"
+		return resp
+	}
+	path := strings.TrimSpace(req.GetPath())
+	if path == "" || !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	method := req.GetMethod()
+	if method == "" {
+		method = http.MethodPost
+	}
+	hreq, err := http.NewRequest(method, "http://relay.local"+path, bytes.NewReader(req.GetBody()))
+	if err != nil {
+		resp.StatusCode = http.StatusBadRequest
+		resp.Error = err.Error()
+		return resp
+	}
+	for k, v := range req.GetHeaders() {
+		switch strings.ToLower(k) {
+		case "host":
+			hreq.Host = v
+		case "content-length", "connection", "transfer-encoding":
+			// Reconstructed from body by the internal request.
+		default:
+			hreq.Header.Set(k, v)
+		}
+	}
+	rec := httptest.NewRecorder()
+	g.ServeHTTP(rec, hreq)
+	resp.StatusCode = int32(rec.Code)
+	resp.Headers = map[string]string{}
+	for k, vals := range rec.Header() {
+		resp.Headers[k] = strings.Join(vals, ", ")
+	}
+	resp.Body = append([]byte(nil), rec.Body.Bytes()...)
+	return resp
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -289,6 +347,10 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 			if err := g.pivot.HandleFrame(t.sessionID, frame); err != nil {
 				g.logger.Warn("pivot frame rejected", "session_id", t.sessionID, "err", err)
 			}
+		case pb.FrameType_FRAME_TYPE_RELAY:
+			if err := g.relay.HandleFrame(t.sessionID, frame); err != nil {
+				g.logger.Warn("relay frame rejected", "session_id", t.sessionID, "err", err)
+			}
 		default:
 			// Telemetry/blob frames are defined by the contract but not
 			// consumed by the M1/M2 walking skeleton yet.
@@ -316,6 +378,8 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pivotFrames := g.pivot.DrainOutbound(t.sessionID, 32, 256<<10)
+	relayFrames := g.relay.DrainOutbound(t.sessionID, 32, 256<<10)
+	pivotFrames = append(pivotFrames, relayFrames...)
 	endpointFrame, err := g.endpointUpdateFrame(r.Context(), t)
 	if err != nil {
 		g.logger.Warn("endpoint update lookup failed", "session_id", t.sessionID, "err", err)

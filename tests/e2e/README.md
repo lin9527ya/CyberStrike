@@ -61,12 +61,51 @@ x86_64-w64-mingw32-gcc -c -O2 -fno-stack-protector \
 
 `-short` skips the Wine test.
 
-## Remaining M2 / lab work
+## M2 remaining coverage
 
-Native C/ASM Windows Ghost Stage-0 and anti-EDR/sleep-obfuscation layers, a
-broader Beacon API/WinAPI BOF surface, L3 `RELAY`-based isolated P2P / SMB
-Named Pipe, full credit-window flow control and OOB/SACK handoff remain
-tracked as later M2/lab work.
+`TestM2CreditFlowAndL3Relay` builds real `teamserver`/`c2ctl`/`workhorse` and
+verifies:
+
+- `linux.p2p_listen` with `transport=relay`: a child payload built with
+  `--server-url http://<parent-relay>` sends HTTP carrier requests over local
+  TCP, which the parent tunnels as L3 `FRAME_TYPE_RELAY` frames through its
+  authenticated poll channel to Teamserver; the child checks in and executes a
+  task
+- credit-window flow control: a 216 KiB SOCKS5 echo exceeds the 64 KiB initial
+  per-stream credit window in both directions, proving chunking, blocking and
+  `PivotCredit` replenishment
+
+`TestM2WindowsNamedPipeP2P` (Wine, skips without it) verifies the Windows SMB
+Named Pipe transport: a Windows parent Workhorse listens on `\\.\pipe\...`
+with `transport=smb`, a child built with `--server-url pipe://...` speaks HTTP
+over the pipe, and its task commits through the parent's L3 `RELAY` path.
+
+`TestM2OOBCLIEncryptedRoundTrip` starts a real `c2ctl oob serve` hub and runs
+`oob offer`/`put`/`get` on a >200 KiB file: the restored bytes match, the hub
+only stores sealed chunks, and a second `get` fails after the remote burn.
+
+`TestM2GhostStage0NativeLoader` compiles `implant/ghost/stage0/stage0.c` with
+mingw-w64, seals a tiny x86-64 assembly Stage-1 stub with AES-256-GCM
+(AAD `cyberstrike:stage1`), runs the W^X loader under Wine and asserts the
+Stage-1 return code 42; a tampered ciphertext must be rejected. All four tests
+skip with `-short`.
+
+The expanded Windows Beacon BOF fixture (`TestWindowsGhostBOF`) additionally
+covers `BeaconDataShort`, `BeaconDataLength`, `BeaconAddValue`/`GetValue`/
+`RemoveValue`, `BeaconGetSpawnTo`, `BeaconIsAdmin`, `BeaconRevertToken` and a
+`BeaconSpawnTemporaryProcess` import stub.
+
+## M2 boundaries
+
+The BOF/Beacon surface remains a compatible subset (not the full Cobalt Strike
+API); the Go Ghost profile does pre-flight debugger checks and sleep-slice
+scratch scrubbing rather than full image/heap sleep encryption; the native C
+Stage-0 loader is a lab prototype operating on a sealed PIC blob plus a
+hex-encoded key argument and is not yet wired into `c2ctl build`; OOB is an
+independent hub/CLI data plane and does not automatically switch over from the
+normal task/blob path. `c2ctl upload`/`download` now persist a SACK bitmap and
+only send missing chunk indices on resume while remaining compatible with legacy
+`offset`-only state.
 
 
 ## M3 (`TestM3EdgeEnvelopeLifecycle`, `TestM3DeadManFreezeAndUnlock`)

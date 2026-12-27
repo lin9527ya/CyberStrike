@@ -446,6 +446,11 @@ SELECT session_id, capability_id, state, trace_id, version, params_blob FROM tas
 			errCode := errorCodeShort(res.GetErrorCode())
 			inlinePayload := res.GetPayload()
 			storedPayload := res.GetPayload()
+			if storedPayload == nil {
+				// SQLite binds a nil []byte as NULL, which violates the NOT NULL
+				// result_payload column for error results without a payload.
+				storedPayload = []byte{}
+			}
 			resultArtifactID := ""
 			if len(inlinePayload) > inlineResultLimit && e.blobs != nil {
 				artifactID, _, putErr := e.blobs.Put(inlinePayload)

@@ -23,14 +23,18 @@ const (
 	pivotSendBuffer       = 256
 	maxPivotOutboundBytes = 4 << 20
 	pivotReadBuffer       = 32 * 1024
+	pivotInitialCredit    = 64 << 10
 )
 
 type implantPivotStream struct {
-	id        uint32
-	conn      net.Conn
-	send      chan []byte
-	done      chan struct{}
-	closeOnce sync.Once
+	id           uint32
+	conn         net.Conn
+	send         chan []byte
+	done         chan struct{}
+	closeOnce    sync.Once
+	creditMu     sync.Mutex
+	sendCredit   int64
+	creditSignal chan struct{}
 }
 
 func (s *implantPivotStream) close() {
@@ -149,6 +153,10 @@ func (p *implantPivot) HandleFrame(frame *pb.Frame) error {
 		default:
 			p.resetStream(id)
 		}
+	case *pb.PivotMessage_Credit:
+		if s != nil {
+			s.addReadCredit(int64(body.Credit.GetCreditBytes()))
+		}
 	case *pb.PivotMessage_Close:
 		p.logger.Debug("implant pivot close frame", "stream", id, "half_close", body.Close.GetHalfClose(), "is_reset", body.Close.GetIsReset())
 		if s == nil {
@@ -195,7 +203,10 @@ func (p *implantPivot) openStream(id uint32, host string, port uint32) {
 		}})
 		return
 	}
-	s := &implantPivotStream{id: id, conn: conn, send: make(chan []byte, pivotSendBuffer), done: make(chan struct{})}
+	s := &implantPivotStream{
+		id: id, conn: conn, send: make(chan []byte, pivotSendBuffer), done: make(chan struct{}),
+		sendCredit: pivotInitialCredit, creditSignal: make(chan struct{}, 1),
+	}
 	p.mu.Lock()
 	if len(p.streams) >= maxPivotStreams {
 		p.mu.Unlock()
@@ -237,14 +248,67 @@ func (p *implantPivot) writeLoop(s *implantPivotStream) {
 				p.resetStream(s.id)
 				return
 			}
+			// The target socket consumed the bytes; return flow-control credit
+			// to Teamserver only after the write succeeds.
+			if err := p.enqueue(s.id, &pb.PivotMessage{
+				Body: &pb.PivotMessage_Credit{Credit: &pb.PivotCredit{CreditBytes: uint32(len(data))}},
+			}); err != nil {
+				p.logger.Debug("implant pivot credit enqueue failed", "stream", s.id, "err", err)
+				p.resetStream(s.id)
+				return
+			}
 		}
+	}
+}
+
+func (p *implantPivot) takeReadCredit(s *implantPivotStream, max int) (int, error) {
+	for {
+		s.creditMu.Lock()
+		if s.sendCredit > 0 {
+			allowed := int(s.sendCredit)
+			if allowed > max {
+				allowed = max
+			}
+			s.sendCredit -= int64(allowed)
+			s.creditMu.Unlock()
+			return allowed, nil
+		}
+		s.creditMu.Unlock()
+		select {
+		case <-s.creditSignal:
+		case <-s.done:
+			return 0, errors.New("pivot: stream closed while waiting for credit")
+		}
+	}
+}
+
+func (s *implantPivotStream) addReadCredit(n int64) {
+	if n <= 0 {
+		return
+	}
+	s.creditMu.Lock()
+	s.sendCredit += n
+	if s.sendCredit > pivotInitialCredit {
+		s.sendCredit = pivotInitialCredit
+	}
+	s.creditMu.Unlock()
+	select {
+	case s.creditSignal <- struct{}{}:
+	default:
 	}
 }
 
 func (p *implantPivot) readLoop(s *implantPivotStream) {
 	buf := make([]byte, pivotReadBuffer)
 	for {
-		n, err := s.conn.Read(buf)
+		allowed, cerr := p.takeReadCredit(s, len(buf))
+		if cerr != nil {
+			return
+		}
+		n, err := s.conn.Read(buf[:allowed])
+		if n < allowed {
+			s.addReadCredit(int64(allowed - n))
+		}
 		if n > 0 {
 			data := append([]byte(nil), buf[:n]...)
 			if enqErr := p.enqueue(s.id, &pb.PivotMessage{

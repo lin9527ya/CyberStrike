@@ -636,6 +636,7 @@ func (c *ControlServer) Tunnel(stream grpc.BidiStreamingServer[pb.TunnelRequest,
 				}}); err != nil {
 					return err
 				}
+				_ = ps.Consume(len(ev.Data))
 			}
 		}
 	}

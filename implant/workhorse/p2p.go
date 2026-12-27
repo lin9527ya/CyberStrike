@@ -97,15 +97,45 @@ func runP2PListen(params map[string]json.RawMessage) (capabilityResult, error) {
 	if err != nil {
 		return capabilityResult{}, err
 	}
-	if strings.TrimSpace(listenAddr) == "" || strings.TrimSpace(target) == "" {
-		return capabilityResult{}, fmt.Errorf("%w: listen and target are required", errInvalidParams)
-	}
-	actual, err := relayHub.start(listenAddr, target)
+	transport, err := stringParam(params, "transport", "tcp")
 	if err != nil {
 		return capabilityResult{}, err
 	}
-	return capabilityResult{
-		msg:      &pb.P2PListenResult{ListenAddr: actual, Target: target},
-		typeName: "cyberstrike.v1.P2PListenResult",
-	}, nil
+	if strings.TrimSpace(listenAddr) == "" {
+		return capabilityResult{}, fmt.Errorf("%w: listen is required", errInvalidParams)
+	}
+	switch strings.ToLower(strings.TrimSpace(transport)) {
+	case "", "tcp":
+		if strings.TrimSpace(target) == "" {
+			return capabilityResult{}, fmt.Errorf("%w: target is required for transport=tcp", errInvalidParams)
+		}
+		actual, err := relayHub.start(listenAddr, target)
+		if err != nil {
+			return capabilityResult{}, err
+		}
+		return capabilityResult{
+			msg:      &pb.P2PListenResult{ListenAddr: actual, Target: target},
+			typeName: "cyberstrike.v1.P2PListenResult",
+		}, nil
+	case "relay", "l3":
+		actual, err := l3Relays.startTCP(listenAddr)
+		if err != nil {
+			return capabilityResult{}, err
+		}
+		return capabilityResult{
+			msg:      &pb.P2PListenResult{ListenAddr: actual, Target: "l3-relay"},
+			typeName: "cyberstrike.v1.P2PListenResult",
+		}, nil
+	case "smb", "pipe":
+		actual, err := l3Relays.startSMB(listenAddr)
+		if err != nil {
+			return capabilityResult{}, err
+		}
+		return capabilityResult{
+			msg:      &pb.P2PListenResult{ListenAddr: actual, Target: "smb-named-pipe"},
+			typeName: "cyberstrike.v1.P2PListenResult",
+		}, nil
+	default:
+		return capabilityResult{}, fmt.Errorf("%w: unsupported p2p transport %q", errInvalidParams, transport)
+	}
 }

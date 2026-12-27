@@ -180,15 +180,15 @@ var builtins = []Builtin{
 		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 	},
 	{
-		ID: "linux.p2p_listen", Version: "0.2.0",
-		Summary:          "Listen on a TCP address and relay connections to a target (P2P relay).",
-		ParamsSchemaJSON: `{"type":"object","required":["listen","target"],"properties":{"listen":{"type":"string"},"target":{"type":"string"}},"additionalProperties":false}`,
+		ID: "linux.p2p_listen", Version: "0.3.0",
+		Summary:          "Listen for child implants via direct TCP relay, isolated L3 RELAY frames, or a Windows SMB named pipe.",
+		ParamsSchemaJSON: `{"type":"object","required":["listen"],"properties":{"listen":{"type":"string"},"target":{"type":"string"},"transport":{"type":"string","enum":["tcp","relay","smb"]}},"additionalProperties":false}`,
 		NoiseTier:        2, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
-		RequiredParams: []string{"listen", "target"},
+		RequiredParams: []string{"listen"},
 		IntentTags:     []string{"pivot", "network"}, RiskPoints: 20,
 		OutputNormalizer: "norm.linux.p2p_listen.v1", AIAllowed: true, MaxDeceptionScore: 40,
 		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
-		OS: []string{"linux"}, Arch: []string{"amd64"},
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
 		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
 		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 	},
@@ -394,14 +394,41 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 			}
 		}
 	case "linux.p2p_listen":
-		for _, key := range []string{"listen", "target"} {
-			var addr string
-			if err := json.Unmarshal(raw[key], &addr); err != nil {
-				return fmt.Errorf("%s must be a string", key)
+		var listenAddr, target string
+		if err := json.Unmarshal(raw["listen"], &listenAddr); err != nil {
+			return fmt.Errorf("listen must be a string")
+		}
+		if v, ok := raw["target"]; ok {
+			if err := json.Unmarshal(v, &target); err != nil {
+				return fmt.Errorf("target must be a string")
 			}
-			if _, _, err := net.SplitHostPort(addr); err != nil {
-				return fmt.Errorf("%s must be host:port: %w", key, err)
+		}
+		transport := "tcp"
+		if v, ok := raw["transport"]; ok {
+			if err := json.Unmarshal(v, &transport); err != nil {
+				return fmt.Errorf("transport must be a string")
 			}
+		}
+		switch strings.ToLower(strings.TrimSpace(transport)) {
+		case "", "tcp":
+			if strings.TrimSpace(target) == "" {
+				return fmt.Errorf("target is required for transport=tcp")
+			}
+			for _, addr := range []string{listenAddr, target} {
+				if _, _, err := net.SplitHostPort(addr); err != nil {
+					return fmt.Errorf("tcp listen/target must be host:port: %w", err)
+				}
+			}
+		case "relay", "l3":
+			if _, _, err := net.SplitHostPort(listenAddr); err != nil {
+				return fmt.Errorf("relay listen must be host:port: %w", err)
+			}
+		case "smb", "pipe":
+			if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(listenAddr)), `\\.\pipe\`) && strings.TrimSpace(listenAddr) == "" {
+				return fmt.Errorf("smb listen must be a named pipe path or name")
+			}
+		default:
+			return fmt.Errorf("unsupported p2p transport %q", transport)
 		}
 	case "linux.upload_chunk":
 		rawOffset, ok := raw["offset"]

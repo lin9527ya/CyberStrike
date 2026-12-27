@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"sort"
 	"strings"
@@ -80,6 +81,7 @@ func newImplantClient(cfg provision.ImplantConfig) (*implantClient, error) {
 		static: static, peerStatic: peer,
 		sleepSec: cfg.SleepSec, jitterPct: cfg.JitterPct,
 	}
+	pipeName := ""
 	if len(cfg.Endpoints) > 0 {
 		for _, ep := range cfg.Endpoints {
 			c.endpoints = append(c.endpoints, endpointState{URL: strings.TrimRight(ep.URL, "/"), Transport: ep.Transport, Priority: ep.Priority})
@@ -89,7 +91,31 @@ func newImplantClient(cfg provision.ImplantConfig) (*implantClient, error) {
 		if cfg.Edge != nil {
 			transport = "edge"
 		}
-		c.endpoints = []endpointState{{URL: strings.TrimRight(cfg.ServerURL, "/"), Transport: transport}}
+		lowerURL := strings.ToLower(strings.TrimSpace(cfg.ServerURL))
+		switch {
+		case strings.HasPrefix(lowerURL, "pipe://"):
+			pipeName = strings.TrimSpace(cfg.ServerURL[len("pipe://"):])
+			transport = "smb"
+		case strings.HasPrefix(lowerURL, `\\.\pipe\`):
+			pipeName = strings.TrimSpace(cfg.ServerURL)
+			transport = "smb"
+		}
+		urlStr := strings.TrimRight(cfg.ServerURL, "/")
+		if pipeName != "" {
+			urlStr = "http://pipe.local"
+		}
+		c.endpoints = []endpointState{{URL: urlStr, Transport: transport}}
+	}
+	if pipeName != "" {
+		name := pipeName
+		c.http = &http.Client{
+			Timeout: 20 * time.Second,
+			Transport: &http.Transport{
+				DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+					return dialNamedPipe(name)
+				},
+			},
+		}
 	}
 	sort.SliceStable(c.endpoints, func(i, j int) bool { return c.endpoints[i].Priority < c.endpoints[j].Priority })
 	if cfg.Edge != nil {

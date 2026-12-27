@@ -17,6 +17,7 @@ import (
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/id"
 	"github.com/cyberstrike/cyberstrike/internal/task"
+	"github.com/cyberstrike/cyberstrike/internal/transfer"
 )
 
 var downloadFlags struct {
@@ -27,9 +28,12 @@ var downloadFlags struct {
 }
 
 type downloadState struct {
-	RemotePath string `json:"remote_path"`
-	Offset     int64  `json:"offset"`
-	DownloadID string `json:"download_id"`
+	RemotePath  string `json:"remote_path"`
+	Offset      int64  `json:"offset"`
+	DownloadID  string `json:"download_id"`
+	ChunkSize   int64  `json:"chunk_size,omitempty"`
+	TotalChunks int    `json:"total_chunks,omitempty"`
+	SackBitmap  string `json:"sack_bitmap,omitempty"`
 }
 
 var downloadCmd = &cobra.Command{
@@ -106,18 +110,32 @@ func runDownload(cmd *cobra.Command, args []string) error {
 	defer stop()
 	authCtx := authenticatedContext(ctx, creds)
 
+	var sack *transfer.SACK
+	if resuming && state.SackBitmap != "" && state.ChunkSize == int64(chunkSize) && state.TotalChunks > 0 {
+		if decoded, decErr := transfer.DecodeSACK(state.TotalChunks, int64(chunkSize), state.SackBitmap); decErr == nil {
+			sack = decoded
+		}
+	}
 	chunks := 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		offset := state.Offset
+		if sack != nil {
+			missing := sack.Missing()
+			if len(missing) == 0 {
+				break
+			}
+			offset = int64(missing[0]) * int64(chunkSize)
+		}
 		params, _ := json.Marshal(map[string]any{
-			"path": remotePath, "offset": state.Offset, "max_bytes": chunkSize,
+			"path": remotePath, "offset": offset, "max_bytes": chunkSize,
 		})
 		createCtx, cancel := context.WithTimeout(authCtx, 15*time.Second)
 		created, err := client.CreateTask(createCtx, &pb.CreateTaskRequest{
 			SessionId: sessionID, CapabilityId: "linux.cat", ParamsJson: params,
-			IdempotencyKey: fmt.Sprintf("download-%s-%d", state.DownloadID, state.Offset),
+			IdempotencyKey: fmt.Sprintf("download-%s-%d", state.DownloadID, offset),
 			TraceId:        id.New(),
 		})
 		cancel()
@@ -128,7 +146,7 @@ func runDownload(cmd *cobra.Command, args []string) error {
 		deadline := time.Now().Add(2 * time.Minute)
 		for !task.IsTerminal(tk.GetState()) {
 			if time.Now().After(deadline) {
-				return fmt.Errorf("timed out waiting for chunk at offset %d", state.Offset)
+				return fmt.Errorf("timed out waiting for chunk at offset %d", offset)
 			}
 			select {
 			case <-ctx.Done():
@@ -161,13 +179,27 @@ func runDownload(cmd *cobra.Command, args []string) error {
 		if err := proto.Unmarshal(payload, &chunk); err != nil {
 			return fmt.Errorf("decode chunk task %s: %w", tk.GetTaskId(), err)
 		}
+		if sack == nil {
+			total := int((int64(chunk.GetSize()) + int64(chunkSize) - 1) / int64(chunkSize))
+			if total == 0 {
+				total = 1 // empty file: one zero-length chunk
+			}
+			s, sErr := transfer.NewSACK(total, int64(chunkSize))
+			if sErr != nil {
+				return sErr
+			}
+			s.MarkPrefix(state.Offset)
+			sack = s
+			state.ChunkSize = int64(chunkSize)
+			state.TotalChunks = total
+		}
 		data := chunk.GetData()
 		if len(data) > 0 {
 			f, err := os.OpenFile(partPath, os.O_CREATE|os.O_WRONLY, 0o600)
 			if err != nil {
 				return err
 			}
-			if _, err := f.WriteAt(data, state.Offset); err != nil {
+			if _, err := f.WriteAt(data, offset); err != nil {
 				_ = f.Close()
 				return err
 			}
@@ -176,15 +208,21 @@ func runDownload(cmd *cobra.Command, args []string) error {
 				return err
 			}
 			_ = f.Close()
-			state.Offset += int64(len(data))
-			if err := saveDownloadState(statePath, state); err != nil {
-				return err
-			}
-			chunks++
-			fmt.Printf("downloaded %d/%d bytes\n", state.Offset, chunk.GetSize())
 		}
-		if !chunk.GetTruncated() || chunk.GetSize() == 0 ||
-			state.Offset >= int64(chunk.GetSize()) {
+		idx := int(offset / int64(chunkSize))
+		if sack.Set(idx) {
+			chunks++
+		}
+		state.Offset = int64(sack.PrefixChunks()) * int64(chunkSize)
+		if state.Offset > int64(chunk.GetSize()) {
+			state.Offset = int64(chunk.GetSize())
+		}
+		state.SackBitmap = sack.Encode()
+		if err := saveDownloadState(statePath, state); err != nil {
+			return err
+		}
+		fmt.Printf("downloaded %d/%d bytes\n", sackedBytes(sack, int64(chunk.GetSize()), int64(chunkSize)), chunk.GetSize())
+		if sack.Complete() {
 			break
 		}
 		if downloadFlags.rateKBps > 0 && len(data) > 0 {

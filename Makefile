@@ -5,7 +5,7 @@ BUF_BASELINE ?= .git#branch=main
 
 export PATH := $(shell go env GOPATH)/bin:$(PATH)
 
-.PHONY: help proto lint breaking test build typecheck check e2e
+.PHONY: help proto lint breaking test build typecheck check e2e stage0
 
 help:
 	@echo "make proto      - regenerate Go + TypeScript contracts with buf"
@@ -16,6 +16,7 @@ help:
 	@echo "make typecheck  - tsc --noEmit for web generated contracts"
 	@echo "make check      - lint + test + build + typecheck"
 	@echo "make e2e        - build and run the real-binary e2e suite"
+	@echo "make stage0     - build the native Windows Ghost Stage-0 loader (mingw-w64)"
 
 proto:
 	$(BUF) generate
@@ -39,3 +40,6 @@ check: lint test build typecheck
 
 e2e:
 	$(GO) test ./tests/e2e -count=1 -v
+
+stage0:
+	./scripts/build-ghost-stage0.sh bin/stage0.exe

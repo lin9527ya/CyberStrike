@@ -20,31 +20,41 @@ import (
 type Context struct {
 	mu        sync.Mutex
 	output    bytes.Buffer
+	values    map[string]uintptr
 	externals map[string]uintptr
 }
 
 func New() *Context {
-	c := &Context{}
+	c := &Context{values: map[string]uintptr{}}
 	c.externals = map[string]uintptr{
-		"BeaconDataParse":      syscall.NewCallback(c.beaconDataParse),
-		"BeaconDataInt":        syscall.NewCallback(c.beaconDataInt),
-		"BeaconDataShort":      syscall.NewCallback(c.beaconDataShort),
-		"BeaconDataLength":     syscall.NewCallback(c.beaconDataLength),
-		"BeaconDataExtract":    syscall.NewCallback(c.beaconDataExtract),
-		"BeaconDataPtr":        syscall.NewCallback(c.beaconDataPtr),
-		"BeaconFormatAlloc":    syscall.NewCallback(c.beaconFormatAlloc),
-		"BeaconFormatReset":    syscall.NewCallback(c.beaconFormatReset),
-		"BeaconFormatFree":     syscall.NewCallback(c.beaconFormatFree),
-		"BeaconFormatAppend":   syscall.NewCallback(c.beaconFormatAppend),
-		"BeaconFormatPrintf":   syscall.NewCallback(c.beaconFormatPrintf),
-		"BeaconFormatToString": syscall.NewCallback(c.beaconFormatToString),
-		"BeaconFormatInt":      syscall.NewCallback(c.beaconFormatInt),
-		"BeaconPrintf":         syscall.NewCallback(c.beaconPrintf),
-		"BeaconOutput":         syscall.NewCallback(c.beaconOutput),
-		"BeaconIsAdmin":        syscall.NewCallback(c.beaconIsAdmin),
-		"BeaconUseToken":       syscall.NewCallback(c.beaconUseToken),
-		"BeaconRevertToken":    syscall.NewCallback(c.beaconRevertToken),
-		"toWideChar":           syscall.NewCallback(c.toWideChar),
+		"BeaconDataParse":              syscall.NewCallback(c.beaconDataParse),
+		"BeaconDataInt":                syscall.NewCallback(c.beaconDataInt),
+		"BeaconDataShort":              syscall.NewCallback(c.beaconDataShort),
+		"BeaconDataLength":             syscall.NewCallback(c.beaconDataLength),
+		"BeaconDataExtract":            syscall.NewCallback(c.beaconDataExtract),
+		"BeaconDataPtr":                syscall.NewCallback(c.beaconDataPtr),
+		"BeaconFormatAlloc":            syscall.NewCallback(c.beaconFormatAlloc),
+		"BeaconFormatReset":            syscall.NewCallback(c.beaconFormatReset),
+		"BeaconFormatFree":             syscall.NewCallback(c.beaconFormatFree),
+		"BeaconFormatAppend":           syscall.NewCallback(c.beaconFormatAppend),
+		"BeaconFormatPrintf":           syscall.NewCallback(c.beaconFormatPrintf),
+		"BeaconFormatToString":         syscall.NewCallback(c.beaconFormatToString),
+		"BeaconFormatInt":              syscall.NewCallback(c.beaconFormatInt),
+		"BeaconPrintf":                 syscall.NewCallback(c.beaconPrintf),
+		"BeaconOutput":                 syscall.NewCallback(c.beaconOutput),
+		"BeaconIsAdmin":                syscall.NewCallback(c.beaconIsAdmin),
+		"BeaconUseToken":               syscall.NewCallback(c.beaconUseToken),
+		"BeaconRevertToken":            syscall.NewCallback(c.beaconRevertToken),
+		"BeaconAddValue":               syscall.NewCallback(c.beaconAddValue),
+		"BeaconGetValue":               syscall.NewCallback(c.beaconGetValue),
+		"BeaconRemoveValue":            syscall.NewCallback(c.beaconRemoveValue),
+		"BeaconGetSpawnTo":             syscall.NewCallback(c.beaconGetSpawnTo),
+		"BeaconSpawnTemporaryProcess":  syscall.NewCallback(c.beaconStub),
+		"BeaconInjectProcess":          syscall.NewCallback(c.beaconStub),
+		"BeaconInjectTemporaryProcess": syscall.NewCallback(c.beaconStub),
+		"BeaconCleanupProcess":         syscall.NewCallback(c.beaconStub),
+		"BeaconGetCustomUserData":      syscall.NewCallback(c.beaconZero),
+		"toWideChar":                   syscall.NewCallback(c.toWideChar),
 	}
 	return c
 }
@@ -343,6 +353,59 @@ func (c *Context) beaconRevertToken() uintptr {
 	_ = windows.SetThreadToken(nil, 0)
 	return 0
 }
+
+func (c *Context) beaconAddValue(key, value uintptr) uintptr {
+	if key == 0 {
+		return 0
+	}
+	k := cstr(key)
+	c.mu.Lock()
+	c.values[k] = value
+	c.mu.Unlock()
+	return 0
+}
+
+func (c *Context) beaconGetValue(key uintptr) uintptr {
+	if key == 0 {
+		return 0
+	}
+	c.mu.Lock()
+	v := c.values[cstr(key)]
+	c.mu.Unlock()
+	return v
+}
+
+func (c *Context) beaconRemoveValue(key uintptr) uintptr {
+	if key == 0 {
+		return 0
+	}
+	c.mu.Lock()
+	delete(c.values, cstr(key))
+	c.mu.Unlock()
+	return 0
+}
+
+func (c *Context) beaconGetSpawnTo(_ uintptr, buffer uintptr, length uintptr) uintptr {
+	if buffer == 0 || length == 0 {
+		return 0
+	}
+	path := []byte(`C:\Windows\System32\rundll32.exe`)
+	if uintptr(len(path)+1) > length {
+		path = path[:int(length)-1]
+	}
+	writeBytes(buffer, path)
+	*(*byte)(unsafe.Pointer(buffer + uintptr(len(path)))) = 0
+	return 0
+}
+
+// BeaconSpawnTemporaryProcess / InjectProcess / InjectTemporaryProcess /
+// CleanupProcess are exposed for ABI compatibility; the in-process BOF runner
+// does not spawn child processes or inject into remote processes.
+func (c *Context) beaconStub(_, _, _, _, _, _, _, _ uintptr) uintptr {
+	return 0
+}
+
+func (c *Context) beaconZero() uintptr { return 0 }
 
 func (c *Context) toWideChar(src, dst, max uintptr) uintptr {
 	if src == 0 || dst == 0 || max == 0 {

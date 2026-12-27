@@ -19,6 +19,8 @@ const (
 	maxStreamsPerSession       = 64
 	incomingBuffer             = 1024
 	maxOutboundBytesPerSession = 4 << 20
+	initialStreamCredit        = 64 << 10
+	maxPivotChunk              = 16 << 10
 )
 
 var (
@@ -43,6 +45,10 @@ type Stream struct {
 	incoming  chan Event
 	done      chan struct{}
 	closeOnce sync.Once
+
+	creditMu     sync.Mutex
+	sendCredit   int64
+	creditSignal chan struct{}
 }
 
 func (s *Stream) ID() uint32             { return s.id }
@@ -60,12 +66,74 @@ func (s *Stream) WaitOpen(ctx context.Context) error {
 	}
 }
 
+// Send delivers data while honouring the per-stream credit window granted by
+// the implant. When credit is exhausted the caller blocks until the implant
+// returns CREDIT frames after writing bytes to the target socket.
 func (s *Stream) Send(data []byte) error {
-	if len(data) == 0 {
+	for len(data) > 0 {
+		n := len(data)
+		if n > maxPivotChunk {
+			n = maxPivotChunk
+		}
+		if err := s.takeCredit(n); err != nil {
+			return err
+		}
+		chunk := append([]byte(nil), data[:n]...)
+		if err := s.mgr.enqueue(s.sessionID, s.id, &pb.PivotMessage{
+			Body: &pb.PivotMessage_Data{Data: &pb.PivotData{Data: chunk}},
+		}); err != nil {
+			// The frame was not queued; restore credit so a retry/close path
+			// does not leak the window.
+			s.addCredit(int64(n))
+			return err
+		}
+		data = data[n:]
+	}
+	return nil
+}
+
+func (s *Stream) takeCredit(n int) error {
+	for {
+		s.creditMu.Lock()
+		if s.sendCredit >= int64(n) {
+			s.sendCredit -= int64(n)
+			s.creditMu.Unlock()
+			return nil
+		}
+		s.creditMu.Unlock()
+		select {
+		case <-s.creditSignal:
+		case <-s.done:
+			return errors.New("pivot: stream closed while waiting for credit")
+		}
+	}
+}
+
+func (s *Stream) addCredit(n int64) {
+	if n <= 0 {
+		return
+	}
+	s.creditMu.Lock()
+	s.sendCredit += n
+	if s.sendCredit > initialStreamCredit {
+		s.sendCredit = initialStreamCredit
+	}
+	s.creditMu.Unlock()
+	select {
+	case s.creditSignal <- struct{}{}:
+	default:
+	}
+}
+
+// Consume returns flow-control credit to the implant after the operator side
+// consumed n bytes from the stream. It must be called after the data has been
+// passed to the caller's transport (or discarded).
+func (s *Stream) Consume(n int) error {
+	if n <= 0 {
 		return nil
 	}
 	return s.mgr.enqueue(s.sessionID, s.id, &pb.PivotMessage{
-		Body: &pb.PivotMessage_Data{Data: &pb.PivotData{Data: data}},
+		Body: &pb.PivotMessage_Credit{Credit: &pb.PivotCredit{CreditBytes: uint32(n)}},
 	})
 }
 
@@ -155,7 +223,8 @@ func (m *Manager) Open(ctx context.Context, sessionID, host string, port uint32)
 	s := &Stream{
 		mgr: m, sessionID: sessionID, id: id,
 		opened: make(chan error, 1), incoming: make(chan Event, incomingBuffer),
-		done: make(chan struct{}),
+		done: make(chan struct{}), sendCredit: initialStreamCredit,
+		creditSignal: make(chan struct{}, 1),
 	}
 	ss.streams[id] = s
 	if err := m.enqueueLocked(ss, id, &pb.PivotMessage{
@@ -231,6 +300,8 @@ func (m *Manager) HandleFrame(sessionID string, frame *pb.Frame) error {
 		s.deliverEvent(Event{Data: append([]byte(nil), body.Data.GetData()...)})
 	case *pb.PivotMessage_Close:
 		s.deliverEvent(Event{Closed: true, Reset: body.Close.GetIsReset()})
+	case *pb.PivotMessage_Credit:
+		s.addCredit(int64(body.Credit.GetCreditBytes()))
 	}
 	return nil
 }

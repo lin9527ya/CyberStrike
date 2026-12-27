@@ -18,6 +18,7 @@ import (
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/id"
 	"github.com/cyberstrike/cyberstrike/internal/task"
+	"github.com/cyberstrike/cyberstrike/internal/transfer"
 )
 
 var uploadFlags struct {
@@ -35,6 +36,9 @@ type uploadState struct {
 	Offset      int64  `json:"offset"`
 	Size        int64  `json:"size"`
 	ModTimeUnix int64  `json:"mod_time_unix"`
+	ChunkSize   int64  `json:"chunk_size,omitempty"`
+	TotalChunks int    `json:"total_chunks,omitempty"`
+	SackBitmap  string `json:"sack_bitmap,omitempty"`
 }
 
 var uploadCmd = &cobra.Command{
@@ -99,10 +103,41 @@ func runUploadCommand(cmd *cobra.Command, args []string) error {
 			}
 		}
 	}
+	totalChunks := int((info.Size() + int64(chunkSize) - 1) / int64(chunkSize))
+	if totalChunks == 0 {
+		totalChunks = 1 // empty file is represented as one zero-length chunk
+	}
+	var sack *transfer.SACK
 	if resuming {
+		if state.SackBitmap != "" && state.ChunkSize == int64(chunkSize) && state.TotalChunks == totalChunks {
+			sack, err = transfer.DecodeSACK(totalChunks, int64(chunkSize), state.SackBitmap)
+		}
+		if sack == nil || err != nil {
+			sack, err = transfer.NewSACK(totalChunks, int64(chunkSize))
+			if err != nil {
+				return err
+			}
+			sack.MarkPrefix(state.Offset)
+		}
+		state.ChunkSize = int64(chunkSize)
+		state.TotalChunks = totalChunks
+		state.Offset = int64(sack.PrefixChunks()) * int64(chunkSize)
+		state.SackBitmap = sack.Encode()
 		fmt.Printf("resuming upload at offset %d\n", state.Offset)
-	} else if err := saveUploadState(statePath, state); err != nil {
-		return err
+		if err := saveUploadState(statePath, state); err != nil {
+			return err
+		}
+	} else {
+		sack, err = transfer.NewSACK(totalChunks, int64(chunkSize))
+		if err != nil {
+			return err
+		}
+		state.ChunkSize = int64(chunkSize)
+		state.TotalChunks = totalChunks
+		state.SackBitmap = sack.Encode()
+		if err := saveUploadState(statePath, state); err != nil {
+			return err
+		}
 	}
 
 	f, err := os.Open(localPath)
@@ -121,38 +156,37 @@ func runUploadCommand(cmd *cobra.Command, args []string) error {
 	authCtx := authenticatedContext(ctx, creds)
 
 	chunks := 0
-	sentEmpty := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		remaining := info.Size() - state.Offset
-		if remaining <= 0 && !(info.Size() == 0 && !sentEmpty && state.Offset == 0) {
+		missing := sack.Missing()
+		if len(missing) == 0 {
 			break
 		}
+		idx := missing[0]
+		offset := int64(idx) * int64(chunkSize)
 		var n int64 = int64(chunkSize)
-		if remaining < n {
-			n = remaining
-		}
-		if info.Size() == 0 {
+		if offset >= info.Size() {
 			n = 0
-			sentEmpty = true
+		} else if remaining := info.Size() - offset; remaining < n {
+			n = remaining
 		}
 		data := make([]byte, n)
 		if n > 0 {
-			if _, err := f.ReadAt(data, state.Offset); err != nil && !errors.Is(err, io.EOF) {
+			if _, err := f.ReadAt(data, offset); err != nil && !errors.Is(err, io.EOF) {
 				return err
 			}
 		}
 		params, _ := json.Marshal(map[string]any{
-			"path": remotePath, "offset": state.Offset,
+			"path": remotePath, "offset": offset,
 			"data_base64": base64.StdEncoding.EncodeToString(data),
-			"truncate":    state.Offset == 0,
+			"truncate":    offset == 0,
 		})
 		createCtx, cancel := context.WithTimeout(authCtx, 15*time.Second)
 		created, err := client.CreateTask(createCtx, &pb.CreateTaskRequest{
 			SessionId: sessionID, CapabilityId: "linux.upload_chunk", ParamsJson: params,
-			IdempotencyKey: fmt.Sprintf("upload-%s-%d", state.UploadID, state.Offset),
+			IdempotencyKey: fmt.Sprintf("upload-%s-%d", state.UploadID, offset),
 			TraceId:        id.New(), Force: uploadFlags.force,
 		})
 		cancel()
@@ -163,7 +197,7 @@ func runUploadCommand(cmd *cobra.Command, args []string) error {
 		deadline := time.Now().Add(2 * time.Minute)
 		for !task.IsTerminal(tk.GetState()) {
 			if time.Now().After(deadline) {
-				return fmt.Errorf("timed out waiting for upload chunk at offset %d", state.Offset)
+				return fmt.Errorf("timed out waiting for upload chunk at offset %d", offset)
 			}
 			select {
 			case <-ctx.Done():
@@ -182,15 +216,15 @@ func runUploadCommand(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("upload chunk task %s failed: %s %s", tk.GetTaskId(),
 				tk.GetErrorCode().String(), tk.GetErrorDetail())
 		}
-		state.Offset += int64(len(data))
+		if sack.Set(idx) {
+			chunks++
+		}
+		state.Offset = int64(sack.PrefixChunks()) * int64(chunkSize)
+		state.SackBitmap = sack.Encode()
 		if err := saveUploadState(statePath, state); err != nil {
 			return err
 		}
-		chunks++
-		fmt.Printf("uploaded %d/%d bytes\n", state.Offset, info.Size())
-		if info.Size() == 0 {
-			break
-		}
+		fmt.Printf("uploaded %d/%d bytes\n", sackedBytes(sack, info.Size(), int64(chunkSize)), info.Size())
 		if uploadFlags.rateKBps > 0 && len(data) > 0 {
 			delay := time.Duration(float64(len(data)) / (float64(uploadFlags.rateKBps) * 1024) * float64(time.Second))
 			if delay > 0 {
@@ -207,6 +241,23 @@ func runUploadCommand(cmd *cobra.Command, args []string) error {
 	_ = os.Remove(statePath)
 	fmt.Printf("uploaded %s (%d bytes, %d chunks)\n", remotePath, info.Size(), chunks)
 	return nil
+}
+
+func sackedBytes(s *transfer.SACK, size, chunkSize int64) int64 {
+	var total int64
+	for _, rg := range s.Ranges() {
+		for i := rg[0]; i < rg[1]; i++ {
+			start := int64(i) * chunkSize
+			end := start + chunkSize
+			if end > size {
+				end = size
+			}
+			if end > start {
+				total += end - start
+			}
+		}
+	}
+	return total
 }
 
 func saveUploadState(path string, state uploadState) error {
