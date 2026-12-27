@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+package cyberstrike.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1";
+
+// CheckinReport is sent inside the first Noise_IK handshake message, so it is
+// encrypted end-to-end even though it is transported over plain HTTP/HTTPS.
+message CheckinReport {
+  string implant_uuid = 1;
+  string hostname = 2;
+  string os_family = 3;
+  string os_build = 4;
+  string arch = 5;
+  string username = 6;
+  uint32 uid = 7;
+  string machine_id = 8;
+  string agent_version = 9;
+  uint32 sleep_sec = 10;
+  uint32 jitter_pct = 11;
+  repeated string ip_addresses = 12;
+  string integrity = 13;
+  google.protobuf.Timestamp started_at = 14;
+}
+
+message CheckinAck {
+  string session_id = 1;
+  string transport_id = 2;
+  uint32 sleep_sec = 3;
+  uint32 jitter_pct = 4;
+  google.protobuf.Timestamp server_time = 5;
+  uint32 policy_version = 6;
+}
+
+// Structured capability results (payload_type values are the fully qualified
+// message names, e.g. "cyberstrike.v1.WhoamiResult").
+message WhoamiResult {
+  string username = 1;
+  uint32 uid = 2;
+  uint32 gid = 3;
+  repeated uint32 groups = 4;
+}
+
+message HostnameResult {
+  string hostname = 1;
+}
+
+message ProcessInfo {
+  uint32 pid = 1;
+  uint32 ppid = 2;
+  string name = 3;
+  uint32 uid = 4;
+  string cmdline = 5;
+}
+
+message ProcessListResult {
+  repeated ProcessInfo processes = 1;
+}
+
+message FileEntry {
+  string name = 1;
+  bool is_dir = 2;
+  uint64 size = 3;
+  string mode = 4;
+  google.protobuf.Timestamp modified_at = 5;
+}
+
+message DirectoryListingResult {
+  string path = 1;
+  repeated FileEntry entries = 2;
+  bool truncated = 3;
+}
+
+message FileContentResult {
+  string path = 1;
+  uint64 size = 2;
+  bytes data = 3;
+  bool truncated = 4;
+}
+
+message FileUploadResult {
+  string path = 1;
+  uint64 size_bytes = 2;
+  string sha256 = 3;
+}
+
+message FileDeleteResult {
+  string path = 1;
+  bool existed = 2;
+}
+
+message BofResult {
+  string entry = 1;
+  uint64 return_value = 2;
+  string output = 3;
+}
+
+message P2PListenResult {
+  string listen_addr = 1;
+  string target = 2;
+}

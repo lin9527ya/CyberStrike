@@ -1,0 +1,466 @@
+// Package worldmodel implements the M1 subset of the three-layer world
+// model: append-only observations, a reversible anchor-to-entity ledger and a
+// canonical node/edge projection.
+package worldmodel
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/id"
+	"github.com/cyberstrike/cyberstrike/internal/store"
+)
+
+// EntityEvent is the outbox payload for world.entity.upserted.
+type EntityEvent struct {
+	EntityID   string `json:"entity_id"`
+	EntityType string `json:"entity_type"`
+	VRFID      string `json:"vrf_id"`
+	VersionSeq uint64 `json:"version_seq"`
+}
+
+// EdgeEvent is the outbox payload for world.edge.upserted.
+type EdgeEvent struct {
+	EdgeID      string `json:"edge_id"`
+	SrcEntityID string `json:"src_entity_id"`
+	DstEntityID string `json:"dst_entity_id"`
+	EdgeType    string `json:"edge_type"`
+	VersionSeq  uint64 `json:"version_seq"`
+}
+
+// CheckinInput describes one handshake check-in to register.
+type CheckinInput struct {
+	TraceID     string
+	ListenerID  string
+	VRFID       string
+	ImplantUUID string
+	Report      *pb.CheckinReport
+	Now         time.Time
+}
+
+// ResultNormalization is a structured task result to fold into the graph.
+type ResultNormalization struct {
+	SessionID    string
+	HostEntityID string
+	TaskID       string
+	CapabilityID string
+	Payload      []byte
+	PayloadType  string
+	TaintOutput  bool
+	TraceID      string
+	Now          time.Time
+}
+
+// Service owns all world-model writes.
+type Service struct {
+	store *store.Store
+	now   func() time.Time
+}
+
+func New(s *store.Store) *Service {
+	return &Service{store: s, now: func() time.Time { return time.Now().UTC() }}
+}
+
+// RegisterCheckin creates/updates the host, identity, endpoints and session
+// entities for one implant check-in, in a single transaction.
+func (s *Service) RegisterCheckin(ctx context.Context, in CheckinInput) (string, error) {
+	if in.Report == nil {
+		return "", errors.New("worldmodel: nil check-in report")
+	}
+	if in.Now.IsZero() {
+		in.Now = s.now()
+	}
+	if in.TraceID == "" {
+		in.TraceID = id.New()
+	}
+	now := in.Now
+	nowMS := now.UnixMilli()
+	r := in.Report
+
+	var sessionID string
+	err := s.store.Write(ctx, func(tx *sql.Tx) error {
+		// Host: Tier 0 implant binding first; Tier 1 machine_id when present.
+		hostAnchorType, hostAnchorValue := "machine_id", strings.TrimSpace(r.GetMachineId())
+		if hostAnchorValue == "" {
+			hostAnchorType, hostAnchorValue = "implant_uuid", in.ImplantUUID
+		}
+		hostID, _, err := resolveOrCreate(ctx, tx, in.VRFID, hostAnchorType, hostAnchorValue, now)
+		if err != nil {
+			return err
+		}
+		hostEntity := &pb.Entity{
+			EntityId: hostID, EntityType: pb.EntityType_ENTITY_TYPE_HOST, VrfId: in.VRFID,
+			Body: &pb.Entity_Host{Host: &pb.Host{
+				OsFamily: r.GetOsFamily(), OsBuild: r.GetOsBuild(), Arch: r.GetArch(), Hostname: r.GetHostname(),
+			}},
+		}
+		if err := upsertNode(ctx, tx, hostEntity, in.TraceID, now); err != nil {
+			return err
+		}
+
+		// Session: reuse the active session for this implant so a teamserver
+		// restart or reconnect transparently resumes queued tasks.
+		var sessionEntityID string
+		err = tx.QueryRowContext(ctx, `
+SELECT session_id, entity_id FROM sessions
+WHERE implant_uuid = ? AND state IN ('ONLINE', 'SUSPENDED_OFFLINE')
+ORDER BY created_at DESC LIMIT 1`, in.ImplantUUID).Scan(&sessionID, &sessionEntityID)
+		if errors.Is(err, sql.ErrNoRows) {
+			sessionID = id.New()
+			sessionEntityID, _, err = resolveOrCreate(ctx, tx, in.VRFID, "session", sessionID, now)
+			if err != nil {
+				return err
+			}
+		} else if err != nil {
+			return fmt.Errorf("worldmodel: find session: %w", err)
+		}
+
+		metadata, _ := json.Marshal(map[string]any{
+			"hostname": r.GetHostname(), "username": r.GetUsername(),
+			"os_build": r.GetOsBuild(), "arch": r.GetArch(), "ips": r.GetIpAddresses(),
+		})
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO sessions (session_id, entity_id, implant_uuid, vrf_id, host_entity_id, kind, state,
+                      sleep_sec, jitter_pct, last_seen_at, created_at, listener_id, metadata_json)
+VALUES (?, ?, ?, ?, ?, 'IMPLANT', 'ONLINE', ?, ?, ?, ?, ?, ?)
+ON CONFLICT(session_id) DO UPDATE SET
+  vrf_id = excluded.vrf_id, host_entity_id = excluded.host_entity_id, state = excluded.state,
+  sleep_sec = excluded.sleep_sec, jitter_pct = excluded.jitter_pct, last_seen_at = excluded.last_seen_at,
+  listener_id = excluded.listener_id, metadata_json = excluded.metadata_json`,
+			sessionID, sessionEntityID, in.ImplantUUID, in.VRFID, hostID,
+			r.GetSleepSec(), r.GetJitterPct(), nowMS, nowMS, in.ListenerID, string(metadata)); err != nil {
+			return fmt.Errorf("worldmodel: upsert session: %w", err)
+		}
+
+		sessionEntity := &pb.Entity{
+			EntityId: sessionEntityID, EntityType: pb.EntityType_ENTITY_TYPE_SESSION, VrfId: in.VRFID,
+			Body: &pb.Entity_Session{Session: &pb.Session{
+				SessionId: sessionID, Kind: pb.SessionKind_SESSION_KIND_IMPLANT,
+				ImplantProfile: "linux-workhorse", Integrity: r.GetIntegrity(),
+				SleepSec: r.GetSleepSec(), JitterPct: r.GetJitterPct(),
+				HostEntityId: hostID, State: pb.SessionState_SESSION_STATE_ONLINE,
+			}},
+		}
+		if err := upsertNode(ctx, tx, sessionEntity, in.TraceID, now); err != nil {
+			return err
+		}
+		if err := upsertEdge(ctx, tx, sessionEntityID, hostID, pb.EdgeType_EDGE_TYPE_CONTROLS, in.TraceID, now); err != nil {
+			return err
+		}
+
+		eventPayload, _ := json.Marshal(map[string]any{
+			"session_id": sessionID, "implant_uuid": in.ImplantUUID,
+			"hostname": r.GetHostname(), "listener_id": in.ListenerID, "vrf_id": in.VRFID,
+		})
+		if _, err := store.AppendOutbox(ctx, tx, "session.online", "session", sessionID, in.TraceID, eventPayload, nowMS); err != nil {
+			return err
+		}
+		if err := store.AppendAudit(ctx, tx, in.TraceID, "IMPLANT", in.ImplantUUID, "session.checkin",
+			"session", sessionID, []byte(`{}`), nowMS); err != nil {
+			return err
+		}
+
+		for _, claim := range []struct {
+			key, value string
+			taint      pb.TaintLevel
+		}{
+			{"hostname", r.GetHostname(), pb.TaintLevel_TAINT_LEVEL_UNTRUSTED_TARGET_TEXT},
+			{"os_family", r.GetOsFamily(), pb.TaintLevel_TAINT_LEVEL_TRUSTED_ENUM},
+			{"os_build", r.GetOsBuild(), pb.TaintLevel_TAINT_LEVEL_UNTRUSTED_TARGET_TEXT},
+			{"arch", r.GetArch(), pb.TaintLevel_TAINT_LEVEL_TRUSTED_ENUM},
+		} {
+			if claim.value == "" {
+				continue
+			}
+			v, _ := json.Marshal(claim.value)
+			if _, err := insertObservation(ctx, tx, observationInput{
+				vrfID: in.VRFID, entityType: pb.EntityType_ENTITY_TYPE_HOST,
+				anchorType: hostAnchorType, anchorValue: hostAnchorValue,
+				claimKey: claim.key, claimValue: v, taint: claim.taint,
+				verification: pb.Verification_VERIFICATION_VERIFIED, source: pb.SourceKind_SOURCE_KIND_LOCAL_API,
+				sourceSessionID: sessionID, now: now,
+			}); err != nil {
+				return err
+			}
+		}
+
+		// Identity: local OS user, anchored to the host.
+		if r.GetUsername() != "" {
+			idAnchor := hostID + ":" + r.GetUsername()
+			identityID, _, err := resolveOrCreate(ctx, tx, in.VRFID, "username", idAnchor, now)
+			if err != nil {
+				return err
+			}
+			identity := &pb.Entity{
+				EntityId: identityID, EntityType: pb.EntityType_ENTITY_TYPE_IDENTITY, VrfId: in.VRFID,
+				Body: &pb.Entity_Identity{Identity: &pb.Identity{
+					PrincipalType: pb.PrincipalType_PRINCIPAL_TYPE_LOCAL_USER,
+					Name:          r.GetUsername(), IsPrivileged: r.GetUid() == 0,
+				}},
+			}
+			if err := upsertNode(ctx, tx, identity, in.TraceID, now); err != nil {
+				return err
+			}
+			v, _ := json.Marshal(r.GetUsername())
+			if _, err := insertObservation(ctx, tx, observationInput{
+				vrfID: in.VRFID, entityType: pb.EntityType_ENTITY_TYPE_IDENTITY,
+				anchorType: "username", anchorValue: idAnchor, claimKey: "username", claimValue: v,
+				taint:           pb.TaintLevel_TAINT_LEVEL_UNTRUSTED_TARGET_TEXT,
+				verification:    pb.Verification_VERIFICATION_VERIFIED,
+				source:          pb.SourceKind_SOURCE_KIND_LOCAL_API,
+				sourceSessionID: sessionID, now: now,
+			}); err != nil {
+				return err
+			}
+		}
+
+		// Endpoints: isolate private IP overlaps by VRF.
+		for _, ip := range r.GetIpAddresses() {
+			if strings.TrimSpace(ip) == "" {
+				continue
+			}
+			endpointID, _, err := resolveOrCreate(ctx, tx, in.VRFID, "endpoint_ip", ip, now)
+			if err != nil {
+				return err
+			}
+			endpoint := &pb.Entity{
+				EntityId: endpointID, EntityType: pb.EntityType_ENTITY_TYPE_ENDPOINT, VrfId: in.VRFID,
+				Body: &pb.Entity_Endpoint{Endpoint: &pb.Endpoint{VrfId: in.VRFID, Ip: ip}},
+			}
+			if err := upsertNode(ctx, tx, endpoint, in.TraceID, now); err != nil {
+				return err
+			}
+			if err := upsertEdge(ctx, tx, hostID, endpointID, pb.EdgeType_EDGE_TYPE_EXPOSES, in.TraceID, now); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return sessionID, nil
+}
+
+// NormalizeResultTx folds one structured task result into the observation
+// layer inside the caller's task-state transaction.
+func (s *Service) NormalizeResultTx(ctx context.Context, tx *sql.Tx, n ResultNormalization) (string, error) {
+	if n.Now.IsZero() {
+		n.Now = s.now()
+	}
+	now := n.Now
+
+	var vrfID, hostEntityID string
+	err := tx.QueryRowContext(ctx, `SELECT vrf_id, host_entity_id FROM sessions WHERE session_id = ?`, n.SessionID).Scan(&vrfID, &hostEntityID)
+	if err != nil {
+		return "", fmt.Errorf("worldmodel: session %s for normalization: %w", n.SessionID, err)
+	}
+	if hostEntityID == "" {
+		hostEntityID = n.HostEntityID
+	}
+	var anchorType, anchorValue string
+	err = tx.QueryRowContext(ctx, `
+SELECT anchor_type, anchor_value FROM entity_anchors
+WHERE entity_id = ? ORDER BY updated_at LIMIT 1`, hostEntityID).Scan(&anchorType, &anchorValue)
+	if errors.Is(err, sql.ErrNoRows) {
+		anchorType, anchorValue = "entity_id", hostEntityID
+	} else if err != nil {
+		return "", fmt.Errorf("worldmodel: host anchor: %w", err)
+	}
+
+	wrapped, _ := json.Marshal(struct {
+		PayloadType string `json:"payload_type"`
+		Payload     []byte `json:"payload"`
+	}{PayloadType: n.PayloadType, Payload: n.Payload})
+	taint := pb.TaintLevel_TAINT_LEVEL_TRUSTED_ENUM
+	if n.TaintOutput {
+		taint = pb.TaintLevel_TAINT_LEVEL_UNTRUSTED_TARGET_TEXT
+	}
+	obsID, err := insertObservation(ctx, tx, observationInput{
+		vrfID: vrfID, entityType: pb.EntityType_ENTITY_TYPE_HOST,
+		anchorType: anchorType, anchorValue: anchorValue,
+		claimKey: "task.result." + n.CapabilityID, claimValue: wrapped, taint: taint,
+		verification: pb.Verification_VERIFICATION_VERIFIED, source: pb.SourceKind_SOURCE_KIND_LOCAL_API,
+		sourceTaskID: n.TaskID, sourceSessionID: n.SessionID, now: now,
+	})
+	if err != nil {
+		return "", err
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"obs_id": obsID, "task_id": n.TaskID, "session_id": n.SessionID,
+		"entity_id": hostEntityID, "capability_id": n.CapabilityID,
+	})
+	if _, err := store.AppendOutbox(ctx, tx, "world.observation.appended", "world.observation", obsID, n.TraceID, payload, now.UnixMilli()); err != nil {
+		return "", err
+	}
+	return obsID, nil
+}
+
+type observationInput struct {
+	vrfID           string
+	entityType      pb.EntityType
+	anchorType      string
+	anchorValue     string
+	claimKey        string
+	claimValue      []byte
+	taint           pb.TaintLevel
+	verification    pb.Verification
+	source          pb.SourceKind
+	sourceTaskID    string
+	sourceSessionID string
+	artifactID      string
+	now             time.Time
+}
+
+func insertObservation(ctx context.Context, tx *sql.Tx, in observationInput) (string, error) {
+	obsID := id.New()
+	_, err := tx.ExecContext(ctx, `
+INSERT INTO observations (obs_id, vrf_id, entity_type, anchor_type, anchor_value, claim_key, claim_value,
+                          taint_level, verification, source_kind, source_task_id, source_session_id,
+                          artifact_id, observed_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+		obsID, in.vrfID, int32(in.entityType), in.anchorType, in.anchorValue, in.claimKey, in.claimValue,
+		int32(in.taint), int32(in.verification), int32(in.source), in.sourceTaskID, in.sourceSessionID,
+		in.artifactID, in.now.UnixMilli())
+	if err != nil {
+		return "", fmt.Errorf("worldmodel: insert observation: %w", err)
+	}
+	return obsID, nil
+}
+
+// resolveOrCreate maps a (vrf, anchor) to an entity, creating the anchor row
+// if it has never been seen. Raw observations are never modified.
+func resolveOrCreate(ctx context.Context, tx *sql.Tx, vrfID, anchorType, anchorValue string, now time.Time) (string, bool, error) {
+	var entityID string
+	var poisoned int
+	err := tx.QueryRowContext(ctx, `
+SELECT entity_id, is_poisoned FROM entity_anchors
+WHERE vrf_id = ? AND anchor_type = ? AND anchor_value = ?`, vrfID, anchorType, anchorValue).Scan(&entityID, &poisoned)
+	if err == nil {
+		if poisoned != 0 {
+			return "", false, fmt.Errorf("worldmodel: anchor %s/%s is poisoned", anchorType, anchorValue)
+		}
+		return entityID, false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", false, fmt.Errorf("worldmodel: resolve anchor: %w", err)
+	}
+	entityID = id.New()
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO entity_anchors (vrf_id, anchor_type, anchor_value, entity_id, updated_at)
+VALUES (?, ?, ?, ?, ?)`, vrfID, anchorType, anchorValue, entityID, now.UnixMilli()); err != nil {
+		return "", false, fmt.Errorf("worldmodel: create anchor: %w", err)
+	}
+	return entityID, true, nil
+}
+
+func upsertNode(ctx context.Context, tx *sql.Tx, e *pb.Entity, traceID string, now time.Time) error {
+	var epoch uint64
+	err := tx.QueryRowContext(ctx, `SELECT epoch FROM canonical_nodes WHERE entity_id = ?`, e.GetEntityId()).Scan(&epoch)
+	if errors.Is(err, sql.ErrNoRows) {
+		epoch = 1
+	} else if err != nil {
+		return fmt.Errorf("worldmodel: read entity epoch: %w", err)
+	}
+	version, err := bumpVersion(ctx, tx)
+	if err != nil {
+		return err
+	}
+	e.Epoch = epoch
+	e.Status = pb.EntityStatus_ENTITY_STATUS_ACTIVE
+	if e.Meta == nil {
+		e.Meta = &pb.MetaEnvelope{}
+	}
+	e.Meta.Verification = pb.Verification_VERIFICATION_VERIFIED
+	e.Meta.RoeScope = pb.RoeScope_ROE_SCOPE_IN_SCOPE
+	e.Meta.VersionSeq = version
+	e.Meta.LastVerifiedAt = timestamppb.New(now)
+	if e.Meta.FirstSeenAt == nil {
+		e.Meta.FirstSeenAt = timestamppb.New(now)
+	}
+	props, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(e)
+	if err != nil {
+		return fmt.Errorf("worldmodel: marshal entity: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, `
+INSERT INTO canonical_nodes (entity_id, entity_type, vrf_id, epoch, status, superseded_by, roe_scope,
+                             deception_score, state_dirty, props_json, version_seq, updated_at)
+VALUES (?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?)
+ON CONFLICT(entity_id) DO UPDATE SET
+  entity_type = excluded.entity_type,
+  vrf_id = excluded.vrf_id,
+  status = excluded.status,
+  props_json = excluded.props_json,
+  version_seq = excluded.version_seq,
+  updated_at = excluded.updated_at`,
+		e.GetEntityId(), int32(e.GetEntityType()), e.GetVrfId(), epoch,
+		pb.EntityStatus_ENTITY_STATUS_ACTIVE.String(), e.Meta.GetRoeScope().String(),
+		e.GetDeceptionScore(), boolToInt(e.GetStateDirty()), string(props), version, now.UnixMilli())
+	if err != nil {
+		return fmt.Errorf("worldmodel: upsert node: %w", err)
+	}
+	eventPayload, _ := json.Marshal(EntityEvent{
+		EntityID: e.GetEntityId(), EntityType: e.GetEntityType().String(),
+		VRFID: e.GetVrfId(), VersionSeq: version,
+	})
+	if _, err := store.AppendOutbox(ctx, tx, "world.entity.upserted", "world.entity", e.GetEntityId(), traceID, eventPayload, now.UnixMilli()); err != nil {
+		return err
+	}
+	return nil
+}
+
+func upsertEdge(ctx context.Context, tx *sql.Tx, src, dst string, typ pb.EdgeType, traceID string, now time.Time) error {
+	sum := sha256.Sum256([]byte(src + "|" + dst + "|" + typ.String()))
+	edgeID := "edge-" + hex.EncodeToString(sum[:16])
+	version, err := bumpVersion(ctx, tx)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
+INSERT INTO canonical_edges (edge_id, src_entity_id, dst_entity_id, edge_type, verification, opsec_cost,
+                             props_json, last_verified, expires_at, version_seq)
+VALUES (?, ?, ?, ?, ?, 0, '{}', ?, NULL, ?)
+ON CONFLICT(edge_id) DO UPDATE SET
+  verification = excluded.verification,
+  last_verified = excluded.last_verified,
+  version_seq = excluded.version_seq`,
+		edgeID, src, dst, typ.String(), int32(pb.Verification_VERIFICATION_VERIFIED), now.UnixMilli(), version)
+	if err != nil {
+		return fmt.Errorf("worldmodel: upsert edge: %w", err)
+	}
+	eventPayload, _ := json.Marshal(EdgeEvent{
+		EdgeID: edgeID, SrcEntityID: src, DstEntityID: dst,
+		EdgeType: typ.String(), VersionSeq: version,
+	})
+	if _, err := store.AppendOutbox(ctx, tx, "world.edge.upserted", "world.edge", edgeID, traceID, eventPayload, now.UnixMilli()); err != nil {
+		return err
+	}
+	return nil
+}
+
+func bumpVersion(ctx context.Context, tx *sql.Tx) (uint64, error) {
+	var v uint64
+	if err := tx.QueryRowContext(ctx, `UPDATE world_meta SET version_seq = version_seq + 1 WHERE id = 1 RETURNING version_seq`).Scan(&v); err != nil {
+		return 0, fmt.Errorf("worldmodel: bump version: %w", err)
+	}
+	return v, nil
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}

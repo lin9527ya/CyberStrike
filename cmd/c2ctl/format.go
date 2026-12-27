@@ -1,0 +1,82 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+)
+
+func formatTime(ts *timestamppb.Timestamp) string {
+	if ts == nil {
+		return "-"
+	}
+	return ts.AsTime().UTC().Format(time.RFC3339)
+}
+
+func formatResult(payload []byte, payloadType string) string {
+	if len(payload) == 0 {
+		return ""
+	}
+	var msg proto.Message
+	switch payloadType {
+	case "cyberstrike.v1.WhoamiResult":
+		msg = &pb.WhoamiResult{}
+	case "cyberstrike.v1.HostnameResult":
+		msg = &pb.HostnameResult{}
+	case "cyberstrike.v1.ProcessListResult":
+		msg = &pb.ProcessListResult{}
+	case "cyberstrike.v1.DirectoryListingResult":
+		msg = &pb.DirectoryListingResult{}
+	case "cyberstrike.v1.FileContentResult":
+		msg = &pb.FileContentResult{}
+	case "cyberstrike.v1.FileUploadResult":
+		msg = &pb.FileUploadResult{}
+	case "cyberstrike.v1.FileDeleteResult":
+		msg = &pb.FileDeleteResult{}
+	case "cyberstrike.v1.BofResult":
+		msg = &pb.BofResult{}
+	case "cyberstrike.v1.P2PListenResult":
+		msg = &pb.P2PListenResult{}
+	default:
+		return fmt.Sprintf("<%s: %d bytes>", payloadType, len(payload))
+	}
+	if err := proto.Unmarshal(payload, msg); err != nil {
+		return fmt.Sprintf("<decode %s failed: %v>", payloadType, err)
+	}
+	out, err := protojson.MarshalOptions{Multiline: true, Indent: "  ", UseProtoNames: true}.Marshal(msg)
+	if err != nil {
+		return fmt.Sprintf("<format %s failed: %v>", payloadType, err)
+	}
+	return string(out)
+}
+
+func payloadPreview(payload []byte, limit int) string {
+	s := strings.TrimSpace(string(payload))
+	if len(s) > limit {
+		s = s[:limit] + "..."
+	}
+	return s
+}
+
+func printTaskDetail(t *pb.Task) {
+	fmt.Printf("Task:        %s\n", t.GetTaskId())
+	fmt.Printf("State:       %s\n", t.GetState().String())
+	fmt.Printf("Session:     %s\n", t.GetSessionId())
+	fmt.Printf("Capability:  %s@%s\n", t.GetCapabilityId(), t.GetCapabilityVersion())
+	fmt.Printf("Trace:       %s\n", t.GetTraceId())
+	fmt.Printf("Error:       %s %s\n", t.GetErrorCode().String(), t.GetErrorDetail())
+	fmt.Printf("Created:     %s  Updated: %s\n", formatTime(t.GetCreatedAt()), formatTime(t.GetUpdatedAt()))
+	if t.GetResultArtifactId() != "" {
+		fmt.Printf("Artifact:    %s (use `c2ctl artifact get %s --out -`)\n", t.GetResultArtifactId(), t.GetResultArtifactId())
+	}
+	if len(t.GetResultPayload()) > 0 {
+		fmt.Println("Result:")
+		fmt.Println(formatResult(t.GetResultPayload(), t.GetResultPayloadType()))
+	}
+}

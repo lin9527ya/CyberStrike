@@ -1,0 +1,41 @@
+SHELL := /bin/bash
+GO ?= go
+BUF ?= $(shell go env GOPATH)/bin/buf
+BUF_BASELINE ?= .git#branch=main
+
+export PATH := $(shell go env GOPATH)/bin:$(PATH)
+
+.PHONY: help proto lint breaking test build typecheck check e2e
+
+help:
+	@echo "make proto      - regenerate Go + TypeScript contracts with buf"
+	@echo "make lint       - buf lint"
+	@echo "make breaking   - buf breaking against $(BUF_BASELINE)"
+	@echo "make test       - go test ./..."
+	@echo "make build      - go build ./..."
+	@echo "make typecheck  - tsc --noEmit for web generated contracts"
+	@echo "make check      - lint + test + build + typecheck"
+	@echo "make e2e        - build and run the real-binary M1 lifecycle test"
+
+proto:
+	$(BUF) generate
+
+lint:
+	$(BUF) lint
+
+breaking:
+	$(BUF) breaking --against '$(BUF_BASELINE)'
+
+test:
+	$(GO) test ./...
+
+build:
+	$(GO) build ./...
+
+typecheck:
+	cd web && npm run --silent typecheck
+
+check: lint test build typecheck
+
+e2e:
+	$(GO) test ./tests/e2e -count=1 -v

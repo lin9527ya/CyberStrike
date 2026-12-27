@@ -1,0 +1,155 @@
+syntax = "proto3";
+
+package cyberstrike.v1;
+
+import "cyberstrike/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1";
+
+// DeliverySemantics is declared by every capability manifest.
+// AT_MOST_ONCE capabilities must never be blindly retried after dispatch.
+enum DeliverySemantics {
+  DELIVERY_SEMANTICS_UNSPECIFIED = 0;
+  DELIVERY_SEMANTICS_AT_LEAST_ONCE = 1;
+  DELIVERY_SEMANTICS_AT_MOST_ONCE = 2;
+}
+
+// TaskState is the persisted lifecycle of one task.
+enum TaskState {
+  TASK_STATE_UNSPECIFIED = 0;
+  TASK_STATE_CREATED = 1;
+  TASK_STATE_POLICY_EVAL = 2;
+  TASK_STATE_PENDING_APPROVAL = 3;
+  TASK_STATE_QUEUED = 4;
+  TASK_STATE_DISPATCHED = 5;
+  TASK_STATE_RUNNING = 6;
+  TASK_STATE_RESULT_RECEIVED = 7;
+  TASK_STATE_NORMALIZED = 8;
+  TASK_STATE_COMMITTED = 9;
+  TASK_STATE_REJECTED_POLICY = 10;
+  TASK_STATE_REJECTED_HUMAN = 11;
+  TASK_STATE_INVALIDATED_STALE = 12;
+  TASK_STATE_CANCELLED_LOCAL = 13;
+  TASK_STATE_EXPIRED_TTL = 14;
+  TASK_STATE_PROBING_TARGET = 15;
+  TASK_STATE_UNCERTAIN_MANUAL_CHECK = 16;
+  TASK_STATE_CANCEL_REQUESTED = 17;
+  TASK_STATE_CANCELLED_ON_TARGET = 18;
+  TASK_STATE_COMPLETED_AFTER_CANCEL = 19;
+  TASK_STATE_FAILED = 20;
+  TASK_STATE_CANCELLED_PREEMPTED = 21;
+}
+
+enum ActorKind {
+  ACTOR_KIND_UNSPECIFIED = 0;
+  ACTOR_KIND_HUMAN = 1;
+  ACTOR_KIND_AI_AGENT = 2;
+  ACTOR_KIND_SERVICE = 3;
+}
+
+// Actor identifies who caused a task. Priority follows the documented
+// preemption ladder: 0 is global emergency stop, 1 is a human claim, 4 is
+// background AI reconnaissance.
+message Actor {
+  string actor_id = 1;
+  ActorKind kind = 2;
+  string role = 3;
+  uint32 priority = 4;
+}
+
+message EntityEpochGuard {
+  string entity_id = 1;
+  uint64 epoch = 2;
+}
+
+// PreconditionGuards bind a task to the world-model state it was approved
+// against. They are re-checked at approval time and again immediately before
+// QUEUED -> DISPATCHED.
+message PreconditionGuards {
+  repeated EntityEpochGuard entity_epochs = 1;
+  string edr_fingerprint_hash = 2;
+  string roe_version = 3;
+  string policy_version = 4;
+  uint64 world_version = 5;
+  uint32 max_deception_score = 6;
+}
+
+message Task {
+  string task_id = 1;
+  string idempotency_key = 2;
+  string session_id = 3;
+  string target_entity_id = 4;
+  PreconditionGuards precondition_guards = 5;
+  Actor actor = 6;
+  uint32 actor_priority = 7;
+  uint64 fencing_token = 8;
+  string capability_id = 9;
+  string capability_version = 10;
+  DeliverySemantics delivery_semantics = 11;
+  bytes params = 12;
+  string params_type = 13;
+  TaskState state = 14;
+  SemanticErrorCode error_code = 15;
+  string error_detail = 16;
+  string result_artifact_id = 17;
+  google.protobuf.Timestamp deadline = 18;
+  uint64 version = 19;
+  google.protobuf.Timestamp created_at = 20;
+  google.protobuf.Timestamp updated_at = 21;
+  string trace_id = 22;
+  string approval_id = 23;
+  string envelope_id = 24;
+  // result_payload is the normalized, structured result returned by the
+  // implant when the capability output is small enough to stay inline.
+  bytes result_payload = 25;
+  string result_payload_type = 26;
+}
+
+// TaskTransition is an append-only audit record for every state change.
+message TaskTransition {
+  string transition_id = 1;
+  string task_id = 2;
+  TaskState from_state = 3;
+  TaskState to_state = 4;
+  string reason = 5;
+  string actor_id = 6;
+  string trace_id = 7;
+  google.protobuf.Timestamp occurred_at = 8;
+}
+
+enum LeaseMode {
+  LEASE_MODE_UNSPECIFIED = 0;
+  LEASE_MODE_FREE = 1;
+  LEASE_MODE_SHARED_READ = 2;
+  LEASE_MODE_EXCLUSIVE_MUTATE = 3;
+}
+
+enum LeasePhase {
+  LEASE_PHASE_UNSPECIFIED = 0;
+  LEASE_PHASE_IDLE = 1;
+  LEASE_PHASE_THINKING = 2;
+  LEASE_PHASE_AWAITING_TASK = 3;
+  LEASE_PHASE_HUMAN_CLAIM = 4;
+}
+
+message SessionLease {
+  string session_id = 1;
+  LeaseMode lock_mode = 2;
+  string holder_id = 3;
+  uint32 holder_priority = 4;
+  uint64 fencing_token = 5;
+  LeasePhase lease_phase = 6;
+  string bound_task_id = 7;
+  google.protobuf.Timestamp expires_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+message TargetRateLock {
+  string lock_key = 1;
+  string active_holder_id = 2;
+  google.protobuf.Timestamp window_start_at = 3;
+  uint32 window_req_count = 4;
+  uint32 max_req_per_window = 5;
+  google.protobuf.Timestamp expires_at = 6;
+}

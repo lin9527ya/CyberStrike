@@ -1,0 +1,373 @@
+// Package gateway terminates the implant-facing HTTP/1.1 carrier, performs
+// Noise_IK handshakes and multiplexes encrypted frame bundles.
+package gateway
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/flynn/noise"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/id"
+	"github.com/cyberstrike/cyberstrike/internal/noisechan"
+	"github.com/cyberstrike/cyberstrike/internal/pivot"
+	"github.com/cyberstrike/cyberstrike/internal/store"
+	"github.com/cyberstrike/cyberstrike/internal/task"
+	"github.com/cyberstrike/cyberstrike/internal/wire"
+	"github.com/cyberstrike/cyberstrike/internal/worldmodel"
+)
+
+const (
+	maxBodyBytes        = 2 << 20 // 2 MiB for M1 payloads
+	transportHeader     = "X-CS-Transport"
+	contentTypeProtobuf = "application/x-protobuf"
+)
+
+type transport struct {
+	mu          sync.Mutex
+	sessionID   string
+	recv        *noise.CipherState
+	send        *noise.CipherState
+	lastRecvSeq uint64
+	nextSendSeq uint64
+	lastSeen    time.Time
+}
+
+// Gateway implements http.Handler for /v1/handshake and /v1/poll.
+type Gateway struct {
+	store        *store.Store
+	world        *worldmodel.Service
+	tasks        *task.Engine
+	pivot        *pivot.Manager
+	serverKey    noise.DHKey
+	transportsMu sync.RWMutex
+	transports   map[string]*transport
+	logger       *slog.Logger
+	now          func() time.Time
+}
+
+func New(s *store.Store, w *worldmodel.Service, t *task.Engine, serverKey noise.DHKey, pivotManager *pivot.Manager, logger *slog.Logger) *Gateway {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Gateway{
+		store: s, world: w, tasks: t, serverKey: serverKey, pivot: pivotManager,
+		transports: make(map[string]*transport), logger: logger,
+		now: func() time.Time { return time.Now().UTC() },
+	}
+}
+
+func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/v1/handshake":
+		g.handleHandshake(w, r)
+	case "/v1/poll":
+		g.handlePoll(w, r)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (g *Gateway) handleHandshake(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if err != nil {
+		http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	var hsMsg pb.HandshakeMessage
+	if err := proto.Unmarshal(body, &hsMsg); err != nil {
+		http.Error(w, "bad handshake message", http.StatusBadRequest)
+		return
+	}
+
+	hs, err := noisechan.NewResponder(g.serverKey)
+	if err != nil {
+		http.Error(w, "handshake init failed", http.StatusInternalServerError)
+		return
+	}
+	plain, _, _, err := hs.ReadMessage(nil, hsMsg.GetNoiseMessage())
+	if err != nil {
+		http.Error(w, "handshake rejected", http.StatusUnauthorized)
+		return
+	}
+	peerStatic := hs.PeerStatic()
+	if len(peerStatic) == 0 {
+		http.Error(w, "missing initiator key", http.StatusUnauthorized)
+		return
+	}
+
+	var implantUUID, listenerID, status string
+	err = g.store.DB().QueryRowContext(r.Context(), `
+SELECT implant_uuid, listener_id, status FROM implants WHERE static_public_key = ?`,
+		peerStatic).Scan(&implantUUID, &listenerID, &status)
+	if errors.Is(err, sql.ErrNoRows) || status != "ACTIVE" {
+		http.Error(w, "unknown implant", http.StatusForbidden)
+		return
+	}
+	if err != nil {
+		http.Error(w, "lookup failed", http.StatusInternalServerError)
+		return
+	}
+
+	var report pb.CheckinReport
+	if err := proto.Unmarshal(plain, &report); err != nil {
+		http.Error(w, "bad check-in report", http.StatusBadRequest)
+		return
+	}
+	if report.GetImplantUuid() == "" {
+		report.ImplantUuid = implantUUID
+	}
+	if report.GetImplantUuid() != implantUUID {
+		http.Error(w, "identity mismatch", http.StatusForbidden)
+		return
+	}
+	if report.GetSleepSec() == 0 {
+		report.SleepSec = 1
+	}
+	if report.GetJitterPct() == 0 {
+		report.JitterPct = 10
+	}
+
+	var vrfID, allowedCIDRs string
+	var listenerStatus string
+	err = g.store.DB().QueryRowContext(r.Context(), `
+SELECT vrf_id, allowed_cidrs_json, status FROM listeners WHERE listener_id = ?`, listenerID).
+		Scan(&vrfID, &allowedCIDRs, &listenerStatus)
+	if errors.Is(err, sql.ErrNoRows) || listenerStatus != "ACTIVE" {
+		http.Error(w, "listener unavailable", http.StatusForbidden)
+		return
+	}
+	if err != nil {
+		http.Error(w, "listener lookup failed", http.StatusInternalServerError)
+		return
+	}
+	_ = allowedCIDRs // scope is enforced at task submission; kept here for later policy use
+
+	traceID := id.New()
+	sessionID, err := g.world.RegisterCheckin(r.Context(), worldmodel.CheckinInput{
+		TraceID: traceID, ListenerID: listenerID, VRFID: vrfID,
+		ImplantUUID: implantUUID, Report: &report, Now: g.now(),
+	})
+	if err != nil {
+		g.logger.Error("check-in registration failed", "trace_id", traceID, "err", err)
+		http.Error(w, "check-in failed", http.StatusInternalServerError)
+		return
+	}
+	transportID := id.Random(24)
+	ack := &pb.CheckinAck{
+		SessionId: sessionID, TransportId: transportID,
+		SleepSec: report.GetSleepSec(), JitterPct: report.GetJitterPct(),
+		ServerTime: timestamppb.New(g.now()), PolicyVersion: 1,
+	}
+	ackBytes, err := proto.Marshal(ack)
+	if err != nil {
+		http.Error(w, "ack encode failed", http.StatusInternalServerError)
+		return
+	}
+	msg2, recvCS, sendCS, err := hs.WriteMessage(nil, ackBytes)
+	if err != nil || recvCS == nil || sendCS == nil {
+		http.Error(w, "handshake finish failed", http.StatusInternalServerError)
+		return
+	}
+	g.transportsMu.Lock()
+	g.transports[transportID] = &transport{
+		sessionID: sessionID, recv: recvCS, send: sendCS,
+		lastRecvSeq: 0, nextSendSeq: 1, lastSeen: g.now(),
+	}
+	g.transportsMu.Unlock()
+
+	resp, err := proto.Marshal(&pb.HandshakeMessage{NoiseMessage: msg2, KeyEpoch: 1})
+	if err != nil {
+		http.Error(w, "response encode failed", http.StatusInternalServerError)
+		return
+	}
+	g.logger.Info("session check-in", "trace_id", traceID, "session_id", sessionID,
+		"implant_uuid", implantUUID, "listener_id", listenerID, "vrf_id", vrfID)
+	w.Header().Set("Content-Type", contentTypeProtobuf)
+	_, _ = w.Write(resp)
+}
+
+func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	transportID := r.Header.Get(transportHeader)
+	if transportID == "" {
+		http.Error(w, "missing transport", http.StatusUnauthorized)
+		return
+	}
+	g.transportsMu.RLock()
+	t := g.transports[transportID]
+	g.transportsMu.RUnlock()
+	if t == nil {
+		http.Error(w, "unknown transport", http.StatusUnauthorized)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if err != nil {
+		http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	var env pb.SealedEnvelope
+	if err := proto.Unmarshal(body, &env); err != nil {
+		http.Error(w, "bad envelope", http.StatusBadRequest)
+		return
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if env.GetSequence() <= t.lastRecvSeq {
+		http.Error(w, "replay rejected", http.StatusConflict)
+		return
+	}
+	plain, err := noisechan.Open(t.recv, env.GetSequence(), env.GetCiphertext())
+	if err != nil {
+		http.Error(w, "decrypt failed", http.StatusBadRequest)
+		return
+	}
+	t.lastRecvSeq = env.GetSequence()
+	t.lastSeen = g.now()
+
+	bundle, err := wire.DecodeFrameBundle(plain)
+	if err != nil {
+		http.Error(w, "bad frame bundle", http.StatusBadRequest)
+		return
+	}
+
+	var results []*pb.TaskResult
+	for _, frame := range bundle.GetFrames() {
+		switch frame.GetHeader().GetType() {
+		case pb.FrameType_FRAME_TYPE_CONTROL:
+			var cm pb.ControlMessage
+			if err := proto.Unmarshal(frame.GetPayload(), &cm); err != nil {
+				http.Error(w, "bad control frame", http.StatusBadRequest)
+				return
+			}
+			if hb := cm.GetHeartbeat(); hb != nil && hb.GetSessionId() != "" && hb.GetSessionId() != t.sessionID {
+				http.Error(w, "session mismatch", http.StatusForbidden)
+				return
+			}
+		case pb.FrameType_FRAME_TYPE_TASK:
+			var res pb.TaskResult
+			if err := proto.Unmarshal(frame.GetPayload(), &res); err != nil {
+				http.Error(w, "bad task result frame", http.StatusBadRequest)
+				return
+			}
+			results = append(results, &res)
+		case pb.FrameType_FRAME_TYPE_PIVOT:
+			if err := g.pivot.HandleFrame(t.sessionID, frame); err != nil {
+				g.logger.Warn("pivot frame rejected", "session_id", t.sessionID, "err", err)
+			}
+		default:
+			// Telemetry/blob frames are defined by the contract but not
+			// consumed by the M1/M2 walking skeleton yet.
+		}
+	}
+
+	if err := g.touchSession(r.Context(), t.sessionID, g.now()); err != nil {
+		g.logger.Error("heartbeat update failed", "session_id", t.sessionID, "err", err)
+		http.Error(w, "heartbeat failed", http.StatusInternalServerError)
+		return
+	}
+	if err := g.tasks.HandleResults(r.Context(), t.sessionID, results); err != nil {
+		g.logger.Error("task result handling failed", "session_id", t.sessionID, "err", err)
+		http.Error(w, "result handling failed", http.StatusInternalServerError)
+		return
+	}
+	dispatches, err := g.tasks.DispatchForSession(r.Context(), t.sessionID)
+	if err != nil {
+		g.logger.Error("task dispatch failed", "session_id", t.sessionID, "err", err)
+		http.Error(w, "dispatch failed", http.StatusInternalServerError)
+		return
+	}
+	pivotFrames := g.pivot.DrainOutbound(t.sessionID, 32, 256<<10)
+	respBundle, err := buildDispatchBundle(dispatches, pivotFrames)
+	if err != nil {
+		http.Error(w, "dispatch encode failed", http.StatusInternalServerError)
+		return
+	}
+	plainResp, err := wire.EncodeFrameBundle(respBundle)
+	if err != nil {
+		http.Error(w, "bundle encode failed", http.StatusInternalServerError)
+		return
+	}
+	sendSeq := t.nextSendSeq
+	t.nextSendSeq++
+	ct, err := noisechan.Seal(t.send, sendSeq, plainResp)
+	if err != nil {
+		http.Error(w, "seal failed", http.StatusInternalServerError)
+		return
+	}
+	out, err := proto.Marshal(&pb.SealedEnvelope{KeyEpoch: 1, Sequence: sendSeq, Ciphertext: ct})
+	if err != nil {
+		http.Error(w, "envelope encode failed", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", contentTypeProtobuf)
+	_, _ = w.Write(out)
+}
+
+func (g *Gateway) touchSession(ctx context.Context, sessionID string, now time.Time) error {
+	return g.store.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `
+UPDATE sessions SET last_seen_at = ?, state = CASE WHEN state = 'SUSPENDED_OFFLINE' THEN 'ONLINE' ELSE state END
+WHERE session_id = ?`, now.UnixMilli(), sessionID)
+		if err != nil {
+			return fmt.Errorf("gateway: touch session: %w", err)
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return fmt.Errorf("gateway: session %s not found", sessionID)
+		}
+		return nil
+	})
+}
+
+func buildDispatchBundle(dispatches []*pb.TaskDispatch, pivotFrames []*pb.Frame) (*pb.FrameBundle, error) {
+	bundle := &pb.FrameBundle{Version: wire.BundleVersion}
+	for i, d := range dispatches {
+		payload, err := wire.MarshalDeterministic(d)
+		if err != nil {
+			return nil, err
+		}
+		bundle.Frames = append(bundle.Frames, &pb.Frame{
+			Header: &pb.FrameHeader{
+				Version: wire.FrameVersion, Type: pb.FrameType_FRAME_TYPE_TASK,
+				Priority: pb.FramePriority_FRAME_PRIORITY_TASK_RESULT, Sequence: uint64(i + 1),
+				TaskId: d.GetTaskId(), PayloadSize: uint32(len(payload)),
+			},
+			Payload: payload,
+		})
+	}
+	bundle.Frames = append(bundle.Frames, pivotFrames...)
+	return bundle, nil
+}
+
+// DropSessions removes transports for the given session ids so the next poll
+// is rejected and the implant must re-handshake (which fails after revocation).
+func (g *Gateway) DropSessions(sessionIDs map[string]bool) {
+	if len(sessionIDs) == 0 {
+		return
+	}
+	g.transportsMu.Lock()
+	defer g.transportsMu.Unlock()
+	for id, t := range g.transports {
+		if sessionIDs[t.sessionID] {
+			delete(g.transports, id)
+		}
+	}
+}

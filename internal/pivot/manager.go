@@ -1,0 +1,293 @@
+// Package pivot implements the server-side L3 stream multiplexer that carries
+// SOCKS5/TCP tunnels over the implant poll channel.
+package pivot
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+
+	"google.golang.org/protobuf/proto"
+
+	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/wire"
+)
+
+const (
+	maxStreamsPerSession       = 64
+	incomingBuffer             = 1024
+	maxOutboundBytesPerSession = 4 << 20
+)
+
+var (
+	ErrSessionNotFound = errors.New("pivot: session not found")
+	ErrTooManyStreams  = errors.New("pivot: too many streams")
+	ErrBackpressure    = errors.New("pivot: outbound queue full")
+)
+
+// Event is one thing the implant reported for a stream.
+type Event struct {
+	Data   []byte
+	Closed bool
+	Reset  bool
+}
+
+// Stream is one logical TCP stream carried by a session's poll channel.
+type Stream struct {
+	mgr       *Manager
+	sessionID string
+	id        uint32
+	opened    chan error
+	incoming  chan Event
+	done      chan struct{}
+	closeOnce sync.Once
+}
+
+func (s *Stream) ID() uint32             { return s.id }
+func (s *Stream) Incoming() <-chan Event { return s.incoming }
+func (s *Stream) Done() <-chan struct{}  { return s.done }
+
+func (s *Stream) WaitOpen(ctx context.Context) error {
+	select {
+	case err := <-s.opened:
+		return err
+	case <-s.done:
+		return errors.New("pivot: stream closed")
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *Stream) Send(data []byte) error {
+	if len(data) == 0 {
+		return nil
+	}
+	return s.mgr.enqueue(s.sessionID, s.id, &pb.PivotMessage{
+		Body: &pb.PivotMessage_Data{Data: &pb.PivotData{Data: data}},
+	})
+}
+
+func (s *Stream) CloseWrite() error {
+	return s.mgr.enqueue(s.sessionID, s.id, &pb.PivotMessage{
+		Body: &pb.PivotMessage_Close{Close: &pb.PivotClose{HalfClose: true}},
+	})
+}
+
+func (s *Stream) Reset() {
+	_ = s.mgr.enqueue(s.sessionID, s.id, &pb.PivotMessage{
+		Body: &pb.PivotMessage_Close{Close: &pb.PivotClose{IsReset: true}},
+	})
+	s.Close()
+}
+
+func (s *Stream) Close() {
+	s.closeOnce.Do(func() {
+		close(s.done)
+		s.mgr.removeStream(s.sessionID, s.id)
+	})
+}
+
+func (s *Stream) deliverOpen(err error) {
+	select {
+	case s.opened <- err:
+	default:
+	}
+}
+
+func (s *Stream) deliverEvent(ev Event) {
+	select {
+	case s.incoming <- ev:
+	case <-s.done:
+	default:
+		s.Close()
+	}
+}
+
+type sessionState struct {
+	nextID        uint32
+	streams       map[uint32]*Stream
+	outbound      []*pb.Frame
+	outboundBytes int
+	nextSeq       uint64
+}
+
+// Manager owns all streams and per-session outbound pivot frames.
+type Manager struct {
+	mu       sync.Mutex
+	sessions map[string]*sessionState
+	logger   *slog.Logger
+}
+
+func NewManager(logger *slog.Logger) *Manager {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Manager{sessions: make(map[string]*sessionState), logger: logger}
+}
+
+func (m *Manager) sessionLocked(sessionID string) *sessionState {
+	ss := m.sessions[sessionID]
+	if ss == nil {
+		ss = &sessionState{nextID: 1, streams: make(map[uint32]*Stream)}
+		m.sessions[sessionID] = ss
+	}
+	return ss
+}
+
+// Open reserves a server-initiated stream id and queues PivotOpen.
+func (m *Manager) Open(ctx context.Context, sessionID, host string, port uint32) (*Stream, error) {
+	if sessionID == "" || host == "" || port == 0 || port > 65535 {
+		return nil, errors.New("pivot: session_id, host and port are required")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ss := m.sessionLocked(sessionID)
+	if len(ss.streams) >= maxStreamsPerSession {
+		return nil, ErrTooManyStreams
+	}
+	id := ss.nextID
+	ss.nextID += 2
+	s := &Stream{
+		mgr: m, sessionID: sessionID, id: id,
+		opened: make(chan error, 1), incoming: make(chan Event, incomingBuffer),
+		done: make(chan struct{}),
+	}
+	ss.streams[id] = s
+	if err := m.enqueueLocked(ss, id, &pb.PivotMessage{
+		Body: &pb.PivotMessage_Open{Open: &pb.PivotOpen{Protocol: "tcp", Host: host, Port: port}},
+	}); err != nil {
+		delete(ss.streams, id)
+		return nil, err
+	}
+	return s, nil
+}
+
+func (m *Manager) enqueue(sessionID string, streamID uint32, msg *pb.PivotMessage) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ss := m.sessions[sessionID]
+	if ss == nil {
+		return ErrSessionNotFound
+	}
+	return m.enqueueLocked(ss, streamID, msg)
+}
+
+func (m *Manager) enqueueLocked(ss *sessionState, streamID uint32, msg *pb.PivotMessage) error {
+	payload, err := wire.MarshalDeterministic(msg)
+	if err != nil {
+		return fmt.Errorf("pivot: marshal: %w", err)
+	}
+	if ss.outboundBytes+len(payload) > maxOutboundBytesPerSession {
+		return ErrBackpressure
+	}
+	ss.nextSeq++
+	header := &pb.FrameHeader{
+		Version: wire.FrameVersion, Type: pb.FrameType_FRAME_TYPE_PIVOT,
+		Priority: pb.FramePriority_FRAME_PRIORITY_PIVOT, StreamId: uint64(streamID),
+		Sequence: ss.nextSeq, PayloadSize: uint32(len(payload)),
+	}
+	ss.outbound = append(ss.outbound, &pb.Frame{Header: header, Payload: payload})
+	ss.outboundBytes += len(payload)
+	return nil
+}
+
+// HandleFrame routes a PIVOT frame received from the implant.
+func (m *Manager) HandleFrame(sessionID string, frame *pb.Frame) error {
+	if frame == nil || frame.GetHeader() == nil {
+		return nil
+	}
+	var msg pb.PivotMessage
+	if err := proto.Unmarshal(frame.GetPayload(), &msg); err != nil {
+		return fmt.Errorf("pivot: bad frame payload: %w", err)
+	}
+	id := uint32(frame.GetHeader().GetStreamId())
+	m.mu.Lock()
+	var s *Stream
+	if ss := m.sessions[sessionID]; ss != nil {
+		s = ss.streams[id]
+	}
+	m.mu.Unlock()
+	if s == nil {
+		return nil
+	}
+	switch body := msg.Body.(type) {
+	case *pb.PivotMessage_OpenResult:
+		res := body.OpenResult
+		if res.GetOk() {
+			s.deliverOpen(nil)
+		} else {
+			msg := res.GetError()
+			if msg == "" {
+				msg = "tunnel open failed"
+			}
+			s.deliverOpen(errors.New(msg))
+		}
+	case *pb.PivotMessage_Data:
+		s.deliverEvent(Event{Data: append([]byte(nil), body.Data.GetData()...)})
+	case *pb.PivotMessage_Close:
+		s.deliverEvent(Event{Closed: true, Reset: body.Close.GetIsReset()})
+	}
+	return nil
+}
+
+// DrainOutbound returns queued pivot frames for one poll response.
+func (m *Manager) DrainOutbound(sessionID string, maxFrames, maxBytes int) []*pb.Frame {
+	if maxFrames <= 0 {
+		maxFrames = 32
+	}
+	if maxBytes <= 0 {
+		maxBytes = 256 << 10
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ss := m.sessions[sessionID]
+	if ss == nil || len(ss.outbound) == 0 {
+		return nil
+	}
+	var frames []*pb.Frame
+	bytes := 0
+	n := 0
+	for _, f := range ss.outbound {
+		if n >= maxFrames {
+			break
+		}
+		if bytes > 0 && bytes+len(f.Payload) > maxBytes {
+			break
+		}
+		frames = append(frames, f)
+		bytes += len(f.Payload)
+		n++
+	}
+	if n == 0 {
+		return nil
+	}
+	ss.outbound = ss.outbound[n:]
+	ss.outboundBytes -= bytes
+	if len(ss.outbound) == 0 {
+		ss.outbound = nil
+	}
+	return frames
+}
+
+// ActiveStreams is a diagnostic count.
+func (m *Manager) ActiveStreams(sessionID string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if ss := m.sessions[sessionID]; ss != nil {
+		return len(ss.streams)
+	}
+	return 0
+}
+
+func (m *Manager) removeStream(sessionID string, id uint32) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if ss := m.sessions[sessionID]; ss != nil {
+		delete(ss.streams, id)
+	}
+}

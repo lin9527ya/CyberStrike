@@ -1,0 +1,230 @@
+syntax = "proto3";
+
+package cyberstrike.v1;
+
+import "cyberstrike/v1/common.proto";
+import "cyberstrike/v1/task.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1";
+
+// L1 ---------------------------------------------------------------
+// EdgeEnvelope is the logical content of the carrier-facing envelope after a
+// traffic profile has been decoded by the edge node. The profile itself may
+// put these fields in JSON, headers or a custom binary layout. The edge node
+// validates gate_token and forwards body without ever decrypting it.
+message EdgeEnvelope {
+  string listener_id = 1;
+  uint32 profile_version = 2;
+  bytes gate_token = 3;
+  uint32 time_slice = 4;
+  bytes body = 5;
+}
+
+// L2 ---------------------------------------------------------------
+// A Noise_IK handshake message is opaque to the framing layer.
+message HandshakeMessage {
+  bytes noise_message = 1;
+  uint32 key_epoch = 2;
+}
+
+// SealedEnvelope carries an AEAD ciphertext whose nonce is derived from the
+// monotonic sequence number under key_epoch. Rekeying increments key_epoch.
+message SealedEnvelope {
+  uint32 key_epoch = 1;
+  uint64 sequence = 2;
+  bytes ciphertext = 3;
+}
+
+// L3 ---------------------------------------------------------------
+enum FrameType {
+  FRAME_TYPE_UNSPECIFIED = 0;
+  FRAME_TYPE_CONTROL = 1;
+  FRAME_TYPE_TASK = 2;
+  FRAME_TYPE_TELEMETRY = 3;
+  FRAME_TYPE_PIVOT = 4;
+  FRAME_TYPE_BLOB = 5;
+}
+
+// FramePriority encodes the strict scheduling order:
+// P0 control > task results > pivot > blob chunks.
+enum FramePriority {
+  FRAME_PRIORITY_UNSPECIFIED = 0;
+  FRAME_PRIORITY_P0 = 1;
+  FRAME_PRIORITY_TASK_RESULT = 2;
+  FRAME_PRIORITY_PIVOT = 3;
+  FRAME_PRIORITY_BLOB = 4;
+}
+
+message FrameHeader {
+  uint32 version = 1;
+  FrameType type = 2;
+  FramePriority priority = 3;
+  uint64 stream_id = 4;
+  uint64 sequence = 5;
+  string task_id = 6;
+  TraceContext trace = 7;
+  uint32 payload_size = 8;
+  uint32 flags = 9;
+}
+
+message Frame {
+  FrameHeader header = 1;
+  bytes payload = 2;
+}
+
+// FrameBundle is used on poll-based carriers: many logical frames travel in
+// one physical request/response.
+message FrameBundle {
+  uint32 version = 1;
+  repeated Frame frames = 2;
+}
+
+// L4 ---------------------------------------------------------------
+message Heartbeat {
+  string session_id = 1;
+  uint32 sleep_sec = 2;
+  uint32 jitter_pct = 3;
+  google.protobuf.Timestamp sent_at = 4;
+  string agent_version = 5;
+}
+
+message TaskDispatch {
+  string task_id = 1;
+  string capability_id = 2;
+  string capability_version = 3;
+  DeliverySemantics delivery_semantics = 4;
+  bytes params = 5;
+  string params_type = 6;
+  google.protobuf.Timestamp deadline = 7;
+  bool cancellable = 8;
+}
+
+message TaskResult {
+  string task_id = 1;
+  SemanticErrorCode error_code = 2;
+  bytes payload = 3;
+  string payload_type = 4;
+  string result_artifact_id = 5;
+  google.protobuf.Timestamp completed_at = 6;
+  // detail is target-derived text and must be handled as tainted.
+  string detail = 7;
+}
+
+message CancelTask {
+  string task_id = 1;
+  string reason = 2;
+}
+
+message TaskCancelled {
+  string task_id = 1;
+  bool cancelled = 2;
+}
+
+message ProbeTaskState {
+  string task_id = 1;
+}
+
+enum TargetTaskState {
+  TARGET_TASK_STATE_UNSPECIFIED = 0;
+  TARGET_TASK_STATE_ALREADY_EXECUTED = 1;
+  TARGET_TASK_STATE_NOT_RECEIVED = 2;
+  TARGET_TASK_STATE_UNKNOWN_EVICTED = 3;
+  TARGET_TASK_STATE_RUNNING = 4;
+}
+
+message TaskStateReply {
+  string task_id = 1;
+  TargetTaskState state = 2;
+  TaskResult cached_result = 3;
+}
+
+message EndpointCandidate {
+  string uri = 1;
+  string transport = 2;
+  uint32 priority = 3;
+  google.protobuf.Timestamp not_before = 4;
+  google.protobuf.Timestamp expires_at = 5;
+}
+
+message UpdateEndpoints {
+  repeated EndpointCandidate endpoints = 1;
+  uint32 rollout_generation = 2;
+}
+
+message HeartbeatPolicy {
+  uint32 sleep_sec = 1;
+  uint32 jitter_pct = 2;
+  string work_window = 3;
+}
+
+message KeyEpochNotice {
+  uint32 key_epoch = 1;
+}
+
+// SelfDestruct is only valid when accompanied by an order signed by the
+// cold-root key. It is never exposed as an AI-callable capability.
+message SelfDestruct {
+  string order_id = 1;
+}
+
+message BlobAck {
+  string artifact_id = 1;
+  uint64 next_offset = 2;
+  uint32 received_bytes = 3;
+  bool complete = 4;
+}
+
+message ControlMessage {
+  oneof body {
+    Heartbeat heartbeat = 1;
+    TaskDispatch task_dispatch = 2;
+    TaskResult task_result = 3;
+    CancelTask cancel_task = 4;
+    TaskCancelled task_cancelled = 5;
+    ProbeTaskState probe_task_state = 6;
+    TaskStateReply task_state_reply = 7;
+    UpdateEndpoints update_endpoints = 8;
+    HeartbeatPolicy heartbeat_policy = 9;
+    KeyEpochNotice key_epoch_notice = 10;
+    SelfDestruct self_destruct = 11;
+    BlobAck blob_ack = 12;
+  }
+}
+
+message PivotOpenResult {
+  bool ok = 1;
+  string error = 2;
+}
+
+message PivotMessage {
+  oneof body {
+    PivotOpen open = 1;
+    PivotData data = 2;
+    PivotClose close = 3;
+    PivotOpenResult open_result = 4;
+  }
+}
+
+message PivotOpen {
+  string protocol = 1;
+  string host = 2;
+  uint32 port = 3;
+}
+
+message PivotData {
+  bytes data = 1;
+}
+
+message PivotClose {
+  bool half_close = 1;
+  bool is_reset = 2;
+}
+
+message BlobChunk {
+  string artifact_id = 1;
+  uint64 offset = 2;
+  bytes data = 3;
+  uint32 crc32 = 4;
+  bool last = 5;
+}

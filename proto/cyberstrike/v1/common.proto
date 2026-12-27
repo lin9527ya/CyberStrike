@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package cyberstrike.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1";
+
+// TraceContext is attached to every control-plane request, task, event and
+// agent frame so a single TraceID can be followed across all eight ends.
+message TraceContext {
+  string trace_id = 1;
+  string span_id = 2;
+  uint64 flags = 3;
+}
+
+// Verification says how a fact or edge was established.
+enum Verification {
+  VERIFICATION_UNSPECIFIED = 0;
+  VERIFICATION_VERIFIED = 1;
+  VERIFICATION_INFERRED = 2;
+  VERIFICATION_HYPOTHESIS = 3;
+  VERIFICATION_REFUTED = 4;
+}
+
+// TaintLevel distinguishes trusted structured enums from free text that came
+// from the target and therefore must never be treated as instructions.
+enum TaintLevel {
+  TAINT_LEVEL_UNSPECIFIED = 0;
+  TAINT_LEVEL_TRUSTED_ENUM = 1;
+  TAINT_LEVEL_UNTRUSTED_TARGET_TEXT = 2;
+}
+
+// RoeScope is the hard authorization boundary attached to every entity.
+enum RoeScope {
+  ROE_SCOPE_UNSPECIFIED = 0;
+  ROE_SCOPE_IN_SCOPE = 1;
+  ROE_SCOPE_OUT_OF_SCOPE = 2;
+  ROE_SCOPE_DO_NOT_TOUCH = 3;
+}
+
+// SourceKind records where an observation came from. Higher values in the
+// original design are stronger evidence; the ordering below is stable.
+enum SourceKind {
+  SOURCE_KIND_UNSPECIFIED = 0;
+  SOURCE_KIND_LOCAL_API = 1;
+  SOURCE_KIND_AUTH_PROTO = 2;
+  SOURCE_KIND_ACTIVE_SCAN = 3;
+  SOURCE_KIND_OFFLINE_PARSE = 4;
+  SOURCE_KIND_HUMAN_NOTE = 5;
+}
+
+// SemanticErrorCode is the deterministic error vocabulary returned by an
+// implant. These correspond to the documented E_* codes:
+//   ACCESS_DENIED  -> E_ACCESS_DENIED
+//   EDR_BLOCKED    -> E_EDR_BLOCKED
+//   NOT_FOUND      -> E_NOT_FOUND
+//   TIMEOUT        -> E_TIMEOUT
+//   PLUGIN_CRASHED -> E_PLUGIN_CRASHED
+enum SemanticErrorCode {
+  SEMANTIC_ERROR_CODE_UNSPECIFIED = 0;
+  SEMANTIC_ERROR_CODE_OK = 1;
+  SEMANTIC_ERROR_CODE_ACCESS_DENIED = 2;
+  SEMANTIC_ERROR_CODE_EDR_BLOCKED = 3;
+  SEMANTIC_ERROR_CODE_NOT_FOUND = 4;
+  SEMANTIC_ERROR_CODE_TIMEOUT = 5;
+  SEMANTIC_ERROR_CODE_PLUGIN_CRASHED = 6;
+  SEMANTIC_ERROR_CODE_CANCELLED = 7;
+  SEMANTIC_ERROR_CODE_INVALID_PARAMS = 8;
+  SEMANTIC_ERROR_CODE_INTERNAL = 9;
+}
+
+// MetaEnvelope is carried by every world-model node attribute and edge.
+message MetaEnvelope {
+  Verification verification = 1;
+  google.protobuf.Timestamp first_seen_at = 2;
+  google.protobuf.Timestamp last_verified_at = 3;
+  google.protobuf.Timestamp expires_at = 4;
+  uint32 opsec_cost = 5;
+  RoeScope roe_scope = 6;
+  TaintLevel taint_level = 7;
+  uint64 version_seq = 8;
+  string source_task_id = 9;
+  string source_session_id = 10;
+  string artifact_id = 11;
+  SourceKind source_kind = 12;
+}

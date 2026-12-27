@@ -1,0 +1,549 @@
+// Command c2ctl is the operator CLI for the CyberStrike control plane.
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/id"
+	"github.com/cyberstrike/cyberstrike/internal/noisechan"
+	"github.com/cyberstrike/cyberstrike/internal/provision"
+	"github.com/cyberstrike/cyberstrike/internal/task"
+)
+
+const ctlVersion = "0.1.0-m1"
+
+var rootCmd = &cobra.Command{
+	Use:           "c2ctl",
+	Short:         "CyberStrike operator CLI",
+	SilenceUsage:  true,
+	SilenceErrors: true,
+}
+
+func main() {
+	if err := rootCmd.Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+var versionCmd = &cobra.Command{
+	Use:   "version",
+	Short: "Print c2ctl version",
+	Run: func(cmd *cobra.Command, args []string) {
+		fmt.Println("c2ctl", ctlVersion)
+	},
+}
+
+var loginFlags struct{ server, token, name string }
+
+var loginCmd = &cobra.Command{
+	Use:   "login",
+	Short: "Log in to a teamserver and store an access token",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if loginFlags.server == "" || loginFlags.token == "" {
+			return errors.New("--server and --token are required")
+		}
+		conn, err := dial(loginFlags.server)
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		client := pb.NewControlServiceClient(conn)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		resp, err := client.Login(ctx, &pb.LoginRequest{Token: loginFlags.token, ClientName: loginFlags.name})
+		if err != nil {
+			return err
+		}
+		creds := credentials{
+			Server: loginFlags.server, AccessToken: resp.GetAccessToken(),
+			ExpiresAt: resp.GetExpiresAt().AsTime(), Operator: loginFlags.name,
+		}
+		if err := saveCredentials(creds); err != nil {
+			return err
+		}
+		fmt.Printf("logged in to %s as %s (expires %s)\n", creds.Server, creds.Operator, creds.ExpiresAt.Format(time.RFC3339))
+		return nil
+	},
+}
+
+var listenerCmd = &cobra.Command{Use: "listener", Short: "Manage listeners"}
+var createListenerFlags struct {
+	name, url, vrf string
+	scopes         []string
+}
+
+var createListenerCmd = &cobra.Command{
+	Use:   "create",
+	Short: "Create an HTTP listener with an explicit RoE scope",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
+		defer cancel()
+		resp, err := client.CreateListener(ctx, &pb.CreateListenerRequest{
+			Name: createListenerFlags.name, Url: createListenerFlags.url, VrfId: createListenerFlags.vrf,
+			AllowedCidrs: createListenerFlags.scopes,
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("listener %s created (%s, vrf=%s)\n", resp.GetListener().GetListenerId(),
+			resp.GetListener().GetUrl(), resp.GetListener().GetVrfId())
+		return nil
+	},
+}
+
+var listListenersCmd = &cobra.Command{
+	Use:   "list",
+	Short: "List listeners",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
+		defer cancel()
+		resp, err := client.ListListeners(ctx, &pb.ListListenersRequest{})
+		if err != nil {
+			return err
+		}
+		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "LISTENER\tNAME\tURL\tVRF\tSCOPE\tSTATUS")
+		for _, l := range resp.GetListeners() {
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", l.GetListenerId(), l.GetName(), l.GetUrl(),
+				l.GetVrfId(), strings.Join(l.GetAllowedCidrs(), ","), l.GetStatus())
+		}
+		return w.Flush()
+	},
+}
+
+var implantCmd = &cobra.Command{Use: "implant", Short: "Manage implant identities"}
+var enrollFlags struct {
+	listener, name, out, serverURL string
+	sleep, jitter                  uint32
+}
+
+var enrollImplantCmd = &cobra.Command{
+	Use:   "enroll",
+	Short: "Enroll an implant keypair and write its bootstrap config",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if enrollFlags.listener == "" {
+			return errors.New("--listener is required")
+		}
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 20*time.Second)
+		defer cancel()
+		info, err := client.GetServerInfo(ctx, &pb.GetServerInfoRequest{})
+		if err != nil {
+			return err
+		}
+		listeners, err := client.ListListeners(ctx, &pb.ListListenersRequest{})
+		if err != nil {
+			return err
+		}
+		var targetURL string
+		for _, l := range listeners.GetListeners() {
+			if l.GetListenerId() == enrollFlags.listener {
+				targetURL = l.GetUrl()
+				break
+			}
+		}
+		if targetURL == "" {
+			return fmt.Errorf("listener %q not found", enrollFlags.listener)
+		}
+		if enrollFlags.serverURL != "" {
+			targetURL = enrollFlags.serverURL
+		}
+		key, err := noisechan.GenerateStatic()
+		if err != nil {
+			return err
+		}
+		implantUUID := id.New()
+		keyID := id.Random(12)
+		name := enrollFlags.name
+		if name == "" {
+			name = implantUUID
+		}
+		if _, err := client.EnrollImplant(ctx, &pb.EnrollImplantRequest{
+			ImplantUuid: implantUUID, KeyId: keyID, StaticPublicKey: key.Public,
+			ListenerId: enrollFlags.listener, Name: name, ProfileJson: "{}",
+		}); err != nil {
+			return err
+		}
+		cfg := provision.ImplantConfig{
+			ListenerID: enrollFlags.listener, ServerURL: strings.TrimRight(targetURL, "/"),
+			ImplantUUID: implantUUID, KeyID: keyID,
+			PrivateKey:      base64.StdEncoding.EncodeToString(key.Private),
+			ServerPublicKey: base64.StdEncoding.EncodeToString(info.GetServerPublicKey()),
+			SleepSec:        enrollFlags.sleep, JitterPct: enrollFlags.jitter,
+		}
+		if err := provision.SaveConfig(enrollFlags.out, cfg); err != nil {
+			return err
+		}
+		fmt.Printf("implant %s enrolled (key %s, listener %s)\nconfig written to %s (mode 0600)\n",
+			implantUUID, keyID, enrollFlags.listener, enrollFlags.out)
+		return nil
+	},
+}
+
+var sessionsCmd = &cobra.Command{Use: "sessions", Short: "List sessions"}
+var sessionsLsFlags struct{ includeClosed bool }
+
+var sessionsLsCmd = &cobra.Command{
+	Use:   "ls",
+	Short: "List sessions",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
+		defer cancel()
+		resp, err := client.ListSessions(ctx, &pb.ListSessionsRequest{IncludeClosed: sessionsLsFlags.includeClosed})
+		if err != nil {
+			return err
+		}
+		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "SESSION\tSTATE\tHOSTNAME\tUSER\tIPS\tSLEEP\tLAST_SEEN")
+		for _, s := range resp.GetSessions() {
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%ds\t%s\n", s.GetSessionId(), s.GetState(),
+				s.GetHostname(), s.GetUsername(), strings.Join(s.GetIps(), ","),
+				s.GetSleepSec(), formatTime(s.GetLastSeenAt()))
+		}
+		return w.Flush()
+	},
+}
+
+var runFlags struct {
+	params                  []string
+	wait                    bool
+	timeout                 time.Duration
+	idempotencyKey, traceID string
+}
+
+var runCmd = &cobra.Command{
+	Use:   "run <session_id> <capability_id>",
+	Short: "Submit a capability task to a session",
+	Args:  cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		sessionID, capabilityID := args[0], args[1]
+		params := map[string]string{}
+		for _, p := range runFlags.params {
+			key, value, ok := strings.Cut(p, "=")
+			if !ok || key == "" {
+				return fmt.Errorf("invalid --param %q (want key=value)", p)
+			}
+			params[key] = value
+		}
+		paramsJSON, err := json.Marshal(params)
+		if err != nil {
+			return err
+		}
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), runFlags.timeout)
+		defer cancel()
+		idem := runFlags.idempotencyKey
+		if idem == "" {
+			idem = id.New()
+		}
+		resp, err := client.CreateTask(ctx, &pb.CreateTaskRequest{
+			SessionId: sessionID, CapabilityId: capabilityID, ParamsJson: paramsJSON,
+			IdempotencyKey: idem, TraceId: runFlags.traceID,
+		})
+		if err != nil {
+			return err
+		}
+		tk := resp.GetTask()
+		fmt.Printf("task=%s trace=%s state=%s\n", tk.GetTaskId(), tk.GetTraceId(), tk.GetState().String())
+		if !runFlags.wait {
+			return nil
+		}
+		for {
+			if tk.GetState() != pb.TaskState_TASK_STATE_UNSPECIFIED && task.IsTerminal(tk.GetState()) {
+				printTaskDetail(tk)
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("timed out waiting for task %s (last state %s)", tk.GetTaskId(), tk.GetState().String())
+			case <-time.After(200 * time.Millisecond):
+			}
+			updated, err := client.GetTask(ctx, &pb.GetTaskRequest{TaskId: tk.GetTaskId()})
+			if err != nil {
+				return err
+			}
+			tk = updated.GetTask()
+		}
+	},
+}
+
+var taskCmd = &cobra.Command{Use: "task", Short: "Inspect tasks"}
+var getTaskCmd = &cobra.Command{
+	Use:   "get <task_id>",
+	Short: "Show one task and its structured result",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
+		defer cancel()
+		resp, err := client.GetTask(ctx, &pb.GetTaskRequest{TaskId: args[0]})
+		if err != nil {
+			return err
+		}
+		printTaskDetail(resp.GetTask())
+		return nil
+	},
+}
+
+var listTasksFlags struct {
+	session string
+	limit   uint32
+}
+
+var listTasksCmd = &cobra.Command{
+	Use:   "list",
+	Short: "List recent tasks",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
+		defer cancel()
+		resp, err := client.ListTasks(ctx, &pb.ListTasksRequest{SessionId: listTasksFlags.session, Limit: listTasksFlags.limit})
+		if err != nil {
+			return err
+		}
+		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "TASK\tSESSION\tCAPABILITY\tSTATE\tERROR\tTRACE")
+		for _, t := range resp.GetTasks() {
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", t.GetTaskId(), t.GetSessionId(),
+				t.GetCapabilityId(), t.GetState().String(), t.GetErrorCode().String(), t.GetTraceId())
+		}
+		return w.Flush()
+	},
+}
+
+var capabilitiesCmd = &cobra.Command{
+	Use:   "capabilities",
+	Short: "List built-in M1 capabilities",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
+		defer cancel()
+		resp, err := client.ListCapabilities(ctx, &pb.ListCapabilitiesRequest{})
+		if err != nil {
+			return err
+		}
+		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "ID\tVERSION\tNOISE\tDELIVERY\tSUMMARY")
+		for _, c := range resp.GetCapabilities() {
+			fmt.Fprintf(w, "%s\t%s\tL%d\t%s\t%s\n", c.GetId(), c.GetVersion(), c.GetNoiseTier(),
+				c.GetDelivery().String(), c.GetSummary())
+		}
+		return w.Flush()
+	},
+}
+
+var eventsFlags struct {
+	since  uint64
+	limit  uint32
+	follow bool
+}
+
+var eventsCmd = &cobra.Command{
+	Use:   "events",
+	Short: "List or watch outbox events",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		if eventsFlags.follow {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			ctx = authenticatedContext(ctx, creds)
+			stream, err := client.WatchEvents(ctx, &pb.WatchEventsRequest{SinceSeq: eventsFlags.since})
+			if err != nil {
+				return err
+			}
+			for {
+				resp, err := stream.Recv()
+				if errors.Is(err, io.EOF) {
+					return nil
+				}
+				if err != nil {
+					if ctx.Err() != nil {
+						return nil
+					}
+					return err
+				}
+				printEvent(resp.GetEvent())
+			}
+		}
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
+		defer cancel()
+		resp, err := client.ListEvents(ctx, &pb.ListEventsRequest{SinceSeq: eventsFlags.since, Limit: eventsFlags.limit})
+		if err != nil {
+			return err
+		}
+		for _, e := range resp.GetEvents() {
+			printEvent(e)
+		}
+		return nil
+	},
+}
+
+func printEvent(e *pb.Event) {
+	if e == nil {
+		return
+	}
+	fmt.Printf("#%d %s %s %s:%s trace=%s payload=%s\n", e.GetSeq(), formatTime(e.GetOccurredAt()),
+		e.GetTopic(), e.GetAggregateType(), e.GetAggregateId(), e.GetTraceId(), payloadPreview(e.GetPayloadJson(), 300))
+}
+
+var traceCmd = &cobra.Command{
+	Use:   "trace <trace_id>",
+	Short: "show tasks, transitions and events for one trace",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
+		defer cancel()
+		resp, err := client.GetTrace(ctx, &pb.GetTraceRequest{TraceId: args[0]})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("trace %s: %d tasks, %d transitions, %d events\n", resp.GetTraceId(),
+			len(resp.GetTasks()), len(resp.GetTransitions()), len(resp.GetEvents()))
+		for _, t := range resp.GetTasks() {
+			fmt.Printf("task %s state=%s capability=%s error=%s\n", t.GetTaskId(), t.GetState().String(),
+				t.GetCapabilityId(), t.GetErrorCode().String())
+		}
+		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "TIME\tTASK\tFROM\tTO\tREASON\tACTOR")
+		for _, tr := range resp.GetTransitions() {
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", formatTime(tr.GetOccurredAt()), tr.GetTaskId(),
+				tr.GetFromState().String(), tr.GetToState().String(), tr.GetReason(), tr.GetActorId())
+		}
+		_ = w.Flush()
+		for _, e := range resp.GetEvents() {
+			printEvent(e)
+		}
+		return nil
+	},
+}
+
+var artifactCmd = &cobra.Command{Use: "artifact", Short: "Fetch artifacts"}
+var artifactFlags struct{ out string }
+var getArtifactCmd = &cobra.Command{
+	Use:   "get <artifact_id>",
+	Short: "Download artifact content",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 30*time.Second)
+		defer cancel()
+		resp, err := client.GetArtifact(ctx, &pb.GetArtifactRequest{ArtifactId: args[0]})
+		if err != nil {
+			return err
+		}
+		if artifactFlags.out == "-" {
+			_, err = os.Stdout.Write(resp.GetData())
+			return err
+		}
+		if err := os.WriteFile(artifactFlags.out, resp.GetData(), 0o600); err != nil {
+			return err
+		}
+		fmt.Printf("wrote %d bytes (%s) to %s\n", resp.GetSizeBytes(), resp.GetMimeType(), artifactFlags.out)
+		return nil
+	},
+}
+
+func init() {
+	rootCmd.AddCommand(versionCmd, loginCmd, listenerCmd, implantCmd, sessionsCmd, runCmd, taskCmd, capabilitiesCmd, eventsCmd, traceCmd, artifactCmd)
+
+	loginCmd.Flags().StringVar(&loginFlags.server, "server", "", "teamserver gRPC address (host:port)")
+	loginCmd.Flags().StringVar(&loginFlags.token, "token", "", "operator bootstrap token")
+	loginCmd.Flags().StringVar(&loginFlags.name, "name", "operator", "operator name")
+
+	listenerCmd.AddCommand(createListenerCmd, listListenersCmd)
+	createListenerCmd.Flags().StringVar(&createListenerFlags.name, "name", "", "listener name")
+	createListenerCmd.Flags().StringVar(&createListenerFlags.url, "url", "http://127.0.0.1:8080", "public implant-facing base URL")
+	createListenerCmd.Flags().StringVar(&createListenerFlags.vrf, "vrf", "vrf-lab", "network namespace (VRF) id")
+	createListenerCmd.Flags().StringArrayVar(&createListenerFlags.scopes, "scope", nil, "allowed CIDR (repeatable, required)")
+
+	implantCmd.AddCommand(enrollImplantCmd)
+	enrollImplantCmd.Flags().StringVar(&enrollFlags.listener, "listener", "", "listener id")
+	enrollImplantCmd.Flags().StringVar(&enrollFlags.name, "name", "", "implant display name")
+	enrollImplantCmd.Flags().StringVar(&enrollFlags.out, "out", "implant.json", "config output path")
+	enrollImplantCmd.Flags().StringVar(&enrollFlags.serverURL, "server-url", "", "override listener URL embedded in config")
+	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.sleep, "sleep", 1, "sleep seconds")
+	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.jitter, "jitter", 10, "jitter percent")
+
+	sessionsCmd.AddCommand(sessionsLsCmd)
+	sessionsLsCmd.Flags().BoolVar(&sessionsLsFlags.includeClosed, "all", false, "include closed sessions")
+
+	runCmd.Flags().StringArrayVar(&runFlags.params, "param", nil, "capability parameter key=value (repeatable)")
+	runCmd.Flags().BoolVar(&runFlags.wait, "wait", false, "wait for a terminal state and print the result")
+	runCmd.Flags().DurationVar(&runFlags.timeout, "timeout", 30*time.Second, "overall wait timeout")
+	runCmd.Flags().StringVar(&runFlags.idempotencyKey, "idempotency-key", "", "client idempotency key (default random)")
+	runCmd.Flags().StringVar(&runFlags.traceID, "trace-id", "", "trace id (default random)")
+
+	taskCmd.AddCommand(getTaskCmd, listTasksCmd)
+	listTasksCmd.Flags().StringVar(&listTasksFlags.session, "session", "", "filter by session id")
+	listTasksCmd.Flags().Uint32Var(&listTasksFlags.limit, "limit", 50, "maximum tasks")
+
+	eventsCmd.Flags().Uint64Var(&eventsFlags.since, "since", 0, "only events with seq greater than this")
+	eventsCmd.Flags().Uint32Var(&eventsFlags.limit, "limit", 100, "maximum events for non-follow mode")
+	eventsCmd.Flags().BoolVar(&eventsFlags.follow, "follow", false, "stream events until interrupted")
+
+	artifactCmd.AddCommand(getArtifactCmd)
+	getArtifactCmd.Flags().StringVar(&artifactFlags.out, "out", "-", "output file, or - for stdout")
+}

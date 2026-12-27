@@ -1,0 +1,117 @@
+syntax = "proto3";
+
+package cyberstrike.v1;
+
+import "cyberstrike/v1/task.proto";
+
+option go_package = "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1";
+
+enum ExecUnit {
+  EXEC_UNIT_UNSPECIFIED = 0;
+  EXEC_UNIT_NATIVE = 1;
+  EXEC_UNIT_BYTECODE_VM = 2;
+  EXEC_UNIT_COFF_BOF = 3;
+  EXEC_UNIT_BOF_PE = 4;
+  EXEC_UNIT_CLOUD_API = 5;
+}
+
+enum ImplantClass {
+  IMPLANT_CLASS_UNSPECIFIED = 0;
+  IMPLANT_CLASS_GHOST = 1;
+  IMPLANT_CLASS_WORKHORSE = 2;
+}
+
+enum IntegrityLevel {
+  INTEGRITY_LEVEL_UNSPECIFIED = 0;
+  INTEGRITY_LEVEL_LOW = 1;
+  INTEGRITY_LEVEL_MEDIUM = 2;
+  INTEGRITY_LEVEL_HIGH = 3;
+  INTEGRITY_LEVEL_SYSTEM = 4;
+}
+
+// NoiseTier is 0..4; the numeric suffix in the enum name is the tier.
+enum NoiseTier {
+  NOISE_TIER_UNSPECIFIED = 0;
+  NOISE_TIER_L0 = 1;
+  NOISE_TIER_L1 = 2;
+  NOISE_TIER_L2 = 3;
+  NOISE_TIER_L3 = 4;
+  NOISE_TIER_L4 = 5;
+}
+
+enum EdrRating {
+  EDR_RATING_UNSPECIFIED = 0;
+  EDR_RATING_EVADED_VERIFIED = 1;
+  EDR_RATING_MEDIUM_ALERT = 2;
+  EDR_RATING_HIGH_DETECTION = 3;
+  EDR_RATING_UNKNOWN = 4;
+}
+
+message ExecutionSpec {
+  repeated string os = 1;
+  repeated string arch = 2;
+  ExecUnit exec_unit = 3;
+  repeated ImplantClass implant_classes = 4;
+  IntegrityLevel min_integrity = 5;
+  repeated string required_privileges = 6;
+  string artifact_sha256 = 7;
+  repeated string extra_dll_imports = 8;
+}
+
+message IoContract {
+  // params_schema_json is a JSON Schema object serialized as text.
+  string params_schema_json = 1;
+  string output_normalizer = 2;
+  bool taint_output = 3;
+}
+
+message RuntimeSemantics {
+  DeliverySemantics delivery = 1;
+  LeaseMode lease_mode = 2;
+  repeated string target_locks = 3;
+  uint32 default_timeout_sec = 4;
+}
+
+message OpsecBehaviors {
+  bool spawns_child_process = 1;
+  bool drops_file_to_disk = 2;
+  bool touches_lsass = 3;
+  bool modifies_remote_registry_or_scm = 4;
+  bool requires_interactive_boost = 5;
+}
+
+message OpsecProfile {
+  NoiseTier noise_tier = 1;
+  uint32 risk_points = 2;
+  OpsecBehaviors behaviors = 3;
+  map<string, EdrRating> edr_matrix = 4;
+}
+
+message FootprintContract {
+  bool mutates_state = 1;
+  string footprint_kind = 2;
+  string cleanup_recipe_id = 3;
+  map<string, string> cleanup_param_map = 4;
+}
+
+message AiGovernance {
+  bool ai_allowed = 1;
+  uint32 max_deception_score = 2;
+  bool requires_clean_state = 3;
+}
+
+// Capability is the single source of truth for one atomic action. It drives
+// CLI completion, Web forms, policy evaluation, cleanup binding and MCP tool
+// exposure.
+message Capability {
+  string id = 1;
+  string version = 2;
+  repeated string intent_tags = 3;
+  string summary = 4;
+  ExecutionSpec execution = 5;
+  IoContract io_contract = 6;
+  RuntimeSemantics runtime_semantics = 7;
+  OpsecProfile opsec_profile = 8;
+  FootprintContract footprint = 9;
+  AiGovernance ai_governance = 10;
+}

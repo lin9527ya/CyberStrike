@@ -1,0 +1,274 @@
+// Package capability holds the M1 built-in capability registry. The full
+// manifest registry lands in M4; this is the minimal strongly-typed subset
+// that drives the walking skeleton.
+package capability
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net"
+	"path"
+	"strings"
+
+	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+)
+
+// Builtin describes one built-in, read-only capability.
+type Builtin struct {
+	ID               string
+	Version          string
+	Summary          string
+	ParamsSchemaJSON string
+	NoiseTier        uint32
+	Delivery         pb.DeliverySemantics
+	RequiredParams   []string
+	TaintOutput      bool
+}
+
+var builtins = []Builtin{
+	{
+		ID: "linux.whoami", Version: "0.1.0",
+		Summary:          "Return the current uid/gid/username using native OS calls.",
+		ParamsSchemaJSON: `{"type":"object","properties":{},"additionalProperties":false}`,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+	},
+	{
+		ID: "linux.hostname", Version: "0.1.0",
+		Summary:          "Return the hostname using the hostname syscall.",
+		ParamsSchemaJSON: `{"type":"object","properties":{},"additionalProperties":false}`,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+	},
+	{
+		ID: "linux.ps", Version: "0.1.0",
+		Summary:          "Enumerate processes from /proc without spawning a shell.",
+		ParamsSchemaJSON: `{"type":"object","properties":{},"additionalProperties":false}`,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		TaintOutput: true,
+	},
+	{
+		ID: "linux.ls", Version: "0.1.0",
+		Summary:          "List a directory using os.ReadDir without spawning a shell.",
+		ParamsSchemaJSON: `{"type":"object","properties":{"path":{"type":"string","default":"."}},"additionalProperties":false}`,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		TaintOutput: true,
+	},
+	{
+		ID: "linux.cat", Version: "0.2.0",
+		Summary:          "Read a bounded range of a file using native file I/O.",
+		ParamsSchemaJSON: `{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0,"default":0},"max_bytes":{"type":"integer","minimum":1,"maximum":1048576,"default":65536}},"additionalProperties":false}`,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		RequiredParams: []string{"path"},
+		TaintOutput:    true,
+	},
+	{
+		ID: "linux.upload", Version: "0.2.0",
+		Summary:          "Write a file from inline base64 data.",
+		ParamsSchemaJSON: `{"type":"object","required":["path","data_base64"],"properties":{"path":{"type":"string"},"data_base64":{"type":"string"},"mode":{"type":"string"}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		RequiredParams: []string{"path", "data_base64"},
+	},
+	{
+		ID: "linux.rm", Version: "0.2.0",
+		Summary:          "Remove one file (cleanup primitive).",
+		ParamsSchemaJSON: `{"type":"object","required":["path"],"properties":{"path":{"type":"string"}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		RequiredParams: []string{"path"},
+	},
+	{
+		ID: "linux.bof", Version: "0.3.0",
+		Summary:          "Load and execute an x86-64 COFF object (BOF) from a path or inline base64.",
+		ParamsSchemaJSON: `{"type":"object","properties":{"path":{"type":"string"},"coff_base64":{"type":"string"},"args_base64":{"type":"string"},"entry":{"type":"string","default":"go"}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+	},
+	{
+		ID: "linux.p2p_listen", Version: "0.2.0",
+		Summary:          "Listen on a TCP address and relay connections to a target (P2P relay).",
+		ParamsSchemaJSON: `{"type":"object","required":["listen","target"],"properties":{"listen":{"type":"string"},"target":{"type":"string"}},"additionalProperties":false}`,
+		NoiseTier:        2, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		RequiredParams: []string{"listen", "target"},
+	},
+	{
+		ID: "linux.upload_chunk", Version: "0.2.0",
+		Summary:          "Write one upload chunk at an offset (resumable upload).",
+		ParamsSchemaJSON: `{"type":"object","required":["path","offset"],"properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0},"data_base64":{"type":"string"},"mode":{"type":"string"},"truncate":{"type":"boolean"}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		RequiredParams: []string{"path"},
+	},
+}
+
+var aliases = map[string]string{
+	"whoami": "linux.whoami", "hostname": "linux.hostname", "ps": "linux.ps",
+	"ls": "linux.ls", "cat": "linux.cat", "upload": "linux.upload", "rm": "linux.rm", "bof": "linux.bof",
+	"p2p_listen": "linux.p2p_listen", "upload_chunk": "linux.upload_chunk",
+}
+
+// List returns a copy of all built-in descriptors.
+func List() []Builtin {
+	out := make([]Builtin, len(builtins))
+	copy(out, builtins)
+	return out
+}
+
+// Lookup resolves a capability id or a short alias.
+func Lookup(id string) (Builtin, bool) {
+	id = strings.TrimSpace(id)
+	if canonical, ok := aliases[id]; ok {
+		id = canonical
+	}
+	for _, b := range builtins {
+		if b.ID == id {
+			return b, true
+		}
+	}
+	return Builtin{}, false
+}
+
+// ValidateParams performs the M1 parameter checks (JSON object + required
+// string fields + known field types).
+func ValidateParams(b Builtin, paramsJSON []byte) error {
+	if len(strings.TrimSpace(string(paramsJSON))) == 0 {
+		paramsJSON = []byte("{}")
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(paramsJSON, &raw); err != nil {
+		return fmt.Errorf("params must be a JSON object: %w", err)
+	}
+	for _, key := range b.RequiredParams {
+		v, ok := raw[key]
+		if !ok {
+			return fmt.Errorf("missing required param %q", key)
+		}
+		var s string
+		if err := json.Unmarshal(v, &s); err != nil || strings.TrimSpace(s) == "" {
+			return fmt.Errorf("param %q must be a non-empty string", key)
+		}
+	}
+	switch b.ID {
+	case "linux.ls":
+		if v, ok := raw["path"]; ok {
+			var s string
+			if err := json.Unmarshal(v, &s); err != nil || s == "" {
+				return fmt.Errorf("param %q must be a non-empty string", "path")
+			}
+		}
+	case "linux.cat":
+		if v, ok := raw["max_bytes"]; ok {
+			var n int64
+			if err := json.Unmarshal(v, &n); err != nil || n < 1 || n > 1<<20 {
+				return fmt.Errorf("param %q must be an integer in [1,1048576]", "max_bytes")
+			}
+		}
+		if v, ok := raw["offset"]; ok {
+			var n int64
+			if err := json.Unmarshal(v, &n); err != nil || n < 0 {
+				return fmt.Errorf("param %q must be a non-negative integer", "offset")
+			}
+		}
+	case "linux.upload":
+		var data string
+		if err := json.Unmarshal(raw["data_base64"], &data); err != nil {
+			return fmt.Errorf("data_base64 must be a string")
+		}
+		decoded, err := base64.StdEncoding.DecodeString(data)
+		if err != nil {
+			return fmt.Errorf("data_base64 is not valid base64")
+		}
+		if len(decoded) > 1<<20 {
+			return fmt.Errorf("inline upload exceeds 1 MiB")
+		}
+	case "linux.rm":
+		var target string
+		if err := json.Unmarshal(raw["path"], &target); err != nil {
+			return fmt.Errorf("path must be a string")
+		}
+		if path.Clean(target) == "/" {
+			return fmt.Errorf("refusing to remove /")
+		}
+	case "linux.bof":
+		hasPath := false
+		if v, ok := raw["path"]; ok {
+			var p string
+			if err := json.Unmarshal(v, &p); err != nil {
+				return fmt.Errorf("path must be a string")
+			}
+			hasPath = p != ""
+		}
+		hasCoff := false
+		if v, ok := raw["coff_base64"]; ok {
+			var data string
+			if err := json.Unmarshal(v, &data); err != nil {
+				return fmt.Errorf("coff_base64 must be a string")
+			}
+			decoded, err := base64.StdEncoding.DecodeString(data)
+			if err != nil {
+				return fmt.Errorf("coff_base64 is not valid base64")
+			}
+			if len(decoded) > 8<<20 {
+				return fmt.Errorf("coff_base64 exceeds 8 MiB")
+			}
+			hasCoff = len(decoded) > 0
+		}
+		if !hasPath && !hasCoff {
+			return fmt.Errorf("linux.bof requires path or coff_base64")
+		}
+		if v, ok := raw["args_base64"]; ok {
+			var data string
+			if err := json.Unmarshal(v, &data); err != nil {
+				return fmt.Errorf("args_base64 must be a string")
+			}
+			decoded, err := base64.StdEncoding.DecodeString(data)
+			if err != nil {
+				return fmt.Errorf("args_base64 is not valid base64")
+			}
+			if len(decoded) > 1<<20 {
+				return fmt.Errorf("args_base64 exceeds 1 MiB")
+			}
+		}
+		if v, ok := raw["entry"]; ok {
+			var entry string
+			if err := json.Unmarshal(v, &entry); err != nil {
+				return fmt.Errorf("entry must be a string")
+			}
+		}
+	case "linux.p2p_listen":
+		for _, key := range []string{"listen", "target"} {
+			var addr string
+			if err := json.Unmarshal(raw[key], &addr); err != nil {
+				return fmt.Errorf("%s must be a string", key)
+			}
+			if _, _, err := net.SplitHostPort(addr); err != nil {
+				return fmt.Errorf("%s must be host:port: %w", key, err)
+			}
+		}
+	case "linux.upload_chunk":
+		rawOffset, ok := raw["offset"]
+		if !ok {
+			return fmt.Errorf("missing required param %q", "offset")
+		}
+		var offset int64
+		if err := json.Unmarshal(rawOffset, &offset); err != nil || offset < 0 {
+			return fmt.Errorf("offset must be a non-negative integer")
+		}
+		if v, ok := raw["data_base64"]; ok {
+			var data string
+			if err := json.Unmarshal(v, &data); err != nil {
+				return fmt.Errorf("data_base64 must be a string")
+			}
+			decoded, err := base64.StdEncoding.DecodeString(data)
+			if err != nil {
+				return fmt.Errorf("data_base64 is not valid base64")
+			}
+			if len(decoded) > 1<<20 {
+				return fmt.Errorf("upload chunk exceeds 1 MiB")
+			}
+		}
+		if v, ok := raw["truncate"]; ok {
+			var b bool
+			if err := json.Unmarshal(v, &b); err != nil {
+				return fmt.Errorf("truncate must be a boolean")
+			}
+		}
+	}
+	return nil
+}

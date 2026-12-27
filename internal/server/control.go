@@ -1,0 +1,813 @@
+package server
+
+import (
+	"context"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/url"
+	"strings"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/capability"
+	"github.com/cyberstrike/cyberstrike/internal/events"
+	"github.com/cyberstrike/cyberstrike/internal/id"
+	"github.com/cyberstrike/cyberstrike/internal/store"
+	"github.com/cyberstrike/cyberstrike/internal/task"
+)
+
+type ControlServer struct {
+	pb.UnimplementedControlServiceServer
+	app    *App
+	tokens *tokenStore
+	logger *slog.Logger
+	now    func() time.Time
+}
+
+func NewControlServer(app *App) *ControlServer {
+	return &ControlServer{app: app, tokens: app.tokens, logger: app.logger, now: func() time.Time { return time.Now().UTC() }}
+}
+
+func (c *ControlServer) auth(ctx context.Context) (string, error) {
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return "", status.Error(codes.Unauthenticated, "missing metadata")
+	}
+	vals := md.Get("authorization")
+	if len(vals) == 0 {
+		return "", status.Error(codes.Unauthenticated, "missing authorization")
+	}
+	token := strings.TrimSpace(strings.TrimPrefix(vals[0], "Bearer "))
+	if token == "" {
+		return "", status.Error(codes.Unauthenticated, "empty token")
+	}
+	operator, ok := c.tokens.Validate(token)
+	if !ok {
+		return "", status.Error(codes.Unauthenticated, "invalid or expired token")
+	}
+	return operator, nil
+}
+
+func (c *ControlServer) Login(_ context.Context, req *pb.LoginRequest) (*pb.LoginResponse, error) {
+	if subtle.ConstantTimeCompare([]byte(req.GetToken()), []byte(c.app.operatorToken)) != 1 {
+		return nil, status.Error(codes.Unauthenticated, "invalid operator token")
+	}
+	operator := strings.TrimSpace(req.GetClientName())
+	if operator == "" {
+		operator = "operator"
+	}
+	token, expires := c.tokens.Issue(operator, 24*time.Hour)
+	return &pb.LoginResponse{AccessToken: token, ExpiresAt: timestamppb.New(expires)}, nil
+}
+
+func (c *ControlServer) GetServerInfo(ctx context.Context, _ *pb.GetServerInfoRequest) (*pb.GetServerInfoResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	return &pb.GetServerInfoResponse{
+		ServerId: c.app.serverID, ServerPublicKey: c.app.ServerPublicKey(),
+		Version: Version, ServerTime: timestamppb.New(c.now()),
+	}, nil
+}
+
+func (c *ControlServer) CreateListener(ctx context.Context, req *pb.CreateListenerRequest) (*pb.CreateListenerResponse, error) {
+	operator, err := c.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	name := strings.TrimSpace(req.GetName())
+	if name == "" {
+		return nil, status.Error(codes.InvalidArgument, "name required")
+	}
+	rawURL := strings.TrimSpace(req.GetUrl())
+	u, err := url.ParseRequestURI(rawURL)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, status.Error(codes.InvalidArgument, "url must be an http(s) URL")
+	}
+	vrf := strings.TrimSpace(req.GetVrfId())
+	if vrf == "" {
+		return nil, status.Error(codes.InvalidArgument, "vrf_id required")
+	}
+	if len(req.GetAllowedCidrs()) == 0 {
+		return nil, status.Error(codes.InvalidArgument, "at least one allowed CIDR is required (RoE default deny)")
+	}
+	cidrs := make([]string, 0, len(req.GetAllowedCidrs()))
+	for _, raw := range req.GetAllowedCidrs() {
+		cidr := strings.TrimSpace(raw)
+		if _, _, err := net.ParseCIDR(cidr); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "invalid allowed CIDR %q", raw)
+		}
+		cidrs = append(cidrs, cidr)
+	}
+	cidrsJSON, _ := json.Marshal(cidrs)
+	now := c.now()
+	listenerID := id.New()
+	traceID := id.New()
+	err = c.app.store.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+INSERT INTO listeners (listener_id, name, kind, url, vrf_id, allowed_cidrs_json, status, created_at, updated_at)
+VALUES (?, ?, 'HTTP', ?, ?, ?, 'ACTIVE', ?, ?)`,
+			listenerID, name, rawURL, vrf, string(cidrsJSON), now.UnixMilli(), now.UnixMilli())
+		if err != nil {
+			return fmt.Errorf("listener insert: %w", err)
+		}
+		return store.AppendAudit(ctx, tx, traceID, "HUMAN", operator, "listener.create", "listener", listenerID, []byte(`{}`), now.UnixMilli())
+	})
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &pb.CreateListenerResponse{Listener: &pb.Listener{
+		ListenerId: listenerID, Name: name, Kind: "HTTP", Url: rawURL, VrfId: vrf,
+		AllowedCidrs: cidrs, Status: "ACTIVE", CreatedAt: timestamppb.New(now),
+	}}, nil
+}
+
+func (c *ControlServer) ListListeners(ctx context.Context, _ *pb.ListListenersRequest) (*pb.ListListenersResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	rows, err := c.app.store.DB().QueryContext(ctx, `
+SELECT listener_id, name, kind, url, vrf_id, allowed_cidrs_json, status, created_at
+FROM listeners ORDER BY created_at`)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	defer rows.Close()
+	resp := &pb.ListListenersResponse{}
+	for rows.Next() {
+		var idStr, name, kind, rawURL, vrf, allowedJSON, st string
+		var created int64
+		if err := rows.Scan(&idStr, &name, &kind, &rawURL, &vrf, &allowedJSON, &st, &created); err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+		var allowed []string
+		_ = json.Unmarshal([]byte(allowedJSON), &allowed)
+		resp.Listeners = append(resp.Listeners, &pb.Listener{
+			ListenerId: idStr, Name: name, Kind: kind, Url: rawURL, VrfId: vrf,
+			AllowedCidrs: allowed, Status: st, CreatedAt: timestamppb.New(time.UnixMilli(created).UTC()),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return resp, nil
+}
+
+func (c *ControlServer) EnrollImplant(ctx context.Context, req *pb.EnrollImplantRequest) (*pb.EnrollImplantResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	implantUUID := strings.TrimSpace(req.GetImplantUuid())
+	keyID := strings.TrimSpace(req.GetKeyId())
+	listenerID := strings.TrimSpace(req.GetListenerId())
+	if implantUUID == "" || keyID == "" || listenerID == "" {
+		return nil, status.Error(codes.InvalidArgument, "implant_uuid, key_id and listener_id are required")
+	}
+	if len(req.GetStaticPublicKey()) != 32 {
+		return nil, status.Error(codes.InvalidArgument, "static_public_key must be 32 bytes")
+	}
+	profile := req.GetProfileJson()
+	if profile == "" {
+		profile = "{}"
+	}
+	if !json.Valid([]byte(profile)) {
+		return nil, status.Error(codes.InvalidArgument, "profile_json is not valid JSON")
+	}
+	var listenerStatus string
+	err := c.app.store.DB().QueryRowContext(ctx, `SELECT status FROM listeners WHERE listener_id = ?`, listenerID).Scan(&listenerStatus)
+	if errors.Is(err, sql.ErrNoRows) || listenerStatus != "ACTIVE" {
+		return nil, status.Error(codes.FailedPrecondition, "listener not found or not active")
+	}
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	var existing int
+	if err := c.app.store.DB().QueryRowContext(ctx, `
+SELECT COUNT(1) FROM implants WHERE implant_uuid = ? OR key_id = ?`, implantUUID, keyID).Scan(&existing); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if existing > 0 {
+		return nil, status.Error(codes.AlreadyExists, "implant_uuid or key_id already enrolled")
+	}
+	now := c.now()
+	err = c.app.store.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+INSERT INTO implants (implant_uuid, key_id, static_public_key, listener_id, name, profile_json, status, created_at)
+VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`,
+			implantUUID, keyID, req.GetStaticPublicKey(), listenerID, req.GetName(), profile, now.UnixMilli())
+		return err
+	})
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &pb.EnrollImplantResponse{Implant: &pb.ImplantIdentity{
+		ImplantUuid: implantUUID, KeyId: keyID, StaticPublicKey: req.GetStaticPublicKey(),
+		ListenerId: listenerID, Name: req.GetName(), Status: "ACTIVE", CreatedAt: timestamppb.New(now),
+	}}, nil
+}
+
+func (c *ControlServer) GetImplant(ctx context.Context, req *pb.GetImplantRequest) (*pb.GetImplantResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	var imp pb.ImplantIdentity
+	var created int64
+	err := c.app.store.DB().QueryRowContext(ctx, `
+SELECT implant_uuid, key_id, static_public_key, listener_id, name, status, created_at
+FROM implants WHERE implant_uuid = ?`, req.GetImplantUuid()).
+		Scan(&imp.ImplantUuid, &imp.KeyId, &imp.StaticPublicKey, &imp.ListenerId, &imp.Name, &imp.Status, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "implant not found")
+	}
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	imp.CreatedAt = timestamppb.New(time.UnixMilli(created).UTC())
+	return &pb.GetImplantResponse{Implant: &imp}, nil
+}
+
+type sessionMetadata struct {
+	Hostname string   `json:"hostname"`
+	Username string   `json:"username"`
+	OSBuild  string   `json:"os_build"`
+	Arch     string   `json:"arch"`
+	IPs      []string `json:"ips"`
+}
+
+func (c *ControlServer) ListSessions(ctx context.Context, req *pb.ListSessionsRequest) (*pb.ListSessionsResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	query := `SELECT session_id, implant_uuid, listener_id, vrf_id, host_entity_id, state,
+                     sleep_sec, jitter_pct, last_seen_at, created_at, metadata_json
+FROM sessions`
+	if !req.GetIncludeClosed() {
+		query += ` WHERE state != 'CLOSED'`
+	}
+	query += ` ORDER BY last_seen_at DESC`
+	rows, err := c.app.store.DB().QueryContext(ctx, query)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	defer rows.Close()
+	resp := &pb.ListSessionsResponse{}
+	for rows.Next() {
+		var s pb.SessionSummary
+		var sleep, jitter uint32
+		var lastSeen, created int64
+		var metaJSON string
+		if err := rows.Scan(&s.SessionId, &s.ImplantUuid, &s.ListenerId, &s.VrfId, &s.HostEntityId, &s.State,
+			&sleep, &jitter, &lastSeen, &created, &metaJSON); err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+		var meta sessionMetadata
+		_ = json.Unmarshal([]byte(metaJSON), &meta)
+		s.SleepSec, s.JitterPct = sleep, jitter
+		s.Hostname, s.Username, s.OsBuild, s.Arch, s.Ips = meta.Hostname, meta.Username, meta.OSBuild, meta.Arch, meta.IPs
+		s.LastSeenAt = timestamppb.New(time.UnixMilli(lastSeen).UTC())
+		s.CreatedAt = timestamppb.New(time.UnixMilli(created).UTC())
+		resp.Sessions = append(resp.Sessions, &s)
+	}
+	return resp, rows.Err()
+}
+
+func (c *ControlServer) CreateTask(ctx context.Context, req *pb.CreateTaskRequest) (*pb.CreateTaskResponse, error) {
+	operator, err := c.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	params := req.GetParamsJson()
+	if len(params) == 0 {
+		params = []byte("{}")
+	}
+	idem := strings.TrimSpace(req.GetIdempotencyKey())
+	if idem == "" {
+		idem = id.New()
+	}
+	traceID := strings.TrimSpace(req.GetTraceId())
+	if traceID == "" {
+		traceID = id.New()
+	}
+	tk, err := c.app.tasks.Create(ctx, task.CreateInput{
+		SessionID: req.GetSessionId(), CapabilityID: req.GetCapabilityId(),
+		ParamsJSON: params, IdempotencyKey: idem, TraceID: traceID, ActorID: operator,
+	})
+	if err != nil {
+		return nil, mapTaskError(err)
+	}
+	return &pb.CreateTaskResponse{Task: tk}, nil
+}
+
+func mapTaskError(err error) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	switch {
+	case errors.Is(err, task.ErrLeaseHeld):
+		return status.Error(codes.FailedPrecondition, msg)
+	case strings.Contains(msg, "outside the listener RoE scope"),
+		strings.Contains(msg, "no recorded IP"),
+		strings.Contains(msg, "no allowed CIDRs"),
+		strings.Contains(msg, "invalid allowed CIDR"),
+		strings.Contains(msg, "invalid session IP"):
+		return status.Error(codes.PermissionDenied, msg)
+	case strings.Contains(msg, "not found"):
+		return status.Error(codes.NotFound, msg)
+	case strings.Contains(msg, "unknown capability"),
+		strings.Contains(msg, "params for"),
+		strings.Contains(msg, "idempotency_key"),
+		strings.Contains(msg, "session_id required"):
+		return status.Error(codes.InvalidArgument, msg)
+	default:
+		return status.Error(codes.Internal, msg)
+	}
+}
+
+func (c *ControlServer) GetTask(ctx context.Context, req *pb.GetTaskRequest) (*pb.GetTaskResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	tk, err := c.app.tasks.GetTask(ctx, req.GetTaskId())
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "task not found")
+	}
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &pb.GetTaskResponse{Task: tk}, nil
+}
+
+func (c *ControlServer) ListTasks(ctx context.Context, req *pb.ListTasksRequest) (*pb.ListTasksResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	tasks, err := c.app.tasks.ListTasks(ctx, req.GetSessionId(), int(req.GetLimit()))
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &pb.ListTasksResponse{Tasks: tasks}, nil
+}
+
+func (c *ControlServer) ListCapabilities(ctx context.Context, _ *pb.ListCapabilitiesRequest) (*pb.ListCapabilitiesResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	resp := &pb.ListCapabilitiesResponse{}
+	for _, b := range capability.List() {
+		resp.Capabilities = append(resp.Capabilities, &pb.CapabilityInfo{
+			Id: b.ID, Version: b.Version, Summary: b.Summary,
+			ParamsSchemaJson: b.ParamsSchemaJSON, NoiseTier: b.NoiseTier, Delivery: b.Delivery,
+		})
+	}
+	return resp, nil
+}
+
+func (c *ControlServer) ListEvents(ctx context.Context, req *pb.ListEventsRequest) (*pb.ListEventsResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	rows, err := c.app.store.ListOutbox(ctx, int64(req.GetSinceSeq()), int(req.GetLimit()))
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	resp := &pb.ListEventsResponse{}
+	for _, row := range rows {
+		resp.Events = append(resp.Events, outboxRowToPB(row))
+	}
+	return resp, nil
+}
+
+func (c *ControlServer) WatchEvents(req *pb.WatchEventsRequest, stream grpc.ServerStreamingServer[pb.WatchEventsResponse]) error {
+	ctx := stream.Context()
+	if _, err := c.auth(ctx); err != nil {
+		return err
+	}
+	ch, cancel := c.app.bus.Subscribe(256)
+	defer cancel()
+	lastSent := req.GetSinceSeq()
+	backfill := func() error {
+		for {
+			rows, err := c.app.store.ListOutbox(ctx, int64(lastSent), 500)
+			if err != nil {
+				return status.Error(codes.Internal, err.Error())
+			}
+			if len(rows) == 0 {
+				return nil
+			}
+			for _, row := range rows {
+				if uint64(row.Seq) <= lastSent {
+					continue
+				}
+				if err := stream.Send(&pb.WatchEventsResponse{Event: outboxRowToPB(row)}); err != nil {
+					return err
+				}
+				lastSent = uint64(row.Seq)
+			}
+			if len(rows) < 500 {
+				return nil
+			}
+		}
+	}
+	if err := backfill(); err != nil {
+		return err
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case ev, ok := <-ch:
+			if !ok {
+				return nil
+			}
+			if uint64(ev.Seq) <= lastSent {
+				continue
+			}
+			if uint64(ev.Seq) > lastSent+1 {
+				if err := backfill(); err != nil {
+					return err
+				}
+				if uint64(ev.Seq) <= lastSent {
+					continue
+				}
+			}
+			if err := stream.Send(&pb.WatchEventsResponse{Event: eventToPB(ev)}); err != nil {
+				return err
+			}
+			lastSent = uint64(ev.Seq)
+		}
+	}
+}
+
+func (c *ControlServer) GetTrace(ctx context.Context, req *pb.GetTraceRequest) (*pb.GetTraceResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	traceID := req.GetTraceId()
+	tasks, err := c.app.tasks.ListTasksByTrace(ctx, traceID)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	transitions, err := c.app.tasks.ListTransitionsByTrace(ctx, traceID)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	rows, err := c.app.store.ListOutboxByTrace(ctx, traceID, 500)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	resp := &pb.GetTraceResponse{TraceId: traceID, Tasks: tasks, Transitions: transitions}
+	for _, row := range rows {
+		resp.Events = append(resp.Events, outboxRowToPB(row))
+	}
+	return resp, nil
+}
+
+func (c *ControlServer) GetArtifact(ctx context.Context, req *pb.GetArtifactRequest) (*pb.GetArtifactResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	var mimeType, storagePath string
+	var size int64
+	err := c.app.store.DB().QueryRowContext(ctx, `
+SELECT mime_type, size_bytes, storage_path FROM blobs WHERE artifact_id = ?`, req.GetArtifactId()).
+		Scan(&mimeType, &size, &storagePath)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "artifact not found")
+	}
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	data, err := c.app.blobs.Get(req.GetArtifactId())
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &pb.GetArtifactResponse{ArtifactId: req.GetArtifactId(), MimeType: mimeType, SizeBytes: uint64(size), Data: data}, nil
+}
+
+func outboxRowToPB(row store.OutboxRow) *pb.Event {
+	return &pb.Event{
+		Seq: uint64(row.Seq), EventId: row.EventID, Topic: row.Topic,
+		AggregateType: row.AggregateType, AggregateId: row.AggregateID,
+		TraceId: row.TraceID, OccurredAt: timestamppb.New(time.UnixMilli(row.CreatedAt).UTC()),
+		PayloadJson: row.Payload,
+	}
+}
+
+func eventToPB(ev events.Event) *pb.Event {
+	return &pb.Event{
+		Seq: uint64(ev.Seq), EventId: ev.EventID, Topic: ev.Topic,
+		AggregateType: ev.AggregateType, AggregateId: ev.AggregateID,
+		TraceId: ev.TraceID, OccurredAt: timestamppb.New(time.UnixMilli(ev.OccurredAt).UTC()),
+		PayloadJson: ev.Payload,
+	}
+}
+
+// Tunnel bridges one local operator stream (typically one SOCKS5 connection)
+// to an implant-side TCP connection through the L3 pivot mux.
+func (c *ControlServer) Tunnel(stream grpc.BidiStreamingServer[pb.TunnelRequest, pb.TunnelResponse]) error {
+	ctx := stream.Context()
+	if _, err := c.auth(ctx); err != nil {
+		return err
+	}
+	first, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+	open := first.GetOpen()
+	if open == nil {
+		return status.Error(codes.InvalidArgument, "first tunnel message must be open")
+	}
+	ps, err := c.app.pivot.Open(ctx, open.GetSessionId(), open.GetHost(), open.GetPort())
+	if err != nil {
+		return status.Error(codes.ResourceExhausted, err.Error())
+	}
+	defer ps.Close()
+	c.logger.Debug("tunnel open", "session_id", open.GetSessionId(), "host", open.GetHost(), "port", open.GetPort(), "stream_id", ps.ID())
+
+	waitCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	openErr := ps.WaitOpen(waitCtx)
+	cancel()
+	if openErr != nil {
+		_ = stream.Send(&pb.TunnelResponse{Body: &pb.TunnelResponse_Open{
+			Open: &pb.TunnelOpenResult{Ok: false, Error: openErr.Error()},
+		}})
+		return nil
+	}
+	if err := stream.Send(&pb.TunnelResponse{Body: &pb.TunnelResponse_Open{
+		Open: &pb.TunnelOpenResult{Ok: true},
+	}}); err != nil {
+		return err
+	}
+
+	recvCh := make(chan error, 1)
+	go func() {
+		for {
+			req, err := stream.Recv()
+			if err != nil {
+				recvCh <- err
+				return
+			}
+			switch body := req.Body.(type) {
+			case *pb.TunnelRequest_Data:
+				if err := ps.Send(body.Data.GetData()); err != nil {
+					recvCh <- err
+					return
+				}
+			case *pb.TunnelRequest_Close:
+				c.logger.Debug("tunnel close request", "stream_id", ps.ID(), "is_reset", body.Close.GetIsReset())
+				if body.Close.GetIsReset() {
+					ps.Reset()
+					recvCh <- nil
+					return
+				}
+				if err := ps.CloseWrite(); err != nil {
+					c.logger.Debug("tunnel closewrite error", "stream_id", ps.ID(), "err", err)
+					recvCh <- err
+					return
+				}
+			}
+		}
+	}()
+
+	var recvDone <-chan error = recvCh
+	for {
+		select {
+		case <-ctx.Done():
+			c.logger.Debug("tunnel ctx done", "stream_id", ps.ID())
+			return nil
+		case <-ps.Done():
+			c.logger.Debug("tunnel ps done", "stream_id", ps.ID())
+			return nil
+		case err := <-recvDone:
+			recvDone = nil
+			c.logger.Debug("tunnel recv done", "stream_id", ps.ID(), "err", err)
+			if err != nil && !errors.Is(err, io.EOF) {
+				_ = stream.Send(&pb.TunnelResponse{Body: &pb.TunnelResponse_Error{
+					Error: &pb.TunnelError{Code: "E_TUNNEL", Message: err.Error()},
+				}})
+				return nil
+			}
+		case ev := <-ps.Incoming():
+			if ev.Closed {
+				c.logger.Debug("tunnel incoming close", "stream_id", ps.ID(), "reset", ev.Reset)
+				_ = stream.Send(&pb.TunnelResponse{Body: &pb.TunnelResponse_Close{
+					Close: &pb.TunnelClose{IsReset: ev.Reset},
+				}})
+				return nil
+			}
+			if len(ev.Data) > 0 {
+				if err := stream.Send(&pb.TunnelResponse{Body: &pb.TunnelResponse_Data{
+					Data: &pb.TunnelData{Data: ev.Data},
+				}}); err != nil {
+					return err
+				}
+			}
+		}
+	}
+}
+
+func (c *ControlServer) RecordPayload(ctx context.Context, req *pb.RecordPayloadRequest) (*pb.RecordPayloadResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(req.GetImplantUuid()) == "" || strings.TrimSpace(req.GetListenerId()) == "" {
+		return nil, status.Error(codes.InvalidArgument, "implant_uuid and listener_id are required")
+	}
+	if raw, err := hex.DecodeString(req.GetSha256()); err != nil || len(raw) != 32 {
+		return nil, status.Error(codes.InvalidArgument, "sha256 must be 64 hex characters")
+	}
+	spec := req.GetBuildSpecJson()
+	if spec == "" {
+		spec = "{}"
+	}
+	if !json.Valid([]byte(spec)) {
+		return nil, status.Error(codes.InvalidArgument, "build_spec_json is not valid JSON")
+	}
+	var existing int
+	if err := c.app.store.DB().QueryRowContext(ctx, `
+SELECT COUNT(1) FROM implants WHERE implant_uuid = ? AND listener_id = ?`,
+		req.GetImplantUuid(), req.GetListenerId()).Scan(&existing); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if existing == 0 {
+		return nil, status.Error(codes.FailedPrecondition, "implant is not enrolled on that listener")
+	}
+	payloadID := id.New()
+	now := c.now()
+	var killDateMS int64
+	if ts := req.GetKillDate(); ts != nil {
+		killDateMS = ts.AsTime().UnixMilli()
+	}
+	err := c.app.store.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+INSERT INTO payloads (payload_id, implant_uuid, listener_id, name, sha256, build_spec_json, kill_date_at, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, payloadID, req.GetImplantUuid(), req.GetListenerId(), req.GetName(),
+			req.GetSha256(), spec, killDateMS, now.UnixMilli())
+		return err
+	})
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	record := &pb.PayloadRecord{
+		PayloadId: payloadID, ImplantUuid: req.GetImplantUuid(), ListenerId: req.GetListenerId(),
+		Name: req.GetName(), Sha256: req.GetSha256(), BuildSpecJson: spec,
+		KillDate: req.GetKillDate(), CreatedAt: timestamppb.New(now),
+	}
+	return &pb.RecordPayloadResponse{Payload: record}, nil
+}
+
+func (c *ControlServer) ListPayloads(ctx context.Context, _ *pb.ListPayloadsRequest) (*pb.ListPayloadsResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	rows, err := c.app.store.DB().QueryContext(ctx, `
+SELECT payload_id, implant_uuid, listener_id, name, sha256, build_spec_json, kill_date_at, created_at
+FROM payloads ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	defer rows.Close()
+	resp := &pb.ListPayloadsResponse{}
+	for rows.Next() {
+		var rec pb.PayloadRecord
+		var killDate, created int64
+		if err := rows.Scan(&rec.PayloadId, &rec.ImplantUuid, &rec.ListenerId, &rec.Name,
+			&rec.Sha256, &rec.BuildSpecJson, &killDate, &created); err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+		if killDate > 0 {
+			rec.KillDate = timestamppb.New(time.UnixMilli(killDate).UTC())
+		}
+		rec.CreatedAt = timestamppb.New(time.UnixMilli(created).UTC())
+		resp.Payloads = append(resp.Payloads, &rec)
+	}
+	return resp, rows.Err()
+}
+
+func (c *ControlServer) ListFootprints(ctx context.Context, req *pb.ListFootprintsRequest) (*pb.ListFootprintsResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	query := `SELECT footprint_id, session_id, host_entity_id, task_id, kind, target,
+                     cleanup_capability_id, cleanup_params_json, status, created_at, cleaned_at
+FROM footprints WHERE 1 = 1`
+	args := []any{}
+	if req.GetPendingOnly() {
+		query += ` AND status = 'PENDING_CLEANUP'`
+	}
+	if req.GetSessionId() != "" {
+		query += ` AND session_id = ?`
+		args = append(args, req.GetSessionId())
+	}
+	query += ` ORDER BY created_at DESC, footprint_id`
+	rows, err := c.app.store.DB().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	defer rows.Close()
+	resp := &pb.ListFootprintsResponse{}
+	for rows.Next() {
+		var rec pb.FootprintRecord
+		var created, cleaned int64
+		if err := rows.Scan(&rec.FootprintId, &rec.SessionId, &rec.HostEntityId, &rec.TaskId,
+			&rec.Kind, &rec.Target, &rec.CleanupCapabilityId, &rec.CleanupParamsJson,
+			&rec.Status, &created, &cleaned); err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+		rec.CreatedAt = timestamppb.New(time.UnixMilli(created).UTC())
+		if cleaned > 0 {
+			rec.CleanedAt = timestamppb.New(time.UnixMilli(cleaned).UTC())
+		}
+		resp.Footprints = append(resp.Footprints, &rec)
+	}
+	return resp, rows.Err()
+}
+
+func (c *ControlServer) RevokeImplant(ctx context.Context, req *pb.RevokeImplantRequest) (*pb.RevokeImplantResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	implantUUID := strings.TrimSpace(req.GetImplantUuid())
+	if implantUUID == "" {
+		return nil, status.Error(codes.InvalidArgument, "implant_uuid required")
+	}
+	now := c.now()
+	sessionIDs := make(map[string]bool)
+	err := c.app.store.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE implants SET status = 'REVOKED', revoked_at = ? WHERE implant_uuid = ? AND status != 'REVOKED'`, now.UnixMilli(), implantUUID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return sql.ErrNoRows
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT session_id FROM sessions WHERE implant_uuid = ? AND state != 'CLOSED'`, implantUUID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var sid string
+			if err := rows.Scan(&sid); err != nil {
+				return err
+			}
+			sessionIDs[sid] = true
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE sessions SET state = 'CLOSED' WHERE implant_uuid = ?`, implantUUID)
+		return err
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "implant not found or already revoked")
+	}
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	c.app.gateway.DropSessions(sessionIDs)
+	var imp pb.ImplantIdentity
+	var created int64
+	err = c.app.store.DB().QueryRowContext(ctx, `
+SELECT implant_uuid, key_id, static_public_key, listener_id, name, status, created_at
+FROM implants WHERE implant_uuid = ?`, implantUUID).
+		Scan(&imp.ImplantUuid, &imp.KeyId, &imp.StaticPublicKey, &imp.ListenerId, &imp.Name, &imp.Status, &created)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	imp.CreatedAt = timestamppb.New(time.UnixMilli(created).UTC())
+	return &pb.RevokeImplantResponse{Implant: &imp}, nil
+}
+
+func (c *ControlServer) CloseSession(ctx context.Context, req *pb.CloseSessionRequest) (*pb.CloseSessionResponse, error) {
+	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(req.GetSessionId()) == "" {
+		return nil, status.Error(codes.InvalidArgument, "session_id required")
+	}
+	now := c.now()
+	err := c.app.store.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE sessions SET state = 'CLOSED', last_seen_at = ? WHERE session_id = ?`, now.UnixMilli(), req.GetSessionId())
+		return err
+	})
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	c.app.gateway.DropSessions(map[string]bool{req.GetSessionId(): true})
+	return &pb.CloseSessionResponse{SessionId: req.GetSessionId(), State: "CLOSED"}, nil
+}

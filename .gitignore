@@ -1,0 +1,29 @@
+# Build output
+/bin/
+/dist/
+
+# Go
+*.test
+*.out
+coverage.txt
+
+# Node
+node_modules/
+web/node_modules/
+web/dist/
+
+# Local state and secrets (never commit)
+*.pem
+*.key
+*.db
+*.db-shm
+*.db-wal
+*.sealed
+.env
+.env.*
+var/
+
+# Root build binaries
+/c2ctl
+/teamserver
+/workhorse

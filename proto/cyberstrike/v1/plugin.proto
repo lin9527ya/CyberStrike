@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package cyberstrike.v1;
+
+import "cyberstrike/v1/common.proto";
+
+option go_package = "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1";
+
+enum PluginAbiVersion {
+  PLUGIN_ABI_VERSION_UNSPECIFIED = 0;
+  PLUGIN_ABI_VERSION_V1 = 1;
+}
+
+enum PluginUnitKind {
+  PLUGIN_UNIT_KIND_UNSPECIFIED = 0;
+  PLUGIN_UNIT_KIND_COFF_BOF = 1;
+  PLUGIN_UNIT_KIND_REFLECTIVE_PE = 2;
+  PLUGIN_UNIT_KIND_BYTECODE = 3;
+  PLUGIN_UNIT_KIND_NATIVE = 4;
+}
+
+// PluginInvocation is the single entry shape for in-memory modules. The same
+// parameter block is passed to BOFs, reflective modules and native plugins.
+message PluginInvocation {
+  PluginAbiVersion abi_version = 1;
+  string task_id = 2;
+  PluginUnitKind unit_kind = 3;
+  string module_artifact_id = 4;
+  bytes params = 5;
+  string params_type = 6;
+  uint32 timeout_ms = 7;
+  bool cancellable = 8;
+}
+
+// StructuredEmit is the modern structured-output path. Legacy BOFs continue
+// to emit Beacon-style text; the normalizer or an offline parser turns that
+// text into the same world-model observations.
+message StructuredEmit {
+  string schema_id = 1;
+  bytes payload = 2;
+  TaintLevel taint_level = 3;
+}
+
+message PluginOutcome {
+  string task_id = 1;
+  SemanticErrorCode error_code = 2;
+  repeated StructuredEmit emits = 3;
+  // unparsed_excerpt preserves data that no normalizer understood instead of
+  // silently dropping it.
+  bytes unparsed_excerpt = 4;
+  string detail = 5;
+}

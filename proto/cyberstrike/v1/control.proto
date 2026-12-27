@@ -1,0 +1,342 @@
+syntax = "proto3";
+
+package cyberstrike.v1;
+
+import "cyberstrike/v1/task.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1";
+
+service ControlService {
+  rpc Login(LoginRequest) returns (LoginResponse);
+  rpc GetServerInfo(GetServerInfoRequest) returns (GetServerInfoResponse);
+  rpc CreateListener(CreateListenerRequest) returns (CreateListenerResponse);
+  rpc ListListeners(ListListenersRequest) returns (ListListenersResponse);
+  rpc EnrollImplant(EnrollImplantRequest) returns (EnrollImplantResponse);
+  rpc GetImplant(GetImplantRequest) returns (GetImplantResponse);
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+  rpc CreateTask(CreateTaskRequest) returns (CreateTaskResponse);
+  rpc GetTask(GetTaskRequest) returns (GetTaskResponse);
+  rpc ListTasks(ListTasksRequest) returns (ListTasksResponse);
+  rpc ListCapabilities(ListCapabilitiesRequest) returns (ListCapabilitiesResponse);
+  rpc ListEvents(ListEventsRequest) returns (ListEventsResponse);
+  rpc WatchEvents(WatchEventsRequest) returns (stream WatchEventsResponse);
+  rpc GetTrace(GetTraceRequest) returns (GetTraceResponse);
+  rpc GetArtifact(GetArtifactRequest) returns (GetArtifactResponse);
+  rpc Tunnel(stream TunnelRequest) returns (stream TunnelResponse);
+  rpc RecordPayload(RecordPayloadRequest) returns (RecordPayloadResponse);
+  rpc ListPayloads(ListPayloadsRequest) returns (ListPayloadsResponse);
+  rpc ListFootprints(ListFootprintsRequest) returns (ListFootprintsResponse);
+  rpc RevokeImplant(RevokeImplantRequest) returns (RevokeImplantResponse);
+  rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse);
+}
+
+message LoginRequest {
+  string token = 1;
+  string client_name = 2;
+}
+
+message LoginResponse {
+  string access_token = 1;
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message GetServerInfoRequest {}
+
+message GetServerInfoResponse {
+  string server_id = 1;
+  bytes server_public_key = 2;
+  string version = 3;
+  google.protobuf.Timestamp server_time = 4;
+}
+
+message CreateListenerRequest {
+  string name = 1;
+  string url = 2;
+  string vrf_id = 3;
+  repeated string allowed_cidrs = 4;
+}
+
+message Listener {
+  string listener_id = 1;
+  string name = 2;
+  string kind = 3;
+  string url = 4;
+  string vrf_id = 5;
+  repeated string allowed_cidrs = 6;
+  string status = 7;
+  google.protobuf.Timestamp created_at = 8;
+}
+
+message CreateListenerResponse {
+  Listener listener = 1;
+}
+
+message ListListenersRequest {}
+
+message ListListenersResponse {
+  repeated Listener listeners = 1;
+}
+
+message EnrollImplantRequest {
+  string implant_uuid = 1;
+  string key_id = 2;
+  bytes static_public_key = 3;
+  string listener_id = 4;
+  string name = 5;
+  string profile_json = 6;
+}
+
+message ImplantIdentity {
+  string implant_uuid = 1;
+  string key_id = 2;
+  bytes static_public_key = 3;
+  string listener_id = 4;
+  string name = 5;
+  string status = 6;
+  google.protobuf.Timestamp created_at = 7;
+}
+
+message EnrollImplantResponse {
+  ImplantIdentity implant = 1;
+}
+
+message GetImplantRequest {
+  string implant_uuid = 1;
+}
+
+message GetImplantResponse {
+  ImplantIdentity implant = 1;
+}
+
+message ListSessionsRequest {
+  bool include_closed = 1;
+}
+
+message SessionSummary {
+  string session_id = 1;
+  string implant_uuid = 2;
+  string listener_id = 3;
+  string vrf_id = 4;
+  string host_entity_id = 5;
+  string hostname = 6;
+  string username = 7;
+  string os_build = 8;
+  string arch = 9;
+  repeated string ips = 10;
+  string state = 11;
+  uint32 sleep_sec = 12;
+  uint32 jitter_pct = 13;
+  google.protobuf.Timestamp last_seen_at = 14;
+  google.protobuf.Timestamp created_at = 15;
+}
+
+message ListSessionsResponse {
+  repeated SessionSummary sessions = 1;
+}
+
+message CreateTaskRequest {
+  string session_id = 1;
+  string capability_id = 2;
+  bytes params_json = 3;
+  string idempotency_key = 4;
+  string trace_id = 5;
+  bool force = 6;
+}
+
+message CreateTaskResponse {
+  Task task = 1;
+}
+
+message GetTaskRequest {
+  string task_id = 1;
+}
+
+message GetTaskResponse {
+  Task task = 1;
+}
+
+message ListTasksRequest {
+  string session_id = 1;
+  uint32 limit = 2;
+}
+
+message ListTasksResponse {
+  repeated Task tasks = 1;
+}
+
+message CapabilityInfo {
+  string id = 1;
+  string version = 2;
+  string summary = 3;
+  string params_schema_json = 4;
+  uint32 noise_tier = 5;
+  DeliverySemantics delivery = 6;
+}
+
+message ListCapabilitiesRequest {}
+
+message ListCapabilitiesResponse {
+  repeated CapabilityInfo capabilities = 1;
+}
+
+message Event {
+  uint64 seq = 1;
+  string event_id = 2;
+  string topic = 3;
+  string aggregate_type = 4;
+  string aggregate_id = 5;
+  string trace_id = 6;
+  google.protobuf.Timestamp occurred_at = 7;
+  bytes payload_json = 8;
+}
+
+message ListEventsRequest {
+  uint64 since_seq = 1;
+  uint32 limit = 2;
+}
+
+message ListEventsResponse {
+  repeated Event events = 1;
+}
+
+message WatchEventsRequest {
+  uint64 since_seq = 1;
+}
+
+message WatchEventsResponse {
+  Event event = 1;
+}
+
+message GetTraceRequest {
+  string trace_id = 1;
+}
+
+message GetTraceResponse {
+  string trace_id = 1;
+  repeated Task tasks = 2;
+  repeated TaskTransition transitions = 3;
+  repeated Event events = 4;
+}
+
+message GetArtifactRequest {
+  string artifact_id = 1;
+}
+
+message GetArtifactResponse {
+  string artifact_id = 1;
+  string mime_type = 2;
+  uint64 size_bytes = 3;
+  bytes data = 4;
+}
+
+message TunnelRequest {
+  oneof body {
+    TunnelOpen open = 1;
+    TunnelData data = 2;
+    TunnelClose close = 3;
+  }
+}
+
+message TunnelOpen {
+  string session_id = 1;
+  string host = 2;
+  uint32 port = 3;
+}
+
+message TunnelData {
+  bytes data = 1;
+}
+
+message TunnelClose {
+  bool is_reset = 1;
+}
+
+message TunnelResponse {
+  oneof body {
+    TunnelOpenResult open = 1;
+    TunnelData data = 2;
+    TunnelClose close = 3;
+    TunnelError error = 4;
+  }
+}
+
+message TunnelOpenResult {
+  bool ok = 1;
+  string error = 2;
+}
+
+message TunnelError {
+  string code = 1;
+  string message = 2;
+}
+
+message RecordPayloadRequest {
+  string implant_uuid = 1;
+  string listener_id = 2;
+  string name = 3;
+  string sha256 = 4;
+  string build_spec_json = 5;
+  google.protobuf.Timestamp kill_date = 6;
+}
+
+message PayloadRecord {
+  string payload_id = 1;
+  string implant_uuid = 2;
+  string listener_id = 3;
+  string name = 4;
+  string sha256 = 5;
+  string build_spec_json = 6;
+  google.protobuf.Timestamp kill_date = 7;
+  google.protobuf.Timestamp created_at = 8;
+}
+
+message RecordPayloadResponse {
+  PayloadRecord payload = 1;
+}
+
+message ListPayloadsRequest {}
+
+message ListPayloadsResponse {
+  repeated PayloadRecord payloads = 1;
+}
+
+message FootprintRecord {
+  string footprint_id = 1;
+  string session_id = 2;
+  string host_entity_id = 3;
+  string task_id = 4;
+  string kind = 5;
+  string target = 6;
+  string cleanup_capability_id = 7;
+  string cleanup_params_json = 8;
+  string status = 9;
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp cleaned_at = 11;
+}
+
+message ListFootprintsRequest {
+  bool pending_only = 1;
+  string session_id = 2;
+}
+
+message ListFootprintsResponse {
+  repeated FootprintRecord footprints = 1;
+}
+
+message RevokeImplantRequest {
+  string implant_uuid = 1;
+}
+
+message RevokeImplantResponse {
+  ImplantIdentity implant = 1;
+}
+
+message CloseSessionRequest {
+  string session_id = 1;
+}
+
+message CloseSessionResponse {
+  string session_id = 1;
+  string state = 2;
+}

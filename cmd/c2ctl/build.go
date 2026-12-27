@@ -1,0 +1,215 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/id"
+	"github.com/cyberstrike/cyberstrike/internal/noisechan"
+	"github.com/cyberstrike/cyberstrike/internal/provision"
+)
+
+var buildFlags struct {
+	listener, name, out, serverURL, source, goos, goarch, killDate string
+	sleep, jitter                                                  uint32
+	ghost                                                          bool
+}
+
+var buildCmd = &cobra.Command{
+	Use:   "build",
+	Short: "Build an embedded-config Workhorse payload and register its lineage",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if buildFlags.listener == "" {
+			return errors.New("--listener is required")
+		}
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+
+		setupCtx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 30*time.Second)
+		info, err := client.GetServerInfo(setupCtx, &pb.GetServerInfoRequest{})
+		if err != nil {
+			cancel()
+			return err
+		}
+		listeners, err := client.ListListeners(setupCtx, &pb.ListListenersRequest{})
+		if err != nil {
+			cancel()
+			return err
+		}
+		var serverURL string
+		for _, l := range listeners.GetListeners() {
+			if l.GetListenerId() == buildFlags.listener {
+				serverURL = l.GetUrl()
+				break
+			}
+		}
+		if serverURL == "" {
+			cancel()
+			return fmt.Errorf("listener %q not found", buildFlags.listener)
+		}
+		if buildFlags.serverURL != "" {
+			serverURL = buildFlags.serverURL
+		}
+		key, err := noisechan.GenerateStatic()
+		if err != nil {
+			cancel()
+			return err
+		}
+		implantUUID := id.New()
+		keyID := id.Random(12)
+		name := buildFlags.name
+		if name == "" {
+			name = filepath.Base(buildFlags.out)
+		}
+		if _, err := client.EnrollImplant(setupCtx, &pb.EnrollImplantRequest{
+			ImplantUuid: implantUUID, KeyId: keyID, StaticPublicKey: key.Public,
+			ListenerId: buildFlags.listener, Name: name, ProfileJson: "{}",
+		}); err != nil {
+			cancel()
+			return err
+		}
+		cancel()
+
+		killDate := time.Now().UTC().Add(7 * 24 * time.Hour)
+		if buildFlags.killDate != "" {
+			killDate, err = time.Parse(time.RFC3339, buildFlags.killDate)
+			if err != nil {
+				return fmt.Errorf("--kill-date must be RFC3339: %w", err)
+			}
+			killDate = killDate.UTC()
+		}
+		if !killDate.After(time.Now()) {
+			return errors.New("--kill-date must be in the future")
+		}
+
+		cfg := provision.ImplantConfig{
+			ListenerID: buildFlags.listener, ServerURL: strings.TrimRight(serverURL, "/"),
+			ImplantUUID: implantUUID, KeyID: keyID,
+			PrivateKey:      base64.StdEncoding.EncodeToString(key.Private),
+			ServerPublicKey: base64.StdEncoding.EncodeToString(info.GetServerPublicKey()),
+			SleepSec:        buildFlags.sleep, JitterPct: buildFlags.jitter,
+			KillDateUnix: killDate.Unix(),
+		}
+		cfgBytes, err := provision.MarshalConfig(cfg)
+		if err != nil {
+			return err
+		}
+		embedded := base64.StdEncoding.EncodeToString(cfgBytes)
+
+		goos, goarch := buildFlags.goos, buildFlags.goarch
+		if goos == "" {
+			goos = runtime.GOOS
+		}
+		if goarch == "" {
+			goarch = runtime.GOARCH
+		}
+		source := buildFlags.source
+		if source == "" {
+			source = "."
+		}
+		outAbs, err := filepath.Abs(buildFlags.out)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(outAbs), 0o700); err != nil {
+			return err
+		}
+
+		buildArgs := []string{"build", "-trimpath"}
+		if buildFlags.ghost {
+			buildArgs = append(buildArgs, "-tags", "ghost")
+		}
+		buildArgs = append(buildArgs,
+			"-o", outAbs,
+			"-ldflags", "-X main.embeddedConfigB64="+embedded,
+			"./implant/workhorse",
+		)
+		build := exec.Command("go", buildArgs...)
+		build.Dir = source
+		build.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
+		if combined, err := build.CombinedOutput(); err != nil {
+			return fmt.Errorf("go build failed: %v\n%s", err, combined)
+		}
+		binary, err := os.ReadFile(outAbs)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(binary)
+		shaHex := hex.EncodeToString(sum[:])
+
+		specJSON, _ := json.Marshal(map[string]any{
+			"goos": goos, "goarch": goarch, "ghost": buildFlags.ghost,
+			"sleep_sec": buildFlags.sleep, "jitter_pct": buildFlags.jitter,
+			"kill_date_unix": killDate.Unix(), "source": source,
+		})
+		recordCtx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 30*time.Second)
+		defer cancel()
+		recorded, err := client.RecordPayload(recordCtx, &pb.RecordPayloadRequest{
+			ImplantUuid: implantUUID, ListenerId: buildFlags.listener, Name: name,
+			Sha256: shaHex, BuildSpecJson: string(specJSON), KillDate: timestamppb.New(killDate),
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("payload %s built\n  implant:  %s\n  file:     %s\n  sha256:   %s\n  kill_date: %s\n",
+			recorded.GetPayload().GetPayloadId(), implantUUID, outAbs, shaHex, killDate.Format(time.RFC3339))
+		return nil
+	},
+}
+
+var payloadsCmd = &cobra.Command{
+	Use:   "payloads",
+	Short: "List registered payload lineage",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
+		defer cancel()
+		resp, err := client.ListPayloads(ctx, &pb.ListPayloadsRequest{})
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stdout, "PAYLOAD\tIMPLANT\tNAME\tSHA256\tKILL_DATE\tCREATED")
+		for _, p := range resp.GetPayloads() {
+			fmt.Printf("%s\t%s\t%s\t%s\t%s\t%s\n", p.GetPayloadId(), p.GetImplantUuid(), p.GetName(),
+				p.GetSha256(), formatTime(p.GetKillDate()), formatTime(p.GetCreatedAt()))
+		}
+		return nil
+	},
+}
+
+func init() {
+	rootCmd.AddCommand(buildCmd, payloadsCmd)
+	buildCmd.Flags().StringVar(&buildFlags.listener, "listener", "", "listener id")
+	buildCmd.Flags().StringVar(&buildFlags.name, "name", "", "payload name")
+	buildCmd.Flags().StringVar(&buildFlags.out, "out", "payload.bin", "output binary path")
+	buildCmd.Flags().StringVar(&buildFlags.serverURL, "server-url", "", "override listener URL embedded in config")
+	buildCmd.Flags().StringVar(&buildFlags.source, "source", ".", "repository root used for go build")
+	buildCmd.Flags().StringVar(&buildFlags.goos, "goos", "", "target GOOS (default host)")
+	buildCmd.Flags().StringVar(&buildFlags.goarch, "goarch", "", "target GOARCH (default host)")
+	buildCmd.Flags().StringVar(&buildFlags.killDate, "kill-date", "", "absolute RFC3339 death date (default now+7d)")
+	buildCmd.Flags().Uint32Var(&buildFlags.sleep, "sleep", 1, "sleep seconds")
+	buildCmd.Flags().Uint32Var(&buildFlags.jitter, "jitter", 10, "jitter percent")
+	buildCmd.Flags().BoolVar(&buildFlags.ghost, "ghost", false, "build the Ghost profile (no pivot/P2P engine)")
+}

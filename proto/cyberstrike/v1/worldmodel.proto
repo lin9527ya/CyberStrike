@@ -1,0 +1,319 @@
+syntax = "proto3";
+
+package cyberstrike.v1;
+
+import "cyberstrike/v1/common.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1";
+
+enum EntityType {
+  ENTITY_TYPE_UNSPECIFIED = 0;
+  ENTITY_TYPE_NETWORK_NAMESPACE = 1;
+  ENTITY_TYPE_HOST = 2;
+  ENTITY_TYPE_ENDPOINT = 3;
+  ENTITY_TYPE_SESSION = 4;
+  ENTITY_TYPE_IDENTITY = 5;
+  ENTITY_TYPE_SECRET = 6;
+  ENTITY_TYPE_PROCESS = 7;
+  ENTITY_TYPE_SECURITY_CONTROL = 8;
+  ENTITY_TYPE_FOOTPRINT = 9;
+  ENTITY_TYPE_ARTIFACT = 10;
+  ENTITY_TYPE_GROUP = 11;
+  ENTITY_TYPE_BUSINESS_ASSET = 12;
+  ENTITY_TYPE_DECEPTION_SIGNAL = 13;
+}
+
+enum EntityStatus {
+  ENTITY_STATUS_UNSPECIFIED = 0;
+  ENTITY_STATUS_ACTIVE = 1;
+  ENTITY_STATUS_SUPERSEDED_BY_MERGE = 2;
+  ENTITY_STATUS_SUPERSEDED_BY_SPLIT = 3;
+}
+
+enum EdgeType {
+  EDGE_TYPE_UNSPECIFIED = 0;
+  EDGE_TYPE_EXPOSES = 1;
+  EDGE_TYPE_CONTROLS = 2;
+  EDGE_TYPE_RUNS_ON = 3;
+  EDGE_TYPE_MEMBER_OF = 4;
+  EDGE_TYPE_HOSTS_APP = 5;
+  EDGE_TYPE_P2P_CHILD_OF = 6;
+  EDGE_TYPE_EVIDENCED_BY = 7;
+  EDGE_TYPE_CAN_REACH = 8;
+  EDGE_TYPE_VALID_ACCESS = 9;
+  EDGE_TYPE_PRIV_ESCALATION_EDGE = 10;
+  EDGE_TYPE_NOT_SAME_AS = 11;
+  EDGE_TYPE_MAY_BE_SAME_AS = 12;
+}
+
+enum VrfScope {
+  VRF_SCOPE_UNSPECIFIED = 0;
+  VRF_SCOPE_INTERNET = 1;
+  VRF_SCOPE_ENTERPRISE = 2;
+  VRF_SCOPE_CLOUD_VPC = 3;
+  VRF_SCOPE_CONTAINER = 4;
+}
+
+enum SessionKind {
+  SESSION_KIND_UNSPECIFIED = 0;
+  SESSION_KIND_IMPLANT = 1;
+  SESSION_KIND_CLOUD_IDENTITY = 2;
+}
+
+enum SessionState {
+  SESSION_STATE_UNSPECIFIED = 0;
+  SESSION_STATE_ONLINE = 1;
+  SESSION_STATE_SUSPENDED_OFFLINE = 2;
+  SESSION_STATE_CLOSED = 3;
+}
+
+enum PrincipalType {
+  PRINCIPAL_TYPE_UNSPECIFIED = 0;
+  PRINCIPAL_TYPE_AD_USER = 1;
+  PRINCIPAL_TYPE_LOCAL_USER = 2;
+  PRINCIPAL_TYPE_IAM_ROLE = 3;
+  PRINCIPAL_TYPE_KUBERNETES_SERVICE_ACCOUNT = 4;
+}
+
+enum SecretKind {
+  SECRET_KIND_UNSPECIFIED = 0;
+  SECRET_KIND_PASSWORD = 1;
+  SECRET_KIND_NTLM = 2;
+  SECRET_KIND_KERBEROS = 3;
+  SECRET_KIND_SSH_KEY = 4;
+  SECRET_KIND_CLOUD_TOKEN = 5;
+  SECRET_KIND_COOKIE = 6;
+}
+
+enum TelemetryMode {
+  TELEMETRY_MODE_UNSPECIFIED = 0;
+  TELEMETRY_MODE_HOOK = 1;
+  TELEMETRY_MODE_ETW_TI = 2;
+  TELEMETRY_MODE_EBPF = 3;
+  TELEMETRY_MODE_HVCI = 4;
+  TELEMETRY_MODE_AMSI = 5;
+  TELEMETRY_MODE_OTHER = 6;
+}
+
+enum FootprintKind {
+  FOOTPRINT_KIND_UNSPECIFIED = 0;
+  FOOTPRINT_KIND_FILE = 1;
+  FOOTPRINT_KIND_SERVICE = 2;
+  FOOTPRINT_KIND_REGISTRY_KEY = 3;
+  FOOTPRINT_KIND_ACCOUNT = 4;
+  FOOTPRINT_KIND_SCHEDULED_TASK = 5;
+  FOOTPRINT_KIND_OTHER = 6;
+}
+
+enum FootprintStatus {
+  FOOTPRINT_STATUS_UNSPECIFIED = 0;
+  FOOTPRINT_STATUS_PENDING_CLEANUP = 1;
+  FOOTPRINT_STATUS_CLEANUP_REQUESTED = 2;
+  FOOTPRINT_STATUS_VERIFIED_CLEANED = 3;
+  FOOTPRINT_STATUS_CLEANUP_FAILED = 4;
+}
+
+enum BusinessAssetTier {
+  BUSINESS_ASSET_TIER_UNSPECIFIED = 0;
+  BUSINESS_ASSET_TIER_CORE_TRANSACTION = 1;
+  BUSINESS_ASSET_TIER_SOURCE_RELEASE = 2;
+  BUSINESS_ASSET_TIER_GENERAL_OFFICE = 3;
+}
+
+enum ArtifactParseStatus {
+  ARTIFACT_PARSE_STATUS_UNSPECIFIED = 0;
+  ARTIFACT_PARSE_STATUS_PENDING = 1;
+  ARTIFACT_PARSE_STATUS_PARSED = 2;
+  ARTIFACT_PARSE_STATUS_FAILED = 3;
+}
+
+message NetworkNamespace {
+  VrfScope scope = 1;
+  string parent_vrf_id = 2;
+}
+
+message Host {
+  string os_family = 1;
+  string os_build = 2;
+  string arch = 3;
+  string domain_sid = 4;
+  string hostname = 5;
+  bool state_dirty = 6;
+}
+
+message Endpoint {
+  string vrf_id = 1;
+  string ip = 2;
+  uint32 port = 3;
+  string proto = 4;
+  string service_fingerprint = 5;
+  string banner = 6;
+}
+
+message Session {
+  string session_id = 1;
+  SessionKind kind = 2;
+  string implant_profile = 3;
+  string integrity = 4;
+  uint32 sleep_sec = 5;
+  uint32 jitter_pct = 6;
+  string lease_holder = 7;
+  string host_entity_id = 8;
+  SessionState state = 9;
+}
+
+message Identity {
+  PrincipalType principal_type = 1;
+  string sid_or_arn = 2;
+  bool is_privileged = 3;
+  string name = 4;
+  string domain = 5;
+}
+
+// Secret stores only a vault reference and metadata. Plaintext secrets never
+// live in the world model exposed to graph queries or LLM context.
+message Secret {
+  string secret_id = 1;
+  SecretKind kind = 2;
+  string vault_ref = 3;
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+message Process {
+  uint32 pid = 1;
+  uint32 ppid = 2;
+  string name = 3;
+  string path = 4;
+  string user = 5;
+  string host_entity_id = 6;
+  string session_id = 7;
+}
+
+message SecurityControl {
+  string control_id = 1;
+  string vendor = 2;
+  string product = 3;
+  string version = 4;
+  TelemetryMode telemetry_mode = 5;
+}
+
+message Footprint {
+  string footprint_id = 1;
+  string host_entity_id = 2;
+  FootprintKind kind = 3;
+  string cleanup_recipe_id = 4;
+  FootprintStatus status = 5;
+}
+
+message Artifact {
+  string artifact_id = 1;
+  string mime_type = 2;
+  uint64 size_bytes = 3;
+  string summary = 4;
+  ArtifactParseStatus parse_status = 5;
+}
+
+message Group {
+  string group_id = 1;
+  string directory_scope = 2;
+  string name = 3;
+  string sid_or_arn = 4;
+}
+
+message BusinessAsset {
+  string asset_id = 1;
+  BusinessAssetTier tier = 2;
+  string owner_org = 3;
+  bool crown_jewel = 4;
+}
+
+message DeceptionSignal {
+  string signal_id = 1;
+  string target_entity_id = 2;
+  uint32 score = 3;
+  repeated string indicators = 4;
+}
+
+// Entity is the canonical projection shape. epoch increments on every merge or
+// split and is used by approval precondition checks.
+message Entity {
+  string entity_id = 1;
+  EntityType entity_type = 2;
+  string vrf_id = 3;
+  uint64 epoch = 4;
+  EntityStatus status = 5;
+  repeated string superseded_by = 6;
+  uint32 deception_score = 7;
+  bool state_dirty = 8;
+  uint64 version_seq = 9;
+  MetaEnvelope meta = 10;
+
+  oneof body {
+    NetworkNamespace network_namespace = 20;
+    Host host = 21;
+    Endpoint endpoint = 22;
+    Session session = 23;
+    Identity identity = 24;
+    Secret secret = 25;
+    Process process = 26;
+    SecurityControl security_control = 27;
+    Footprint footprint = 28;
+    Artifact artifact = 29;
+    Group group = 30;
+    BusinessAsset business_asset = 31;
+    DeceptionSignal deception_signal = 32;
+  }
+}
+
+message Edge {
+  string edge_id = 1;
+  string src_entity_id = 2;
+  string dst_entity_id = 3;
+  EdgeType type = 4;
+  MetaEnvelope meta = 5;
+  google.protobuf.Struct props = 6;
+}
+
+// Observation is the append-only raw layer. Resolution only writes a mapping
+// from an observation anchor to a canonical entity and never mutates this
+// record.
+message Observation {
+  string obs_id = 1;
+  string vrf_id = 2;
+  EntityType entity_type = 3;
+  string anchor_type = 4;
+  string anchor_value = 5;
+  string claim_key = 6;
+  bytes claim_value = 7;
+  TaintLevel taint_level = 8;
+  Verification verification = 9;
+  SourceKind source_kind = 10;
+  string source_task_id = 11;
+  string source_session_id = 12;
+  string artifact_id = 13;
+  google.protobuf.Timestamp observed_at = 14;
+  google.protobuf.Timestamp expires_at = 15;
+}
+
+message EntityAnchor {
+  string vrf_id = 1;
+  string anchor_type = 2;
+  string anchor_value = 3;
+  string entity_id = 4;
+  bool is_poisoned = 5;
+  bool manual_locked = 6;
+  google.protobuf.Timestamp updated_at = 7;
+}
+
+// SubgraphView is the deterministic, KV-cache-friendly projection handed to
+// operators and AI consumers. Byte-for-byte stability for unchanged facts is
+// a contract requirement.
+message SubgraphView {
+  uint64 world_version = 1;
+  repeated Entity entities = 2;
+  repeated Edge edges = 3;
+  repeated Artifact artifacts = 4;
+  string serialization_version = 5;
+}
