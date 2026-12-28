@@ -2,10 +2,14 @@ package server
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"net/http"
+	"path"
+	"strconv"
 	"strings"
 
 	"google.golang.org/grpc/codes"
@@ -15,6 +19,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/pki"
 	webassets "github.com/cyberstrike/cyberstrike/web"
 )
 
@@ -28,12 +33,78 @@ type connectWeb struct {
 }
 
 func newConnectWeb(app *App) *connectWeb {
-	public, err := fs.Sub(webassets.Assets, "public")
-	var assets http.Handler = http.NotFoundHandler()
-	if err == nil {
-		assets = http.FileServer(http.FS(public))
+	return &connectWeb{
+		app: app, control: NewControlServer(app), assets: newSPAHandler(webassets.Assets, "dist"),
+		buildSem: make(chan struct{}, 1),
 	}
-	return &connectWeb{app: app, control: NewControlServer(app), assets: assets, buildSem: make(chan struct{}, 1)}
+}
+
+// newSPAHandler serves the embedded single-page workbench. Existing files
+// (index.html, favicon.svg and the hashed Vite assets under assets/) are
+// served directly; unknown GET paths fall back to index.html so client-side
+// routes survive reloads, while missing hashed assets stay 404.
+func newSPAHandler(embedded fs.FS, root string) http.Handler {
+	dist, err := fs.Sub(embedded, root)
+	if err != nil {
+		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			http.Error(rw, "web workbench assets are not embedded", http.StatusInternalServerError)
+		})
+	}
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		if name == "" {
+			name = "index.html"
+		}
+		if data, readErr := fs.ReadFile(dist, name); readErr == nil {
+			serveEmbeddedFile(rw, r, name, data)
+			return
+		}
+		if strings.HasPrefix(name, "assets/") || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+			http.NotFound(rw, r)
+			return
+		}
+		indexData, indexErr := fs.ReadFile(dist, "index.html")
+		if indexErr != nil {
+			http.NotFound(rw, r)
+			return
+		}
+		serveEmbeddedFile(rw, r, "index.html", indexData)
+	})
+}
+
+func serveEmbeddedFile(rw http.ResponseWriter, r *http.Request, name string, data []byte) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		rw.Header().Set("Allow", "GET, HEAD")
+		http.Error(rw, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	contentType := ""
+	switch path.Ext(name) {
+	case ".html":
+		contentType = "text/html; charset=utf-8"
+	case ".js":
+		contentType = "text/javascript; charset=utf-8"
+	case ".css":
+		contentType = "text/css; charset=utf-8"
+	case ".svg":
+		contentType = "image/svg+xml"
+	case ".json":
+		contentType = "application/json; charset=utf-8"
+	case ".png":
+		contentType = "image/png"
+	case ".ico":
+		contentType = "image/x-icon"
+	}
+	if contentType == "" {
+		contentType = http.DetectContentType(data)
+	}
+	rw.Header().Set("Content-Type", contentType)
+	rw.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	rw.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = rw.Write(data)
 }
 
 func (w *connectWeb) handler() http.Handler {
@@ -50,12 +121,73 @@ func (w *connectWeb) handler() http.Handler {
 		http.NotFound(rw, r)
 	})
 	mux.Handle("/cyberstrike.v1.ControlService/", http.HandlerFunc(w.handleConnect))
+	mux.HandleFunc("/api/web/session", w.handleWebSession)
+	mux.HandleFunc("/api/web/events/stream", w.handleWebEventStream)
 	mux.HandleFunc("/api/web/build/info", w.handleWebBuildInfo)
 	mux.HandleFunc("/api/web/build", w.handleWebBuild)
 	mux.HandleFunc("/api/web/builds", w.handleWebBuilds)
-	mux.HandleFunc("/api/web/builds/", w.handleWebBuildDownload)
+	mux.HandleFunc("/api/web/builds/", w.handleWebBuildItem)
 	mux.HandleFunc("/api/web/tasks/", w.handleWebTaskResult)
-	return mux
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		setWebSecurityHeaders(rw)
+		ctx := r.Context()
+		if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+			// Re-validate on every request, not only at handshake time, so
+			// revoking or expiring a role certificate takes effect immediately.
+			principal, err := w.certPrincipal(r.TLS.PeerCertificates[0])
+			if err != nil {
+				writeWebJSON(rw, http.StatusUnauthorized, map[string]any{"error": err.Error()})
+				return
+			}
+			ctx = context.WithValue(ctx, controlPrincipalKey{}, principal)
+		}
+		mux.ServeHTTP(rw, r.WithContext(ctx))
+	})
+}
+
+func setWebSecurityHeaders(rw http.ResponseWriter) {
+	h := rw.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+}
+
+func (w *connectWeb) certPrincipal(leaf *x509.Certificate) (controlPrincipal, error) {
+	if w.app == nil || w.app.controlMTLS == nil {
+		return controlPrincipal{}, errors.New("client certificate authentication is not configured")
+	}
+	role, serial, err := w.app.controlMTLS.validateCertificate(leaf)
+	if err != nil {
+		return controlPrincipal{}, err
+	}
+	return controlPrincipal{Role: role, CommonName: leaf.Subject.CommonName, Serial: serial}, nil
+}
+
+// handleWebSession lets the single-page UI discover whether the caller is
+// already authenticated by a client certificate (strict mTLS mode) or needs
+// the bootstrap-token login form.
+func (w *connectWeb) handleWebSession(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeWebJSON(rw, http.StatusMethodNotAllowed, map[string]any{"error": "仅支持 GET"})
+		return
+	}
+	ctx, who, err := w.authorizeAPI(r)
+	if err != nil {
+		writeWebJSON(rw, http.StatusOK, map[string]any{"authenticated": false, "mode": "token"})
+		return
+	}
+	out := map[string]any{
+		"authenticated": true, "mode": "token", "name": who, "role": pki.RoleOperator,
+	}
+	if p, ok := controlPrincipalFromContext(ctx); ok {
+		out["mode"] = "mtls"
+		out["role"] = p.Role
+		out["name"] = p.CommonName
+		out["serial"] = p.Serial
+	}
+	writeWebJSON(rw, http.StatusOK, out)
 }
 
 func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
@@ -66,7 +198,13 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 	}
 	method := strings.TrimPrefix(r.URL.Path, "/cyberstrike.v1.ControlService/")
 	ctx := r.Context()
-	if auth := r.Header.Get("Authorization"); auth != "" {
+	if principal, ok := controlPrincipalFromContext(ctx); ok {
+		if !controlRoleAllowed(principal.Role, controlServicePrefix+method) {
+			writeConnectError(rw, status.Errorf(codes.PermissionDenied,
+				"role %q is not permitted to call %s", principal.Role, method))
+			return
+		}
+	} else if auth := r.Header.Get("Authorization"); auth != "" {
 		ctx = metadata.NewIncomingContext(ctx, metadata.Pairs("authorization", auth))
 	}
 	switch method {
@@ -76,6 +214,10 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.GetServerInfoRequest { return &pb.GetServerInfoRequest{} }, w.control.GetServerInfo)
 	case "CreateListener":
 		handleJSONUnary(rw, r, ctx, func() *pb.CreateListenerRequest { return &pb.CreateListenerRequest{} }, w.control.CreateListener)
+	case "UpdateListener":
+		handleJSONUnary(rw, r, ctx, func() *pb.UpdateListenerRequest { return &pb.UpdateListenerRequest{} }, w.control.UpdateListener)
+	case "DeleteListener":
+		handleJSONUnary(rw, r, ctx, func() *pb.DeleteListenerRequest { return &pb.DeleteListenerRequest{} }, w.control.DeleteListener)
 	case "ListListeners":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListListenersRequest { return &pb.ListListenersRequest{} }, w.control.ListListeners)
 	case "EnrollImplant":
@@ -116,6 +258,8 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.RecordPayloadRequest { return &pb.RecordPayloadRequest{} }, w.control.RecordPayload)
 	case "CreateEdgeNode":
 		handleJSONUnary(rw, r, ctx, func() *pb.CreateEdgeNodeRequest { return &pb.CreateEdgeNodeRequest{} }, w.control.CreateEdgeNode)
+	case "UpdateEdgeNode":
+		handleJSONUnary(rw, r, ctx, func() *pb.UpdateEdgeNodeRequest { return &pb.UpdateEdgeNodeRequest{} }, w.control.UpdateEdgeNode)
 	case "ListEdgeNodes":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListEdgeNodesRequest { return &pb.ListEdgeNodesRequest{} }, w.control.ListEdgeNodes)
 	case "RevokeEdgeNode":
@@ -124,6 +268,8 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.PublishShapingProfileRequest { return &pb.PublishShapingProfileRequest{} }, w.control.PublishShapingProfile)
 	case "ListShapingProfiles":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListShapingProfilesRequest { return &pb.ListShapingProfilesRequest{} }, w.control.ListShapingProfiles)
+	case "DeleteShapingProfile":
+		handleJSONUnary(rw, r, ctx, func() *pb.DeleteShapingProfileRequest { return &pb.DeleteShapingProfileRequest{} }, w.control.DeleteShapingProfile)
 	case "GetEdgeBundle":
 		handleJSONUnary(rw, r, ctx, func() *pb.GetEdgeBundleRequest { return &pb.GetEdgeBundleRequest{} }, w.control.GetEdgeBundle)
 	case "SetListenerEndpoints":

@@ -89,11 +89,20 @@ func saveCredentials(c credentials) error {
 	return os.WriteFile(path, data, 0o600)
 }
 
+// maxArtifactGRPCBytes allows `artifact get` to fetch blobs up to the M8-3
+// transfer ceiling (64 MiB) in one response instead of the 4 MiB gRPC default.
+const maxArtifactGRPCBytes = 64 << 20
+
 func dialInsecure(server string) (*grpc.ClientConn, error) {
 	if server == "" {
 		return nil, errors.New("server address is required")
 	}
-	return grpc.NewClient(server, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	return grpc.NewClient(server,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithDefaultCallOptions(
+			grpc.MaxCallRecvMsgSize(maxArtifactGRPCBytes),
+			grpc.MaxCallSendMsgSize(maxArtifactGRPCBytes),
+		))
 }
 
 func dialMTLS(server, certFile, keyFile, caFile string) (*grpc.ClientConn, error) {
@@ -123,7 +132,12 @@ func dialMTLS(server, certFile, keyFile, caFile string) (*grpc.ClientConn, error
 		MinVersion:   tls.VersionTLS12,
 		ServerName:   host,
 	}
-	return grpc.NewClient(server, grpc.WithTransportCredentials(grpccreds.NewTLS(tlsCfg)))
+	return grpc.NewClient(server,
+		grpc.WithTransportCredentials(grpccreds.NewTLS(tlsCfg)),
+		grpc.WithDefaultCallOptions(
+			grpc.MaxCallRecvMsgSize(maxArtifactGRPCBytes),
+			grpc.MaxCallSendMsgSize(maxArtifactGRPCBytes),
+		))
 }
 
 func (c credentials) dial() (*grpc.ClientConn, error) {

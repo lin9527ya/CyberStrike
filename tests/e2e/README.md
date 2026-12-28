@@ -408,3 +408,90 @@ Unit coverage: `internal/store/stress_test.go` (16x25 concurrent outbox+audit
 write pressure with `PRAGMA integrity_check`), sandbox network namespace has
 only `lo`, `internal/harden` RLIMIT_CORE=0, `internal/pki` public key loader,
 `internal/runbook` five-scenario invariants, and M3 hardware-key shred e2e.
+
+## M3 strict mTLS Web console (`TestM3StrictMTLSWebConsole`)
+
+Boots Teamserver once with the token admin port to issue an operator and a
+builder role certificate, then restarts with `--admin-addr - --web-mtls-addr`:
+
+- the operator certificate loads `/ui/` over mutual TLS, `/api/web/session`
+  reports `mode=mtls role=operator` with the certificate common name, and
+  Connect JSON (`ListSessions`) succeeds
+- the builder certificate can call its allowed `GetServerInfo` RPC but gets
+  `403 permission_denied` on `ListSessions` and on `/api/web/build/info`
+- a TLS client without a role certificate cannot complete the handshake
+- revoking the operator serial invalidates the very next request (`401
+  revoked`)
+
+Unit coverage in `internal/server` additionally verifies per-request
+certificate revalidation, unknown serial rejection, token-mode `/api/web/session`,
+security headers and the SSE stream (`TestWebEventStream...`: backfill, live
+fan-out, `since` replay, unauthenticated 401, and stream closure when the
+certificate serial is revoked).
+
+## M4 cancel convergence (`TestM4CancelAfterDispatchConverges`)
+
+Linux-only (`//go:build linux`, because it uses a FIFO to hold the capability
+open). A real Workhorse dispatches `linux.cat` on a FIFO path and blocks in the
+read while the poll loop keeps running; `c2ctl task cancel` moves the task to
+`CANCEL_REQUESTED`, the implant cancels the running capability and replies
+`TaskCancelled`, and the task converges to `CANCELLED_ON_TARGET`. Releasing the
+FIFO afterwards lets the abandoned read finish in the background without
+changing the terminal state.
+
+Unit coverage in `implant/workhorse` additionally verifies the target-side
+control replies: `CancelTask` for an unknown task emits `TaskCancelled` and
+suppresses a late dispatch, `CancelTask` for an already-finished task emits
+nothing (the cached result converges the server to `COMPLETED_AFTER_CANCEL`),
+`ProbeTaskState` answers `RUNNING` for queued/running tasks, `ALREADY_EXECUTED`
+with the cached result, `UNKNOWN_EVICTED` for a task that left the ring's
+bounded eviction window, and `NOT_RECEIVED` otherwise.
+
+## M8 implant runtime and capability pack (`TestM8ConcurrentTasksKeepBeaconResponsive`, `TestM8CapabilityPackV1`)
+
+Linux-only (`//go:build linux`). Both boot a real Teamserver, Workhorse and a
+4-worker runtime (`--max-concurrent 4`).
+
+- `TestM8ConcurrentTasksKeepBeaconResponsive`: while `linux.cat` is blocked on
+  a FIFO, a second task (`linux.whoami`) submitted to the same session still
+  completes, proving the poll loop/heartbeat is not blocked by capability
+  execution; cancelling the blocked task converges it to `CANCELLED_ON_TARGET`.
+- `TestM8CapabilityPackV1`: `linux.hash` returns the expected SHA-256 for a
+  known file; `linux.env`, `linux.users`, `linux.sysinfo` and `linux.netstat`
+  complete and decode into their new structured payloads; `linux.exec` (high
+  noise, `ai_allowed:false`) lands in `PENDING_APPROVAL`, runs after
+  `c2ctl approvals approve`, and returns stdout plus `exit_code: 0`.
+
+Unit coverage in `implant/workhorse`: `runtime_test.go` (concurrent execution
+and sleeper wake-up, duplicate dispatch, cancel for unknown/queued/running/
+finished tasks, dispatch deadline → TIMEOUT, queue-full immediate error,
+`AbortAll` allowing fresh redispatch, RUNNING probe), `exec_command_test.go`
+(argv execution, non-zero exit code, `timeout_sec`, invalid params),
+`hash_test.go`/`env.go` tests, Windows-tagged netstat table parser and
+library-smoke tests, and Linux-tagged `/proc/net`, users and sysinfo parser
+tests.
+
+## M8-3 in-band blob streaming (`TestM8LargeResultBlobStreaming`)
+
+Linux-only (`//go:build linux`). Uses the real Teamserver/Workhorse binaries
+from `m8StartEnv`. A 600 KiB file is read via `linux.cat`, producing a result
+payload above the 256 KiB streaming threshold so the implant uploads it as
+`FRAME_TYPE_BLOB` chunks instead of an inline `TaskResult`:
+
+- the first task converges to `COMMITTED` with an artifact id; the
+  `blob_transfers` row is `COMMITTED` with `received_bytes == total_bytes`,
+  multiple chunks, and the staging directory has no leftover `.part` file;
+- `c2ctl artifact get` returns the protobuf payload, which decodes to
+  `FileContentResult` with the original bytes and path;
+- a second identical `linux.cat` produces byte-identical payload and hits the
+  SHA-256 dedup path: same artifact id and an all-zero chunk bitmap on its
+  `blob_transfers` row (no chunk frames were needed).
+
+Unit coverage for the transfer layer lives in `internal/blobxfer` (SACK
+out-of-order acks, duplicate chunks, checksum/offset/length validation,
+checkpoint resume across a rebuilt Service, dedup, task-not-active abort,
+parameter/session validation), `internal/gateway/blob_test.go` (blob control
+and chunk frame routing), `internal/transfer` (`Bytes`/`SACKFromBytes`), and
+`implant/workhorse/blobout_test.go` (init/chunk/finalize state machine,
+out-of-order bitmap retransmit, transport-loss resync, dedup, timeout, bounded
+held set).

@@ -5,14 +5,15 @@ BUF_BASELINE ?= .git#branch=main
 
 export PATH := $(shell go env GOPATH)/bin:$(PATH)
 
-.PHONY: help proto lint breaking test build typecheck check e2e stage0
+.PHONY: help proto lint breaking test web-build build typecheck check e2e stage0
 
 help:
 	@echo "make proto      - regenerate Go + TypeScript contracts with buf"
 	@echo "make lint       - buf lint"
 	@echo "make breaking   - buf breaking against $(BUF_BASELINE)"
 	@echo "make test       - go test ./..."
-	@echo "make build      - go build ./..."
+	@echo "make web-build  - build the embedded React workbench (web/dist)"
+	@echo "make build      - build the web workbench + go build ./..."
 	@echo "make typecheck  - tsc --noEmit for web generated contracts"
 	@echo "make check      - lint + test + build + typecheck"
 	@echo "make e2e        - build and run the real-binary e2e suite"
@@ -30,7 +31,10 @@ breaking:
 test:
 	$(GO) test ./...
 
-build:
+web-build:
+	cd web && npm run build
+
+build: web-build
 	$(GO) build ./...
 
 typecheck:

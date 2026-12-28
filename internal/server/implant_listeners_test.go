@@ -93,3 +93,52 @@ func TestListenerHTTPBindAddressNormalization(t *testing.T) {
 		t.Fatal("base addr not recorded")
 	}
 }
+
+func TestImplantListenerManagerReleaseURLAllowsRebind(t *testing.T) {
+	base, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer base.Close()
+	mgr := newImplantListenerManager(http.NotFoundHandler(), base, slog.Default())
+	// Releasing the bootstrap port or an unknown URL is a no-op.
+	mgr.ReleaseURL("http://" + base.Addr().String())
+	mgr.ReleaseURL("http://127.0.0.1:1")
+	if err := mgr.EnsureURL("http://" + base.Addr().String()); err != nil {
+		t.Fatalf("base-covered listener after release no-op: %v", err)
+	}
+
+	tmp, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := tmp.Addr().String()
+	_ = tmp.Close()
+	url := "http://" + addr
+	if err := mgr.EnsureURL(url); err != nil {
+		t.Fatalf("ensure dynamic listener: %v", err)
+	}
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get("http://" + addr + "/")
+	if err != nil {
+		t.Fatalf("GET dynamic listener: %v", err)
+	}
+	resp.Body.Close()
+	mgr.ReleaseURL(url)
+	if resp, err := client.Get("http://" + addr + "/"); err == nil {
+		resp.Body.Close()
+		t.Fatalf("dynamic listener %s still reachable after ReleaseURL", addr)
+	}
+	mgr.ReleaseURL(url) // idempotent
+	if err := mgr.EnsureURL(url); err != nil {
+		t.Fatalf("rebind after release: %v", err)
+	}
+	resp, err = client.Get("http://" + addr + "/")
+	if err != nil {
+		t.Fatalf("GET rebound listener: %v", err)
+	}
+	resp.Body.Close()
+	if err := mgr.Shutdown(context.Background()); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+}

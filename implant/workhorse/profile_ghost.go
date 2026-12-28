@@ -13,7 +13,8 @@ func profilePreFlight() error { return nil }
 
 // profileSleep divides the idle interval into smaller slices (Ghost is a
 // single-threaded sleeper and wakes briefly between slices for heap hygiene).
-func profileSleep(ctx context.Context, d time.Duration) bool {
+// It returns early when the task runtime signals that a task finished.
+func profileSleep(ctx context.Context, wake <-chan struct{}, d time.Duration) bool {
 	if d <= 0 {
 		return true
 	}
@@ -27,8 +28,15 @@ func profileSleep(ctx context.Context, d time.Duration) bool {
 		if i == steps-1 {
 			wait = d - step*time.Duration(steps-1)
 		}
-		if !sleepCtx(ctx, wait) {
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
 			return false
+		case <-wake:
+			timer.Stop()
+			return true
+		case <-timer.C:
 		}
 		ghostScrub()
 	}

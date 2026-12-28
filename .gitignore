@@ -10,7 +10,6 @@ coverage.txt
 # Node
 node_modules/
 web/node_modules/
-web/dist/
 
 # Local state and secrets (never commit)
 *.pem

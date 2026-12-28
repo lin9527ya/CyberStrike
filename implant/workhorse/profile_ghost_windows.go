@@ -33,11 +33,12 @@ func profilePreFlight() error {
 }
 
 // profileSleep provides the Ghost single-thread sleep loop: periodic slices
-// with transient-buffer scrub between them. (Full .text/heap RWX flipping is
+// with transient-buffer scrub between them, waking early when the task
+// runtime signals a finished task. (Full .text/heap RWX flipping is
 // intentionally left to the optional native C/ASM Stage-0 loader; the Go
 // Ghost profile avoids unsafe page protection changes while the Go runtime
 // retains its own threads.)
-func profileSleep(ctx context.Context, d time.Duration) bool {
+func profileSleep(ctx context.Context, wake <-chan struct{}, d time.Duration) bool {
 	if d <= 0 {
 		return true
 	}
@@ -51,8 +52,15 @@ func profileSleep(ctx context.Context, d time.Duration) bool {
 		if i == steps-1 {
 			wait = d - step*time.Duration(steps-1)
 		}
-		if !sleepCtx(ctx, wait) {
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
 			return false
+		case <-wake:
+			timer.Stop()
+			return true
+		case <-timer.C:
 		}
 		ghostScrub()
 	}

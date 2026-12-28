@@ -177,10 +177,91 @@ var listListenersCmd = &cobra.Command{
 	},
 }
 
+var updateListenerFlags struct {
+	id, name, url string
+	scopes        []string
+}
+
+var updateListenerCmd = &cobra.Command{
+	Use:   "update",
+	Short: "Update a listener's name, URL or RoE scope (VRF is immutable)",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if strings.TrimSpace(updateListenerFlags.id) == "" {
+			return errors.New("--id is required")
+		}
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
+		defer cancel()
+		list, err := client.ListListeners(ctx, &pb.ListListenersRequest{})
+		if err != nil {
+			return err
+		}
+		var current *pb.Listener
+		for _, l := range list.GetListeners() {
+			if l.GetListenerId() == updateListenerFlags.id {
+				current = l
+				break
+			}
+		}
+		if current == nil {
+			return fmt.Errorf("listener %q not found", updateListenerFlags.id)
+		}
+		name, rawURL, scopes := current.GetName(), current.GetUrl(), current.GetAllowedCidrs()
+		if cmd.Flags().Changed("name") {
+			name = updateListenerFlags.name
+		}
+		if cmd.Flags().Changed("url") {
+			rawURL = updateListenerFlags.url
+		}
+		if cmd.Flags().Changed("scope") {
+			scopes = updateListenerFlags.scopes
+		}
+		resp, err := client.UpdateListener(ctx, &pb.UpdateListenerRequest{
+			ListenerId: updateListenerFlags.id, Name: name, Url: rawURL, AllowedCidrs: scopes,
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("listener %s updated (name=%s, url=%s, vrf=%s, scope=%s)\n",
+			resp.GetListener().GetListenerId(), resp.GetListener().GetName(), resp.GetListener().GetUrl(),
+			resp.GetListener().GetVrfId(), strings.Join(resp.GetListener().GetAllowedCidrs(), ","))
+		return nil
+	},
+}
+
+var deleteListenerFlags struct{ id string }
+
+var deleteListenerCmd = &cobra.Command{
+	Use:   "delete",
+	Short: "Delete a listener with no active sessions or implants",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if strings.TrimSpace(deleteListenerFlags.id) == "" {
+			return errors.New("--id is required")
+		}
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
+		defer cancel()
+		resp, err := client.DeleteListener(ctx, &pb.DeleteListenerRequest{ListenerId: deleteListenerFlags.id})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("listener %s deleted\n", resp.GetListenerId())
+		return nil
+	},
+}
+
 var implantCmd = &cobra.Command{Use: "implant", Short: "Manage implant identities"}
 var enrollFlags struct {
 	listener, name, out, serverURL string
-	sleep, jitter                  uint32
+	sleep, jitter, maxConcurrent  uint32
 }
 
 var enrollImplantCmd = &cobra.Command{
@@ -240,6 +321,7 @@ var enrollImplantCmd = &cobra.Command{
 			PrivateKey:      base64.StdEncoding.EncodeToString(key.Private),
 			ServerPublicKey: base64.StdEncoding.EncodeToString(info.GetServerPublicKey()),
 			SleepSec:        enrollFlags.sleep, JitterPct: enrollFlags.jitter,
+			MaxConcurrentTasks: enrollFlags.maxConcurrent,
 		}
 		if err := provision.SaveConfig(enrollFlags.out, cfg); err != nil {
 			return err
@@ -281,6 +363,7 @@ var sessionsLsCmd = &cobra.Command{
 
 var runFlags struct {
 	params                  []string
+	paramsJSON              string
 	wait                    bool
 	timeout                 time.Duration
 	idempotencyKey, traceID string
@@ -295,17 +378,29 @@ var runCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		sessionID, capabilityID := args[0], args[1]
-		params := map[string]string{}
-		for _, p := range runFlags.params {
-			key, value, ok := strings.Cut(p, "=")
-			if !ok || key == "" {
-				return fmt.Errorf("invalid --param %q (want key=value)", p)
+		var paramsJSON []byte
+		if runFlags.paramsJSON != "" {
+			if len(runFlags.params) > 0 {
+				return errors.New("--params-json cannot be combined with --param")
 			}
-			params[key] = value
-		}
-		paramsJSON, err := json.Marshal(params)
-		if err != nil {
-			return err
+			if !json.Valid([]byte(runFlags.paramsJSON)) {
+				return errors.New("--params-json must be valid JSON")
+			}
+			paramsJSON = []byte(runFlags.paramsJSON)
+		} else {
+			params := map[string]string{}
+			for _, p := range runFlags.params {
+				key, value, ok := strings.Cut(p, "=")
+				if !ok || key == "" {
+					return fmt.Errorf("invalid --param %q (want key=value)", p)
+				}
+				params[key] = value
+			}
+			var err error
+			paramsJSON, err = json.Marshal(params)
+			if err != nil {
+				return err
+			}
 		}
 		client, conn, creds, err := connect()
 		if err != nil {
@@ -561,11 +656,16 @@ func init() {
 	loginCmd.Flags().StringVar(&loginFlags.key, "key", "", "mTLS role client private key PEM")
 	loginCmd.Flags().StringVar(&loginFlags.ca, "ca", "", "control-plane CA PEM used to verify the mTLS server")
 
-	listenerCmd.AddCommand(createListenerCmd, listListenersCmd)
+	listenerCmd.AddCommand(createListenerCmd, updateListenerCmd, deleteListenerCmd, listListenersCmd)
 	createListenerCmd.Flags().StringVar(&createListenerFlags.name, "name", "", "listener name")
 	createListenerCmd.Flags().StringVar(&createListenerFlags.url, "url", "http://127.0.0.1:8080", "public implant-facing base URL")
 	createListenerCmd.Flags().StringVar(&createListenerFlags.vrf, "vrf", "vrf-lab", "network namespace (VRF) id")
 	createListenerCmd.Flags().StringArrayVar(&createListenerFlags.scopes, "scope", nil, "allowed CIDR (repeatable, required)")
+	updateListenerCmd.Flags().StringVar(&updateListenerFlags.id, "id", "", "listener id (required)")
+	updateListenerCmd.Flags().StringVar(&updateListenerFlags.name, "name", "", "new listener name")
+	updateListenerCmd.Flags().StringVar(&updateListenerFlags.url, "url", "", "new public implant-facing base URL")
+	updateListenerCmd.Flags().StringArrayVar(&updateListenerFlags.scopes, "scope", nil, "replacement allowed CIDR set (repeatable; RoE default deny)")
+	deleteListenerCmd.Flags().StringVar(&deleteListenerFlags.id, "id", "", "listener id (required)")
 
 	implantCmd.AddCommand(enrollImplantCmd)
 	enrollImplantCmd.Flags().StringVar(&enrollFlags.listener, "listener", "", "listener id")
@@ -574,11 +674,13 @@ func init() {
 	enrollImplantCmd.Flags().StringVar(&enrollFlags.serverURL, "server-url", "", "override listener URL embedded in config")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.sleep, "sleep", 1, "sleep seconds")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.jitter, "jitter", 10, "jitter percent")
+	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.maxConcurrent, "max-concurrent", 0, "maximum concurrent capability executions (0 = implant default 4, max 32)")
 
 	sessionsCmd.AddCommand(sessionsLsCmd)
 	sessionsLsCmd.Flags().BoolVar(&sessionsLsFlags.includeClosed, "all", false, "include closed sessions")
 
-	runCmd.Flags().StringArrayVar(&runFlags.params, "param", nil, "capability parameter key=value (repeatable)")
+	runCmd.Flags().StringArrayVar(&runFlags.params, "param", nil, "capability parameter key=value (repeatable, string values)")
+	runCmd.Flags().StringVar(&runFlags.paramsJSON, "params-json", "", "raw JSON object of capability parameters (for arrays/numbers; cannot be combined with --param)")
 	runCmd.Flags().BoolVar(&runFlags.wait, "wait", false, "wait for a terminal state and print the result")
 	runCmd.Flags().DurationVar(&runFlags.timeout, "timeout", 30*time.Second, "overall wait timeout")
 	runCmd.Flags().StringVar(&runFlags.idempotencyKey, "idempotency-key", "", "client idempotency key (default random)")

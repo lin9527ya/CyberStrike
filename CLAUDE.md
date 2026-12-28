@@ -18,7 +18,8 @@ make lint         # buf lint
 make breaking     # buf breaking
 make test         # go test ./... (includes real-binary e2e; ~2-3 min)
 make build        # go build ./...
-make typecheck    # tsc --noEmit for generated web contracts
+make web-build    # cd web && npm run build (Vite -> web/dist, embedded in Teamserver)
+make typecheck    # tsc --noEmit for the React workbench + generated web contracts
 make check        # lint + test + build + typecheck
 make e2e          # verbose tests/e2e only
 make stage0       # native C Ghost Stage-0 loader (lab prototype)
@@ -59,7 +60,7 @@ go build -o bin/workhorse ./implant/workhorse
 # Web governance console: http://127.0.0.1:7446/ui/  (token login uses the operator token)
 ```
 
-`--admin-addr -` enters strict mTLS mode: the legacy token gRPC listener is not bound and token auth/Login (including Web `Login`) is rejected; an mTLS role certificate is required. At least one of `--admin-addr` / `--admin-mtls-addr` must remain enabled. Seed a demo session with `c2ctl build`/`implant enroll` or the e2e helpers if needed.
+`--admin-addr -` enters strict mTLS mode: the legacy token gRPC listener is not bound and token auth/Login (including Web `Login`) is rejected; an mTLS role certificate is required. At least one of `--admin-addr` / `--admin-mtls-addr` must remain enabled. In strict mode the Web workbench is served on `--web-mtls-addr` (control-plane CA server cert + required client role certificate; same `controlRoleAllowed` matrix, per-request revocation checks, `/api/web/*` operator-only). The Web event stream is SSE at `/api/web/events/stream` (`since`/`Last-Event-ID` resume; revocation cancels it). Seed a demo session with `c2ctl build`/`implant enroll` or the e2e helpers if needed.
 
 ## Architecture
 
@@ -67,7 +68,8 @@ go build -o bin/workhorse ./implant/workhorse
 
 - Protobuf contracts live in `proto/cyberstrike/v1/` (`wire`, `control`, `task`, `worldmodel`, `capability`, `policy`, `edge`, `agent`, `analyzer`, `plugin`, `common`). They are the first interface to change for a feature.
 - `make proto` regenerates `gen/go/cyberstrike/v1/` and `web/src/gen/cyberstrike/v1/`. **Never hand-edit generated files.** Run `buf lint` and `buf breaking`; new fields should be additive.
-- `web/public/` is embedded via `web/embed.go` and has no bundler/build step; `web/src/gen` is typechecked with `npm run typecheck`.
+- The operator workbench lives in `web/src` (Vite 7 + React 19 + TypeScript + Tailwind v4 + Zustand) and builds with `cd web && npm run build` into `web/dist`, embedded via `web/embed.go` (`//go:embed all:dist`). `web/dist` and `web/package-lock.json` are committed so `go build`/`go test` work without Node; run `make web-build` after frontend edits. `web/src/gen` (protobuf TS contracts) is typechecked with `npm run typecheck`. Strict CSP (`script-src 'self'`) is set in `internal/server/web.go`: keep `web/index.html` and React code free of inline scripts/handlers. `/ui/` serves the SPA with `index.html` fallback (missing `assets/*` still 404). Dev server: `cd web && VITE_API_TARGET=http://127.0.0.1:7446 npm run dev`.
+- Operator CRUD RPCs added for the workbench: `UpdateListener` / `DeleteListener` (dynamic port bind/release via `implantListenerManager.ReleaseURL`; delete refused with 412 while active sessions/implants exist, cascades `listener_endpoints` + `shaping_profiles`), `UpdateEdgeNode` (revoked nodes immutable), `DeleteShapingProfile` + `EdgeProfile.active`; Web-only `PATCH/DELETE /api/web/builds/{buildId}` for build-record rename/delete (keeps blob, implant, payload lineage). `c2ctl listener update/delete` mirrors the listener RPCs.
 
 ### Teamserver and control plane (`internal/server`, `cmd/teamserver`)
 
@@ -87,8 +89,9 @@ go build -o bin/workhorse ./implant/workhorse
 ### Transport and implant protocol (`internal/gateway`, `internal/wire`, `internal/noisechan`, `internal/provision`, `implant/workhorse`)
 
 - `internal/gateway` terminates implant HTTP `/v1/handshake` and `/v1/poll`: Noise_IK handshake, per-session monotonic nonce replay check, frame bundle dispatch, task results, heartbeat updates, PIVOT/RELAY handling.
+- M8-3 in-band blob transfers: large task results (>256 KiB on the implant, `implant/workhorse/blobout.go`) stream as `FRAME_TYPE_BLOB` `BlobChunk` frames (64 KiB chunks, SACK bitmap acks, `BLOB_INIT`/`BLOB_FINALIZE` control messages) instead of one inline `TaskResult`. The Teamserver side is `internal/blobxfer` (staging files under `<data-dir>/blobs-staging`, `blob_transfers` table in migration 0011 with low-frequency checkpointing, SHA-256 dedup and verification, commit through `task.Engine.HandleResults`); `gateway.New` takes an optional `BlobHandler` and routes blob frames via `handleBlobControl`/`handleBlobChunkFrame`. Chunk bytes never enter SQLite.
 - L2 is Noise_IK (`internal/noisechan`); L3 framing lives in `internal/wire` + `proto/wire.proto`. `internal/pivot` implements SOCKS/PIVOT streams with credit-window flow control, plus the L3 `FRAME_TYPE_RELAY` gateway path used by Relay P2P. Child sessions are enrolled separately and connect through a parent relay; the parent's authenticated poll channel carries the RELAY frames.
-- `c2ctl build` compiles `./implant/workhorse` and injects enrollment config into `main.embeddedConfigB64` via `-ldflags -X`; it also records payload lineage. Config schema is in `internal/provision`. Workhorse speaks structured protobuf task results; no shell execution.
+- `c2ctl build` compiles `./implant/workhorse` and injects enrollment config into `main.embeddedConfigB64` via `-ldflags -X`; it also records payload lineage. Config schema is in `internal/provision`. Workhorse speaks structured protobuf task results; the core has no interactive shell. `linux.exec` is a separately governed high-noise capability (noise tier 3, AT_MOST_ONCE, `ai_allowed:false`, HITL approval or envelope) that runs an explicit argv without a shell; PTY sessions belong to the glass-cabinet plugin. Tasks execute concurrently in a bounded worker pool (`implant/workhorse/runtime.go`); the poll loop must stay responsive to heartbeats/cancel/probe frames, and `runCapability` handlers must honour `context.Context` (use `runWithWatchdog` for uninterruptible native calls).
 - Workhorse capabilities dispatch in `implant/workhorse/exec.go`; host-specific code uses Go build tags (`windows`, `linux`). **`-tags ghost` strips Pivot/P2P/relay runtime** (stubs in `relay_ghost.go`, `p2p_ghost.go`, `profile_ghost*.go`); keep Linux, Windows, and Windows+ghost builds working. Windows named pipe support is split between `pipe_windows.go` (shared client/stream) and `pipe_server_windows.go` (`windows && !ghost`).
 - `internal/coffload` is the x86-64 COFF loader (Linux and Windows); `internal/beacon` implements the Windows Beacon API callback surface. BOF fixtures/objects used by e2e live in `tests/e2e/testdata/`. The native C Windows Ghost Stage-0 loader is the lab prototype in `implant/ghost/stage0/stage0.c` (built by `scripts/build-ghost-stage0.sh`); it is not wired into `c2ctl build`.
 - `internal/transfer` implements bitmap SACK; `internal/oob` implements the XChaCha20-Poly1305 OOB chunk hub/client with `c2ctl oob serve/offer/put/get`.

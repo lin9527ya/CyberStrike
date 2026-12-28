@@ -26,6 +26,9 @@ type ImplantConfig struct {
 	SleepSec        uint32 `json:"sleep_sec"`
 	JitterPct       uint32 `json:"jitter_pct"`
 	KillDateUnix    int64  `json:"kill_date_unix"`
+	// MaxConcurrentTasks bounds how many capabilities execute simultaneously.
+	// Zero selects the implant default (4).
+	MaxConcurrentTasks uint32 `json:"max_concurrent_tasks,omitempty"`
 
 	// Endpoints is the ordered primary/backup endpoint list. When empty the
 	// legacy ServerURL is used as the single direct endpoint.
@@ -152,6 +155,9 @@ func ParseConfig(data []byte) (ImplantConfig, error) {
 	}
 	if cfg.JitterPct == 0 {
 		cfg.JitterPct = 10
+	}
+	if cfg.MaxConcurrentTasks > 32 {
+		return ImplantConfig{}, errors.New("provision: max_concurrent_tasks must be <= 32")
 	}
 	return cfg, nil
 }

@@ -15,6 +15,8 @@ service ControlService {
   rpc Login(LoginRequest) returns (LoginResponse);
   rpc GetServerInfo(GetServerInfoRequest) returns (GetServerInfoResponse);
   rpc CreateListener(CreateListenerRequest) returns (CreateListenerResponse);
+  rpc UpdateListener(UpdateListenerRequest) returns (UpdateListenerResponse);
+  rpc DeleteListener(DeleteListenerRequest) returns (DeleteListenerResponse);
   rpc ListListeners(ListListenersRequest) returns (ListListenersResponse);
   rpc EnrollImplant(EnrollImplantRequest) returns (EnrollImplantResponse);
   rpc GetImplant(GetImplantRequest) returns (GetImplantResponse);
@@ -37,10 +39,12 @@ service ControlService {
 
   // M3 edge orchestration, shaping profiles and endpoint migration.
   rpc CreateEdgeNode(CreateEdgeNodeRequest) returns (CreateEdgeNodeResponse);
+  rpc UpdateEdgeNode(UpdateEdgeNodeRequest) returns (UpdateEdgeNodeResponse);
   rpc ListEdgeNodes(ListEdgeNodesRequest) returns (ListEdgeNodesResponse);
   rpc RevokeEdgeNode(RevokeEdgeNodeRequest) returns (RevokeEdgeNodeResponse);
   rpc PublishShapingProfile(PublishShapingProfileRequest) returns (PublishShapingProfileResponse);
   rpc ListShapingProfiles(ListShapingProfilesRequest) returns (ListShapingProfilesResponse);
+  rpc DeleteShapingProfile(DeleteShapingProfileRequest) returns (DeleteShapingProfileResponse);
   rpc GetEdgeBundle(GetEdgeBundleRequest) returns (GetEdgeBundleResponse);
   rpc SetListenerEndpoints(SetListenerEndpointsRequest) returns (SetListenerEndpointsResponse);
 
@@ -122,6 +126,33 @@ message Listener {
 
 message CreateListenerResponse {
   Listener listener = 1;
+}
+
+// UpdateListener replaces the mutable listener fields (name, advertised URL
+// and RoE allowed CIDRs). The VRF binding is immutable. When the URL changes
+// any dynamic HTTP port bound for the old URL is released once no other
+// active listener references it.
+message UpdateListenerRequest {
+  string listener_id = 1;
+  string name = 2;
+  string url = 3;
+  repeated string allowed_cidrs = 4;
+}
+
+message UpdateListenerResponse {
+  Listener listener = 1;
+}
+
+// DeleteListener removes a listener that has no live sessions or active
+// implants attached. Endpoint migration rows and shaping profiles owned by
+// the listener are removed with it.
+message DeleteListenerRequest {
+  string listener_id = 1;
+}
+
+message DeleteListenerResponse {
+  string listener_id = 1;
+  bool deleted = 2;
 }
 
 message ListListenersRequest {}
@@ -437,6 +468,16 @@ message CreateEdgeNodeResponse {
   string backhaul_addr = 5;
 }
 
+message UpdateEdgeNodeRequest {
+  string edge_id = 1;
+  string name = 2;
+  string host = 3;
+}
+
+message UpdateEdgeNodeResponse {
+  EdgeNode node = 1;
+}
+
 message ListEdgeNodesRequest {}
 
 message ListEdgeNodesResponse {
@@ -471,6 +512,19 @@ message ListShapingProfilesRequest {
 
 message ListShapingProfilesResponse {
   repeated EdgeProfile profiles = 1;
+}
+
+message DeleteShapingProfileRequest {
+  string listener_id = 1;
+  string profile_id = 2;
+  uint32 version = 3;
+}
+
+message DeleteShapingProfileResponse {
+  string listener_id = 1;
+  string profile_id = 2;
+  uint32 version = 3;
+  bool deleted = 4;
 }
 
 message GetEdgeBundleRequest {

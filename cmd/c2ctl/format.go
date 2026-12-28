@@ -45,6 +45,18 @@ func formatResult(payload []byte, payloadType string) string {
 		msg = &pb.BofResult{}
 	case "cyberstrike.v1.P2PListenResult":
 		msg = &pb.P2PListenResult{}
+	case "cyberstrike.v1.NetstatResult":
+		msg = &pb.NetstatResult{}
+	case "cyberstrike.v1.LocalUsersResult":
+		msg = &pb.LocalUsersResult{}
+	case "cyberstrike.v1.EnvResult":
+		msg = &pb.EnvResult{}
+	case "cyberstrike.v1.SysInfoResult":
+		msg = &pb.SysInfoResult{}
+	case "cyberstrike.v1.FileHashResult":
+		msg = &pb.FileHashResult{}
+	case "cyberstrike.v1.ExecResult":
+		msg = &pb.ExecResult{}
 	default:
 		return fmt.Sprintf("<%s: %d bytes>", payloadType, len(payload))
 	}

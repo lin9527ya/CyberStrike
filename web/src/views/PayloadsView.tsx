@@ -1,0 +1,387 @@
+import { useEffect, useMemo, useState } from 'react';
+import { rpc, webApi } from '../api/client';
+import type { Listener, WebBuild } from '../api/types';
+import { IconDownload, IconPencil, IconRefresh, IconTrash } from '../components/Icon';
+import { Badge, CopyButton, DataTable, EmptyState, Field, SectionCard } from '../components/ui';
+import { fmtBytes, fmtTime, localDateTimeValue, shortId } from '../lib/format';
+import { useAppStore } from '../store';
+
+export function PayloadsView() {
+  const listeners = useAppStore((s) => s.listeners);
+  const builds = useAppStore((s) => s.builds);
+  const buildInfo = useAppStore((s) => s.buildInfo);
+  const buildListenerId = useAppStore((s) => s.buildListenerId);
+
+  const activeListeners = useMemo(() => listeners.filter((l) => l.status === 'ACTIVE'), [listeners]);
+  const [listenerId, setListenerId] = useState('');
+  const [name, setName] = useState('');
+  const [goos, setGoos] = useState('windows');
+  const [goarch, setGoarch] = useState('amd64');
+  const [ghost, setGhost] = useState(false);
+  const [sleepSec, setSleepSec] = useState('5');
+  const [jitterPct, setJitterPct] = useState('20');
+  const [killDate, setKillDate] = useState(() => localDateTimeValue(new Date(Date.now() + 7 * 24 * 3600 * 1000)));
+  const [serverURL, setServerURL] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [messageError, setMessageError] = useState(false);
+  const [lastBuild, setLastBuild] = useState<WebBuild | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    if (activeListeners.length === 0) {
+      setListenerId('');
+      return;
+    }
+    if (listenerId && activeListeners.some((l) => l.listenerId === listenerId)) return;
+    const preferred = buildListenerId && activeListeners.find((l) => l.listenerId === buildListenerId);
+    setListenerId(preferred ? preferred.listenerId : activeListeners[0].listenerId);
+  }, [activeListeners, buildListenerId, listenerId]);
+
+  useEffect(() => {
+    if (goos !== 'windows') setGhost(false);
+  }, [goos]);
+
+  const listenerName = (id: string | undefined) => {
+    if (!id) return '-';
+    const l = listeners.find((x) => x.listenerId === id);
+    return l ? l.name : shortId(id, 12);
+  };
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        useAppStore.getState().loadBuilds(),
+        useAppStore.getState().loadBuildInfo(),
+        useAppStore.getState().loadListeners(),
+        useAppStore.getState().loadPayloads(),
+      ]);
+    } catch (err) {
+      useAppStore.getState().toast(`刷新失败：${(err as Error).message}`, 'error');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const submit = async () => {
+    if (busy) return;
+    const store = useAppStore.getState();
+    if (!listenerId) {
+      store.toast('请先创建并选择监听器', 'error');
+      return;
+    }
+    if (!buildInfo.enabled) {
+      store.toast(buildInfo.reason || 'Web 载荷构建未启用', 'error');
+      return;
+    }
+    setBusy(true);
+    setMessage('正在构建载荷，请保持页面打开（通常需要几十秒）…');
+    setMessageError(false);
+    setLastBuild(null);
+    try {
+      const resp = await webApi<{ build: WebBuild }>('/api/web/build', {
+        method: 'POST',
+        body: {
+          listener_id: listenerId,
+          name: name.trim(),
+          goos,
+          goarch,
+          ghost,
+          sleep_sec: Number(sleepSec || 5),
+          jitter_pct: Number(jitterPct || 0),
+          kill_date: killDate ? new Date(killDate).toISOString() : '',
+          server_url: serverURL.trim(),
+        },
+      });
+      const build = resp.build;
+      setLastBuild(build);
+      setMessage('');
+      setMessageError(false);
+      store.toast('载荷已生成，可在构建记录中再次下载', 'ok');
+      void store.loadBuilds().catch(() => {});
+      void store.loadPayloads().catch(() => {});
+      void store.downloadBuild(build);
+    } catch (err) {
+      setMessage(`构建失败：${(err as Error).message}`);
+      setMessageError(true);
+      store.toast('载荷构建失败', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const renameBuild = async (build: WebBuild) => {
+    const store = useAppStore.getState();
+    const values = await store.prompt({
+      title: '重命名构建记录',
+      message: `构建 ${build.buildId} 与对应载荷血缘将同步更新名称。`,
+      confirmLabel: '保存',
+      fields: [{ name: 'name', label: '载荷名称', type: 'text', value: build.name, required: true }],
+    });
+    if (!values) return;
+    try {
+      await webApi(`/api/web/builds/${encodeURIComponent(build.buildId)}`, {
+        method: 'PATCH',
+        body: { name: String(values.name || '').trim() },
+      });
+      store.toast('名称已更新', 'ok');
+      await Promise.all([store.loadBuilds(), store.loadPayloads()]);
+    } catch (err) {
+      store.toast(`重命名失败：${(err as Error).message}`, 'error');
+    }
+  };
+
+  const deleteBuild = async (build: WebBuild) => {
+    const store = useAppStore.getState();
+    const ok = await store.confirm({
+      title: '删除构建记录',
+      message: `确认删除构建记录「${build.name}」？\n\n仅移除工作台记录；内容寻址制品、植入体身份与载荷血缘保留用于审计。已下载的二进制不受影响。`,
+      confirmLabel: '删除',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await webApi(`/api/web/builds/${encodeURIComponent(build.buildId)}`, { method: 'DELETE' });
+      store.toast('构建记录已删除', 'ok');
+      if (lastBuild?.buildId === build.buildId) setLastBuild(null);
+      await Promise.all([store.loadBuilds(), store.loadPayloads()]);
+    } catch (err) {
+      store.toast(`删除失败：${(err as Error).message}`, 'error');
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-col overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-6 pb-3 pt-5">
+        <div>
+          <h1 className="text-[17px] font-semibold tracking-tight">载荷</h1>
+          <p className="mt-0.5 text-[12.5px] text-muted">
+            生成 Workhorse 植入体并下载；构建记录可重命名或删除
+          </p>
+        </div>
+        <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
+          <IconRefresh size={16} className={refreshing ? 'animate-spin' : ''} />
+        </button>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">
+        <div className="grid items-start gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
+          <SectionCard title="生成载荷">
+            <form
+              className="space-y-3.5 p-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submit();
+              }}
+            >
+              <Field label="监听器">
+                <select className="select" value={listenerId} onChange={(e) => setListenerId(e.target.value)}>
+                  {activeListeners.length === 0 ? <option value="">请先创建启用中的监听器</option> : null}
+                  {activeListeners.map((l: Listener) => (
+                    <option key={l.listenerId} value={l.listenerId}>
+                      {l.name} · {l.url}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="载荷名称" hint="留空时自动生成 web-<os>-<后缀>">
+                <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="可选" />
+              </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="目标系统">
+                  <select className="select" value={goos} onChange={(e) => setGoos(e.target.value)}>
+                    <option value="windows">windows</option>
+                    <option value="linux">linux</option>
+                  </select>
+                </Field>
+                <Field label="架构">
+                  <select className="select" value={goarch} onChange={(e) => setGoarch(e.target.value)}>
+                    <option value="amd64">amd64</option>
+                  </select>
+                </Field>
+              </div>
+              <label className="flex items-start gap-2 text-[13px]">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={ghost}
+                  disabled={goos !== 'windows'}
+                  onChange={(e) => setGhost(e.target.checked)}
+                />
+                <span>
+                  Ghost 裁剪档
+                  <span className="block text-[11.5px] text-muted">仅 Windows；剥离 Pivot / P2P / relay 运行时</span>
+                </span>
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="休眠（秒）">
+                  <input
+                    className="input"
+                    type="number"
+                    min={1}
+                    value={sleepSec}
+                    onChange={(e) => setSleepSec(e.target.value)}
+                  />
+                </Field>
+                <Field label="抖动（%）">
+                  <input
+                    className="input"
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={jitterPct}
+                    onChange={(e) => setJitterPct(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <Field label="失效时间">
+                <input
+                  className="input"
+                  type="datetime-local"
+                  value={killDate}
+                  onChange={(e) => setKillDate(e.target.value)}
+                />
+              </Field>
+              <Field label="服务器地址覆盖" hint="可选：嵌入配置中的上线 URL，默认使用监听器 URL">
+                <input
+                  className="input font-mono text-[12.5px]"
+                  value={serverURL}
+                  onChange={(e) => setServerURL(e.target.value)}
+                  placeholder="http:// 或 https://"
+                />
+              </Field>
+
+              <div
+                className={`rounded-md border px-3 py-2 text-[12px] leading-5 ${
+                  !buildInfo.enabled
+                    ? 'border-bad/40 bg-bad-soft text-bad'
+                    : 'border-line-soft bg-panel-2 text-muted'
+                }`}
+              >
+                {!buildInfo.enabled
+                  ? buildInfo.reason || 'Web 载荷构建未启用。'
+                  : activeListeners.length === 0
+                    ? 'Web 载荷构建已启用。请先创建一个启用中的监听器。'
+                    : `Web 载荷构建已启用（Go 工具链可用，单次构建超时 ${buildInfo.timeoutSeconds || 180} 秒）。`}
+              </div>
+
+              <button
+                type="submit"
+                className="btn btn-primary w-full"
+                disabled={busy || !buildInfo.enabled || activeListeners.length === 0}
+              >
+                {busy ? '构建中…' : '构建并下载'}
+              </button>
+
+              {message ? (
+                <div
+                  className={`whitespace-pre-wrap break-words rounded-md border px-3 py-2 text-[12px] leading-5 ${
+                    messageError ? 'border-bad/40 bg-bad-soft text-bad' : 'border-line-soft bg-panel-2 text-muted'
+                  }`}
+                >
+                  {message}
+                </div>
+              ) : null}
+
+              {lastBuild ? (
+                <div className="rounded-md border border-good/40 bg-good-soft/40 p-3 text-[12.5px]">
+                  <div className="font-medium">载荷已生成：{lastBuild.name}</div>
+                  <div className="mt-1 text-muted">
+                    目标：{lastBuild.goos}/{lastBuild.goarch}
+                    {lastBuild.ghost ? ' · Ghost' : ''} · 大小：{fmtBytes(lastBuild.sizeBytes)}
+                  </div>
+                  <div className="mt-1 break-all font-mono text-[11.5px] text-muted">植入体：{lastBuild.implantUuid}</div>
+                  <div className="mt-1 break-all font-mono text-[11.5px] text-muted">SHA-256：{lastBuild.sha256}</div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => void useAppStore.getState().downloadBuild(lastBuild)}
+                    >
+                      <IconDownload size={13} />
+                      下载载荷
+                    </button>
+                    <span className="text-[11.5px] text-muted">已自动触发下载；如被浏览器拦截请点击按钮。</span>
+                  </div>
+                </div>
+              ) : null}
+            </form>
+          </SectionCard>
+
+          <SectionCard title={`构建记录（${builds.length}）`}>
+            <DataTable<WebBuild>
+              columns={[
+                {
+                  label: '载荷名称',
+                  render: (b) => (
+                    <div className="min-w-0">
+                      <div className="font-medium">{b.name}</div>
+                      <div className="mt-0.5 font-mono text-[11.5px] text-muted">{shortId(b.buildId, 12)}</div>
+                    </div>
+                  ),
+                },
+                {
+                  label: '目标',
+                  render: (b) => (
+                    <span className="inline-flex items-center gap-1.5">
+                      <code className="font-mono text-[12px]">
+                        {b.goos}/{b.goarch}
+                      </code>
+                      {b.ghost ? <Badge tone="accent">Ghost</Badge> : null}
+                    </span>
+                  ),
+                },
+                { label: '监听器', render: (b) => listenerName(b.listenerId) },
+                { label: '大小', render: (b) => fmtBytes(b.sizeBytes) },
+                {
+                  label: 'SHA-256',
+                  render: (b) => (
+                    <span className="inline-flex items-center gap-1 font-mono text-[11.5px] text-muted">
+                      {String(b.sha256 || '').slice(0, 12)}…
+                      <CopyButton text={b.sha256 || ''} title="复制 SHA-256" />
+                    </span>
+                  ),
+                },
+                { label: '创建时间', render: (b) => <span className="text-[12px] text-muted">{fmtTime(b.createdAt)}</span> },
+                {
+                  label: '操作',
+                  headerClassName: 'text-right',
+                  className: 'text-right',
+                  render: (b) => (
+                    <div className="flex justify-end gap-1">
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => void useAppStore.getState().downloadBuild(b)}
+                      >
+                        <IconDownload size={13} />
+                        下载
+                      </button>
+                      <button type="button" className="btn btn-sm" onClick={() => void renameBuild(b)}>
+                        <IconPencil size={13} />
+                        重命名
+                      </button>
+                      <button type="button" className="btn btn-sm btn-danger" onClick={() => void deleteBuild(b)}>
+                        <IconTrash size={13} />
+                        删除
+                      </button>
+                    </div>
+                  ),
+                },
+              ]}
+              rows={builds}
+              rowKey={(b) => b.buildId}
+              empty={
+                <EmptyState
+                  title="暂无浏览器构建记录"
+                  hint="在左侧选择监听器与目标平台后点击「构建并下载」，生成的载荷会出现在这里。"
+                />
+              }
+            />
+          </SectionCard>
+        </div>
+      </div>
+    </div>
+  );
+}

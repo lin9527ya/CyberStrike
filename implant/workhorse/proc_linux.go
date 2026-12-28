@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -13,13 +14,16 @@ import (
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 )
 
-func platformProcessList() (capabilityResult, error) {
+func platformProcessList(ctx context.Context) (capabilityResult, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return capabilityResult{}, err
 	}
 	var procs []*pb.ProcessInfo
 	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return capabilityResult{}, err
+		}
 		if !entry.IsDir() {
 			continue
 		}

@@ -101,6 +101,51 @@ func (c *ControlServer) GetServerInfo(ctx context.Context, _ *pb.GetServerInfoRe
 	}, nil
 }
 
+// normalizeListenerURL validates an advertised listener URL. Only http(s)
+// URLs are accepted.
+func normalizeListenerURL(raw string) (string, error) {
+	rawURL := strings.TrimSpace(raw)
+	u, err := url.ParseRequestURI(rawURL)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", status.Error(codes.InvalidArgument, "url must be an http(s) URL")
+	}
+	return rawURL, nil
+}
+
+// normalizeListenerCIDRs validates the RoE scope of a listener. An empty
+// scope is rejected (RoE default deny).
+func normalizeListenerCIDRs(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, status.Error(codes.InvalidArgument, "at least one allowed CIDR is required (RoE default deny)")
+	}
+	cidrs := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		cidr := strings.TrimSpace(entry)
+		if _, _, err := net.ParseCIDR(cidr); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "invalid allowed CIDR %q", entry)
+		}
+		cidrs = append(cidrs, cidr)
+	}
+	return cidrs, nil
+}
+
+// releaseListenerURLIfUnused closes the dynamic HTTP port bound for rawURL
+// once no active listener references it anymore.
+func (c *ControlServer) releaseListenerURLIfUnused(ctx context.Context, rawURL string) {
+	if c.app.implantListeners == nil || strings.TrimSpace(rawURL) == "" {
+		return
+	}
+	var refs int
+	if err := c.app.store.DB().QueryRowContext(ctx, `
+SELECT COUNT(1) FROM listeners WHERE url = ? AND status = 'ACTIVE'`, rawURL).Scan(&refs); err != nil {
+		c.logger.Warn("check listener url references failed", "url", rawURL, "err", err)
+		return
+	}
+	if refs == 0 {
+		c.app.implantListeners.ReleaseURL(rawURL)
+	}
+}
+
 func (c *ControlServer) CreateListener(ctx context.Context, req *pb.CreateListenerRequest) (*pb.CreateListenerResponse, error) {
 	operator, err := c.auth(ctx)
 	if err != nil {
@@ -110,25 +155,17 @@ func (c *ControlServer) CreateListener(ctx context.Context, req *pb.CreateListen
 	if name == "" {
 		return nil, status.Error(codes.InvalidArgument, "name required")
 	}
-	rawURL := strings.TrimSpace(req.GetUrl())
-	u, err := url.ParseRequestURI(rawURL)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, status.Error(codes.InvalidArgument, "url must be an http(s) URL")
+	rawURL, err := normalizeListenerURL(req.GetUrl())
+	if err != nil {
+		return nil, err
 	}
 	vrf := strings.TrimSpace(req.GetVrfId())
 	if vrf == "" {
 		return nil, status.Error(codes.InvalidArgument, "vrf_id required")
 	}
-	if len(req.GetAllowedCidrs()) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "at least one allowed CIDR is required (RoE default deny)")
-	}
-	cidrs := make([]string, 0, len(req.GetAllowedCidrs()))
-	for _, raw := range req.GetAllowedCidrs() {
-		cidr := strings.TrimSpace(raw)
-		if _, _, err := net.ParseCIDR(cidr); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "invalid allowed CIDR %q", raw)
-		}
-		cidrs = append(cidrs, cidr)
+	cidrs, err := normalizeListenerCIDRs(req.GetAllowedCidrs())
+	if err != nil {
+		return nil, err
 	}
 	cidrsJSON, _ := json.Marshal(cidrs)
 	gateKey := make([]byte, 32)
@@ -164,6 +201,155 @@ VALUES (?, ?, 'HTTP', ?, ?, ?, 'ACTIVE', ?, ?, ?)`,
 		ListenerId: listenerID, Name: name, Kind: "HTTP", Url: rawURL, VrfId: vrf,
 		AllowedCidrs: cidrs, Status: "ACTIVE", CreatedAt: timestamppb.New(now),
 	}}, nil
+}
+
+// UpdateListener edits a listener in place. The VRF binding is immutable;
+// name, URL and RoE scope are replaced. Changing the URL binds the new HTTP
+// address before the database update and releases the old address afterwards
+// when no other active listener still uses it.
+func (c *ControlServer) UpdateListener(ctx context.Context, req *pb.UpdateListenerRequest) (*pb.UpdateListenerResponse, error) {
+	operator, err := c.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	listenerID := strings.TrimSpace(req.GetListenerId())
+	if listenerID == "" {
+		return nil, status.Error(codes.InvalidArgument, "listener_id required")
+	}
+	name := strings.TrimSpace(req.GetName())
+	if name == "" {
+		return nil, status.Error(codes.InvalidArgument, "name required")
+	}
+	rawURL, err := normalizeListenerURL(req.GetUrl())
+	if err != nil {
+		return nil, err
+	}
+	cidrs, err := normalizeListenerCIDRs(req.GetAllowedCidrs())
+	if err != nil {
+		return nil, err
+	}
+	cidrsJSON, _ := json.Marshal(cidrs)
+	var oldName, kind, oldURL, vrf, st string
+	var created int64
+	err = c.app.store.DB().QueryRowContext(ctx, `
+SELECT name, kind, url, vrf_id, status, created_at FROM listeners WHERE listener_id = ?`, listenerID).
+		Scan(&oldName, &kind, &oldURL, &vrf, &st, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "listener not found")
+	}
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	urlChanged := rawURL != oldURL
+	if urlChanged && c.app.implantListeners != nil {
+		if bindErr := c.app.implantListeners.EnsureURL(rawURL); bindErr != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "listener HTTP address cannot be bound on Teamserver: %v", bindErr)
+		}
+	}
+	now := c.now()
+	traceID := id.New()
+	detail, _ := json.Marshal(map[string]any{
+		"name": name, "url": rawURL, "allowed_cidrs": cidrs, "previous_url": oldURL,
+	})
+	err = c.app.store.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `
+UPDATE listeners SET name = ?, url = ?, allowed_cidrs_json = ?, updated_at = ? WHERE listener_id = ?`,
+			name, rawURL, string(cidrsJSON), now.UnixMilli(), listenerID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return sql.ErrNoRows
+		}
+		return store.AppendAudit(ctx, tx, traceID, "HUMAN", operator, "listener.update", "listener", listenerID, detail, now.UnixMilli())
+	})
+	if err != nil {
+		if urlChanged && c.app.implantListeners != nil {
+			c.releaseListenerURLIfUnused(ctx, rawURL)
+		}
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, status.Error(codes.NotFound, "listener not found")
+		}
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if urlChanged && c.app.implantListeners != nil {
+		c.releaseListenerURLIfUnused(ctx, oldURL)
+	}
+	return &pb.UpdateListenerResponse{Listener: &pb.Listener{
+		ListenerId: listenerID, Name: name, Kind: kind, Url: rawURL, VrfId: vrf,
+		AllowedCidrs: cidrs, Status: st, CreatedAt: timestamppb.New(time.UnixMilli(created).UTC()),
+	}}, nil
+}
+
+// DeleteListener removes a listener only when no non-closed session and no
+// active implant still references it. Endpoint migration rows and shaping
+// profiles owned by the listener are removed as well, and the dynamic HTTP
+// port is released when it is no longer referenced by another active
+// listener.
+func (c *ControlServer) DeleteListener(ctx context.Context, req *pb.DeleteListenerRequest) (*pb.DeleteListenerResponse, error) {
+	operator, err := c.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	listenerID := strings.TrimSpace(req.GetListenerId())
+	if listenerID == "" {
+		return nil, status.Error(codes.InvalidArgument, "listener_id required")
+	}
+	var name, rawURL string
+	err = c.app.store.DB().QueryRowContext(ctx, `SELECT name, url FROM listeners WHERE listener_id = ?`, listenerID).
+		Scan(&name, &rawURL)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "listener not found")
+	}
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	var sessions, implants int
+	if err := c.app.store.DB().QueryRowContext(ctx, `
+SELECT COUNT(1) FROM sessions WHERE listener_id = ? AND state != 'CLOSED'`, listenerID).Scan(&sessions); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := c.app.store.DB().QueryRowContext(ctx, `
+SELECT COUNT(1) FROM implants WHERE listener_id = ? AND status = 'ACTIVE'`, listenerID).Scan(&implants); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if sessions > 0 || implants > 0 {
+		return nil, status.Errorf(codes.FailedPrecondition,
+			"listener still has %d active session(s) and %d active implant(s); close sessions and revoke implants before deleting",
+			sessions, implants)
+	}
+	now := c.now()
+	traceID := id.New()
+	detail, _ := json.Marshal(map[string]any{"name": name, "url": rawURL})
+	err = c.app.store.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM listener_endpoints WHERE listener_id = ?`, listenerID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM shaping_profiles WHERE listener_id = ?`, listenerID); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `DELETE FROM listeners WHERE listener_id = ?`, listenerID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return sql.ErrNoRows
+		}
+		return store.AppendAudit(ctx, tx, traceID, "HUMAN", operator, "listener.delete", "listener", listenerID, detail, now.UnixMilli())
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "listener not found")
+	}
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if c.app.edgeHub != nil {
+		if pushErr := c.app.edgeHub.PushProfiles(); pushErr != nil {
+			c.logger.Warn("push shaping profiles to edges failed", "err", pushErr)
+		}
+	}
+	c.releaseListenerURLIfUnused(ctx, rawURL)
+	return &pb.DeleteListenerResponse{ListenerId: listenerID, Deleted: true}, nil
 }
 
 func (c *ControlServer) ListListeners(ctx context.Context, _ *pb.ListListenersRequest) (*pb.ListListenersResponse, error) {

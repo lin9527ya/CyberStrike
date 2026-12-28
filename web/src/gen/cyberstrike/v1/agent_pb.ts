@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file cyberstrike/v1/agent.proto.
  */
 export const file_cyberstrike_v1_agent: GenFile = /*@__PURE__*/
-  fileDesc("ChpjeWJlcnN0cmlrZS92MS9hZ2VudC5wcm90bxIOY3liZXJzdHJpa2UudjEitAIKDUNoZWNraW5SZXBvcnQSFAoMaW1wbGFudF91dWlkGAEgASgJEhAKCGhvc3RuYW1lGAIgASgJEhEKCW9zX2ZhbWlseRgDIAEoCRIQCghvc19idWlsZBgEIAEoCRIMCgRhcmNoGAUgASgJEhAKCHVzZXJuYW1lGAYgASgJEgsKA3VpZBgHIAEoDRISCgptYWNoaW5lX2lkGAggASgJEhUKDWFnZW50X3ZlcnNpb24YCSABKAkSEQoJc2xlZXBfc2VjGAogASgNEhIKCmppdHRlcl9wY3QYCyABKA0SFAoMaXBfYWRkcmVzc2VzGAwgAygJEhEKCWludGVncml0eRgNIAEoCRIuCgpzdGFydGVkX2F0GA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKmAQoKQ2hlY2tpbkFjaxISCgpzZXNzaW9uX2lkGAEgASgJEhQKDHRyYW5zcG9ydF9pZBgCIAEoCRIRCglzbGVlcF9zZWMYAyABKA0SEgoKaml0dGVyX3BjdBgEIAEoDRIvCgtzZXJ2ZXJfdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFgoOcG9saWN5X3ZlcnNpb24YBiABKA0iSgoMV2hvYW1pUmVzdWx0EhAKCHVzZXJuYW1lGAEgASgJEgsKA3VpZBgCIAEoDRILCgNnaWQYAyABKA0SDgoGZ3JvdXBzGAQgAygNIiIKDkhvc3RuYW1lUmVzdWx0EhAKCGhvc3RuYW1lGAEgASgJIlQKC1Byb2Nlc3NJbmZvEgsKA3BpZBgBIAEoDRIMCgRwcGlkGAIgASgNEgwKBG5hbWUYAyABKAkSCwoDdWlkGAQgASgNEg8KB2NtZGxpbmUYBSABKAkiQwoRUHJvY2Vzc0xpc3RSZXN1bHQSLgoJcHJvY2Vzc2VzGAEgAygLMhsuY3liZXJzdHJpa2UudjEuUHJvY2Vzc0luZm8idgoJRmlsZUVudHJ5EgwKBG5hbWUYASABKAkSDgoGaXNfZGlyGAIgASgIEgwKBHNpemUYAyABKAQSDAoEbW9kZRgEIAEoCRIvCgttb2RpZmllZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiZQoWRGlyZWN0b3J5TGlzdGluZ1Jlc3VsdBIMCgRwYXRoGAEgASgJEioKB2VudHJpZXMYAiADKAsyGS5jeWJlcnN0cmlrZS52MS5GaWxlRW50cnkSEQoJdHJ1bmNhdGVkGAMgASgIIlAKEUZpbGVDb250ZW50UmVzdWx0EgwKBHBhdGgYASABKAkSDAoEc2l6ZRgCIAEoBBIMCgRkYXRhGAMgASgMEhEKCXRydW5jYXRlZBgEIAEoCCJEChBGaWxlVXBsb2FkUmVzdWx0EgwKBHBhdGgYASABKAkSEgoKc2l6ZV9ieXRlcxgCIAEoBBIOCgZzaGEyNTYYAyABKAkiMQoQRmlsZURlbGV0ZVJlc3VsdBIMCgRwYXRoGAEgASgJEg8KB2V4aXN0ZWQYAiABKAgiUAoORmlsZVN0YXRSZXN1bHQSDAoEcGF0aBgBIAEoCRIOCgZleGlzdHMYAiABKAgSEgoKc2l6ZV9ieXRlcxgDIAEoBBIMCgRtb2RlGAQgASgJIkAKCUJvZlJlc3VsdBINCgVlbnRyeRgBIAEoCRIUCgxyZXR1cm5fdmFsdWUYAiABKAQSDgoGb3V0cHV0GAMgASgJIjYKD1AyUExpc3RlblJlc3VsdBITCgtsaXN0ZW5fYWRkchgBIAEoCRIOCgZ0YXJnZXQYAiABKAlCSFpGZ2l0aHViLmNvbS9jeWJlcnN0cmlrZS9jeWJlcnN0cmlrZS9nZW4vZ28vY3liZXJzdHJpa2UvdjE7Y3liZXJzdHJpa2V2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("ChpjeWJlcnN0cmlrZS92MS9hZ2VudC5wcm90bxIOY3liZXJzdHJpa2UudjEitAIKDUNoZWNraW5SZXBvcnQSFAoMaW1wbGFudF91dWlkGAEgASgJEhAKCGhvc3RuYW1lGAIgASgJEhEKCW9zX2ZhbWlseRgDIAEoCRIQCghvc19idWlsZBgEIAEoCRIMCgRhcmNoGAUgASgJEhAKCHVzZXJuYW1lGAYgASgJEgsKA3VpZBgHIAEoDRISCgptYWNoaW5lX2lkGAggASgJEhUKDWFnZW50X3ZlcnNpb24YCSABKAkSEQoJc2xlZXBfc2VjGAogASgNEhIKCmppdHRlcl9wY3QYCyABKA0SFAoMaXBfYWRkcmVzc2VzGAwgAygJEhEKCWludGVncml0eRgNIAEoCRIuCgpzdGFydGVkX2F0GA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKmAQoKQ2hlY2tpbkFjaxISCgpzZXNzaW9uX2lkGAEgASgJEhQKDHRyYW5zcG9ydF9pZBgCIAEoCRIRCglzbGVlcF9zZWMYAyABKA0SEgoKaml0dGVyX3BjdBgEIAEoDRIvCgtzZXJ2ZXJfdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFgoOcG9saWN5X3ZlcnNpb24YBiABKA0iSgoMV2hvYW1pUmVzdWx0EhAKCHVzZXJuYW1lGAEgASgJEgsKA3VpZBgCIAEoDRILCgNnaWQYAyABKA0SDgoGZ3JvdXBzGAQgAygNIiIKDkhvc3RuYW1lUmVzdWx0EhAKCGhvc3RuYW1lGAEgASgJIlQKC1Byb2Nlc3NJbmZvEgsKA3BpZBgBIAEoDRIMCgRwcGlkGAIgASgNEgwKBG5hbWUYAyABKAkSCwoDdWlkGAQgASgNEg8KB2NtZGxpbmUYBSABKAkiQwoRUHJvY2Vzc0xpc3RSZXN1bHQSLgoJcHJvY2Vzc2VzGAEgAygLMhsuY3liZXJzdHJpa2UudjEuUHJvY2Vzc0luZm8idgoJRmlsZUVudHJ5EgwKBG5hbWUYASABKAkSDgoGaXNfZGlyGAIgASgIEgwKBHNpemUYAyABKAQSDAoEbW9kZRgEIAEoCRIvCgttb2RpZmllZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiZQoWRGlyZWN0b3J5TGlzdGluZ1Jlc3VsdBIMCgRwYXRoGAEgASgJEioKB2VudHJpZXMYAiADKAsyGS5jeWJlcnN0cmlrZS52MS5GaWxlRW50cnkSEQoJdHJ1bmNhdGVkGAMgASgIIlAKEUZpbGVDb250ZW50UmVzdWx0EgwKBHBhdGgYASABKAkSDAoEc2l6ZRgCIAEoBBIMCgRkYXRhGAMgASgMEhEKCXRydW5jYXRlZBgEIAEoCCJEChBGaWxlVXBsb2FkUmVzdWx0EgwKBHBhdGgYASABKAkSEgoKc2l6ZV9ieXRlcxgCIAEoBBIOCgZzaGEyNTYYAyABKAkiMQoQRmlsZURlbGV0ZVJlc3VsdBIMCgRwYXRoGAEgASgJEg8KB2V4aXN0ZWQYAiABKAgiUAoORmlsZVN0YXRSZXN1bHQSDAoEcGF0aBgBIAEoCRIOCgZleGlzdHMYAiABKAgSEgoKc2l6ZV9ieXRlcxgDIAEoBBIMCgRtb2RlGAQgASgJIkAKCUJvZlJlc3VsdBINCgVlbnRyeRgBIAEoCRIUCgxyZXR1cm5fdmFsdWUYAiABKAQSDgoGb3V0cHV0GAMgASgJIjYKD1AyUExpc3RlblJlc3VsdBITCgtsaXN0ZW5fYWRkchgBIAEoCRIOCgZ0YXJnZXQYAiABKAkirAEKDkNvbm5lY3Rpb25JbmZvEhAKCHByb3RvY29sGAEgASgJEhUKDWxvY2FsX2FkZHJlc3MYAiABKAkSEgoKbG9jYWxfcG9ydBgDIAEoDRIWCg5yZW1vdGVfYWRkcmVzcxgEIAEoCRITCgtyZW1vdGVfcG9ydBgFIAEoDRINCgVzdGF0ZRgGIAEoCRILCgNwaWQYByABKA0SFAoMcHJvY2Vzc19uYW1lGAggASgJIlcKDU5ldHN0YXRSZXN1bHQSMwoLY29ubmVjdGlvbnMYASADKAsyHi5jeWJlcnN0cmlrZS52MS5Db25uZWN0aW9uSW5mbxIRCgl0cnVuY2F0ZWQYAiABKAgicwoJTG9jYWxVc2VyEhAKCHVzZXJuYW1lGAEgASgJEgsKA3VpZBgCIAEoDRILCgNnaWQYAyABKA0SDAoEaG9tZRgEIAEoCRINCgVzaGVsbBgFIAEoCRIOCgZncm91cHMYBiADKAkSDQoFYWRtaW4YByABKAgiPAoQTG9jYWxVc2Vyc1Jlc3VsdBIoCgV1c2VycxgBIAMoCzIZLmN5YmVyc3RyaWtlLnYxLkxvY2FsVXNlciIlCgZFbnZWYXISDAoEbmFtZRgBIAEoCRINCgV2YWx1ZRgCIAEoCSIxCglFbnZSZXN1bHQSJAoEdmFycxgBIAMoCzIWLmN5YmVyc3RyaWtlLnYxLkVudlZhciL7AQoNU3lzSW5mb1Jlc3VsdBIQCghob3N0bmFtZRgBIAEoCRIRCglvc19mYW1pbHkYAiABKAkSEgoKb3NfdmVyc2lvbhgDIAEoCRIOCgZrZXJuZWwYBCABKAkSDAoEYXJjaBgFIAEoCRIOCgZkb21haW4YBiABKAkSEQoJY3B1X21vZGVsGAcgASgJEhEKCWNwdV9jb3VudBgIIAEoDRIaChJtZW1vcnlfdG90YWxfYnl0ZXMYCSABKAQSLQoJYm9vdF90aW1lGAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgp1cHRpbWVfc2VjGAsgASgEIkIKDkZpbGVIYXNoUmVzdWx0EgwKBHBhdGgYASABKAkSEgoKc2l6ZV9ieXRlcxgCIAEoBBIOCgZzaGEyNTYYAyABKAkiqQEKCkV4ZWNSZXN1bHQSDAoEYXJndhgBIAMoCRIRCglleGl0X2NvZGUYAiABKAUSDgoGc3Rkb3V0GAMgASgJEg4KBnN0ZGVychgEIAEoCRIYChBzdGRvdXRfdHJ1bmNhdGVkGAUgASgIEhgKEHN0ZGVycl90cnVuY2F0ZWQYBiABKAgSEwoLZHVyYXRpb25fbXMYByABKAQSEQoJdGltZWRfb3V0GAggASgIQkhaRmdpdGh1Yi5jb20vY3liZXJzdHJpa2UvY3liZXJzdHJpa2UvZ2VuL2dvL2N5YmVyc3RyaWtlL3YxO2N5YmVyc3RyaWtldjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * CheckinReport is sent inside the first Noise_IK handshake message, so it is
@@ -472,4 +472,333 @@ export type P2PListenResult = Message<"cyberstrike.v1.P2PListenResult"> & {
  */
 export const P2PListenResultSchema: GenMessage<P2PListenResult> = /*@__PURE__*/
   messageDesc(file_cyberstrike_v1_agent, 13);
+
+/**
+ * @generated from message cyberstrike.v1.ConnectionInfo
+ */
+export type ConnectionInfo = Message<"cyberstrike.v1.ConnectionInfo"> & {
+  /**
+   * tcp, tcp6, udp, udp6
+   *
+   * @generated from field: string protocol = 1;
+   */
+  protocol: string;
+
+  /**
+   * @generated from field: string local_address = 2;
+   */
+  localAddress: string;
+
+  /**
+   * @generated from field: uint32 local_port = 3;
+   */
+  localPort: number;
+
+  /**
+   * @generated from field: string remote_address = 4;
+   */
+  remoteAddress: string;
+
+  /**
+   * @generated from field: uint32 remote_port = 5;
+   */
+  remotePort: number;
+
+  /**
+   * LISTEN, ESTABLISHED, TIME_WAIT, ... (best effort)
+   *
+   * @generated from field: string state = 6;
+   */
+  state: string;
+
+  /**
+   * 0 when the owning process cannot be determined
+   *
+   * @generated from field: uint32 pid = 7;
+   */
+  pid: number;
+
+  /**
+   * @generated from field: string process_name = 8;
+   */
+  processName: string;
+};
+
+/**
+ * Describes the message cyberstrike.v1.ConnectionInfo.
+ * Use `create(ConnectionInfoSchema)` to create a new message.
+ */
+export const ConnectionInfoSchema: GenMessage<ConnectionInfo> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_agent, 14);
+
+/**
+ * @generated from message cyberstrike.v1.NetstatResult
+ */
+export type NetstatResult = Message<"cyberstrike.v1.NetstatResult"> & {
+  /**
+   * @generated from field: repeated cyberstrike.v1.ConnectionInfo connections = 1;
+   */
+  connections: ConnectionInfo[];
+
+  /**
+   * @generated from field: bool truncated = 2;
+   */
+  truncated: boolean;
+};
+
+/**
+ * Describes the message cyberstrike.v1.NetstatResult.
+ * Use `create(NetstatResultSchema)` to create a new message.
+ */
+export const NetstatResultSchema: GenMessage<NetstatResult> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_agent, 15);
+
+/**
+ * @generated from message cyberstrike.v1.LocalUser
+ */
+export type LocalUser = Message<"cyberstrike.v1.LocalUser"> & {
+  /**
+   * @generated from field: string username = 1;
+   */
+  username: string;
+
+  /**
+   * @generated from field: uint32 uid = 2;
+   */
+  uid: number;
+
+  /**
+   * @generated from field: uint32 gid = 3;
+   */
+  gid: number;
+
+  /**
+   * @generated from field: string home = 4;
+   */
+  home: string;
+
+  /**
+   * @generated from field: string shell = 5;
+   */
+  shell: string;
+
+  /**
+   * @generated from field: repeated string groups = 6;
+   */
+  groups: string[];
+
+  /**
+   * @generated from field: bool admin = 7;
+   */
+  admin: boolean;
+};
+
+/**
+ * Describes the message cyberstrike.v1.LocalUser.
+ * Use `create(LocalUserSchema)` to create a new message.
+ */
+export const LocalUserSchema: GenMessage<LocalUser> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_agent, 16);
+
+/**
+ * @generated from message cyberstrike.v1.LocalUsersResult
+ */
+export type LocalUsersResult = Message<"cyberstrike.v1.LocalUsersResult"> & {
+  /**
+   * @generated from field: repeated cyberstrike.v1.LocalUser users = 1;
+   */
+  users: LocalUser[];
+};
+
+/**
+ * Describes the message cyberstrike.v1.LocalUsersResult.
+ * Use `create(LocalUsersResultSchema)` to create a new message.
+ */
+export const LocalUsersResultSchema: GenMessage<LocalUsersResult> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_agent, 17);
+
+/**
+ * @generated from message cyberstrike.v1.EnvVar
+ */
+export type EnvVar = Message<"cyberstrike.v1.EnvVar"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string value = 2;
+   */
+  value: string;
+};
+
+/**
+ * Describes the message cyberstrike.v1.EnvVar.
+ * Use `create(EnvVarSchema)` to create a new message.
+ */
+export const EnvVarSchema: GenMessage<EnvVar> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_agent, 18);
+
+/**
+ * @generated from message cyberstrike.v1.EnvResult
+ */
+export type EnvResult = Message<"cyberstrike.v1.EnvResult"> & {
+  /**
+   * @generated from field: repeated cyberstrike.v1.EnvVar vars = 1;
+   */
+  vars: EnvVar[];
+};
+
+/**
+ * Describes the message cyberstrike.v1.EnvResult.
+ * Use `create(EnvResultSchema)` to create a new message.
+ */
+export const EnvResultSchema: GenMessage<EnvResult> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_agent, 19);
+
+/**
+ * @generated from message cyberstrike.v1.SysInfoResult
+ */
+export type SysInfoResult = Message<"cyberstrike.v1.SysInfoResult"> & {
+  /**
+   * @generated from field: string hostname = 1;
+   */
+  hostname: string;
+
+  /**
+   * @generated from field: string os_family = 2;
+   */
+  osFamily: string;
+
+  /**
+   * @generated from field: string os_version = 3;
+   */
+  osVersion: string;
+
+  /**
+   * @generated from field: string kernel = 4;
+   */
+  kernel: string;
+
+  /**
+   * @generated from field: string arch = 5;
+   */
+  arch: string;
+
+  /**
+   * @generated from field: string domain = 6;
+   */
+  domain: string;
+
+  /**
+   * @generated from field: string cpu_model = 7;
+   */
+  cpuModel: string;
+
+  /**
+   * @generated from field: uint32 cpu_count = 8;
+   */
+  cpuCount: number;
+
+  /**
+   * @generated from field: uint64 memory_total_bytes = 9;
+   */
+  memoryTotalBytes: bigint;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp boot_time = 10;
+   */
+  bootTime?: Timestamp | undefined;
+
+  /**
+   * @generated from field: uint64 uptime_sec = 11;
+   */
+  uptimeSec: bigint;
+};
+
+/**
+ * Describes the message cyberstrike.v1.SysInfoResult.
+ * Use `create(SysInfoResultSchema)` to create a new message.
+ */
+export const SysInfoResultSchema: GenMessage<SysInfoResult> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_agent, 20);
+
+/**
+ * @generated from message cyberstrike.v1.FileHashResult
+ */
+export type FileHashResult = Message<"cyberstrike.v1.FileHashResult"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: uint64 size_bytes = 2;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * @generated from field: string sha256 = 3;
+   */
+  sha256: string;
+};
+
+/**
+ * Describes the message cyberstrike.v1.FileHashResult.
+ * Use `create(FileHashResultSchema)` to create a new message.
+ */
+export const FileHashResultSchema: GenMessage<FileHashResult> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_agent, 21);
+
+/**
+ * @generated from message cyberstrike.v1.ExecResult
+ */
+export type ExecResult = Message<"cyberstrike.v1.ExecResult"> & {
+  /**
+   * @generated from field: repeated string argv = 1;
+   */
+  argv: string[];
+
+  /**
+   * @generated from field: int32 exit_code = 2;
+   */
+  exitCode: number;
+
+  /**
+   * @generated from field: string stdout = 3;
+   */
+  stdout: string;
+
+  /**
+   * @generated from field: string stderr = 4;
+   */
+  stderr: string;
+
+  /**
+   * @generated from field: bool stdout_truncated = 5;
+   */
+  stdoutTruncated: boolean;
+
+  /**
+   * @generated from field: bool stderr_truncated = 6;
+   */
+  stderrTruncated: boolean;
+
+  /**
+   * @generated from field: uint64 duration_ms = 7;
+   */
+  durationMs: bigint;
+
+  /**
+   * @generated from field: bool timed_out = 8;
+   */
+  timedOut: boolean;
+};
+
+/**
+ * Describes the message cyberstrike.v1.ExecResult.
+ * Use `create(ExecResultSchema)` to create a new message.
+ */
+export const ExecResultSchema: GenMessage<ExecResult> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_agent, 22);
 

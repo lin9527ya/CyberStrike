@@ -1,0 +1,652 @@
+import { useEffect, useMemo, useState } from 'react';
+import { rpc } from '../api/client';
+import type {
+  Approval,
+  CapabilityInfo,
+  PolicyRulesResponse,
+  PolicyVerdict,
+  SessionLease,
+  SessionSummary,
+  TacticalEnvelope,
+} from '../api/types';
+import { IconPlus, IconRefresh } from '../components/Icon';
+import {
+  Badge,
+  CopyButton,
+  DataTable,
+  EmptyState,
+  Field,
+  Modal,
+  SectionCard,
+  StateBadge,
+  Tabs,
+} from '../components/ui';
+import { fmtTime, leaseTokenForActor, shortId } from '../lib/format';
+import { labelFor } from '../lib/labels';
+import { sessionHostOf, useAppStore } from '../store';
+
+function splitList(text: string): string[] {
+  return text
+    .split(/[\s,，]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+// --- approvals --------------------------------------------------------------
+
+function ApprovalsTab() {
+  const approvals = useAppStore((s) => s.approvals);
+  const includeDecided = useAppStore((s) => s.approvalsIncludeDecided);
+  const setIncludeDecided = useAppStore((s) => s.setApprovalsIncludeDecided);
+  const sessions = useAppStore((s) => s.sessions);
+  const decideApproval = useAppStore((s) => s.decideApproval);
+  const openTaskDetail = useAppStore((s) => s.openTaskDetail);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await useAppStore.getState().loadApprovals();
+    } catch (err) {
+      useAppStore.getState().toast(`刷新审批失败：${(err as Error).message}`, 'error');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="flex items-center gap-2 text-[12.5px] text-muted">
+          <input
+            type="checkbox"
+            checked={includeDecided}
+            onChange={(e) => void setIncludeDecided(e.target.checked)}
+          />
+          显示已处理（批准 / 驳回 / 失效）
+        </label>
+        <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
+          <IconRefresh size={16} className={refreshing ? 'animate-spin' : ''} />
+        </button>
+      </div>
+
+      <div className="card overflow-hidden">
+        <DataTable<Approval>
+          columns={[
+            {
+              label: '任务',
+              render: (a) => (
+                <button
+                  type="button"
+                  className="text-left font-mono text-[12px] text-accent hover:underline"
+                  onClick={() => openTaskDetail(a.taskId, a.state === 'PENDING')}
+                >
+                  {shortId(a.taskId, 14)}
+                </button>
+              ),
+            },
+            { label: '会话', render: (a) => sessionHostOf(sessions, a.sessionId) },
+            { label: '能力', render: (a) => <code className="font-mono text-[12px]">{a.capabilityId}</code> },
+            { label: '状态', render: (a) => <StateBadge value={a.state || 'PENDING'} /> },
+            {
+              label: '申请',
+              render: (a) => (
+                <div>
+                  <div className="text-[12px]">{fmtTime(a.requestedAt)}</div>
+                  <div className="text-[11.5px] text-muted">{a.requestedBy || '-'}</div>
+                </div>
+              ),
+            },
+            { label: '原因', render: (a) => <span className="text-[12.5px]">{a.reason || '-'}</span> },
+            {
+              label: '操作',
+              headerClassName: 'text-right',
+              className: 'text-right',
+              render: (a) =>
+                a.state === 'PENDING' ? (
+                  <div className="flex justify-end gap-1">
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => void decideApproval(a.taskId, true)}>
+                      批准
+                    </button>
+                    <button type="button" className="btn btn-danger btn-sm" onClick={() => void decideApproval(a.taskId, false)}>
+                      驳回
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-[12px] text-muted">{a.decidedBy || '-'}</span>
+                ),
+            },
+          ]}
+          rows={approvals}
+          rowKey={(a) => a.approvalId || a.taskId}
+          empty={
+            <EmptyState
+              title="暂无待审批项"
+              hint="需要人工审批的高噪声（L≥3）或策略要求 HITL 的任务会出现在这里；批准或驳回时会记录原因。"
+            />
+          }
+        />
+      </div>
+    </div>
+  );
+}
+
+// --- envelopes --------------------------------------------------------------
+
+function EnvelopeDialog({ template, onClose }: { template?: TacticalEnvelope; onClose: () => void }) {
+  const [vrfId, setVrfId] = useState(template?.vrfId || 'vrf-lab');
+  const [caps, setCaps] = useState((template?.capabilityIds || []).join(', '));
+  const [tags, setTags] = useState((template?.intentTags || []).join(', '));
+  const [maxNoise, setMaxNoise] = useState(String(template?.maxNoiseTier ?? 1));
+  const [budget, setBudget] = useState(String(template?.riskBudget ?? 10));
+  const [ttl, setTtl] = useState('3600');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const copying = !!template;
+
+  const submit = async () => {
+    if (!vrfId.trim()) {
+      setError('请填写 VRF');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const store = useAppStore.getState();
+      const resp = await rpc<{ envelope?: TacticalEnvelope }>('CreateEnvelope', {
+        vrf_id: vrfId.trim(),
+        capability_ids: splitList(caps),
+        intent_tags: splitList(tags),
+        max_noise_tier: Number(maxNoise) || 0,
+        risk_budget: Number(budget) || 0,
+        ttl_seconds: Number(ttl) || 3600,
+        reason: reason.trim() || (copying ? `复制自包络 ${template?.envelopeId || ''}` : ''),
+      });
+      store.toast(`包络 ${resp.envelope?.envelopeId || ''} 已创建`, 'ok');
+      await store.loadEnvelopes();
+      onClose();
+    } catch (err) {
+      setError((err as Error).message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={copying ? '复制为新包络' : '新建战术包络'}
+      subtitle={
+        copying
+          ? `基于已撤销/现有包络 ${template?.envelopeId} 预填；包络本身不可修改，只能撤销后重新创建`
+          : '战术包络在有效期内覆盖指定 VRF 的高噪声审批要求，并受噪声上限与风险预算约束'
+      }
+      onClose={onClose}
+      size="lg"
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void submit()}>
+            {busy ? '创建中…' : copying ? '创建新包络' : '创建包络'}
+          </button>
+        </>
+      }
+    >
+      <form
+        className="space-y-3.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <Field label="VRF">
+          <input className="input" value={vrfId} onChange={(e) => setVrfId(e.target.value)} placeholder="vrf-lab" />
+        </Field>
+        <Field label="允许的能力 ID" hint="逗号分隔；留空表示按意图标签匹配任意能力">
+          <input className="input" value={caps} onChange={(e) => setCaps(e.target.value)} placeholder="linux.ps, linux.ls" />
+        </Field>
+        <Field label="意图标签" hint="逗号分隔，例如 recon, collection">
+          <input className="input" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="recon" />
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="最大噪声等级" hint="0-3">
+            <input className="input" type="number" min={0} max={3} value={maxNoise} onChange={(e) => setMaxNoise(e.target.value)} />
+          </Field>
+          <Field label="风险预算">
+            <input className="input" type="number" min={0} value={budget} onChange={(e) => setBudget(e.target.value)} />
+          </Field>
+          <Field label="有效期（秒）">
+            <input className="input" type="number" min={60} value={ttl} onChange={(e) => setTtl(e.target.value)} />
+          </Field>
+        </div>
+        <Field label="签发原因">
+          <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="例如：HVAC 网段资产清点" />
+        </Field>
+        {error ? <div className="whitespace-pre-wrap text-[12.5px] text-bad">{error}</div> : null}
+      </form>
+    </Modal>
+  );
+}
+
+function EnvelopesTab() {
+  const envelopes = useAppStore((s) => s.envelopes);
+  const revokeEnvelope = useAppStore((s) => s.revokeEnvelope);
+  const [dialog, setDialog] = useState<{ template?: TacticalEnvelope } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await useAppStore.getState().loadEnvelopes();
+    } catch (err) {
+      useAppStore.getState().toast(`刷新包络失败：${(err as Error).message}`, 'error');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[12.5px] text-muted">包络不可编辑；需要调整时请复制为新包络，或撤销后重新创建。</p>
+        <div className="flex items-center gap-2">
+          <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
+            <IconRefresh size={16} className={refreshing ? 'animate-spin' : ''} />
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => setDialog({})}>
+            <IconPlus size={14} />
+            新建包络
+          </button>
+        </div>
+      </div>
+
+      <div className="card overflow-hidden">
+        <DataTable<TacticalEnvelope>
+          columns={[
+            {
+              label: '包络',
+              render: (e) => (
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1 font-mono text-[12px]">
+                    {shortId(e.envelopeId, 14)}
+                    <CopyButton text={e.envelopeId} title="复制包络 ID" />
+                  </div>
+                  <div className="mt-0.5 text-[11.5px] text-muted">{e.vrfId || '-'}</div>
+                </div>
+              ),
+            },
+            { label: '状态', render: (e) => <StateBadge value={e.status || 'ACTIVE'} /> },
+            {
+              label: '范围',
+              render: (e) => (
+                <div className="max-w-[280px]">
+                  <div className="text-[12.5px]">{(e.capabilityIds || []).join(', ') || '任意能力'}</div>
+                  <div className="text-[11.5px] text-muted">{(e.intentTags || []).join(', ') || '—'}</div>
+                </div>
+              ),
+            },
+            { label: '最大噪声', render: (e) => `L${e.maxNoiseTier ?? 0}` },
+            {
+              label: '风险预算',
+              render: (e) => (
+                <span className="font-mono text-[12px]">
+                  {e.riskSpent ?? 0}/{e.riskBudget ?? 0}
+                </span>
+              ),
+            },
+            { label: '过期时间', render: (e) => <span className="text-[12px] text-muted">{fmtTime(e.expiresAt)}</span> },
+            {
+              label: '操作',
+              headerClassName: 'text-right',
+              className: 'text-right',
+              render: (e) => (
+                <div className="flex justify-end gap-1">
+                  <button type="button" className="btn btn-sm" onClick={() => setDialog({ template: e })}>
+                    复制为新包络
+                  </button>
+                  {e.status === 'ACTIVE' ? (
+                    <button type="button" className="btn btn-sm btn-danger" onClick={() => void revokeEnvelope(e.envelopeId)}>
+                      撤销
+                    </button>
+                  ) : null}
+                </div>
+              ),
+            },
+          ]}
+          rows={envelopes}
+          rowKey={(e) => e.envelopeId}
+          empty={
+            <EmptyState
+              title="暂无战术包络"
+              hint="为一段连续操作预先授权目标范围、能力集合、噪声上限与风险预算，避免逐步人工审批。"
+              action={
+                <button type="button" className="btn btn-primary" onClick={() => setDialog({})}>
+                  <IconPlus size={14} />
+                  新建包络
+                </button>
+              }
+            />
+          }
+        />
+      </div>
+
+      {dialog ? <EnvelopeDialog template={dialog.template} onClose={() => setDialog(null)} /> : null}
+    </div>
+  );
+}
+
+// --- leases -----------------------------------------------------------------
+
+function holderLabel(lease: SessionLease): string {
+  if (lease.holders && lease.holders.length > 1) {
+    return lease.holders.map((h) => `${h.holderId || '-'}（p${h.holderPriority ?? '-'}）`).join('、');
+  }
+  const holder = lease.holders && lease.holders.length === 1 ? lease.holders[0] : null;
+  const id = lease.holderId || holder?.holderId || '-';
+  const kind = lease.holderKind || holder?.holderKind || '';
+  const priority = lease.holderPriority ?? holder?.holderPriority;
+  return `${id}${kind ? ` · ${labelFor(kind)}` : ''}${priority !== undefined ? ` · 优先级 ${priority}` : ''}`;
+}
+
+function LeasesTab() {
+  const leases = useAppStore((s) => s.leases);
+  const sessions = useAppStore((s) => s.sessions);
+  const operator = useAppStore((s) => s.operator);
+  const openLeaseDialog = useAppStore((s) => s.openLeaseDialog);
+  const renewLease = useAppStore((s) => s.renewLease);
+  const releaseLease = useAppStore((s) => s.releaseLease);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await useAppStore.getState().loadLeases();
+    } catch (err) {
+      useAppStore.getState().toast(`刷新租约失败：${(err as Error).message}`, 'error');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[12.5px] text-muted">人类优先级高于 AI；高优先级可抢占并递增栅栏令牌，写任务必须携带持有的栅栏令牌。</p>
+        <div className="flex items-center gap-2">
+          <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
+            <IconRefresh size={16} className={refreshing ? 'animate-spin' : ''} />
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => openLeaseDialog('acquire')}>
+            <IconPlus size={14} />
+            申请租约
+          </button>
+        </div>
+      </div>
+
+      <div className="card overflow-hidden">
+        <DataTable<SessionLease>
+          columns={[
+            {
+              label: '会话',
+              render: (l) => (
+                <div>
+                  <div className="text-[12.5px]">{sessionHostOf(sessions, l.sessionId)}</div>
+                  <div className="font-mono text-[11.5px] text-muted">{shortId(l.sessionId, 14)}</div>
+                </div>
+              ),
+            },
+            { label: '模式', render: (l) => <StateBadge value={l.lockMode || '-'} /> },
+            { label: '持有者', render: (l) => <span className="text-[12.5px]">{holderLabel(l)}</span> },
+            {
+              label: '栅栏令牌',
+              render: (l) => {
+                const own = leaseTokenForActor(l, operator);
+                return <code className="font-mono text-[12px]">{own || String(l.fencingToken ?? '-')}</code>;
+              },
+            },
+            { label: '阶段', render: (l) => labelFor(l.leasePhase || '-') },
+            { label: '过期时间', render: (l) => <span className="text-[12px] text-muted">{fmtTime(l.expiresAt)}</span> },
+            {
+              label: '操作',
+              headerClassName: 'text-right',
+              className: 'text-right',
+              render: (l) => {
+                if (!l.lockMode || l.lockMode === 'LEASE_MODE_FREE') return '';
+                const token = leaseTokenForActor(l, operator);
+                if (!token) return <span className="text-[11.5px] text-muted">非本人持有</span>;
+                return (
+                  <div className="flex justify-end gap-1">
+                    <button type="button" className="btn btn-sm" onClick={() => openLeaseDialog('renew', l.sessionId)}>
+                      续期
+                    </button>
+                    <button type="button" className="btn btn-sm btn-danger" onClick={() => void releaseLease(l.sessionId)}>
+                      释放
+                    </button>
+                  </div>
+                );
+              },
+            },
+          ]}
+          rows={leases}
+          rowKey={(l) => l.sessionId}
+          empty={<EmptyState title="暂无租约" hint="在会话页或此处申请独占写 / 共享读租约；空闲会话会显示 FREE 租约。" />}
+        />
+      </div>
+      <div className="text-[11.5px] text-muted">
+        {leases.filter((l) => l.lockMode && l.lockMode !== 'LEASE_MODE_FREE').length} 个活动租约 · 会话总数 {sessions.length}
+      </div>
+    </div>
+  );
+}
+
+// --- policy -----------------------------------------------------------------
+
+function PolicyTab() {
+  const policy = useAppStore((s) => s.policy);
+  const capabilities = useAppStore((s) => s.capabilities);
+  const sessions = useAppStore((s) => s.sessions);
+  const envelopes = useAppStore((s) => s.envelopes);
+  const selectedSessionId = useAppStore((s) => s.selectedSessionId);
+  const [sessionId, setSessionId] = useState(selectedSessionId);
+  const [capabilityId, setCapabilityId] = useState(useAppStore.getState().capabilities[0]?.id || '');
+  const [envelopeId, setEnvelopeId] = useState('');
+  const [force, setForce] = useState(false);
+  const [result, setResult] = useState<PolicyVerdict | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    if (!sessionId || !sessions.some((s) => s.sessionId === sessionId)) {
+      const preferred = sessions.find((s) => s.sessionId === selectedSessionId) || sessions[0];
+      setSessionId(preferred ? preferred.sessionId : '');
+    }
+    if (!capabilityId && capabilities.length) setCapabilityId(capabilities[0].id);
+  }, [sessions, selectedSessionId, capabilities, sessionId, capabilityId]);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        useAppStore.getState().loadPolicy(),
+        useAppStore.getState().loadCapabilities(),
+        useAppStore.getState().loadEnvelopes(),
+      ]);
+    } catch (err) {
+      useAppStore.getState().toast(`刷新策略失败：${(err as Error).message}`, 'error');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const simulate = async () => {
+    setError('');
+    setResult(null);
+    setBusy(true);
+    try {
+      const resp = await rpc<{ verdict?: PolicyVerdict }>('SimulatePolicy', {
+        session_id: sessionId,
+        capability_id: capabilityId,
+        force,
+        envelope_id: envelopeId.trim(),
+      });
+      setResult(resp.verdict || null);
+    } catch (err) {
+      setError((err as Error).message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const rules = policy.rules || [];
+  const activeEnvelopes = envelopes.filter((e) => e.status === 'ACTIVE');
+
+  return (
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <SectionCard
+        title={`策略规则（${rules.length}）`}
+        actions={
+          <>
+            <span className="text-[11.5px] text-muted">
+              {policy.policyVersion || '-'} · RoE {policy.roeVersion || '-'}
+            </span>
+            <button type="button" className="icon-btn !h-7 !w-7" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
+              <IconRefresh size={14} className={refreshing ? 'animate-spin' : ''} />
+            </button>
+          </>
+        }
+      >
+        <DataTable
+          columns={[
+            { label: '优先级', render: (r) => <span className="font-mono text-[12px]">{r.priority}</span> },
+            { label: '轨道', render: (r) => labelFor(r.track) },
+            { label: '动作', render: (r) => <StateBadge value={r.action} /> },
+            {
+              label: '规则',
+              render: (r) => (
+                <div className="max-w-[360px]">
+                  <code className="font-mono text-[12px]">{r.id}</code>
+                  <div className="text-[11.5px] text-muted">{r.reason}</div>
+                </div>
+              ),
+            },
+          ]}
+          rows={rules}
+          rowKey={(r, i) => r.id || String(i)}
+          empty={<EmptyState title="暂无策略规则" hint="策略规则来自确定性 Go/CEL 管线：RoE 硬约束、OPSEC、速率限制等。" />}
+        />
+      </SectionCard>
+
+      <SectionCard title="策略模拟器">
+        <form
+          className="space-y-3.5 p-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void simulate();
+          }}
+        >
+          <Field label="会话">
+            <select className="select" value={sessionId} onChange={(e) => setSessionId(e.target.value)}>
+              {sessions.length === 0 ? <option value="">暂无会话</option> : null}
+              {sessions.map((s: SessionSummary) => (
+                <option key={s.sessionId} value={s.sessionId}>
+                  {s.hostname || s.sessionId.slice(-8)} · {s.vrfId || ''} · {labelFor(s.state)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="能力">
+            <select className="select" value={capabilityId} onChange={(e) => setCapabilityId(e.target.value)}>
+              {capabilities.length === 0 ? <option value="">暂无能力</option> : null}
+              {capabilities.map((c: CapabilityInfo) => (
+                <option key={c.id} value={c.id}>
+                  {c.id}@{c.version || ''} · L{c.noiseTier ?? 0}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="战术包络 ID（可选）">
+            <input
+              className="input"
+              list="sim-envelope-list"
+              value={envelopeId}
+              onChange={(e) => setEnvelopeId(e.target.value)}
+              placeholder="envelope id"
+            />
+            <datalist id="sim-envelope-list">
+              {activeEnvelopes.map((e) => (
+                <option key={e.envelopeId} value={e.envelopeId}>
+                  {e.vrfId} · 预算 {e.riskBudget}
+                </option>
+              ))}
+            </datalist>
+          </Field>
+          <label className="flex items-center gap-2 text-[13px]">
+            <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} />
+            模拟人工 --force（仅降级 OPSEC 警告）
+          </label>
+          <button type="submit" className="btn btn-primary w-full" disabled={busy || !sessionId || !capabilityId}>
+            {busy ? '模拟中…' : '模拟策略判定'}
+          </button>
+          {error ? <div className="whitespace-pre-wrap text-[12.5px] text-bad">{error}</div> : null}
+          {result ? (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <StateBadge value={result.verdict} />
+                <Badge>{labelFor(result.track || '-')}</Badge>
+                {result.matchedRuleId ? <code className="font-mono text-[11.5px] text-muted">{result.matchedRuleId}</code> : null}
+              </div>
+              {result.reason ? <div className="text-[12.5px] leading-5">{result.reason}</div> : null}
+              {(result.suggestedAlternatives || []).length ? (
+                <div className="text-[12px] text-muted">
+                  替代建议：
+                  {(result.suggestedAlternatives || []).map((a) => a.capabilityId).join(', ')}
+                </div>
+              ) : null}
+              <pre className="code-pre max-h-64">{JSON.stringify(result, null, 2)}</pre>
+            </div>
+          ) : null}
+        </form>
+      </SectionCard>
+    </div>
+  );
+}
+
+// --- view shell -------------------------------------------------------------
+
+export function GovernanceView() {
+  const tab = useAppStore((s) => s.governanceTab);
+  const setTab = useAppStore((s) => s.setGovernanceTab);
+  const pendingApprovals = useAppStore((s) => s.approvals.filter((a) => a.state === 'PENDING').length);
+  const activeEnvelopes = useAppStore((s) => s.envelopes.filter((e) => e.status === 'ACTIVE').length);
+  const activeLeases = useAppStore((s) => s.leases.filter((l) => l.lockMode && l.lockMode !== 'LEASE_MODE_FREE').length);
+
+  const tabs = useMemo(
+    () => [
+      { key: 'approvals' as const, label: '审批', badge: pendingApprovals || undefined },
+      { key: 'envelopes' as const, label: '战术包络', badge: activeEnvelopes || undefined },
+      { key: 'leases' as const, label: '租约', badge: activeLeases || undefined },
+      { key: 'policy' as const, label: '策略' },
+    ],
+    [pendingApprovals, activeEnvelopes, activeLeases],
+  );
+
+  return (
+    <div className="flex h-full flex-col overflow-hidden">
+      <div className="px-6 pb-0 pt-5">
+        <h1 className="text-[17px] font-semibold tracking-tight">治理</h1>
+        <p className="mb-3 mt-0.5 text-[12.5px] text-muted">人工审批、战术包络、会话租约与确定性策略边界</p>
+        <Tabs tabs={tabs} value={tab} onChange={setTab} />
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto px-6 pb-6 pt-4">
+        {tab === 'approvals' ? <ApprovalsTab /> : null}
+        {tab === 'envelopes' ? <EnvelopesTab /> : null}
+        {tab === 'leases' ? <LeasesTab /> : null}
+        {tab === 'policy' ? <PolicyTab /> : null}
+      </div>
+    </div>
+  );
+}
+

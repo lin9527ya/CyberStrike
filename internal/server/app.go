@@ -26,6 +26,7 @@ import (
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/blob"
+	"github.com/cyberstrike/cyberstrike/internal/blobxfer"
 	"github.com/cyberstrike/cyberstrike/internal/capability"
 	"github.com/cyberstrike/cyberstrike/internal/envelope"
 	"github.com/cyberstrike/cyberstrike/internal/events"
@@ -48,6 +49,8 @@ type Config struct {
 	AdminMTLSAddr           string
 	AdminMTLSHosts          []string
 	WebAddr                 string
+	WebMTLSAddr             string
+	WebMTLSHosts            []string
 	ImplantAddr             string
 	EdgeAddr                string
 	EdgeAdvertiseAddr       string
@@ -90,6 +93,8 @@ type App struct {
 	adminMTLSServer   *grpc.Server
 	webServer         *http.Server
 	webLn             net.Listener
+	webMTLSServer     *http.Server
+	webMTLSLn         net.Listener
 	httpServer        *http.Server
 	adminLn           net.Listener
 	adminMTLSLn       net.Listener
@@ -107,6 +112,7 @@ type App struct {
 	shredPubKey       ed25519.PublicKey
 	capabilityPubKey  ed25519.PublicKey
 	tokenAuthDisabled bool
+	appCtx            context.Context
 	cancel            context.CancelFunc
 	dispatcherDone    chan struct{}
 	reconcilerDone    chan struct{}
@@ -131,6 +137,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 	}
 	if cfg.WebAddr == "" {
 		cfg.WebAddr = "127.0.0.1:7446"
+	}
+	if cfg.WebMTLSAddr == "" {
+		cfg.WebMTLSAddr = "-"
 	}
 	if cfg.ImplantAddr == "" {
 		cfg.ImplantAddr = "127.0.0.1:8080"
@@ -159,6 +168,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 		adminLn     net.Listener
 		adminMTLSLn net.Listener
 		webLn       net.Listener
+		webMTLSLn   net.Listener
 		implantLn   net.Listener
 		edgeLn      net.Listener
 	)
@@ -188,6 +198,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 		}
 		if webLn != nil {
 			_ = webLn.Close()
+		}
+		if webMTLSLn != nil {
+			_ = webMTLSLn.Close()
 		}
 		if implantLn != nil {
 			_ = implantLn.Close()
@@ -371,6 +384,10 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	world := worldmodel.New(st)
 	tasks := task.New(st, world, blobs)
 	tasks.SetPolicy(policyHolder)
+	blobTransfers, err := blobxfer.New(st, blobs, tasks, filepath.Join(cfg.DataDir, "blobs-staging"), logger)
+	if err != nil {
+		return nil, fmt.Errorf("server: blob transfers: %w", err)
+	}
 	bus := events.NewBus()
 	projection := worldmodel.NewProjection()
 	if err := projection.Load(ctx, db); err != nil {
@@ -426,6 +443,26 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 			return nil, fmt.Errorf("server: listen web ui: %w", err)
 		}
 	}
+	var webMTLSServerCert tls.Certificate
+	if cfg.WebMTLSAddr != "-" {
+		webMTLSLn, err = net.Listen("tcp", cfg.WebMTLSAddr)
+		if err != nil {
+			return nil, fmt.Errorf("server: listen web mTLS: %w", err)
+		}
+		webHosts := append([]string{"127.0.0.1", "localhost"}, cfg.WebMTLSHosts...)
+		if host, _, splitErr := net.SplitHostPort(cfg.WebMTLSAddr); splitErr == nil &&
+			host != "" && host != "0.0.0.0" && host != "::" && host != "127.0.0.1" {
+			webHosts = append(webHosts, host)
+		}
+		webBundle, certErr := pkiMgr.IssueControlServer(webHosts, 24*time.Hour)
+		if certErr != nil {
+			return nil, fmt.Errorf("server: issue web mTLS server certificate: %w", certErr)
+		}
+		webMTLSServerCert, err = webBundle.TLSCertificate()
+		if err != nil {
+			return nil, err
+		}
+	}
 	edgeAdvertiseAddr := cfg.EdgeAdvertiseAddr
 	if edgeAdvertiseAddr == "" {
 		edgeAdvertiseAddr = edgeLn.Addr().String()
@@ -469,7 +506,7 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	}
 
 	pivotManager := pivot.NewManager(logger)
-	gw := gateway.New(st, world, tasks, serverKey, pivotManager, logger)
+	gw := gateway.New(st, world, tasks, serverKey, pivotManager, blobTransfers, logger)
 	implantListeners := newImplantListenerManager(gw, implantLn, logger)
 	var shredPubKey ed25519.PublicKey
 	if strings.TrimSpace(cfg.ShredHardwarePubKeyFile) != "" {
@@ -490,7 +527,8 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 		serverID: serverID(serverKey.Public), operatorToken: operatorToken,
 		operatorTokenPath: tokenPath, tokens: newTokenStore(), gateway: gw,
 		implantListeners: implantListeners,
-		adminLn:          adminLn, adminMTLSLn: adminMTLSLn, webLn: webLn, implantLn: implantLn, edgeLn: edgeLn,
+		adminLn:          adminLn, adminMTLSLn: adminMTLSLn, webLn: webLn, webMTLSLn: webMTLSLn,
+		implantLn: implantLn, edgeLn: edgeLn,
 		edgeAdvertiseAddr: edgeAdvertiseAddr, pkiMgr: pkiMgr, envelope: env,
 		envelopePath: envPath, vfsClose: vfsClose, envelopeEncrypted: envelopeEncrypted,
 		shredPubKey: shredPubKey, capabilityPubKey: capabilityPubKey, tokenAuthDisabled: legacyAdminDisabled,
@@ -505,9 +543,12 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 		app.grpcServer = grpc.NewServer()
 		pb.RegisterControlServiceServer(app.grpcServer, NewControlServer(app))
 	}
-	if adminMTLSLn != nil {
-		ctrlMTLS := newControlMTLS(app)
+	var ctrlMTLS *controlMTLS
+	if adminMTLSLn != nil || webMTLSLn != nil {
+		ctrlMTLS = newControlMTLS(app)
 		app.controlMTLS = ctrlMTLS
+	}
+	if adminMTLSLn != nil {
 		controlTLS := &tls.Config{
 			Certificates: []tls.Certificate{controlServerCert},
 			ClientAuth:   tls.RequireAndVerifyClientCert,
@@ -526,6 +567,7 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	}
 
 	appCtx, cancel := context.WithCancel(context.Background())
+	app.appCtx = appCtx
 	app.cancel = cancel
 	app.dispatcherDone = make(chan struct{})
 	dispatcher := events.NewDispatcher(st, bus, 50*time.Millisecond, logger, projection.HandleEvent)
@@ -538,13 +580,33 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 		reconciler.Run(appCtx)
 	}()
 	app.httpServer = &http.Server{Handler: gw, ReadHeaderTimeout: 10 * time.Second}
+	webHandler := newConnectWeb(app).handler()
 	if webLn != nil {
-		app.webServer = &http.Server{Handler: newConnectWeb(app).handler(), ReadHeaderTimeout: 10 * time.Second}
+		app.webServer = &http.Server{Handler: webHandler, ReadHeaderTimeout: 10 * time.Second}
+	}
+	if webMTLSLn != nil {
+		webTLS := &tls.Config{
+			Certificates: []tls.Certificate{webMTLSServerCert},
+			ClientAuth:   tls.RequireAndVerifyClientCert,
+			ClientCAs:    pkiMgr.Control.Pool(),
+			MinVersion:   tls.VersionTLS12,
+			VerifyConnection: func(cs tls.ConnectionState) error {
+				return ctrlMTLS.VerifyPeer(cs.PeerCertificates)
+			},
+		}
+		app.webMTLSServer = &http.Server{Handler: webHandler, ReadHeaderTimeout: 10 * time.Second, TLSConfig: webTLS}
 	}
 	if app.webServer != nil {
 		go func() {
 			if err := app.webServer.Serve(webLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				logger.Error("web ui server stopped", "err", err)
+			}
+		}()
+	}
+	if app.webMTLSServer != nil {
+		go func() {
+			if err := app.webMTLSServer.ServeTLS(webMTLSLn, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("web mTLS server stopped", "err", err)
 			}
 		}()
 	}
@@ -582,7 +644,7 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	}
 
 	logger.Info("teamserver started", "admin_addr", app.AdminAddr(), "admin_mtls_addr", app.AdminMTLSAddr(),
-		"web_addr", app.WebAddr(), "implant_addr", app.ImplantAddr(), "edge_addr", app.EdgeAddr(), "envelope_encrypted", envelopeEncrypted,
+		"web_addr", app.WebAddr(), "web_mtls_addr", app.WebMTLSAddr(), "implant_addr", app.ImplantAddr(), "edge_addr", app.EdgeAddr(), "envelope_encrypted", envelopeEncrypted,
 		"operator_token_file", app.operatorTokenPath)
 	return app, nil
 }
@@ -609,6 +671,12 @@ func (a *App) WebAddr() string {
 		return ""
 	}
 	return a.webLn.Addr().String()
+}
+func (a *App) WebMTLSAddr() string {
+	if a.webMTLSLn == nil {
+		return ""
+	}
+	return a.webMTLSLn.Addr().String()
 }
 func (a *App) ImplantAddr() string                { return a.implantLn.Addr().String() }
 func (a *App) EdgeAddr() string                   { return a.edgeLn.Addr().String() }
@@ -712,6 +780,11 @@ func (a *App) Close() error {
 		}
 		if a.webServer != nil {
 			if err := a.webServer.Shutdown(shutdownCtx); err != nil && closeErr == nil {
+				closeErr = err
+			}
+		}
+		if a.webMTLSServer != nil {
+			if err := a.webMTLSServer.Shutdown(shutdownCtx); err != nil && closeErr == nil {
 				closeErr = err
 			}
 		}

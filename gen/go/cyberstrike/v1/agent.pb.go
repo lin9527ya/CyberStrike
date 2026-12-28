@@ -986,6 +986,674 @@ func (x *P2PListenResult) GetTarget() string {
 	return ""
 }
 
+type ConnectionInfo struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Protocol      string                 `protobuf:"bytes,1,opt,name=protocol,proto3" json:"protocol,omitempty"` // tcp, tcp6, udp, udp6
+	LocalAddress  string                 `protobuf:"bytes,2,opt,name=local_address,json=localAddress,proto3" json:"local_address,omitempty"`
+	LocalPort     uint32                 `protobuf:"varint,3,opt,name=local_port,json=localPort,proto3" json:"local_port,omitempty"`
+	RemoteAddress string                 `protobuf:"bytes,4,opt,name=remote_address,json=remoteAddress,proto3" json:"remote_address,omitempty"`
+	RemotePort    uint32                 `protobuf:"varint,5,opt,name=remote_port,json=remotePort,proto3" json:"remote_port,omitempty"`
+	State         string                 `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"` // LISTEN, ESTABLISHED, TIME_WAIT, ... (best effort)
+	Pid           uint32                 `protobuf:"varint,7,opt,name=pid,proto3" json:"pid,omitempty"`    // 0 when the owning process cannot be determined
+	ProcessName   string                 `protobuf:"bytes,8,opt,name=process_name,json=processName,proto3" json:"process_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConnectionInfo) Reset() {
+	*x = ConnectionInfo{}
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectionInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectionInfo) ProtoMessage() {}
+
+func (x *ConnectionInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectionInfo.ProtoReflect.Descriptor instead.
+func (*ConnectionInfo) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_agent_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ConnectionInfo) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *ConnectionInfo) GetLocalAddress() string {
+	if x != nil {
+		return x.LocalAddress
+	}
+	return ""
+}
+
+func (x *ConnectionInfo) GetLocalPort() uint32 {
+	if x != nil {
+		return x.LocalPort
+	}
+	return 0
+}
+
+func (x *ConnectionInfo) GetRemoteAddress() string {
+	if x != nil {
+		return x.RemoteAddress
+	}
+	return ""
+}
+
+func (x *ConnectionInfo) GetRemotePort() uint32 {
+	if x != nil {
+		return x.RemotePort
+	}
+	return 0
+}
+
+func (x *ConnectionInfo) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *ConnectionInfo) GetPid() uint32 {
+	if x != nil {
+		return x.Pid
+	}
+	return 0
+}
+
+func (x *ConnectionInfo) GetProcessName() string {
+	if x != nil {
+		return x.ProcessName
+	}
+	return ""
+}
+
+type NetstatResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Connections   []*ConnectionInfo      `protobuf:"bytes,1,rep,name=connections,proto3" json:"connections,omitempty"`
+	Truncated     bool                   `protobuf:"varint,2,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NetstatResult) Reset() {
+	*x = NetstatResult{}
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NetstatResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NetstatResult) ProtoMessage() {}
+
+func (x *NetstatResult) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NetstatResult.ProtoReflect.Descriptor instead.
+func (*NetstatResult) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_agent_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *NetstatResult) GetConnections() []*ConnectionInfo {
+	if x != nil {
+		return x.Connections
+	}
+	return nil
+}
+
+func (x *NetstatResult) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+type LocalUser struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Username      string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
+	Uid           uint32                 `protobuf:"varint,2,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid           uint32                 `protobuf:"varint,3,opt,name=gid,proto3" json:"gid,omitempty"`
+	Home          string                 `protobuf:"bytes,4,opt,name=home,proto3" json:"home,omitempty"`
+	Shell         string                 `protobuf:"bytes,5,opt,name=shell,proto3" json:"shell,omitempty"`
+	Groups        []string               `protobuf:"bytes,6,rep,name=groups,proto3" json:"groups,omitempty"`
+	Admin         bool                   `protobuf:"varint,7,opt,name=admin,proto3" json:"admin,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LocalUser) Reset() {
+	*x = LocalUser{}
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LocalUser) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LocalUser) ProtoMessage() {}
+
+func (x *LocalUser) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LocalUser.ProtoReflect.Descriptor instead.
+func (*LocalUser) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_agent_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *LocalUser) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *LocalUser) GetUid() uint32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *LocalUser) GetGid() uint32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+func (x *LocalUser) GetHome() string {
+	if x != nil {
+		return x.Home
+	}
+	return ""
+}
+
+func (x *LocalUser) GetShell() string {
+	if x != nil {
+		return x.Shell
+	}
+	return ""
+}
+
+func (x *LocalUser) GetGroups() []string {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+func (x *LocalUser) GetAdmin() bool {
+	if x != nil {
+		return x.Admin
+	}
+	return false
+}
+
+type LocalUsersResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Users         []*LocalUser           `protobuf:"bytes,1,rep,name=users,proto3" json:"users,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LocalUsersResult) Reset() {
+	*x = LocalUsersResult{}
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LocalUsersResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LocalUsersResult) ProtoMessage() {}
+
+func (x *LocalUsersResult) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LocalUsersResult.ProtoReflect.Descriptor instead.
+func (*LocalUsersResult) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_agent_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *LocalUsersResult) GetUsers() []*LocalUser {
+	if x != nil {
+		return x.Users
+	}
+	return nil
+}
+
+type EnvVar struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EnvVar) Reset() {
+	*x = EnvVar{}
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EnvVar) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EnvVar) ProtoMessage() {}
+
+func (x *EnvVar) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EnvVar.ProtoReflect.Descriptor instead.
+func (*EnvVar) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_agent_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *EnvVar) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *EnvVar) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+type EnvResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Vars          []*EnvVar              `protobuf:"bytes,1,rep,name=vars,proto3" json:"vars,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EnvResult) Reset() {
+	*x = EnvResult{}
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EnvResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EnvResult) ProtoMessage() {}
+
+func (x *EnvResult) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EnvResult.ProtoReflect.Descriptor instead.
+func (*EnvResult) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_agent_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *EnvResult) GetVars() []*EnvVar {
+	if x != nil {
+		return x.Vars
+	}
+	return nil
+}
+
+type SysInfoResult struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Hostname         string                 `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	OsFamily         string                 `protobuf:"bytes,2,opt,name=os_family,json=osFamily,proto3" json:"os_family,omitempty"`
+	OsVersion        string                 `protobuf:"bytes,3,opt,name=os_version,json=osVersion,proto3" json:"os_version,omitempty"`
+	Kernel           string                 `protobuf:"bytes,4,opt,name=kernel,proto3" json:"kernel,omitempty"`
+	Arch             string                 `protobuf:"bytes,5,opt,name=arch,proto3" json:"arch,omitempty"`
+	Domain           string                 `protobuf:"bytes,6,opt,name=domain,proto3" json:"domain,omitempty"`
+	CpuModel         string                 `protobuf:"bytes,7,opt,name=cpu_model,json=cpuModel,proto3" json:"cpu_model,omitempty"`
+	CpuCount         uint32                 `protobuf:"varint,8,opt,name=cpu_count,json=cpuCount,proto3" json:"cpu_count,omitempty"`
+	MemoryTotalBytes uint64                 `protobuf:"varint,9,opt,name=memory_total_bytes,json=memoryTotalBytes,proto3" json:"memory_total_bytes,omitempty"`
+	BootTime         *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=boot_time,json=bootTime,proto3" json:"boot_time,omitempty"`
+	UptimeSec        uint64                 `protobuf:"varint,11,opt,name=uptime_sec,json=uptimeSec,proto3" json:"uptime_sec,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *SysInfoResult) Reset() {
+	*x = SysInfoResult{}
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SysInfoResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SysInfoResult) ProtoMessage() {}
+
+func (x *SysInfoResult) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SysInfoResult.ProtoReflect.Descriptor instead.
+func (*SysInfoResult) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_agent_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *SysInfoResult) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *SysInfoResult) GetOsFamily() string {
+	if x != nil {
+		return x.OsFamily
+	}
+	return ""
+}
+
+func (x *SysInfoResult) GetOsVersion() string {
+	if x != nil {
+		return x.OsVersion
+	}
+	return ""
+}
+
+func (x *SysInfoResult) GetKernel() string {
+	if x != nil {
+		return x.Kernel
+	}
+	return ""
+}
+
+func (x *SysInfoResult) GetArch() string {
+	if x != nil {
+		return x.Arch
+	}
+	return ""
+}
+
+func (x *SysInfoResult) GetDomain() string {
+	if x != nil {
+		return x.Domain
+	}
+	return ""
+}
+
+func (x *SysInfoResult) GetCpuModel() string {
+	if x != nil {
+		return x.CpuModel
+	}
+	return ""
+}
+
+func (x *SysInfoResult) GetCpuCount() uint32 {
+	if x != nil {
+		return x.CpuCount
+	}
+	return 0
+}
+
+func (x *SysInfoResult) GetMemoryTotalBytes() uint64 {
+	if x != nil {
+		return x.MemoryTotalBytes
+	}
+	return 0
+}
+
+func (x *SysInfoResult) GetBootTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.BootTime
+	}
+	return nil
+}
+
+func (x *SysInfoResult) GetUptimeSec() uint64 {
+	if x != nil {
+		return x.UptimeSec
+	}
+	return 0
+}
+
+type FileHashResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	SizeBytes     uint64                 `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Sha256        string                 `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileHashResult) Reset() {
+	*x = FileHashResult{}
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileHashResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileHashResult) ProtoMessage() {}
+
+func (x *FileHashResult) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileHashResult.ProtoReflect.Descriptor instead.
+func (*FileHashResult) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_agent_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *FileHashResult) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *FileHashResult) GetSizeBytes() uint64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *FileHashResult) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+type ExecResult struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Argv            []string               `protobuf:"bytes,1,rep,name=argv,proto3" json:"argv,omitempty"`
+	ExitCode        int32                  `protobuf:"varint,2,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	Stdout          string                 `protobuf:"bytes,3,opt,name=stdout,proto3" json:"stdout,omitempty"`
+	Stderr          string                 `protobuf:"bytes,4,opt,name=stderr,proto3" json:"stderr,omitempty"`
+	StdoutTruncated bool                   `protobuf:"varint,5,opt,name=stdout_truncated,json=stdoutTruncated,proto3" json:"stdout_truncated,omitempty"`
+	StderrTruncated bool                   `protobuf:"varint,6,opt,name=stderr_truncated,json=stderrTruncated,proto3" json:"stderr_truncated,omitempty"`
+	DurationMs      uint64                 `protobuf:"varint,7,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	TimedOut        bool                   `protobuf:"varint,8,opt,name=timed_out,json=timedOut,proto3" json:"timed_out,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ExecResult) Reset() {
+	*x = ExecResult{}
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExecResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExecResult) ProtoMessage() {}
+
+func (x *ExecResult) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_agent_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExecResult.ProtoReflect.Descriptor instead.
+func (*ExecResult) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_agent_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ExecResult) GetArgv() []string {
+	if x != nil {
+		return x.Argv
+	}
+	return nil
+}
+
+func (x *ExecResult) GetExitCode() int32 {
+	if x != nil {
+		return x.ExitCode
+	}
+	return 0
+}
+
+func (x *ExecResult) GetStdout() string {
+	if x != nil {
+		return x.Stdout
+	}
+	return ""
+}
+
+func (x *ExecResult) GetStderr() string {
+	if x != nil {
+		return x.Stderr
+	}
+	return ""
+}
+
+func (x *ExecResult) GetStdoutTruncated() bool {
+	if x != nil {
+		return x.StdoutTruncated
+	}
+	return false
+}
+
+func (x *ExecResult) GetStderrTruncated() bool {
+	if x != nil {
+		return x.StderrTruncated
+	}
+	return false
+}
+
+func (x *ExecResult) GetDurationMs() uint64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *ExecResult) GetTimedOut() bool {
+	if x != nil {
+		return x.TimedOut
+	}
+	return false
+}
+
 var File_cyberstrike_v1_agent_proto protoreflect.FileDescriptor
 
 const file_cyberstrike_v1_agent_proto_rawDesc = "" +
@@ -1073,7 +1741,67 @@ const file_cyberstrike_v1_agent_proto_rawDesc = "" +
 	"\x0fP2PListenResult\x12\x1f\n" +
 	"\vlisten_addr\x18\x01 \x01(\tR\n" +
 	"listenAddr\x12\x16\n" +
-	"\x06target\x18\x02 \x01(\tR\x06targetBHZFgithub.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1b\x06proto3"
+	"\x06target\x18\x02 \x01(\tR\x06target\"\x83\x02\n" +
+	"\x0eConnectionInfo\x12\x1a\n" +
+	"\bprotocol\x18\x01 \x01(\tR\bprotocol\x12#\n" +
+	"\rlocal_address\x18\x02 \x01(\tR\flocalAddress\x12\x1d\n" +
+	"\n" +
+	"local_port\x18\x03 \x01(\rR\tlocalPort\x12%\n" +
+	"\x0eremote_address\x18\x04 \x01(\tR\rremoteAddress\x12\x1f\n" +
+	"\vremote_port\x18\x05 \x01(\rR\n" +
+	"remotePort\x12\x14\n" +
+	"\x05state\x18\x06 \x01(\tR\x05state\x12\x10\n" +
+	"\x03pid\x18\a \x01(\rR\x03pid\x12!\n" +
+	"\fprocess_name\x18\b \x01(\tR\vprocessName\"o\n" +
+	"\rNetstatResult\x12@\n" +
+	"\vconnections\x18\x01 \x03(\v2\x1e.cyberstrike.v1.ConnectionInfoR\vconnections\x12\x1c\n" +
+	"\ttruncated\x18\x02 \x01(\bR\ttruncated\"\xa3\x01\n" +
+	"\tLocalUser\x12\x1a\n" +
+	"\busername\x18\x01 \x01(\tR\busername\x12\x10\n" +
+	"\x03uid\x18\x02 \x01(\rR\x03uid\x12\x10\n" +
+	"\x03gid\x18\x03 \x01(\rR\x03gid\x12\x12\n" +
+	"\x04home\x18\x04 \x01(\tR\x04home\x12\x14\n" +
+	"\x05shell\x18\x05 \x01(\tR\x05shell\x12\x16\n" +
+	"\x06groups\x18\x06 \x03(\tR\x06groups\x12\x14\n" +
+	"\x05admin\x18\a \x01(\bR\x05admin\"C\n" +
+	"\x10LocalUsersResult\x12/\n" +
+	"\x05users\x18\x01 \x03(\v2\x19.cyberstrike.v1.LocalUserR\x05users\"2\n" +
+	"\x06EnvVar\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"7\n" +
+	"\tEnvResult\x12*\n" +
+	"\x04vars\x18\x01 \x03(\v2\x16.cyberstrike.v1.EnvVarR\x04vars\"\xeb\x02\n" +
+	"\rSysInfoResult\x12\x1a\n" +
+	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x1b\n" +
+	"\tos_family\x18\x02 \x01(\tR\bosFamily\x12\x1d\n" +
+	"\n" +
+	"os_version\x18\x03 \x01(\tR\tosVersion\x12\x16\n" +
+	"\x06kernel\x18\x04 \x01(\tR\x06kernel\x12\x12\n" +
+	"\x04arch\x18\x05 \x01(\tR\x04arch\x12\x16\n" +
+	"\x06domain\x18\x06 \x01(\tR\x06domain\x12\x1b\n" +
+	"\tcpu_model\x18\a \x01(\tR\bcpuModel\x12\x1b\n" +
+	"\tcpu_count\x18\b \x01(\rR\bcpuCount\x12,\n" +
+	"\x12memory_total_bytes\x18\t \x01(\x04R\x10memoryTotalBytes\x127\n" +
+	"\tboot_time\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\bbootTime\x12\x1d\n" +
+	"\n" +
+	"uptime_sec\x18\v \x01(\x04R\tuptimeSec\"[\n" +
+	"\x0eFileHashResult\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x02 \x01(\x04R\tsizeBytes\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\"\x81\x02\n" +
+	"\n" +
+	"ExecResult\x12\x12\n" +
+	"\x04argv\x18\x01 \x03(\tR\x04argv\x12\x1b\n" +
+	"\texit_code\x18\x02 \x01(\x05R\bexitCode\x12\x16\n" +
+	"\x06stdout\x18\x03 \x01(\tR\x06stdout\x12\x16\n" +
+	"\x06stderr\x18\x04 \x01(\tR\x06stderr\x12)\n" +
+	"\x10stdout_truncated\x18\x05 \x01(\bR\x0fstdoutTruncated\x12)\n" +
+	"\x10stderr_truncated\x18\x06 \x01(\bR\x0fstderrTruncated\x12\x1f\n" +
+	"\vduration_ms\x18\a \x01(\x04R\n" +
+	"durationMs\x12\x1b\n" +
+	"\ttimed_out\x18\b \x01(\bR\btimedOutBHZFgithub.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1b\x06proto3"
 
 var (
 	file_cyberstrike_v1_agent_proto_rawDescOnce sync.Once
@@ -1087,7 +1815,7 @@ func file_cyberstrike_v1_agent_proto_rawDescGZIP() []byte {
 	return file_cyberstrike_v1_agent_proto_rawDescData
 }
 
-var file_cyberstrike_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_cyberstrike_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_cyberstrike_v1_agent_proto_goTypes = []any{
 	(*CheckinReport)(nil),          // 0: cyberstrike.v1.CheckinReport
 	(*CheckinAck)(nil),             // 1: cyberstrike.v1.CheckinAck
@@ -1103,19 +1831,32 @@ var file_cyberstrike_v1_agent_proto_goTypes = []any{
 	(*FileStatResult)(nil),         // 11: cyberstrike.v1.FileStatResult
 	(*BofResult)(nil),              // 12: cyberstrike.v1.BofResult
 	(*P2PListenResult)(nil),        // 13: cyberstrike.v1.P2PListenResult
-	(*timestamppb.Timestamp)(nil),  // 14: google.protobuf.Timestamp
+	(*ConnectionInfo)(nil),         // 14: cyberstrike.v1.ConnectionInfo
+	(*NetstatResult)(nil),          // 15: cyberstrike.v1.NetstatResult
+	(*LocalUser)(nil),              // 16: cyberstrike.v1.LocalUser
+	(*LocalUsersResult)(nil),       // 17: cyberstrike.v1.LocalUsersResult
+	(*EnvVar)(nil),                 // 18: cyberstrike.v1.EnvVar
+	(*EnvResult)(nil),              // 19: cyberstrike.v1.EnvResult
+	(*SysInfoResult)(nil),          // 20: cyberstrike.v1.SysInfoResult
+	(*FileHashResult)(nil),         // 21: cyberstrike.v1.FileHashResult
+	(*ExecResult)(nil),             // 22: cyberstrike.v1.ExecResult
+	(*timestamppb.Timestamp)(nil),  // 23: google.protobuf.Timestamp
 }
 var file_cyberstrike_v1_agent_proto_depIdxs = []int32{
-	14, // 0: cyberstrike.v1.CheckinReport.started_at:type_name -> google.protobuf.Timestamp
-	14, // 1: cyberstrike.v1.CheckinAck.server_time:type_name -> google.protobuf.Timestamp
+	23, // 0: cyberstrike.v1.CheckinReport.started_at:type_name -> google.protobuf.Timestamp
+	23, // 1: cyberstrike.v1.CheckinAck.server_time:type_name -> google.protobuf.Timestamp
 	4,  // 2: cyberstrike.v1.ProcessListResult.processes:type_name -> cyberstrike.v1.ProcessInfo
-	14, // 3: cyberstrike.v1.FileEntry.modified_at:type_name -> google.protobuf.Timestamp
+	23, // 3: cyberstrike.v1.FileEntry.modified_at:type_name -> google.protobuf.Timestamp
 	6,  // 4: cyberstrike.v1.DirectoryListingResult.entries:type_name -> cyberstrike.v1.FileEntry
-	5,  // [5:5] is the sub-list for method output_type
-	5,  // [5:5] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	14, // 5: cyberstrike.v1.NetstatResult.connections:type_name -> cyberstrike.v1.ConnectionInfo
+	16, // 6: cyberstrike.v1.LocalUsersResult.users:type_name -> cyberstrike.v1.LocalUser
+	18, // 7: cyberstrike.v1.EnvResult.vars:type_name -> cyberstrike.v1.EnvVar
+	23, // 8: cyberstrike.v1.SysInfoResult.boot_time:type_name -> google.protobuf.Timestamp
+	9,  // [9:9] is the sub-list for method output_type
+	9,  // [9:9] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_cyberstrike_v1_agent_proto_init() }
@@ -1129,7 +1870,7 @@ func file_cyberstrike_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cyberstrike_v1_agent_proto_rawDesc), len(file_cyberstrike_v1_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

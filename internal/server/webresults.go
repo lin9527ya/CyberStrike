@@ -23,6 +23,12 @@ var taskResultFactories = map[string]func() proto.Message{
 	"cyberstrike.v1.FileStatResult":         func() proto.Message { return &pb.FileStatResult{} },
 	"cyberstrike.v1.BofResult":              func() proto.Message { return &pb.BofResult{} },
 	"cyberstrike.v1.P2PListenResult":        func() proto.Message { return &pb.P2PListenResult{} },
+	"cyberstrike.v1.NetstatResult":          func() proto.Message { return &pb.NetstatResult{} },
+	"cyberstrike.v1.LocalUsersResult":       func() proto.Message { return &pb.LocalUsersResult{} },
+	"cyberstrike.v1.EnvResult":              func() proto.Message { return &pb.EnvResult{} },
+	"cyberstrike.v1.SysInfoResult":          func() proto.Message { return &pb.SysInfoResult{} },
+	"cyberstrike.v1.FileHashResult":         func() proto.Message { return &pb.FileHashResult{} },
+	"cyberstrike.v1.ExecResult":             func() proto.Message { return &pb.ExecResult{} },
 }
 
 func decodeTaskResult(resultType string, raw []byte) (proto.Message, error) {
@@ -46,7 +52,7 @@ func (w *connectWeb) handleWebTaskResult(rw http.ResponseWriter, r *http.Request
 		writeWebJSON(rw, http.StatusMethodNotAllowed, map[string]any{"error": "仅支持 GET"})
 		return
 	}
-	ctx, _, err := w.authorizeAPI(r)
+	ctx, _, err := w.authorizeOperatorAPI(r)
 	if err != nil {
 		writeWebAuthError(rw, err)
 		return

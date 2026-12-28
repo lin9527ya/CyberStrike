@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -10,7 +11,7 @@ import (
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 )
 
-func platformProcessList() (capabilityResult, error) {
+func platformProcessList(ctx context.Context) (capabilityResult, error) {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return capabilityResult{}, err
@@ -23,6 +24,9 @@ func platformProcessList() (capabilityResult, error) {
 	}
 	var procs []*pb.ProcessInfo
 	for {
+		if err := ctx.Err(); err != nil {
+			return capabilityResult{}, err
+		}
 		procs = append(procs, &pb.ProcessInfo{
 			Pid: entry.ProcessID, Ppid: entry.ParentProcessID,
 			Name: windows.UTF16ToString(entry.ExeFile[:]),

@@ -100,6 +100,70 @@ VALUES (?, ?, ?, ?, ?, 0, ?)`,
 	}, nil
 }
 
+var errEdgeNodeRevoked = errors.New("edge node revoked")
+
+// UpdateEdgeNode edits operator-facing metadata (name, host) of an edge node.
+// Revoked nodes are immutable; their certificate serial stays revoked.
+func (c *ControlServer) UpdateEdgeNode(ctx context.Context, req *pb.UpdateEdgeNodeRequest) (*pb.UpdateEdgeNodeResponse, error) {
+	operator, err := c.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	edgeID := strings.TrimSpace(req.GetEdgeId())
+	if edgeID == "" {
+		return nil, status.Error(codes.InvalidArgument, "edge_id required")
+	}
+	name := strings.TrimSpace(req.GetName())
+	if name == "" {
+		return nil, status.Error(codes.InvalidArgument, "name required")
+	}
+	if len(name) > 200 {
+		return nil, status.Error(codes.InvalidArgument, "name too long")
+	}
+	host := strings.TrimSpace(req.GetHost())
+	if len(host) > 255 {
+		return nil, status.Error(codes.InvalidArgument, "host too long")
+	}
+	now := c.now()
+	traceID := id.New()
+	detail, _ := json.Marshal(map[string]any{"name": name, "host": host})
+	err = c.app.store.Write(ctx, func(tx *sql.Tx) error {
+		var nodeStatus string
+		err := tx.QueryRowContext(ctx, `SELECT status FROM edge_nodes WHERE edge_id = ?`, edgeID).Scan(&nodeStatus)
+		if err != nil {
+			return err
+		}
+		if nodeStatus == "REVOKED" {
+			return errEdgeNodeRevoked
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE edge_nodes SET name = ?, host = ? WHERE edge_id = ? AND status != 'REVOKED'`,
+			name, host, edgeID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return sql.ErrNoRows
+		}
+		return store.AppendAudit(ctx, tx, traceID, "HUMAN", operator, "edge.update", "edge", edgeID, detail, now.UnixMilli())
+	})
+	if errors.Is(err, errEdgeNodeRevoked) {
+		return nil, status.Error(codes.FailedPrecondition, "edge node is revoked and cannot be updated")
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "edge node not found")
+	}
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	node, err := edgeNodeFromScan(c.app.store.DB().QueryRowContext(ctx, `
+SELECT edge_id, name, host, status, cert_serial, cert_not_after, created_at, revoked_at, last_seen_at, telemetry_json
+FROM edge_nodes WHERE edge_id = ?`, edgeID))
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &pb.UpdateEdgeNodeResponse{Node: node}, nil
+}
+
 func (c *ControlServer) ListEdgeNodes(ctx context.Context, _ *pb.ListEdgeNodesRequest) (*pb.ListEdgeNodesResponse, error) {
 	if _, err := c.auth(ctx); err != nil {
 		return nil, err
@@ -239,13 +303,16 @@ ON CONFLICT(profile_id, version) DO UPDATE SET
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	if err := c.app.edgeHub.PushProfiles(); err != nil {
-		c.logger.Warn("push shaping profiles to edges failed", "err", err)
+	if c.app.edgeHub != nil {
+		if pushErr := c.app.edgeHub.PushProfiles(); pushErr != nil {
+			c.logger.Warn("push shaping profiles to edges failed", "err", pushErr)
+		}
 	}
 	gateKey, _ := c.listenerGateKey(ctx, listenerID)
 	return &pb.PublishShapingProfileResponse{Profile: &pb.EdgeProfile{
 		ProfileId: profileID, ListenerId: listenerID, Version: req.GetVersion(),
 		SpecJson: string(normalized), GateKey: gateKey, UpdatedAt: timestamppb.New(now),
+		Active: req.GetActive(),
 	}}, nil
 }
 
@@ -278,12 +345,70 @@ FROM shaping_profiles p JOIN listeners l ON l.listener_id = p.listener_id`
 		}
 		p.GateKey = append([]byte(nil), gateKey...)
 		p.UpdatedAt = timestamppb.New(time.UnixMilli(updated).UTC())
+		p.Active = active != 0
 		resp.Profiles = append(resp.Profiles, &p)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	return resp, nil
+}
+
+// DeleteShapingProfile removes one profile version. When listener_id is set
+// it must match the stored owner. Active edge profile bundles are pushed
+// again so edges drop the deleted profile immediately.
+func (c *ControlServer) DeleteShapingProfile(ctx context.Context, req *pb.DeleteShapingProfileRequest) (*pb.DeleteShapingProfileResponse, error) {
+	operator, err := c.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	profileID := strings.TrimSpace(req.GetProfileId())
+	if profileID == "" || req.GetVersion() == 0 {
+		return nil, status.Error(codes.InvalidArgument, "profile_id and version are required")
+	}
+	var listenerID string
+	err = c.app.store.DB().QueryRowContext(ctx, `
+SELECT listener_id FROM shaping_profiles WHERE profile_id = ? AND version = ?`,
+		profileID, req.GetVersion()).Scan(&listenerID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "shaping profile not found")
+	}
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if want := strings.TrimSpace(req.GetListenerId()); want != "" && want != listenerID {
+		return nil, status.Error(codes.NotFound, "shaping profile not found for listener")
+	}
+	now := c.now()
+	traceID := id.New()
+	detail, _ := json.Marshal(map[string]any{"listener_id": listenerID, "profile_id": profileID, "version": req.GetVersion()})
+	err = c.app.store.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `
+DELETE FROM shaping_profiles WHERE profile_id = ? AND version = ? AND listener_id = ?`,
+			profileID, req.GetVersion(), listenerID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return sql.ErrNoRows
+		}
+		return store.AppendAudit(ctx, tx, traceID, "HUMAN", operator, "profile.delete", "profile",
+			fmt.Sprintf("%s@%d", profileID, req.GetVersion()), detail, now.UnixMilli())
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "shaping profile not found")
+	}
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if c.app.edgeHub != nil {
+		if pushErr := c.app.edgeHub.PushProfiles(); pushErr != nil {
+			c.logger.Warn("push shaping profiles to edges failed", "err", pushErr)
+		}
+	}
+	return &pb.DeleteShapingProfileResponse{
+		ListenerId: listenerID, ProfileId: profileID, Version: req.GetVersion(), Deleted: true,
+	}, nil
 }
 
 func (c *ControlServer) GetEdgeBundle(ctx context.Context, req *pb.GetEdgeBundleRequest) (*pb.GetEdgeBundleResponse, error) {

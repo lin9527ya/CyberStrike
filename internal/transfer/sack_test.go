@@ -61,3 +61,36 @@ func TestSACKLegacyPrefixAndComplete(t *testing.T) {
 		t.Fatalf("complete state wrong: %v", s.Ranges())
 	}
 }
+
+func TestSACKWireBytesRoundTrip(t *testing.T) {
+	s, err := NewSACK(10, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range []int{0, 3, 7, 9} {
+		s.Set(i)
+	}
+	raw := s.Bytes()
+	if len(raw) != 2 || raw[0] != 0x89 || raw[1] != 0x02 {
+		t.Fatalf("raw bitmap = %x, want 8902", raw)
+	}
+	restored, err := SACKFromBytes(10, 1024, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.PrefixChunks() != 1 || !restored.Has(3) || restored.Has(1) || !restored.Has(9) {
+		t.Fatalf("restored bitmap = %x", restored.Bytes())
+	}
+	// Bytes returns a copy: mutating it must not change the SACK.
+	raw[0] = 0xff
+	if !s.Has(0) || s.Has(1) {
+		t.Fatal("SACK internal bitmap was aliased")
+	}
+	empty, err := SACKFromBytes(10, 1024, nil)
+	if err != nil || empty.Complete() || len(empty.Missing()) != 10 {
+		t.Fatalf("empty SACK = %v err=%v", empty, err)
+	}
+	if _, err := SACKFromBytes(10, 1024, []byte{1}); err == nil {
+		t.Fatal("short bitmap accepted")
+	}
+}

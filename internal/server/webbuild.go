@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -24,7 +26,9 @@ import (
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/id"
 	"github.com/cyberstrike/cyberstrike/internal/noisechan"
+	"github.com/cyberstrike/cyberstrike/internal/pki"
 	"github.com/cyberstrike/cyberstrike/internal/provision"
+	"github.com/cyberstrike/cyberstrike/internal/store"
 )
 
 const (
@@ -63,11 +67,28 @@ type webPayloadBuild struct {
 
 func (w *connectWeb) authorizeAPI(r *http.Request) (context.Context, string, error) {
 	ctx := r.Context()
-	if auth := r.Header.Get("Authorization"); auth != "" {
-		ctx = metadata.NewIncomingContext(ctx, metadata.Pairs("authorization", auth))
+	if _, ok := controlPrincipalFromContext(ctx); !ok {
+		if auth := r.Header.Get("Authorization"); auth != "" {
+			ctx = metadata.NewIncomingContext(ctx, metadata.Pairs("authorization", auth))
+		}
 	}
 	who, err := w.control.auth(ctx)
 	return ctx, who, err
+}
+
+// authorizeOperatorAPI guards the browser-only operator workbench endpoints
+// (payload builds, decoded task results). Token callers are always operators;
+// certificate callers must present an operator role certificate.
+func (w *connectWeb) authorizeOperatorAPI(r *http.Request) (context.Context, string, error) {
+	ctx, who, err := w.authorizeAPI(r)
+	if err != nil {
+		return ctx, who, err
+	}
+	if p, ok := controlPrincipalFromContext(ctx); ok && p.Role != pki.RoleOperator {
+		return ctx, who, status.Errorf(codes.PermissionDenied,
+			"role %q is not permitted to use operator Web endpoints", p.Role)
+	}
+	return ctx, who, nil
 }
 
 func writeWebJSON(rw http.ResponseWriter, code int, payload any) {
@@ -121,7 +142,7 @@ func (w *connectWeb) handleWebBuildInfo(rw http.ResponseWriter, r *http.Request)
 		writeWebJSON(rw, http.StatusMethodNotAllowed, map[string]any{"error": "仅支持 GET"})
 		return
 	}
-	if _, _, err := w.authorizeAPI(r); err != nil {
+	if _, _, err := w.authorizeOperatorAPI(r); err != nil {
 		writeWebAuthError(rw, err)
 		return
 	}
@@ -141,7 +162,7 @@ func (w *connectWeb) handleWebBuilds(rw http.ResponseWriter, r *http.Request) {
 		writeWebJSON(rw, http.StatusMethodNotAllowed, map[string]any{"error": "仅支持 GET"})
 		return
 	}
-	ctx, _, err := w.authorizeAPI(r)
+	ctx, _, err := w.authorizeOperatorAPI(r)
 	if err != nil {
 		writeWebAuthError(rw, err)
 		return
@@ -159,7 +180,7 @@ func (w *connectWeb) handleWebBuild(rw http.ResponseWriter, r *http.Request) {
 		writeWebJSON(rw, http.StatusMethodNotAllowed, map[string]any{"error": "仅支持 POST"})
 		return
 	}
-	ctx, _, err := w.authorizeAPI(r)
+	ctx, _, err := w.authorizeOperatorAPI(r)
 	if err != nil {
 		writeWebAuthError(rw, err)
 		return
@@ -420,25 +441,207 @@ FROM web_payload_builds ORDER BY created_at DESC LIMIT 100`)
 	return builds, rows.Err()
 }
 
-func (w *connectWeb) handleWebBuildDownload(rw http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeWebJSON(rw, http.StatusMethodNotAllowed, map[string]any{"error": "仅支持 GET"})
+// handleWebBuildItem routes /api/web/builds/{buildId} and
+// /api/web/builds/{buildId}/download. Build records can be renamed or removed
+// from the workbench; deleting a record never deletes the content-addressed
+// artifact, the implant identity, or the payload lineage kept for audit.
+func (w *connectWeb) handleWebBuildItem(rw http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/web/builds/")
+	parts := strings.Split(rest, "/")
+	if len(parts) == 0 || parts[0] == "" || len(parts) > 2 {
+		writeWebJSON(rw, http.StatusNotFound, map[string]any{"error": "构建记录不存在"})
 		return
 	}
-	ctx, _, err := w.authorizeAPI(r)
+	buildID := parts[0]
+	if len(parts) == 2 {
+		if parts[1] != "download" {
+			writeWebJSON(rw, http.StatusNotFound, map[string]any{"error": "构建记录不存在"})
+			return
+		}
+		w.handleWebBuildDownload(rw, r, buildID)
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		w.handleWebBuildGet(rw, r, buildID)
+	case http.MethodPatch:
+		w.handleWebBuildRename(rw, r, buildID)
+	case http.MethodDelete:
+		w.handleWebBuildDelete(rw, r, buildID)
+	default:
+		writeWebJSON(rw, http.StatusMethodNotAllowed, map[string]any{"error": "仅支持 GET、PATCH 或 DELETE"})
+	}
+}
+
+func (w *connectWeb) getWebPayloadBuild(ctx context.Context, buildID string) (*webPayloadBuild, error) {
+	var b webPayloadBuild
+	var ghost int
+	var created int64
+	err := w.app.store.DB().QueryRowContext(ctx, `
+SELECT build_id, payload_id, implant_uuid, listener_id, name, goos, goarch, ghost,
+       sha256, size_bytes, created_at
+FROM web_payload_builds WHERE build_id = ?`, buildID).
+		Scan(&b.BuildID, &b.PayloadID, &b.ImplantUUID, &b.ListenerID, &b.Name,
+			&b.GOOS, &b.GOARCH, &ghost, &b.Sha256, &b.SizeBytes, &created)
+	if err != nil {
+		return nil, err
+	}
+	b.Ghost = ghost != 0
+	b.CreatedAt = time.UnixMilli(created).UTC().Format(time.RFC3339)
+	b.DownloadURL = "/api/web/builds/" + b.BuildID + "/download"
+	return &b, nil
+}
+
+func (w *connectWeb) handleWebBuildGet(rw http.ResponseWriter, r *http.Request, buildID string) {
+	ctx, _, err := w.authorizeOperatorAPI(r)
 	if err != nil {
 		writeWebAuthError(rw, err)
 		return
 	}
-	rest := strings.TrimPrefix(r.URL.Path, "/api/web/builds/")
-	parts := strings.Split(rest, "/")
-	if len(parts) != 2 || parts[1] != "download" || parts[0] == "" {
+	build, err := w.getWebPayloadBuild(ctx, buildID)
+	if errors.Is(err, sql.ErrNoRows) {
 		writeWebJSON(rw, http.StatusNotFound, map[string]any{"error": "构建记录不存在"})
+		return
+	}
+	if err != nil {
+		writeWebJSON(rw, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeWebJSON(rw, http.StatusOK, map[string]any{"build": build})
+}
+
+func normalizeWebBuildName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", errors.New("名称不能为空")
+	}
+	if utf8.RuneCountInString(name) > 120 {
+		return "", errors.New("名称不能超过 120 个字符")
+	}
+	if strings.ContainsFunc(name, unicode.IsControl) {
+		return "", errors.New("名称不能包含控制字符")
+	}
+	return name, nil
+}
+
+func (w *connectWeb) handleWebBuildRename(rw http.ResponseWriter, r *http.Request, buildID string) {
+	ctx, who, err := w.authorizeOperatorAPI(r)
+	if err != nil {
+		writeWebAuthError(rw, err)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, webBuildMaxBodyBytes)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": "请求 JSON 无效：" + err.Error()})
+		return
+	}
+	name, err := normalizeWebBuildName(req.Name)
+	if err != nil {
+		writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	var payloadID string
+	err = w.app.store.DB().QueryRowContext(ctx, `
+SELECT payload_id FROM web_payload_builds WHERE build_id = ?`, buildID).Scan(&payloadID)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeWebJSON(rw, http.StatusNotFound, map[string]any{"error": "构建记录不存在"})
+		return
+	}
+	if err != nil {
+		writeWebJSON(rw, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	now := time.Now().UTC()
+	traceID := id.New()
+	detail, _ := json.Marshal(map[string]any{"name": name})
+	err = w.app.store.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE web_payload_builds SET name = ? WHERE build_id = ?`, name, buildID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return sql.ErrNoRows
+		}
+		if payloadID != "" {
+			if _, err := tx.ExecContext(ctx, `UPDATE payloads SET name = ? WHERE payload_id = ?`, name, payloadID); err != nil {
+				return err
+			}
+		}
+		return store.AppendAudit(ctx, tx, traceID, "HUMAN", who, "payload.build.rename", "payload_build", buildID, detail, now.UnixMilli())
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		writeWebJSON(rw, http.StatusNotFound, map[string]any{"error": "构建记录不存在"})
+		return
+	}
+	if err != nil {
+		writeWebJSON(rw, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	build, err := w.getWebPayloadBuild(ctx, buildID)
+	if err != nil {
+		writeWebJSON(rw, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeWebJSON(rw, http.StatusOK, map[string]any{"build": build})
+}
+
+func (w *connectWeb) handleWebBuildDelete(rw http.ResponseWriter, r *http.Request, buildID string) {
+	ctx, who, err := w.authorizeOperatorAPI(r)
+	if err != nil {
+		writeWebAuthError(rw, err)
+		return
+	}
+	var name string
+	err = w.app.store.DB().QueryRowContext(ctx, `
+SELECT name FROM web_payload_builds WHERE build_id = ?`, buildID).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeWebJSON(rw, http.StatusNotFound, map[string]any{"error": "构建记录不存在"})
+		return
+	}
+	if err != nil {
+		writeWebJSON(rw, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	now := time.Now().UTC()
+	traceID := id.New()
+	detail, _ := json.Marshal(map[string]any{"name": name})
+	err = w.app.store.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `DELETE FROM web_payload_builds WHERE build_id = ?`, buildID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return sql.ErrNoRows
+		}
+		return store.AppendAudit(ctx, tx, traceID, "HUMAN", who, "payload.build.delete", "payload_build", buildID, detail, now.UnixMilli())
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		writeWebJSON(rw, http.StatusNotFound, map[string]any{"error": "构建记录不存在"})
+		return
+	}
+	if err != nil {
+		writeWebJSON(rw, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeWebJSON(rw, http.StatusOK, map[string]any{"deleted": true, "buildId": buildID})
+}
+
+func (w *connectWeb) handleWebBuildDownload(rw http.ResponseWriter, r *http.Request, buildID string) {
+	if r.Method != http.MethodGet {
+		writeWebJSON(rw, http.StatusMethodNotAllowed, map[string]any{"error": "仅支持 GET"})
+		return
+	}
+	ctx, _, err := w.authorizeOperatorAPI(r)
+	if err != nil {
+		writeWebAuthError(rw, err)
 		return
 	}
 	var artifactID, name, goos string
 	err = w.app.store.DB().QueryRowContext(ctx, `
-SELECT artifact_id, name, goos FROM web_payload_builds WHERE build_id = ?`, parts[0]).
+SELECT artifact_id, name, goos FROM web_payload_builds WHERE build_id = ?`, buildID).
 		Scan(&artifactID, &name, &goos)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeWebJSON(rw, http.StatusNotFound, map[string]any{"error": "构建记录不存在"})

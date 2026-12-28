@@ -22,6 +22,8 @@ const (
 	ControlService_Login_FullMethodName                 = "/cyberstrike.v1.ControlService/Login"
 	ControlService_GetServerInfo_FullMethodName         = "/cyberstrike.v1.ControlService/GetServerInfo"
 	ControlService_CreateListener_FullMethodName        = "/cyberstrike.v1.ControlService/CreateListener"
+	ControlService_UpdateListener_FullMethodName        = "/cyberstrike.v1.ControlService/UpdateListener"
+	ControlService_DeleteListener_FullMethodName        = "/cyberstrike.v1.ControlService/DeleteListener"
 	ControlService_ListListeners_FullMethodName         = "/cyberstrike.v1.ControlService/ListListeners"
 	ControlService_EnrollImplant_FullMethodName         = "/cyberstrike.v1.ControlService/EnrollImplant"
 	ControlService_GetImplant_FullMethodName            = "/cyberstrike.v1.ControlService/GetImplant"
@@ -42,10 +44,12 @@ const (
 	ControlService_CloseSession_FullMethodName          = "/cyberstrike.v1.ControlService/CloseSession"
 	ControlService_CancelSessionTasks_FullMethodName    = "/cyberstrike.v1.ControlService/CancelSessionTasks"
 	ControlService_CreateEdgeNode_FullMethodName        = "/cyberstrike.v1.ControlService/CreateEdgeNode"
+	ControlService_UpdateEdgeNode_FullMethodName        = "/cyberstrike.v1.ControlService/UpdateEdgeNode"
 	ControlService_ListEdgeNodes_FullMethodName         = "/cyberstrike.v1.ControlService/ListEdgeNodes"
 	ControlService_RevokeEdgeNode_FullMethodName        = "/cyberstrike.v1.ControlService/RevokeEdgeNode"
 	ControlService_PublishShapingProfile_FullMethodName = "/cyberstrike.v1.ControlService/PublishShapingProfile"
 	ControlService_ListShapingProfiles_FullMethodName   = "/cyberstrike.v1.ControlService/ListShapingProfiles"
+	ControlService_DeleteShapingProfile_FullMethodName  = "/cyberstrike.v1.ControlService/DeleteShapingProfile"
 	ControlService_GetEdgeBundle_FullMethodName         = "/cyberstrike.v1.ControlService/GetEdgeBundle"
 	ControlService_SetListenerEndpoints_FullMethodName  = "/cyberstrike.v1.ControlService/SetListenerEndpoints"
 	ControlService_IssueRoleCertificate_FullMethodName  = "/cyberstrike.v1.ControlService/IssueRoleCertificate"
@@ -80,6 +84,8 @@ type ControlServiceClient interface {
 	Login(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*LoginResponse, error)
 	GetServerInfo(ctx context.Context, in *GetServerInfoRequest, opts ...grpc.CallOption) (*GetServerInfoResponse, error)
 	CreateListener(ctx context.Context, in *CreateListenerRequest, opts ...grpc.CallOption) (*CreateListenerResponse, error)
+	UpdateListener(ctx context.Context, in *UpdateListenerRequest, opts ...grpc.CallOption) (*UpdateListenerResponse, error)
+	DeleteListener(ctx context.Context, in *DeleteListenerRequest, opts ...grpc.CallOption) (*DeleteListenerResponse, error)
 	ListListeners(ctx context.Context, in *ListListenersRequest, opts ...grpc.CallOption) (*ListListenersResponse, error)
 	EnrollImplant(ctx context.Context, in *EnrollImplantRequest, opts ...grpc.CallOption) (*EnrollImplantResponse, error)
 	GetImplant(ctx context.Context, in *GetImplantRequest, opts ...grpc.CallOption) (*GetImplantResponse, error)
@@ -101,10 +107,12 @@ type ControlServiceClient interface {
 	CancelSessionTasks(ctx context.Context, in *CancelSessionTasksRequest, opts ...grpc.CallOption) (*CancelSessionTasksResponse, error)
 	// M3 edge orchestration, shaping profiles and endpoint migration.
 	CreateEdgeNode(ctx context.Context, in *CreateEdgeNodeRequest, opts ...grpc.CallOption) (*CreateEdgeNodeResponse, error)
+	UpdateEdgeNode(ctx context.Context, in *UpdateEdgeNodeRequest, opts ...grpc.CallOption) (*UpdateEdgeNodeResponse, error)
 	ListEdgeNodes(ctx context.Context, in *ListEdgeNodesRequest, opts ...grpc.CallOption) (*ListEdgeNodesResponse, error)
 	RevokeEdgeNode(ctx context.Context, in *RevokeEdgeNodeRequest, opts ...grpc.CallOption) (*RevokeEdgeNodeResponse, error)
 	PublishShapingProfile(ctx context.Context, in *PublishShapingProfileRequest, opts ...grpc.CallOption) (*PublishShapingProfileResponse, error)
 	ListShapingProfiles(ctx context.Context, in *ListShapingProfilesRequest, opts ...grpc.CallOption) (*ListShapingProfilesResponse, error)
+	DeleteShapingProfile(ctx context.Context, in *DeleteShapingProfileRequest, opts ...grpc.CallOption) (*DeleteShapingProfileResponse, error)
 	GetEdgeBundle(ctx context.Context, in *GetEdgeBundleRequest, opts ...grpc.CallOption) (*GetEdgeBundleResponse, error)
 	SetListenerEndpoints(ctx context.Context, in *SetListenerEndpointsRequest, opts ...grpc.CallOption) (*SetListenerEndpointsResponse, error)
 	// M3 PKI role certificates, envelope shredding and dead-man keepalive.
@@ -171,6 +179,26 @@ func (c *controlServiceClient) CreateListener(ctx context.Context, in *CreateLis
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CreateListenerResponse)
 	err := c.cc.Invoke(ctx, ControlService_CreateListener_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) UpdateListener(ctx context.Context, in *UpdateListenerRequest, opts ...grpc.CallOption) (*UpdateListenerResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateListenerResponse)
+	err := c.cc.Invoke(ctx, ControlService_UpdateListener_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) DeleteListener(ctx context.Context, in *DeleteListenerRequest, opts ...grpc.CallOption) (*DeleteListenerResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteListenerResponse)
+	err := c.cc.Invoke(ctx, ControlService_DeleteListener_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -389,6 +417,16 @@ func (c *controlServiceClient) CreateEdgeNode(ctx context.Context, in *CreateEdg
 	return out, nil
 }
 
+func (c *controlServiceClient) UpdateEdgeNode(ctx context.Context, in *UpdateEdgeNodeRequest, opts ...grpc.CallOption) (*UpdateEdgeNodeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateEdgeNodeResponse)
+	err := c.cc.Invoke(ctx, ControlService_UpdateEdgeNode_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *controlServiceClient) ListEdgeNodes(ctx context.Context, in *ListEdgeNodesRequest, opts ...grpc.CallOption) (*ListEdgeNodesResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListEdgeNodesResponse)
@@ -423,6 +461,16 @@ func (c *controlServiceClient) ListShapingProfiles(ctx context.Context, in *List
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListShapingProfilesResponse)
 	err := c.cc.Invoke(ctx, ControlService_ListShapingProfiles_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) DeleteShapingProfile(ctx context.Context, in *DeleteShapingProfileRequest, opts ...grpc.CallOption) (*DeleteShapingProfileResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteShapingProfileResponse)
+	err := c.cc.Invoke(ctx, ControlService_DeleteShapingProfile_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -686,6 +734,8 @@ type ControlServiceServer interface {
 	Login(context.Context, *LoginRequest) (*LoginResponse, error)
 	GetServerInfo(context.Context, *GetServerInfoRequest) (*GetServerInfoResponse, error)
 	CreateListener(context.Context, *CreateListenerRequest) (*CreateListenerResponse, error)
+	UpdateListener(context.Context, *UpdateListenerRequest) (*UpdateListenerResponse, error)
+	DeleteListener(context.Context, *DeleteListenerRequest) (*DeleteListenerResponse, error)
 	ListListeners(context.Context, *ListListenersRequest) (*ListListenersResponse, error)
 	EnrollImplant(context.Context, *EnrollImplantRequest) (*EnrollImplantResponse, error)
 	GetImplant(context.Context, *GetImplantRequest) (*GetImplantResponse, error)
@@ -707,10 +757,12 @@ type ControlServiceServer interface {
 	CancelSessionTasks(context.Context, *CancelSessionTasksRequest) (*CancelSessionTasksResponse, error)
 	// M3 edge orchestration, shaping profiles and endpoint migration.
 	CreateEdgeNode(context.Context, *CreateEdgeNodeRequest) (*CreateEdgeNodeResponse, error)
+	UpdateEdgeNode(context.Context, *UpdateEdgeNodeRequest) (*UpdateEdgeNodeResponse, error)
 	ListEdgeNodes(context.Context, *ListEdgeNodesRequest) (*ListEdgeNodesResponse, error)
 	RevokeEdgeNode(context.Context, *RevokeEdgeNodeRequest) (*RevokeEdgeNodeResponse, error)
 	PublishShapingProfile(context.Context, *PublishShapingProfileRequest) (*PublishShapingProfileResponse, error)
 	ListShapingProfiles(context.Context, *ListShapingProfilesRequest) (*ListShapingProfilesResponse, error)
+	DeleteShapingProfile(context.Context, *DeleteShapingProfileRequest) (*DeleteShapingProfileResponse, error)
 	GetEdgeBundle(context.Context, *GetEdgeBundleRequest) (*GetEdgeBundleResponse, error)
 	SetListenerEndpoints(context.Context, *SetListenerEndpointsRequest) (*SetListenerEndpointsResponse, error)
 	// M3 PKI role certificates, envelope shredding and dead-man keepalive.
@@ -761,6 +813,12 @@ func (UnimplementedControlServiceServer) GetServerInfo(context.Context, *GetServ
 }
 func (UnimplementedControlServiceServer) CreateListener(context.Context, *CreateListenerRequest) (*CreateListenerResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateListener not implemented")
+}
+func (UnimplementedControlServiceServer) UpdateListener(context.Context, *UpdateListenerRequest) (*UpdateListenerResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateListener not implemented")
+}
+func (UnimplementedControlServiceServer) DeleteListener(context.Context, *DeleteListenerRequest) (*DeleteListenerResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteListener not implemented")
 }
 func (UnimplementedControlServiceServer) ListListeners(context.Context, *ListListenersRequest) (*ListListenersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListListeners not implemented")
@@ -822,6 +880,9 @@ func (UnimplementedControlServiceServer) CancelSessionTasks(context.Context, *Ca
 func (UnimplementedControlServiceServer) CreateEdgeNode(context.Context, *CreateEdgeNodeRequest) (*CreateEdgeNodeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateEdgeNode not implemented")
 }
+func (UnimplementedControlServiceServer) UpdateEdgeNode(context.Context, *UpdateEdgeNodeRequest) (*UpdateEdgeNodeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateEdgeNode not implemented")
+}
 func (UnimplementedControlServiceServer) ListEdgeNodes(context.Context, *ListEdgeNodesRequest) (*ListEdgeNodesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListEdgeNodes not implemented")
 }
@@ -833,6 +894,9 @@ func (UnimplementedControlServiceServer) PublishShapingProfile(context.Context, 
 }
 func (UnimplementedControlServiceServer) ListShapingProfiles(context.Context, *ListShapingProfilesRequest) (*ListShapingProfilesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListShapingProfiles not implemented")
+}
+func (UnimplementedControlServiceServer) DeleteShapingProfile(context.Context, *DeleteShapingProfileRequest) (*DeleteShapingProfileResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteShapingProfile not implemented")
 }
 func (UnimplementedControlServiceServer) GetEdgeBundle(context.Context, *GetEdgeBundleRequest) (*GetEdgeBundleResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetEdgeBundle not implemented")
@@ -980,6 +1044,42 @@ func _ControlService_CreateListener_Handler(srv interface{}, ctx context.Context
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ControlServiceServer).CreateListener(ctx, req.(*CreateListenerRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_UpdateListener_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateListenerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).UpdateListener(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_UpdateListener_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).UpdateListener(ctx, req.(*UpdateListenerRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_DeleteListener_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteListenerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).DeleteListener(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_DeleteListener_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).DeleteListener(ctx, req.(*DeleteListenerRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1326,6 +1426,24 @@ func _ControlService_CreateEdgeNode_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_UpdateEdgeNode_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateEdgeNodeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).UpdateEdgeNode(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_UpdateEdgeNode_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).UpdateEdgeNode(ctx, req.(*UpdateEdgeNodeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ControlService_ListEdgeNodes_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListEdgeNodesRequest)
 	if err := dec(in); err != nil {
@@ -1394,6 +1512,24 @@ func _ControlService_ListShapingProfiles_Handler(srv interface{}, ctx context.Co
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ControlServiceServer).ListShapingProfiles(ctx, req.(*ListShapingProfilesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_DeleteShapingProfile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteShapingProfileRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).DeleteShapingProfile(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_DeleteShapingProfile_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).DeleteShapingProfile(ctx, req.(*DeleteShapingProfileRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1868,6 +2004,14 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _ControlService_CreateListener_Handler,
 		},
 		{
+			MethodName: "UpdateListener",
+			Handler:    _ControlService_UpdateListener_Handler,
+		},
+		{
+			MethodName: "DeleteListener",
+			Handler:    _ControlService_DeleteListener_Handler,
+		},
+		{
 			MethodName: "ListListeners",
 			Handler:    _ControlService_ListListeners_Handler,
 		},
@@ -1940,6 +2084,10 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _ControlService_CreateEdgeNode_Handler,
 		},
 		{
+			MethodName: "UpdateEdgeNode",
+			Handler:    _ControlService_UpdateEdgeNode_Handler,
+		},
+		{
 			MethodName: "ListEdgeNodes",
 			Handler:    _ControlService_ListEdgeNodes_Handler,
 		},
@@ -1954,6 +2102,10 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListShapingProfiles",
 			Handler:    _ControlService_ListShapingProfiles_Handler,
+		},
+		{
+			MethodName: "DeleteShapingProfile",
+			Handler:    _ControlService_DeleteShapingProfile_Handler,
 		},
 		{
 			MethodName: "GetEdgeBundle",

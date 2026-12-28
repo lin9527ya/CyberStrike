@@ -622,6 +622,7 @@ type EdgeProfile struct {
 	SpecJson      string                 `protobuf:"bytes,4,opt,name=spec_json,json=specJson,proto3" json:"spec_json,omitempty"`
 	GateKey       []byte                 `protobuf:"bytes,5,opt,name=gate_key,json=gateKey,proto3" json:"gate_key,omitempty"`
 	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	Active        bool                   `protobuf:"varint,7,opt,name=active,proto3" json:"active,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -696,6 +697,13 @@ func (x *EdgeProfile) GetUpdatedAt() *timestamppb.Timestamp {
 		return x.UpdatedAt
 	}
 	return nil
+}
+
+func (x *EdgeProfile) GetActive() bool {
+	if x != nil {
+		return x.Active
+	}
+	return false
 }
 
 type EdgeProfileUpdate struct {
@@ -854,7 +862,7 @@ const file_cyberstrike_v1_edge_proto_rawDesc = "" +
 	"observedAt\x1a;\n" +
 	"\rCountersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x04R\x05value:\x028\x01\"\xda\x01\n" +
+	"\x05value\x18\x02 \x01(\x04R\x05value:\x028\x01\"\xf2\x01\n" +
 	"\vEdgeProfile\x12\x1d\n" +
 	"\n" +
 	"profile_id\x18\x01 \x01(\tR\tprofileId\x12\x1f\n" +
@@ -864,7 +872,8 @@ const file_cyberstrike_v1_edge_proto_rawDesc = "" +
 	"\tspec_json\x18\x04 \x01(\tR\bspecJson\x12\x19\n" +
 	"\bgate_key\x18\x05 \x01(\fR\agateKey\x129\n" +
 	"\n" +
-	"updated_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"l\n" +
+	"updated_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x16\n" +
+	"\x06active\x18\a \x01(\bR\x06active\"l\n" +
 	"\x11EdgeProfileUpdate\x127\n" +
 	"\bprofiles\x18\x01 \x03(\v2\x1b.cyberstrike.v1.EdgeProfileR\bprofiles\x12\x1e\n" +
 	"\n" +

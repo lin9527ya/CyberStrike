@@ -55,6 +55,16 @@ type transport struct {
 	lastSeen        time.Time
 }
 
+// BlobHandler owns M8-3 in-band blob transfers (FRAME_TYPE_BLOB chunks and
+// BLOB_INIT/BLOB_FINALIZE control messages). It may be nil, in which case
+// blob frames are ignored.
+type BlobHandler interface {
+	InitTransfer(ctx context.Context, sessionID string, in *pb.BlobInit) *pb.BlobInitAck
+	HandleChunk(ctx context.Context, sessionID string, chunk *pb.BlobChunk) error
+	Finalize(ctx context.Context, sessionID string, fin *pb.BlobFinalize) *pb.BlobFinalizeAck
+	DrainAcks(sessionID string) []*pb.ControlMessage
+}
+
 // Gateway implements http.Handler for /v1/handshake and /v1/poll.
 type Gateway struct {
 	store        *store.Store
@@ -62,6 +72,7 @@ type Gateway struct {
 	tasks        *task.Engine
 	pivot        *pivot.Manager
 	relay        *pivot.RelayManager
+	blobHandler  BlobHandler
 	serverKey    noise.DHKey
 	transportsMu sync.RWMutex
 	transports   map[string]*transport
@@ -69,13 +80,14 @@ type Gateway struct {
 	now          func() time.Time
 }
 
-func New(s *store.Store, w *worldmodel.Service, t *task.Engine, serverKey noise.DHKey, pivotManager *pivot.Manager, logger *slog.Logger) *Gateway {
+func New(s *store.Store, w *worldmodel.Service, t *task.Engine, serverKey noise.DHKey, pivotManager *pivot.Manager, blobHandler BlobHandler, logger *slog.Logger) *Gateway {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	g := &Gateway{
 		store: s, world: w, tasks: t, serverKey: serverKey, pivot: pivotManager,
-		transports: make(map[string]*transport), logger: logger,
+		blobHandler: blobHandler,
+		transports:  make(map[string]*transport), logger: logger,
 		now: func() time.Time { return time.Now().UTC() },
 	}
 	g.relay = pivot.NewRelayManager(g.serveRelayedHTTP)
@@ -319,6 +331,7 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var results []*pb.TaskResult
+	var blobReplies []*pb.ControlMessage
 	for _, frame := range bundle.GetFrames() {
 		switch frame.GetHeader().GetType() {
 		case pb.FrameType_FRAME_TYPE_CONTROL:
@@ -345,6 +358,9 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
+			if reply := g.handleBlobControl(r.Context(), t.sessionID, &cm); reply != nil {
+				blobReplies = append(blobReplies, reply)
+			}
 		case pb.FrameType_FRAME_TYPE_TASK:
 			var res pb.TaskResult
 			if err := proto.Unmarshal(frame.GetPayload(), &res); err != nil {
@@ -352,6 +368,11 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			results = append(results, &res)
+		case pb.FrameType_FRAME_TYPE_BLOB:
+			if err := g.handleBlobChunkFrame(r.Context(), t.sessionID, frame); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 		case pb.FrameType_FRAME_TYPE_PIVOT:
 			if err := g.pivot.HandleFrame(t.sessionID, frame); err != nil {
 				g.logger.Warn("pivot frame rejected", "session_id", t.sessionID, "err", err)
@@ -361,9 +382,12 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 				g.logger.Warn("relay frame rejected", "session_id", t.sessionID, "err", err)
 			}
 		default:
-			// Telemetry/blob frames are defined by the contract but not
-			// consumed by the M1/M2 walking skeleton yet.
+			// Telemetry frames are defined by the contract but not consumed by
+			// the manual walking skeleton yet.
 		}
+	}
+	if g.blobHandler != nil {
+		blobReplies = append(blobReplies, g.blobHandler.DrainAcks(t.sessionID)...)
 	}
 
 	if err := g.tasks.HandleResults(r.Context(), t.sessionID, results); err != nil {
@@ -403,11 +427,25 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "control outbox failed", http.StatusInternalServerError)
 		return
 	}
-	extraFrames := make([]*pb.Frame, 0, 1+len(controlFrames))
+	extraFrames := make([]*pb.Frame, 0, 1+len(controlFrames)+len(blobReplies))
 	if endpointFrame != nil {
 		extraFrames = append(extraFrames, endpointFrame)
 	}
 	extraFrames = append(extraFrames, controlFrames...)
+	for i, cm := range blobReplies {
+		payload, err := wire.MarshalDeterministic(cm)
+		if err != nil {
+			continue
+		}
+		extraFrames = append(extraFrames, &pb.Frame{
+			Header: &pb.FrameHeader{
+				Version: wire.FrameVersion, Type: pb.FrameType_FRAME_TYPE_CONTROL,
+				Priority: pb.FramePriority_FRAME_PRIORITY_P0, Sequence: uint64(200 + i),
+				PayloadSize: uint32(len(payload)),
+			},
+			Payload: payload,
+		})
+	}
 	respBundle, err := buildDispatchBundle(dispatches, pivotFrames, extraFrames...)
 	if err != nil {
 		http.Error(w, "dispatch encode failed", http.StatusInternalServerError)
@@ -432,6 +470,44 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", contentTypeProtobuf)
 	_, _ = w.Write(out)
+}
+
+// handleBlobControl routes BLOB_INIT/BLOB_FINALIZE control messages to the
+// blob handler and returns the ack control message to send back, if any.
+func (g *Gateway) handleBlobControl(ctx context.Context, sessionID string, cm *pb.ControlMessage) *pb.ControlMessage {
+	if g.blobHandler == nil || cm == nil {
+		return nil
+	}
+	if init := cm.GetBlobInit(); init != nil {
+		return &pb.ControlMessage{
+			Body: &pb.ControlMessage_BlobInitAck{BlobInitAck: g.blobHandler.InitTransfer(ctx, sessionID, init)},
+		}
+	}
+	if fin := cm.GetBlobFinalize(); fin != nil {
+		return &pb.ControlMessage{
+			Body: &pb.ControlMessage_BlobFinalizeAck{BlobFinalizeAck: g.blobHandler.Finalize(ctx, sessionID, fin)},
+		}
+	}
+	return nil
+}
+
+// handleBlobChunkFrame decodes one FRAME_TYPE_BLOB chunk and passes it to the
+// blob handler. Malformed frames return an error (the poll is rejected as a
+// protocol violation); chunks the handler rejects are only logged because the
+// sender retransmits whatever the BlobAck bitmap still misses.
+func (g *Gateway) handleBlobChunkFrame(ctx context.Context, sessionID string, frame *pb.Frame) error {
+	if g.blobHandler == nil {
+		return nil
+	}
+	var chunk pb.BlobChunk
+	if err := proto.Unmarshal(frame.GetPayload(), &chunk); err != nil {
+		return fmt.Errorf("bad blob chunk frame: %w", err)
+	}
+	if err := g.blobHandler.HandleChunk(ctx, sessionID, &chunk); err != nil && g.logger != nil {
+		g.logger.Warn("blob chunk rejected", "session_id", sessionID,
+			"transfer_id", chunk.GetTransferId(), "chunk_index", chunk.GetChunkIndex(), "err", err)
+	}
+	return nil
 }
 
 func (g *Gateway) drainControlOutbox(ctx context.Context, sessionID string, now time.Time) ([]*pb.Frame, error) {

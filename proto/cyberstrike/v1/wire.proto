@@ -180,6 +180,53 @@ message BlobAck {
   bytes sack_bitmap = 5;
   uint32 chunk_size = 6;
   uint32 total_chunks = 7;
+  // M8-3: explicit transfer identity (artifact_id is only set once committed)
+  // and a non-fatal per-transfer error string (empty when healthy).
+  string transfer_id = 8;
+  string error = 9;
+}
+
+// M8-3 in-band blob transfer control messages ------------------------------
+
+// BlobInit opens (or resumes) an uplink transfer. Re-sending it for an
+// existing transfer_id is idempotent and returns the current SACK bitmap.
+message BlobInit {
+  string transfer_id = 1;
+  string task_id = 2;
+  string kind = 3; // "task_result"
+  int64 total_bytes = 4;
+  uint32 chunk_size = 5;
+  string payload_type = 6;
+  string sha256 = 7;
+  string detail = 8;
+  SemanticErrorCode error_code = 9;
+}
+
+message BlobInitAck {
+  string transfer_id = 1;
+  uint32 chunk_size = 2;
+  bool dedup_hit = 3;
+  string artifact_id = 4;
+  string error = 5;
+  uint32 total_chunks = 6;
+  bytes sack_bitmap = 7;
+  uint32 received_bytes = 8;
+  string state = 9; // INIT | TRANSFERRING | COMMITTED | ABORTED
+}
+
+// BlobFinalize asks the receiver to verify the staged payload (size + sha256)
+// and commit it as the owning task's result. Idempotent once committed.
+message BlobFinalize {
+  string transfer_id = 1;
+  string sha256 = 2;
+}
+
+message BlobFinalizeAck {
+  string transfer_id = 1;
+  bool committed = 2;
+  string artifact_id = 3;
+  string error = 4;
+  string state = 5;
 }
 
 message ControlMessage {
@@ -196,6 +243,10 @@ message ControlMessage {
     KeyEpochNotice key_epoch_notice = 10;
     SelfDestruct self_destruct = 11;
     BlobAck blob_ack = 12;
+    BlobInit blob_init = 13;
+    BlobInitAck blob_init_ack = 14;
+    BlobFinalize blob_finalize = 15;
+    BlobFinalizeAck blob_finalize_ack = 16;
   }
 }
 
@@ -240,6 +291,10 @@ message BlobChunk {
   bytes data = 3;
   uint32 crc32 = 4;
   bool last = 5;
+  // M8-3: transfer identity and chunk index for resumable in-band transfers.
+  // offset must equal chunk_index * BlobInit.chunk_size.
+  string transfer_id = 6;
+  uint32 chunk_index = 7;
 }
 
 // L3 RELAY: isolated P2P HTTP bridge -----------------------------------------

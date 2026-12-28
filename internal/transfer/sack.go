@@ -147,6 +147,32 @@ func (s *SACK) Encode() string {
 	return base64.StdEncoding.EncodeToString(s.bits)
 }
 
+// Bytes returns a copy of the raw bitmap: bit i (LSB-first within each byte)
+// is set when chunk i is acknowledged. This is the wire form carried in
+// BlobAck.sack_bitmap / BlobInitAck.sack_bitmap and stored in checkpoints.
+func (s *SACK) Bytes() []byte {
+	if s == nil {
+		return nil
+	}
+	return append([]byte(nil), s.bits...)
+}
+
+// SACKFromBytes restores a bitmap from the raw wire form.
+func SACKFromBytes(total int, chunkSize int64, raw []byte) (*SACK, error) {
+	s, err := NewSACK(total, chunkSize)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 {
+		return s, nil
+	}
+	if len(raw) != len(s.bits) {
+		return nil, errors.New("transfer: SACK bitmap length mismatch")
+	}
+	copy(s.bits, raw)
+	return s, nil
+}
+
 // DecodeSACK restores a bitmap from state JSON, validating dimensions.
 func DecodeSACK(total int, chunkSize int64, encoded string) (*SACK, error) {
 	s, err := NewSACK(total, chunkSize)

@@ -209,12 +209,88 @@ var builtins = []Builtin{
 		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 		Behaviors:      map[string]bool{"drops_file_to_disk": true},
 	},
+	{
+		ID: "linux.netstat", Version: "0.1.0",
+		Summary:          "List TCP/UDP connections and listeners with owning process details.",
+		ParamsSchemaJSON: defaultSchemaEmpty,
+		NoiseTier:        2, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"discovery", "network"}, RiskPoints: 20,
+		OutputNormalizer: "norm.linux.netstat.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+	},
+	{
+		ID: "linux.users", Version: "0.1.0",
+		Summary:          "Enumerate local accounts, groups and administrator membership.",
+		ParamsSchemaJSON: defaultSchemaEmpty,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"discovery", "identity"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.users.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+	},
+	{
+		ID: "linux.env", Version: "0.1.0",
+		Summary:          "Return the implant process environment variables.",
+		ParamsSchemaJSON: defaultSchemaEmpty,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"discovery", "host"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.env.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+	},
+	{
+		ID: "linux.sysinfo", Version: "0.1.0",
+		Summary:          "Return host OS, kernel, architecture, CPU, memory and uptime facts.",
+		ParamsSchemaJSON: defaultSchemaEmpty,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"discovery", "host"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.sysinfo.v1", AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+	},
+	{
+		ID: "linux.hash", Version: "0.1.0",
+		Summary:          "Compute the SHA-256 of a file using a streaming read.",
+		ParamsSchemaJSON: `{"type":"object","required":["path"],"properties":{"path":{"type":"string"}},"additionalProperties":false}`,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		RequiredParams: []string{"path"},
+		IntentTags:     []string{"discovery", "filesystem"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.hash.v1", AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+	},
+	{
+		ID: "linux.exec", Version: "0.1.0",
+		Summary:          "Run a short-lived process from an explicit argv (never through a shell) and capture its output.",
+		ParamsSchemaJSON: `{"type":"object","required":["argv"],"properties":{"argv":{"type":"array","items":{"type":"string"},"minItems":1},"cwd":{"type":"string"},"timeout_sec":{"type":"integer","minimum":1,"maximum":600}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		IntentTags:     []string{"execution", "process"}, RiskPoints: 40,
+		OutputNormalizer: "norm.linux.exec.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		Behaviors:      map[string]bool{"spawns_child_process": true},
+	},
 }
 
 var aliases = map[string]string{
 	"whoami": "linux.whoami", "hostname": "linux.hostname", "ps": "linux.ps",
 	"ls": "linux.ls", "cat": "linux.cat", "stat": "linux.stat", "upload": "linux.upload", "rm": "linux.rm", "bof": "linux.bof",
 	"p2p_listen": "linux.p2p_listen", "upload_chunk": "linux.upload_chunk",
+	"netstat": "linux.netstat", "users": "linux.users", "env": "linux.env",
+	"sysinfo": "linux.sysinfo", "hash": "linux.hash", "exec": "linux.exec",
 }
 
 // List returns a copy of all registered descriptors (built-ins + dynamically
@@ -456,6 +532,45 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 			var b bool
 			if err := json.Unmarshal(v, &b); err != nil {
 				return fmt.Errorf("truncate must be a boolean")
+			}
+		}
+	case "linux.hash":
+		var target string
+		if err := json.Unmarshal(raw["path"], &target); err != nil || strings.TrimSpace(target) == "" {
+			return fmt.Errorf("path must be a non-empty string")
+		}
+	case "linux.exec":
+		v, ok := raw["argv"]
+		if !ok {
+			return fmt.Errorf("linux.exec requires argv")
+		}
+		var argv []string
+		if err := json.Unmarshal(v, &argv); err != nil {
+			return fmt.Errorf("argv must be an array of strings")
+		}
+		if len(argv) == 0 || len(argv) > 64 {
+			return fmt.Errorf("argv must contain 1..64 elements")
+		}
+		total := 0
+		for i, arg := range argv {
+			if i == 0 && strings.TrimSpace(arg) == "" {
+				return fmt.Errorf("argv[0] must be a non-empty executable path")
+			}
+			total += len(arg)
+		}
+		if total > 8192 {
+			return fmt.Errorf("argv exceeds 8192 bytes")
+		}
+		if cwdRaw, ok := raw["cwd"]; ok {
+			var cwd string
+			if err := json.Unmarshal(cwdRaw, &cwd); err != nil {
+				return fmt.Errorf("cwd must be a string")
+			}
+		}
+		if timeoutRaw, ok := raw["timeout_sec"]; ok {
+			var timeout int64
+			if err := json.Unmarshal(timeoutRaw, &timeout); err != nil || timeout < 1 || timeout > 600 {
+				return fmt.Errorf("timeout_sec must be an integer in [1,600]")
 			}
 		}
 	default:

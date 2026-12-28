@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -29,11 +30,22 @@ type capabilityResult struct {
 	typeName string
 }
 
+// executeTask is the synchronous convenience wrapper used by the self-test.
 func executeTask(taskID, capabilityID string, params []byte) *pb.TaskResult {
-	res, err := runCapability(capabilityID, params)
+	return executeTaskContext(context.Background(), taskID, capabilityID, params)
+}
+
+// executeTaskContext runs one capability under ctx. Cancellation and deadline
+// errors are mapped to the semantic CANCELLED/TIMEOUT codes so the Teamserver
+// records why the target stopped.
+func executeTaskContext(ctx context.Context, taskID, capabilityID string, params []byte) *pb.TaskResult {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	res, err := runCapability(ctx, capabilityID, params)
 	if err != nil {
 		return &pb.TaskResult{
-			TaskId: taskID, ErrorCode: semanticError(err), Detail: err.Error(),
+			TaskId: taskID, ErrorCode: semanticError(ctx, err), Detail: err.Error(),
 			CompletedAt: timestamppb.Now(),
 		}
 	}
@@ -50,7 +62,7 @@ func executeTask(taskID, capabilityID string, params []byte) *pb.TaskResult {
 	}
 }
 
-func semanticError(err error) pb.SemanticErrorCode {
+func semanticError(ctx context.Context, err error) pb.SemanticErrorCode {
 	switch {
 	case errors.Is(err, errInvalidParams):
 		return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_INVALID_PARAMS
@@ -58,12 +70,26 @@ func semanticError(err error) pb.SemanticErrorCode {
 		return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_NOT_FOUND
 	case errors.Is(err, os.ErrPermission):
 		return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_ACCESS_DENIED
-	default:
-		return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_INTERNAL
+	case errors.Is(err, context.DeadlineExceeded):
+		return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_TIMEOUT
+	case errors.Is(err, context.Canceled):
+		return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_CANCELLED
 	}
+	if ctx != nil {
+		switch {
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_TIMEOUT
+		case errors.Is(ctx.Err(), context.Canceled):
+			return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_CANCELLED
+		}
+	}
+	return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_INTERNAL
 }
 
-func runCapability(capabilityID string, raw []byte) (capabilityResult, error) {
+func runCapability(ctx context.Context, capabilityID string, raw []byte) (capabilityResult, error) {
+	if err := ctx.Err(); err != nil {
+		return capabilityResult{}, err
+	}
 	desc, ok := capability.Lookup(capabilityID)
 	if !ok {
 		return capabilityResult{}, fmt.Errorf("unknown capability %q", capabilityID)
@@ -78,26 +104,64 @@ func runCapability(capabilityID string, raw []byte) (capabilityResult, error) {
 	case "linux.hostname":
 		return runHostname()
 	case "linux.ps":
-		return platformProcessList()
+		return platformProcessList(ctx)
 	case "linux.ls":
-		return runDirectoryListing(params)
+		return runDirectoryListing(ctx, params)
 	case "linux.cat":
-		return runFileContent(params)
+		return runFileContent(ctx, params)
 	case "linux.stat":
 		return runStat(params)
 	case "linux.upload":
-		return runUpload(params)
+		return runUpload(ctx, params)
 	case "linux.upload_chunk":
-		return runUploadChunk(params)
+		return runUploadChunk(ctx, params)
 	case "linux.rm":
 		return runRemove(params)
 	case "linux.bof":
-		return runBOF(params)
+		return runBOFContext(ctx, params)
 	case "linux.p2p_listen":
 		return runP2PListen(params)
+	case "linux.env":
+		return runEnv()
+	case "linux.sysinfo":
+		return runSysInfo(ctx)
+	case "linux.hash":
+		return runFileHash(ctx, params)
+	case "linux.netstat":
+		return runNetstat(ctx)
+	case "linux.users":
+		return runUsers(ctx)
+	case "linux.exec":
+		return runExecCommand(ctx, params)
 	default:
 		return capabilityResult{}, fmt.Errorf("capability %q not implemented", capabilityID)
 	}
+}
+
+// runWithWatchdog runs fn in a goroutine and returns either its result or
+// ctx.Err(). Used for work that cannot be interrupted at the OS level (a COFF
+// BOF call): on cancellation or deadline the worker is released while the
+// goroutine finishes on its own; its output is discarded.
+func runWithWatchdog(ctx context.Context, fn func() (capabilityResult, error)) (capabilityResult, error) {
+	type outcome struct {
+		res capabilityResult
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		res, err := fn()
+		done <- outcome{res: res, err: err}
+	}()
+	select {
+	case <-ctx.Done():
+		return capabilityResult{}, ctx.Err()
+	case out := <-done:
+		return out.res, out.err
+	}
+}
+
+func runBOFContext(ctx context.Context, params map[string]json.RawMessage) (capabilityResult, error) {
+	return runWithWatchdog(ctx, func() (capabilityResult, error) { return runBOF(params) })
 }
 
 func decodeParams(raw []byte) (map[string]json.RawMessage, error) {
@@ -158,7 +222,7 @@ func runHostname() (capabilityResult, error) {
 	return capabilityResult{msg: &pb.HostnameResult{Hostname: hostname}, typeName: "cyberstrike.v1.HostnameResult"}, nil
 }
 
-func runDirectoryListing(params map[string]json.RawMessage) (capabilityResult, error) {
+func runDirectoryListing(ctx context.Context, params map[string]json.RawMessage) (capabilityResult, error) {
 	path, err := stringParam(params, "path", ".")
 	if err != nil {
 		return capabilityResult{}, err
@@ -171,6 +235,9 @@ func runDirectoryListing(params map[string]json.RawMessage) (capabilityResult, e
 	files := make([]*pb.FileEntry, 0, len(entries))
 	truncated := false
 	for i, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return capabilityResult{}, err
+		}
 		if i >= maxEntries {
 			truncated = true
 			break
@@ -194,7 +261,7 @@ func runDirectoryListing(params map[string]json.RawMessage) (capabilityResult, e
 	}, nil
 }
 
-func runFileContent(params map[string]json.RawMessage) (capabilityResult, error) {
+func runFileContent(ctx context.Context, params map[string]json.RawMessage) (capabilityResult, error) {
 	path, err := stringParam(params, "path", "")
 	if err != nil {
 		return capabilityResult{}, err
@@ -219,6 +286,29 @@ func runFileContent(params map[string]json.RawMessage) (capabilityResult, error)
 	if maxBytes > 1<<20 {
 		maxBytes = 1 << 20
 	}
+	// Opening a FIFO blocks until a writer appears and reading it may block
+	// indefinitely. Run the whole sequence in a goroutine so the worker can
+	// report CANCELLED/TIMEOUT as soon as ctx is done; the goroutine exits on
+	// its own once the blocked syscall returns and the buffered channel keeps
+	// it from leaking.
+	type outcome struct {
+		res capabilityResult
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		res, err := readFileContent(path, offset, maxBytes)
+		done <- outcome{res: res, err: err}
+	}()
+	select {
+	case <-ctx.Done():
+		return capabilityResult{}, ctx.Err()
+	case out := <-done:
+		return out.res, out.err
+	}
+}
+
+func readFileContent(path string, offset, maxBytes int64) (capabilityResult, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return capabilityResult{}, err
@@ -271,7 +361,7 @@ func runStat(params map[string]json.RawMessage) (capabilityResult, error) {
 	}, nil
 }
 
-func runUpload(params map[string]json.RawMessage) (capabilityResult, error) {
+func runUpload(ctx context.Context, params map[string]json.RawMessage) (capabilityResult, error) {
 	target, err := stringParam(params, "path", "")
 	if err != nil {
 		return capabilityResult{}, err
@@ -300,6 +390,9 @@ func runUpload(params map[string]json.RawMessage) (capabilityResult, error) {
 			}
 			mode = os.FileMode(n)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return capabilityResult{}, err
 	}
 	if err := os.WriteFile(target, data, mode); err != nil {
 		return capabilityResult{}, err
@@ -337,7 +430,7 @@ func runRemove(params map[string]json.RawMessage) (capabilityResult, error) {
 	}, nil
 }
 
-func runUploadChunk(params map[string]json.RawMessage) (capabilityResult, error) {
+func runUploadChunk(ctx context.Context, params map[string]json.RawMessage) (capabilityResult, error) {
 	target, err := stringParam(params, "path", "")
 	if err != nil {
 		return capabilityResult{}, err
@@ -381,6 +474,9 @@ func runUploadChunk(params map[string]json.RawMessage) (capabilityResult, error)
 			mode = os.FileMode(n)
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return capabilityResult{}, err
+	}
 	flags := os.O_CREATE | os.O_WRONLY
 	if truncate {
 		flags |= os.O_TRUNC
@@ -390,6 +486,10 @@ func runUploadChunk(params map[string]json.RawMessage) (capabilityResult, error)
 		return capabilityResult{}, err
 	}
 	if _, err := f.WriteAt(data, offset); err != nil {
+		_ = f.Close()
+		return capabilityResult{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		_ = f.Close()
 		return capabilityResult{}, err
 	}

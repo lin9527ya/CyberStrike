@@ -40,6 +40,29 @@ func TestDecodeTaskResultStructuredTypes(t *testing.T) {
 	}
 }
 
+func TestDecodeTaskResultM8Types(t *testing.T) {
+	cases := []struct {
+		name string
+		msg  proto.Message
+	}{
+		{"cyberstrike.v1.NetstatResult", &pb.NetstatResult{Connections: []*pb.ConnectionInfo{{Protocol: "tcp", LocalPort: 8080, State: "LISTEN"}}}},
+		{"cyberstrike.v1.LocalUsersResult", &pb.LocalUsersResult{Users: []*pb.LocalUser{{Username: "root", Admin: true}}}},
+		{"cyberstrike.v1.EnvResult", &pb.EnvResult{Vars: []*pb.EnvVar{{Name: "PATH", Value: "/usr/bin"}}}},
+		{"cyberstrike.v1.SysInfoResult", &pb.SysInfoResult{Hostname: "host", OsFamily: "linux"}},
+		{"cyberstrike.v1.FileHashResult", &pb.FileHashResult{Path: "/tmp/a", SizeBytes: 3, Sha256: "abc"}},
+		{"cyberstrike.v1.ExecResult", &pb.ExecResult{Argv: []string{"/bin/echo", "hi"}, ExitCode: 0, Stdout: "hi\n"}},
+	}
+	for _, tc := range cases {
+		raw, err := proto.Marshal(tc.msg)
+		if err != nil {
+			t.Fatalf("marshal %s: %v", tc.name, err)
+		}
+		if _, err := decodeTaskResult(tc.name, raw); err != nil {
+			t.Fatalf("decode %s: %v", tc.name, err)
+		}
+	}
+}
+
 func TestDecodeTaskResultRejectsUnknownOrMalformed(t *testing.T) {
 	if _, err := decodeTaskResult("cyberstrike.v1.UnknownResult", []byte{1}); err == nil {
 		t.Fatal("unknown result type accepted")

@@ -23,6 +23,13 @@ func main() {
 	flag.StringVar(&cfg.AdminAddr, "admin-addr", "127.0.0.1:7443", "legacy token-authenticated gRPC control-plane listen address (use '-' to disable and require mTLS)")
 	flag.StringVar(&cfg.AdminMTLSAddr, "admin-mtls-addr", "127.0.0.1:7445", "mTLS role-certificate control-plane listen address (use '-' to disable)")
 	flag.StringVar(&cfg.WebAddr, "web-addr", "127.0.0.1:7446", "Web governance console listen address (use '-' to disable)")
+	flag.StringVar(&cfg.WebMTLSAddr, "web-mtls-addr", "-", "mTLS role-certificate Web workbench listen address (use '-' to disable)")
+	flag.Func("web-mtls-host", "additional DNS name for the Web mTLS server certificate (repeatable)", func(v string) error {
+		if v = strings.TrimSpace(v); v != "" {
+			cfg.WebMTLSHosts = append(cfg.WebMTLSHosts, v)
+		}
+		return nil
+	})
 	flag.Func("admin-mtls-host", "additional DNS name for the control-plane mTLS server certificate (repeatable)", func(v string) error {
 		if v = strings.TrimSpace(v); v != "" {
 			cfg.AdminMTLSHosts = append(cfg.AdminMTLSHosts, v)
@@ -67,7 +74,12 @@ func main() {
 		logger.Error("teamserver start failed", "err", err)
 		os.Exit(1)
 	}
-	fmt.Fprintf(os.Stderr, "admin: %s\nadmin-mtls: %s\nweb: http://%s/ui/\nimplant: %s\nedge: %s\n", app.AdminAddr(), app.AdminMTLSAddr(), app.WebAddr(), app.ImplantAddr(), app.EdgeAddr())
+	webMTLS := app.WebMTLSAddr()
+	if webMTLS == "" {
+		webMTLS = "disabled"
+	}
+	fmt.Fprintf(os.Stderr, "admin: %s\nadmin-mtls: %s\nweb: http://%s/ui/\nweb-mtls: https://%s/ui/\nimplant: %s\nedge: %s\n",
+		app.AdminAddr(), app.AdminMTLSAddr(), app.WebAddr(), webMTLS, app.ImplantAddr(), app.EdgeAddr())
 	if app.OperatorTokenPath() != "" {
 		fmt.Fprintf(os.Stderr, "operator token file: %s\n", app.OperatorTokenPath())
 	}

@@ -153,6 +153,32 @@ func (m *implantListenerManager) EnsureURL(rawURL string) error {
 	return nil
 }
 
+// ReleaseURL closes the dynamic HTTP socket previously opened for rawURL.
+// Ports covered by the bootstrap --implant-addr socket are never closed and
+// releasing an unknown or already released URL is a no-op.
+func (m *implantListenerManager) ReleaseURL(rawURL string) {
+	addr, host, port, skip, err := listenerHTTPBindAddress(rawURL)
+	if err != nil || skip {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.baseCovers(host, port) {
+		return
+	}
+	srv, ok := m.servers[addr]
+	if !ok {
+		return
+	}
+	delete(m.servers, addr)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := srv.srv.Shutdown(ctx); err != nil {
+		_ = srv.srv.Close()
+	}
+	m.logger.Info("implant listener released", "addr", addr, "url", rawURL)
+}
+
 type savedListenerBinding struct {
 	listenerID string
 	url        string

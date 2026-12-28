@@ -9,4 +9,6 @@ import (
 
 func profilePreFlight() error { return nil }
 
-func profileSleep(ctx context.Context, d time.Duration) bool { return sleepCtx(ctx, d) }
+func profileSleep(ctx context.Context, wake <-chan struct{}, d time.Duration) bool {
+	return sleepCtxOrWake(ctx, wake, d)
+}

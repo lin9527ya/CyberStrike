@@ -1,9 +1,10 @@
-// Package web embeds the zero-build governance console served by Teamserver.
-// It consumes the same Protobuf messages through a Connect-compatible unary
-// JSON endpoint mounted at /cyberstrike.v1.ControlService/<Method>.
+// Package web embeds the npm-built CyberStrike operator workbench (Vite +
+// React + TypeScript + Tailwind, built into web/dist). It is served by
+// Teamserver under /ui/ and consumes the Connect-compatible unary JSON
+// endpoint mounted at /cyberstrike.v1.ControlService/<Method>.
 package web
 
 import "embed"
 
-//go:embed public/*
+//go:embed all:dist
 var Assets embed.FS

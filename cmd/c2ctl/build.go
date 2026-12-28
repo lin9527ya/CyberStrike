@@ -28,7 +28,7 @@ import (
 
 var buildFlags struct {
 	listener, name, out, serverURL, source, goos, goarch, killDate string
-	sleep, jitter                                                  uint32
+	sleep, jitter, maxConcurrent                                  uint32
 	ghost                                                          bool
 	edgeURLs                                                       []string
 }
@@ -150,8 +150,9 @@ var buildCmd = &cobra.Command{
 			PrivateKey:      base64.StdEncoding.EncodeToString(key.Private),
 			ServerPublicKey: base64.StdEncoding.EncodeToString(info.GetServerPublicKey()),
 			SleepSec:        buildFlags.sleep, JitterPct: buildFlags.jitter,
-			KillDateUnix: killDate.Unix(),
-			Endpoints:    endpoints, Edge: edgeConfig,
+			KillDateUnix:        killDate.Unix(),
+			MaxConcurrentTasks:  buildFlags.maxConcurrent,
+			Endpoints:           endpoints, Edge: edgeConfig,
 		}
 		cfgBytes, err := provision.MarshalConfig(cfg)
 		if err != nil {
@@ -257,6 +258,7 @@ func init() {
 	buildCmd.Flags().StringVar(&buildFlags.killDate, "kill-date", "", "absolute RFC3339 death date (default now+7d)")
 	buildCmd.Flags().Uint32Var(&buildFlags.sleep, "sleep", 1, "sleep seconds")
 	buildCmd.Flags().Uint32Var(&buildFlags.jitter, "jitter", 10, "jitter percent")
+	buildCmd.Flags().Uint32Var(&buildFlags.maxConcurrent, "max-concurrent", 0, "maximum concurrent capability executions (0 = implant default 4, max 32)")
 	buildCmd.Flags().BoolVar(&buildFlags.ghost, "ghost", false, "build the Ghost profile (no pivot/P2P engine)")
 	buildCmd.Flags().StringArrayVar(&buildFlags.edgeURLs, "edge-url", nil, "edge gateway base URL (repeat for primary/backup failover)")
 }

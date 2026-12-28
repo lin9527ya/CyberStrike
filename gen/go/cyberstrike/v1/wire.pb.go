@@ -1372,9 +1372,13 @@ type BlobAck struct {
 	ReceivedBytes uint32                 `protobuf:"varint,3,opt,name=received_bytes,json=receivedBytes,proto3" json:"received_bytes,omitempty"`
 	Complete      bool                   `protobuf:"varint,4,opt,name=complete,proto3" json:"complete,omitempty"`
 	// M2: selective acknowledgement bitmap for out-of-order/resumable chunks.
-	SackBitmap    []byte `protobuf:"bytes,5,opt,name=sack_bitmap,json=sackBitmap,proto3" json:"sack_bitmap,omitempty"`
-	ChunkSize     uint32 `protobuf:"varint,6,opt,name=chunk_size,json=chunkSize,proto3" json:"chunk_size,omitempty"`
-	TotalChunks   uint32 `protobuf:"varint,7,opt,name=total_chunks,json=totalChunks,proto3" json:"total_chunks,omitempty"`
+	SackBitmap  []byte `protobuf:"bytes,5,opt,name=sack_bitmap,json=sackBitmap,proto3" json:"sack_bitmap,omitempty"`
+	ChunkSize   uint32 `protobuf:"varint,6,opt,name=chunk_size,json=chunkSize,proto3" json:"chunk_size,omitempty"`
+	TotalChunks uint32 `protobuf:"varint,7,opt,name=total_chunks,json=totalChunks,proto3" json:"total_chunks,omitempty"`
+	// M8-3: explicit transfer identity (artifact_id is only set once committed)
+	// and a non-fatal per-transfer error string (empty when healthy).
+	TransferId    string `protobuf:"bytes,8,opt,name=transfer_id,json=transferId,proto3" json:"transfer_id,omitempty"`
+	Error         string `protobuf:"bytes,9,opt,name=error,proto3" json:"error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1458,6 +1462,368 @@ func (x *BlobAck) GetTotalChunks() uint32 {
 	return 0
 }
 
+func (x *BlobAck) GetTransferId() string {
+	if x != nil {
+		return x.TransferId
+	}
+	return ""
+}
+
+func (x *BlobAck) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+// BlobInit opens (or resumes) an uplink transfer. Re-sending it for an
+// existing transfer_id is idempotent and returns the current SACK bitmap.
+type BlobInit struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TransferId    string                 `protobuf:"bytes,1,opt,name=transfer_id,json=transferId,proto3" json:"transfer_id,omitempty"`
+	TaskId        string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"` // "task_result"
+	TotalBytes    int64                  `protobuf:"varint,4,opt,name=total_bytes,json=totalBytes,proto3" json:"total_bytes,omitempty"`
+	ChunkSize     uint32                 `protobuf:"varint,5,opt,name=chunk_size,json=chunkSize,proto3" json:"chunk_size,omitempty"`
+	PayloadType   string                 `protobuf:"bytes,6,opt,name=payload_type,json=payloadType,proto3" json:"payload_type,omitempty"`
+	Sha256        string                 `protobuf:"bytes,7,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	Detail        string                 `protobuf:"bytes,8,opt,name=detail,proto3" json:"detail,omitempty"`
+	ErrorCode     SemanticErrorCode      `protobuf:"varint,9,opt,name=error_code,json=errorCode,proto3,enum=cyberstrike.v1.SemanticErrorCode" json:"error_code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlobInit) Reset() {
+	*x = BlobInit{}
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlobInit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlobInit) ProtoMessage() {}
+
+func (x *BlobInit) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlobInit.ProtoReflect.Descriptor instead.
+func (*BlobInit) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *BlobInit) GetTransferId() string {
+	if x != nil {
+		return x.TransferId
+	}
+	return ""
+}
+
+func (x *BlobInit) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *BlobInit) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *BlobInit) GetTotalBytes() int64 {
+	if x != nil {
+		return x.TotalBytes
+	}
+	return 0
+}
+
+func (x *BlobInit) GetChunkSize() uint32 {
+	if x != nil {
+		return x.ChunkSize
+	}
+	return 0
+}
+
+func (x *BlobInit) GetPayloadType() string {
+	if x != nil {
+		return x.PayloadType
+	}
+	return ""
+}
+
+func (x *BlobInit) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *BlobInit) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *BlobInit) GetErrorCode() SemanticErrorCode {
+	if x != nil {
+		return x.ErrorCode
+	}
+	return SemanticErrorCode_SEMANTIC_ERROR_CODE_UNSPECIFIED
+}
+
+type BlobInitAck struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TransferId    string                 `protobuf:"bytes,1,opt,name=transfer_id,json=transferId,proto3" json:"transfer_id,omitempty"`
+	ChunkSize     uint32                 `protobuf:"varint,2,opt,name=chunk_size,json=chunkSize,proto3" json:"chunk_size,omitempty"`
+	DedupHit      bool                   `protobuf:"varint,3,opt,name=dedup_hit,json=dedupHit,proto3" json:"dedup_hit,omitempty"`
+	ArtifactId    string                 `protobuf:"bytes,4,opt,name=artifact_id,json=artifactId,proto3" json:"artifact_id,omitempty"`
+	Error         string                 `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
+	TotalChunks   uint32                 `protobuf:"varint,6,opt,name=total_chunks,json=totalChunks,proto3" json:"total_chunks,omitempty"`
+	SackBitmap    []byte                 `protobuf:"bytes,7,opt,name=sack_bitmap,json=sackBitmap,proto3" json:"sack_bitmap,omitempty"`
+	ReceivedBytes uint32                 `protobuf:"varint,8,opt,name=received_bytes,json=receivedBytes,proto3" json:"received_bytes,omitempty"`
+	State         string                 `protobuf:"bytes,9,opt,name=state,proto3" json:"state,omitempty"` // INIT | TRANSFERRING | COMMITTED | ABORTED
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlobInitAck) Reset() {
+	*x = BlobInitAck{}
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlobInitAck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlobInitAck) ProtoMessage() {}
+
+func (x *BlobInitAck) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlobInitAck.ProtoReflect.Descriptor instead.
+func (*BlobInitAck) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *BlobInitAck) GetTransferId() string {
+	if x != nil {
+		return x.TransferId
+	}
+	return ""
+}
+
+func (x *BlobInitAck) GetChunkSize() uint32 {
+	if x != nil {
+		return x.ChunkSize
+	}
+	return 0
+}
+
+func (x *BlobInitAck) GetDedupHit() bool {
+	if x != nil {
+		return x.DedupHit
+	}
+	return false
+}
+
+func (x *BlobInitAck) GetArtifactId() string {
+	if x != nil {
+		return x.ArtifactId
+	}
+	return ""
+}
+
+func (x *BlobInitAck) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *BlobInitAck) GetTotalChunks() uint32 {
+	if x != nil {
+		return x.TotalChunks
+	}
+	return 0
+}
+
+func (x *BlobInitAck) GetSackBitmap() []byte {
+	if x != nil {
+		return x.SackBitmap
+	}
+	return nil
+}
+
+func (x *BlobInitAck) GetReceivedBytes() uint32 {
+	if x != nil {
+		return x.ReceivedBytes
+	}
+	return 0
+}
+
+func (x *BlobInitAck) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+// BlobFinalize asks the receiver to verify the staged payload (size + sha256)
+// and commit it as the owning task's result. Idempotent once committed.
+type BlobFinalize struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TransferId    string                 `protobuf:"bytes,1,opt,name=transfer_id,json=transferId,proto3" json:"transfer_id,omitempty"`
+	Sha256        string                 `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlobFinalize) Reset() {
+	*x = BlobFinalize{}
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlobFinalize) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlobFinalize) ProtoMessage() {}
+
+func (x *BlobFinalize) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlobFinalize.ProtoReflect.Descriptor instead.
+func (*BlobFinalize) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *BlobFinalize) GetTransferId() string {
+	if x != nil {
+		return x.TransferId
+	}
+	return ""
+}
+
+func (x *BlobFinalize) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+type BlobFinalizeAck struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TransferId    string                 `protobuf:"bytes,1,opt,name=transfer_id,json=transferId,proto3" json:"transfer_id,omitempty"`
+	Committed     bool                   `protobuf:"varint,2,opt,name=committed,proto3" json:"committed,omitempty"`
+	ArtifactId    string                 `protobuf:"bytes,3,opt,name=artifact_id,json=artifactId,proto3" json:"artifact_id,omitempty"`
+	Error         string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	State         string                 `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlobFinalizeAck) Reset() {
+	*x = BlobFinalizeAck{}
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlobFinalizeAck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlobFinalizeAck) ProtoMessage() {}
+
+func (x *BlobFinalizeAck) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlobFinalizeAck.ProtoReflect.Descriptor instead.
+func (*BlobFinalizeAck) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *BlobFinalizeAck) GetTransferId() string {
+	if x != nil {
+		return x.TransferId
+	}
+	return ""
+}
+
+func (x *BlobFinalizeAck) GetCommitted() bool {
+	if x != nil {
+		return x.Committed
+	}
+	return false
+}
+
+func (x *BlobFinalizeAck) GetArtifactId() string {
+	if x != nil {
+		return x.ArtifactId
+	}
+	return ""
+}
+
+func (x *BlobFinalizeAck) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *BlobFinalizeAck) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
 type ControlMessage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Body:
@@ -1474,6 +1840,10 @@ type ControlMessage struct {
 	//	*ControlMessage_KeyEpochNotice
 	//	*ControlMessage_SelfDestruct
 	//	*ControlMessage_BlobAck
+	//	*ControlMessage_BlobInit
+	//	*ControlMessage_BlobInitAck
+	//	*ControlMessage_BlobFinalize
+	//	*ControlMessage_BlobFinalizeAck
 	Body          isControlMessage_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1481,7 +1851,7 @@ type ControlMessage struct {
 
 func (x *ControlMessage) Reset() {
 	*x = ControlMessage{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[19]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1493,7 +1863,7 @@ func (x *ControlMessage) String() string {
 func (*ControlMessage) ProtoMessage() {}
 
 func (x *ControlMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[19]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1506,7 +1876,7 @@ func (x *ControlMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControlMessage.ProtoReflect.Descriptor instead.
 func (*ControlMessage) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{19}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ControlMessage) GetBody() isControlMessage_Body {
@@ -1624,6 +1994,42 @@ func (x *ControlMessage) GetBlobAck() *BlobAck {
 	return nil
 }
 
+func (x *ControlMessage) GetBlobInit() *BlobInit {
+	if x != nil {
+		if x, ok := x.Body.(*ControlMessage_BlobInit); ok {
+			return x.BlobInit
+		}
+	}
+	return nil
+}
+
+func (x *ControlMessage) GetBlobInitAck() *BlobInitAck {
+	if x != nil {
+		if x, ok := x.Body.(*ControlMessage_BlobInitAck); ok {
+			return x.BlobInitAck
+		}
+	}
+	return nil
+}
+
+func (x *ControlMessage) GetBlobFinalize() *BlobFinalize {
+	if x != nil {
+		if x, ok := x.Body.(*ControlMessage_BlobFinalize); ok {
+			return x.BlobFinalize
+		}
+	}
+	return nil
+}
+
+func (x *ControlMessage) GetBlobFinalizeAck() *BlobFinalizeAck {
+	if x != nil {
+		if x, ok := x.Body.(*ControlMessage_BlobFinalizeAck); ok {
+			return x.BlobFinalizeAck
+		}
+	}
+	return nil
+}
+
 type isControlMessage_Body interface {
 	isControlMessage_Body()
 }
@@ -1676,6 +2082,22 @@ type ControlMessage_BlobAck struct {
 	BlobAck *BlobAck `protobuf:"bytes,12,opt,name=blob_ack,json=blobAck,proto3,oneof"`
 }
 
+type ControlMessage_BlobInit struct {
+	BlobInit *BlobInit `protobuf:"bytes,13,opt,name=blob_init,json=blobInit,proto3,oneof"`
+}
+
+type ControlMessage_BlobInitAck struct {
+	BlobInitAck *BlobInitAck `protobuf:"bytes,14,opt,name=blob_init_ack,json=blobInitAck,proto3,oneof"`
+}
+
+type ControlMessage_BlobFinalize struct {
+	BlobFinalize *BlobFinalize `protobuf:"bytes,15,opt,name=blob_finalize,json=blobFinalize,proto3,oneof"`
+}
+
+type ControlMessage_BlobFinalizeAck struct {
+	BlobFinalizeAck *BlobFinalizeAck `protobuf:"bytes,16,opt,name=blob_finalize_ack,json=blobFinalizeAck,proto3,oneof"`
+}
+
 func (*ControlMessage_Heartbeat) isControlMessage_Body() {}
 
 func (*ControlMessage_TaskDispatch) isControlMessage_Body() {}
@@ -1700,6 +2122,14 @@ func (*ControlMessage_SelfDestruct) isControlMessage_Body() {}
 
 func (*ControlMessage_BlobAck) isControlMessage_Body() {}
 
+func (*ControlMessage_BlobInit) isControlMessage_Body() {}
+
+func (*ControlMessage_BlobInitAck) isControlMessage_Body() {}
+
+func (*ControlMessage_BlobFinalize) isControlMessage_Body() {}
+
+func (*ControlMessage_BlobFinalizeAck) isControlMessage_Body() {}
+
 type PivotOpenResult struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
@@ -1710,7 +2140,7 @@ type PivotOpenResult struct {
 
 func (x *PivotOpenResult) Reset() {
 	*x = PivotOpenResult{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[20]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1722,7 +2152,7 @@ func (x *PivotOpenResult) String() string {
 func (*PivotOpenResult) ProtoMessage() {}
 
 func (x *PivotOpenResult) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[20]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1735,7 +2165,7 @@ func (x *PivotOpenResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PivotOpenResult.ProtoReflect.Descriptor instead.
 func (*PivotOpenResult) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{20}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *PivotOpenResult) GetOk() bool {
@@ -1762,7 +2192,7 @@ type PivotCredit struct {
 
 func (x *PivotCredit) Reset() {
 	*x = PivotCredit{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[21]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1774,7 +2204,7 @@ func (x *PivotCredit) String() string {
 func (*PivotCredit) ProtoMessage() {}
 
 func (x *PivotCredit) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[21]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1787,7 +2217,7 @@ func (x *PivotCredit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PivotCredit.ProtoReflect.Descriptor instead.
 func (*PivotCredit) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{21}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *PivotCredit) GetCreditBytes() uint32 {
@@ -1813,7 +2243,7 @@ type PivotMessage struct {
 
 func (x *PivotMessage) Reset() {
 	*x = PivotMessage{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[22]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1825,7 +2255,7 @@ func (x *PivotMessage) String() string {
 func (*PivotMessage) ProtoMessage() {}
 
 func (x *PivotMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[22]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1838,7 +2268,7 @@ func (x *PivotMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PivotMessage.ProtoReflect.Descriptor instead.
 func (*PivotMessage) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{22}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *PivotMessage) GetBody() isPivotMessage_Body {
@@ -1938,7 +2368,7 @@ type PivotOpen struct {
 
 func (x *PivotOpen) Reset() {
 	*x = PivotOpen{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[23]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1950,7 +2380,7 @@ func (x *PivotOpen) String() string {
 func (*PivotOpen) ProtoMessage() {}
 
 func (x *PivotOpen) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[23]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1963,7 +2393,7 @@ func (x *PivotOpen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PivotOpen.ProtoReflect.Descriptor instead.
 func (*PivotOpen) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{23}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *PivotOpen) GetProtocol() string {
@@ -1996,7 +2426,7 @@ type PivotData struct {
 
 func (x *PivotData) Reset() {
 	*x = PivotData{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[24]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2008,7 +2438,7 @@ func (x *PivotData) String() string {
 func (*PivotData) ProtoMessage() {}
 
 func (x *PivotData) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[24]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2021,7 +2451,7 @@ func (x *PivotData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PivotData.ProtoReflect.Descriptor instead.
 func (*PivotData) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{24}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *PivotData) GetData() []byte {
@@ -2041,7 +2471,7 @@ type PivotClose struct {
 
 func (x *PivotClose) Reset() {
 	*x = PivotClose{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[25]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2053,7 +2483,7 @@ func (x *PivotClose) String() string {
 func (*PivotClose) ProtoMessage() {}
 
 func (x *PivotClose) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[25]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2066,7 +2496,7 @@ func (x *PivotClose) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PivotClose.ProtoReflect.Descriptor instead.
 func (*PivotClose) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{25}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *PivotClose) GetHalfClose() bool {
@@ -2084,19 +2514,23 @@ func (x *PivotClose) GetIsReset() bool {
 }
 
 type BlobChunk struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ArtifactId    string                 `protobuf:"bytes,1,opt,name=artifact_id,json=artifactId,proto3" json:"artifact_id,omitempty"`
-	Offset        uint64                 `protobuf:"varint,2,opt,name=offset,proto3" json:"offset,omitempty"`
-	Data          []byte                 `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
-	Crc32         uint32                 `protobuf:"varint,4,opt,name=crc32,proto3" json:"crc32,omitempty"`
-	Last          bool                   `protobuf:"varint,5,opt,name=last,proto3" json:"last,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	ArtifactId string                 `protobuf:"bytes,1,opt,name=artifact_id,json=artifactId,proto3" json:"artifact_id,omitempty"`
+	Offset     uint64                 `protobuf:"varint,2,opt,name=offset,proto3" json:"offset,omitempty"`
+	Data       []byte                 `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	Crc32      uint32                 `protobuf:"varint,4,opt,name=crc32,proto3" json:"crc32,omitempty"`
+	Last       bool                   `protobuf:"varint,5,opt,name=last,proto3" json:"last,omitempty"`
+	// M8-3: transfer identity and chunk index for resumable in-band transfers.
+	// offset must equal chunk_index * BlobInit.chunk_size.
+	TransferId    string `protobuf:"bytes,6,opt,name=transfer_id,json=transferId,proto3" json:"transfer_id,omitempty"`
+	ChunkIndex    uint32 `protobuf:"varint,7,opt,name=chunk_index,json=chunkIndex,proto3" json:"chunk_index,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *BlobChunk) Reset() {
 	*x = BlobChunk{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[26]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2108,7 +2542,7 @@ func (x *BlobChunk) String() string {
 func (*BlobChunk) ProtoMessage() {}
 
 func (x *BlobChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[26]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2121,7 +2555,7 @@ func (x *BlobChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlobChunk.ProtoReflect.Descriptor instead.
 func (*BlobChunk) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{26}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *BlobChunk) GetArtifactId() string {
@@ -2159,6 +2593,20 @@ func (x *BlobChunk) GetLast() bool {
 	return false
 }
 
+func (x *BlobChunk) GetTransferId() string {
+	if x != nil {
+		return x.TransferId
+	}
+	return ""
+}
+
+func (x *BlobChunk) GetChunkIndex() uint32 {
+	if x != nil {
+		return x.ChunkIndex
+	}
+	return 0
+}
+
 // L3 RELAY: isolated P2P HTTP bridge -----------------------------------------
 // A parent implant accepts a child's local HTTP carrier request and tunnels it
 // to Teamserver as a RELAY frame. The child's Noise_IK/SealedEnvelope bytes
@@ -2177,7 +2625,7 @@ type RelayHTTPRequest struct {
 
 func (x *RelayHTTPRequest) Reset() {
 	*x = RelayHTTPRequest{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[27]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2189,7 +2637,7 @@ func (x *RelayHTTPRequest) String() string {
 func (*RelayHTTPRequest) ProtoMessage() {}
 
 func (x *RelayHTTPRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[27]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2202,7 +2650,7 @@ func (x *RelayHTTPRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelayHTTPRequest.ProtoReflect.Descriptor instead.
 func (*RelayHTTPRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{27}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RelayHTTPRequest) GetRequestId() uint64 {
@@ -2253,7 +2701,7 @@ type RelayHTTPResponse struct {
 
 func (x *RelayHTTPResponse) Reset() {
 	*x = RelayHTTPResponse{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[28]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2265,7 +2713,7 @@ func (x *RelayHTTPResponse) String() string {
 func (*RelayHTTPResponse) ProtoMessage() {}
 
 func (x *RelayHTTPResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[28]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2278,7 +2726,7 @@ func (x *RelayHTTPResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelayHTTPResponse.ProtoReflect.Descriptor instead.
 func (*RelayHTTPResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{28}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *RelayHTTPResponse) GetRequestId() uint64 {
@@ -2329,7 +2777,7 @@ type RelayMessage struct {
 
 func (x *RelayMessage) Reset() {
 	*x = RelayMessage{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[29]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2341,7 +2789,7 @@ func (x *RelayMessage) String() string {
 func (*RelayMessage) ProtoMessage() {}
 
 func (x *RelayMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[29]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2354,7 +2802,7 @@ func (x *RelayMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelayMessage.ProtoReflect.Descriptor instead.
 func (*RelayMessage) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{29}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RelayMessage) GetBody() isRelayMessage_Body {
@@ -2498,7 +2946,7 @@ const file_cyberstrike_v1_wire_proto_rawDesc = "" +
 	"\x0eKeyEpochNotice\x12\x1b\n" +
 	"\tkey_epoch\x18\x01 \x01(\rR\bkeyEpoch\")\n" +
 	"\fSelfDestruct\x12\x19\n" +
-	"\border_id\x18\x01 \x01(\tR\aorderId\"\xf1\x01\n" +
+	"\border_id\x18\x01 \x01(\tR\aorderId\"\xa8\x02\n" +
 	"\aBlobAck\x12\x1f\n" +
 	"\vartifact_id\x18\x01 \x01(\tR\n" +
 	"artifactId\x12\x1f\n" +
@@ -2510,7 +2958,50 @@ const file_cyberstrike_v1_wire_proto_rawDesc = "" +
 	"sackBitmap\x12\x1d\n" +
 	"\n" +
 	"chunk_size\x18\x06 \x01(\rR\tchunkSize\x12!\n" +
-	"\ftotal_chunks\x18\a \x01(\rR\vtotalChunks\"\xd9\x06\n" +
+	"\ftotal_chunks\x18\a \x01(\rR\vtotalChunks\x12\x1f\n" +
+	"\vtransfer_id\x18\b \x01(\tR\n" +
+	"transferId\x12\x14\n" +
+	"\x05error\x18\t \x01(\tR\x05error\"\xad\x02\n" +
+	"\bBlobInit\x12\x1f\n" +
+	"\vtransfer_id\x18\x01 \x01(\tR\n" +
+	"transferId\x12\x17\n" +
+	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12\x12\n" +
+	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x1f\n" +
+	"\vtotal_bytes\x18\x04 \x01(\x03R\n" +
+	"totalBytes\x12\x1d\n" +
+	"\n" +
+	"chunk_size\x18\x05 \x01(\rR\tchunkSize\x12!\n" +
+	"\fpayload_type\x18\x06 \x01(\tR\vpayloadType\x12\x16\n" +
+	"\x06sha256\x18\a \x01(\tR\x06sha256\x12\x16\n" +
+	"\x06detail\x18\b \x01(\tR\x06detail\x12@\n" +
+	"\n" +
+	"error_code\x18\t \x01(\x0e2!.cyberstrike.v1.SemanticErrorCodeR\terrorCode\"\xa2\x02\n" +
+	"\vBlobInitAck\x12\x1f\n" +
+	"\vtransfer_id\x18\x01 \x01(\tR\n" +
+	"transferId\x12\x1d\n" +
+	"\n" +
+	"chunk_size\x18\x02 \x01(\rR\tchunkSize\x12\x1b\n" +
+	"\tdedup_hit\x18\x03 \x01(\bR\bdedupHit\x12\x1f\n" +
+	"\vartifact_id\x18\x04 \x01(\tR\n" +
+	"artifactId\x12\x14\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\x12!\n" +
+	"\ftotal_chunks\x18\x06 \x01(\rR\vtotalChunks\x12\x1f\n" +
+	"\vsack_bitmap\x18\a \x01(\fR\n" +
+	"sackBitmap\x12%\n" +
+	"\x0ereceived_bytes\x18\b \x01(\rR\rreceivedBytes\x12\x14\n" +
+	"\x05state\x18\t \x01(\tR\x05state\"G\n" +
+	"\fBlobFinalize\x12\x1f\n" +
+	"\vtransfer_id\x18\x01 \x01(\tR\n" +
+	"transferId\x12\x16\n" +
+	"\x06sha256\x18\x02 \x01(\tR\x06sha256\"\x9d\x01\n" +
+	"\x0fBlobFinalizeAck\x12\x1f\n" +
+	"\vtransfer_id\x18\x01 \x01(\tR\n" +
+	"transferId\x12\x1c\n" +
+	"\tcommitted\x18\x02 \x01(\bR\tcommitted\x12\x1f\n" +
+	"\vartifact_id\x18\x03 \x01(\tR\n" +
+	"artifactId\x12\x14\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\x12\x14\n" +
+	"\x05state\x18\x05 \x01(\tR\x05state\"\xe9\b\n" +
 	"\x0eControlMessage\x129\n" +
 	"\theartbeat\x18\x01 \x01(\v2\x19.cyberstrike.v1.HeartbeatH\x00R\theartbeat\x12C\n" +
 	"\rtask_dispatch\x18\x02 \x01(\v2\x1c.cyberstrike.v1.TaskDispatchH\x00R\ftaskDispatch\x12=\n" +
@@ -2526,7 +3017,11 @@ const file_cyberstrike_v1_wire_proto_rawDesc = "" +
 	"\x10key_epoch_notice\x18\n" +
 	" \x01(\v2\x1e.cyberstrike.v1.KeyEpochNoticeH\x00R\x0ekeyEpochNotice\x12C\n" +
 	"\rself_destruct\x18\v \x01(\v2\x1c.cyberstrike.v1.SelfDestructH\x00R\fselfDestruct\x124\n" +
-	"\bblob_ack\x18\f \x01(\v2\x17.cyberstrike.v1.BlobAckH\x00R\ablobAckB\x06\n" +
+	"\bblob_ack\x18\f \x01(\v2\x17.cyberstrike.v1.BlobAckH\x00R\ablobAck\x127\n" +
+	"\tblob_init\x18\r \x01(\v2\x18.cyberstrike.v1.BlobInitH\x00R\bblobInit\x12A\n" +
+	"\rblob_init_ack\x18\x0e \x01(\v2\x1b.cyberstrike.v1.BlobInitAckH\x00R\vblobInitAck\x12C\n" +
+	"\rblob_finalize\x18\x0f \x01(\v2\x1c.cyberstrike.v1.BlobFinalizeH\x00R\fblobFinalize\x12M\n" +
+	"\x11blob_finalize_ack\x18\x10 \x01(\v2\x1f.cyberstrike.v1.BlobFinalizeAckH\x00R\x0fblobFinalizeAckB\x06\n" +
 	"\x04body\"7\n" +
 	"\x0fPivotOpenResult\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x14\n" +
@@ -2551,14 +3046,18 @@ const file_cyberstrike_v1_wire_proto_rawDesc = "" +
 	"PivotClose\x12\x1d\n" +
 	"\n" +
 	"half_close\x18\x01 \x01(\bR\thalfClose\x12\x19\n" +
-	"\bis_reset\x18\x02 \x01(\bR\aisReset\"\x82\x01\n" +
+	"\bis_reset\x18\x02 \x01(\bR\aisReset\"\xc4\x01\n" +
 	"\tBlobChunk\x12\x1f\n" +
 	"\vartifact_id\x18\x01 \x01(\tR\n" +
 	"artifactId\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x04R\x06offset\x12\x12\n" +
 	"\x04data\x18\x03 \x01(\fR\x04data\x12\x14\n" +
 	"\x05crc32\x18\x04 \x01(\rR\x05crc32\x12\x12\n" +
-	"\x04last\x18\x05 \x01(\bR\x04last\"\xf6\x01\n" +
+	"\x04last\x18\x05 \x01(\bR\x04last\x12\x1f\n" +
+	"\vtransfer_id\x18\x06 \x01(\tR\n" +
+	"transferId\x12\x1f\n" +
+	"\vchunk_index\x18\a \x01(\rR\n" +
+	"chunkIndex\"\xf6\x01\n" +
 	"\x10RelayHTTPRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\x04R\trequestId\x12\x16\n" +
@@ -2618,7 +3117,7 @@ func file_cyberstrike_v1_wire_proto_rawDescGZIP() []byte {
 }
 
 var file_cyberstrike_v1_wire_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_cyberstrike_v1_wire_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
+var file_cyberstrike_v1_wire_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
 var file_cyberstrike_v1_wire_proto_goTypes = []any{
 	(FrameType)(0),                // 0: cyberstrike.v1.FrameType
 	(FramePriority)(0),            // 1: cyberstrike.v1.FramePriority
@@ -2642,66 +3141,75 @@ var file_cyberstrike_v1_wire_proto_goTypes = []any{
 	(*KeyEpochNotice)(nil),        // 19: cyberstrike.v1.KeyEpochNotice
 	(*SelfDestruct)(nil),          // 20: cyberstrike.v1.SelfDestruct
 	(*BlobAck)(nil),               // 21: cyberstrike.v1.BlobAck
-	(*ControlMessage)(nil),        // 22: cyberstrike.v1.ControlMessage
-	(*PivotOpenResult)(nil),       // 23: cyberstrike.v1.PivotOpenResult
-	(*PivotCredit)(nil),           // 24: cyberstrike.v1.PivotCredit
-	(*PivotMessage)(nil),          // 25: cyberstrike.v1.PivotMessage
-	(*PivotOpen)(nil),             // 26: cyberstrike.v1.PivotOpen
-	(*PivotData)(nil),             // 27: cyberstrike.v1.PivotData
-	(*PivotClose)(nil),            // 28: cyberstrike.v1.PivotClose
-	(*BlobChunk)(nil),             // 29: cyberstrike.v1.BlobChunk
-	(*RelayHTTPRequest)(nil),      // 30: cyberstrike.v1.RelayHTTPRequest
-	(*RelayHTTPResponse)(nil),     // 31: cyberstrike.v1.RelayHTTPResponse
-	(*RelayMessage)(nil),          // 32: cyberstrike.v1.RelayMessage
-	nil,                           // 33: cyberstrike.v1.RelayHTTPRequest.HeadersEntry
-	nil,                           // 34: cyberstrike.v1.RelayHTTPResponse.HeadersEntry
-	(*TraceContext)(nil),          // 35: cyberstrike.v1.TraceContext
-	(*timestamppb.Timestamp)(nil), // 36: google.protobuf.Timestamp
-	(DeliverySemantics)(0),        // 37: cyberstrike.v1.DeliverySemantics
-	(SemanticErrorCode)(0),        // 38: cyberstrike.v1.SemanticErrorCode
+	(*BlobInit)(nil),              // 22: cyberstrike.v1.BlobInit
+	(*BlobInitAck)(nil),           // 23: cyberstrike.v1.BlobInitAck
+	(*BlobFinalize)(nil),          // 24: cyberstrike.v1.BlobFinalize
+	(*BlobFinalizeAck)(nil),       // 25: cyberstrike.v1.BlobFinalizeAck
+	(*ControlMessage)(nil),        // 26: cyberstrike.v1.ControlMessage
+	(*PivotOpenResult)(nil),       // 27: cyberstrike.v1.PivotOpenResult
+	(*PivotCredit)(nil),           // 28: cyberstrike.v1.PivotCredit
+	(*PivotMessage)(nil),          // 29: cyberstrike.v1.PivotMessage
+	(*PivotOpen)(nil),             // 30: cyberstrike.v1.PivotOpen
+	(*PivotData)(nil),             // 31: cyberstrike.v1.PivotData
+	(*PivotClose)(nil),            // 32: cyberstrike.v1.PivotClose
+	(*BlobChunk)(nil),             // 33: cyberstrike.v1.BlobChunk
+	(*RelayHTTPRequest)(nil),      // 34: cyberstrike.v1.RelayHTTPRequest
+	(*RelayHTTPResponse)(nil),     // 35: cyberstrike.v1.RelayHTTPResponse
+	(*RelayMessage)(nil),          // 36: cyberstrike.v1.RelayMessage
+	nil,                           // 37: cyberstrike.v1.RelayHTTPRequest.HeadersEntry
+	nil,                           // 38: cyberstrike.v1.RelayHTTPResponse.HeadersEntry
+	(*TraceContext)(nil),          // 39: cyberstrike.v1.TraceContext
+	(*timestamppb.Timestamp)(nil), // 40: google.protobuf.Timestamp
+	(DeliverySemantics)(0),        // 41: cyberstrike.v1.DeliverySemantics
+	(SemanticErrorCode)(0),        // 42: cyberstrike.v1.SemanticErrorCode
 }
 var file_cyberstrike_v1_wire_proto_depIdxs = []int32{
 	0,  // 0: cyberstrike.v1.FrameHeader.type:type_name -> cyberstrike.v1.FrameType
 	1,  // 1: cyberstrike.v1.FrameHeader.priority:type_name -> cyberstrike.v1.FramePriority
-	35, // 2: cyberstrike.v1.FrameHeader.trace:type_name -> cyberstrike.v1.TraceContext
+	39, // 2: cyberstrike.v1.FrameHeader.trace:type_name -> cyberstrike.v1.TraceContext
 	6,  // 3: cyberstrike.v1.Frame.header:type_name -> cyberstrike.v1.FrameHeader
 	7,  // 4: cyberstrike.v1.FrameBundle.frames:type_name -> cyberstrike.v1.Frame
-	36, // 5: cyberstrike.v1.Heartbeat.sent_at:type_name -> google.protobuf.Timestamp
-	37, // 6: cyberstrike.v1.TaskDispatch.delivery_semantics:type_name -> cyberstrike.v1.DeliverySemantics
-	36, // 7: cyberstrike.v1.TaskDispatch.deadline:type_name -> google.protobuf.Timestamp
-	38, // 8: cyberstrike.v1.TaskResult.error_code:type_name -> cyberstrike.v1.SemanticErrorCode
-	36, // 9: cyberstrike.v1.TaskResult.completed_at:type_name -> google.protobuf.Timestamp
+	40, // 5: cyberstrike.v1.Heartbeat.sent_at:type_name -> google.protobuf.Timestamp
+	41, // 6: cyberstrike.v1.TaskDispatch.delivery_semantics:type_name -> cyberstrike.v1.DeliverySemantics
+	40, // 7: cyberstrike.v1.TaskDispatch.deadline:type_name -> google.protobuf.Timestamp
+	42, // 8: cyberstrike.v1.TaskResult.error_code:type_name -> cyberstrike.v1.SemanticErrorCode
+	40, // 9: cyberstrike.v1.TaskResult.completed_at:type_name -> google.protobuf.Timestamp
 	2,  // 10: cyberstrike.v1.TaskStateReply.state:type_name -> cyberstrike.v1.TargetTaskState
 	11, // 11: cyberstrike.v1.TaskStateReply.cached_result:type_name -> cyberstrike.v1.TaskResult
-	36, // 12: cyberstrike.v1.EndpointCandidate.not_before:type_name -> google.protobuf.Timestamp
-	36, // 13: cyberstrike.v1.EndpointCandidate.expires_at:type_name -> google.protobuf.Timestamp
+	40, // 12: cyberstrike.v1.EndpointCandidate.not_before:type_name -> google.protobuf.Timestamp
+	40, // 13: cyberstrike.v1.EndpointCandidate.expires_at:type_name -> google.protobuf.Timestamp
 	16, // 14: cyberstrike.v1.UpdateEndpoints.endpoints:type_name -> cyberstrike.v1.EndpointCandidate
-	9,  // 15: cyberstrike.v1.ControlMessage.heartbeat:type_name -> cyberstrike.v1.Heartbeat
-	10, // 16: cyberstrike.v1.ControlMessage.task_dispatch:type_name -> cyberstrike.v1.TaskDispatch
-	11, // 17: cyberstrike.v1.ControlMessage.task_result:type_name -> cyberstrike.v1.TaskResult
-	12, // 18: cyberstrike.v1.ControlMessage.cancel_task:type_name -> cyberstrike.v1.CancelTask
-	13, // 19: cyberstrike.v1.ControlMessage.task_cancelled:type_name -> cyberstrike.v1.TaskCancelled
-	14, // 20: cyberstrike.v1.ControlMessage.probe_task_state:type_name -> cyberstrike.v1.ProbeTaskState
-	15, // 21: cyberstrike.v1.ControlMessage.task_state_reply:type_name -> cyberstrike.v1.TaskStateReply
-	17, // 22: cyberstrike.v1.ControlMessage.update_endpoints:type_name -> cyberstrike.v1.UpdateEndpoints
-	18, // 23: cyberstrike.v1.ControlMessage.heartbeat_policy:type_name -> cyberstrike.v1.HeartbeatPolicy
-	19, // 24: cyberstrike.v1.ControlMessage.key_epoch_notice:type_name -> cyberstrike.v1.KeyEpochNotice
-	20, // 25: cyberstrike.v1.ControlMessage.self_destruct:type_name -> cyberstrike.v1.SelfDestruct
-	21, // 26: cyberstrike.v1.ControlMessage.blob_ack:type_name -> cyberstrike.v1.BlobAck
-	26, // 27: cyberstrike.v1.PivotMessage.open:type_name -> cyberstrike.v1.PivotOpen
-	27, // 28: cyberstrike.v1.PivotMessage.data:type_name -> cyberstrike.v1.PivotData
-	28, // 29: cyberstrike.v1.PivotMessage.close:type_name -> cyberstrike.v1.PivotClose
-	23, // 30: cyberstrike.v1.PivotMessage.open_result:type_name -> cyberstrike.v1.PivotOpenResult
-	24, // 31: cyberstrike.v1.PivotMessage.credit:type_name -> cyberstrike.v1.PivotCredit
-	33, // 32: cyberstrike.v1.RelayHTTPRequest.headers:type_name -> cyberstrike.v1.RelayHTTPRequest.HeadersEntry
-	34, // 33: cyberstrike.v1.RelayHTTPResponse.headers:type_name -> cyberstrike.v1.RelayHTTPResponse.HeadersEntry
-	30, // 34: cyberstrike.v1.RelayMessage.request:type_name -> cyberstrike.v1.RelayHTTPRequest
-	31, // 35: cyberstrike.v1.RelayMessage.response:type_name -> cyberstrike.v1.RelayHTTPResponse
-	36, // [36:36] is the sub-list for method output_type
-	36, // [36:36] is the sub-list for method input_type
-	36, // [36:36] is the sub-list for extension type_name
-	36, // [36:36] is the sub-list for extension extendee
-	0,  // [0:36] is the sub-list for field type_name
+	42, // 15: cyberstrike.v1.BlobInit.error_code:type_name -> cyberstrike.v1.SemanticErrorCode
+	9,  // 16: cyberstrike.v1.ControlMessage.heartbeat:type_name -> cyberstrike.v1.Heartbeat
+	10, // 17: cyberstrike.v1.ControlMessage.task_dispatch:type_name -> cyberstrike.v1.TaskDispatch
+	11, // 18: cyberstrike.v1.ControlMessage.task_result:type_name -> cyberstrike.v1.TaskResult
+	12, // 19: cyberstrike.v1.ControlMessage.cancel_task:type_name -> cyberstrike.v1.CancelTask
+	13, // 20: cyberstrike.v1.ControlMessage.task_cancelled:type_name -> cyberstrike.v1.TaskCancelled
+	14, // 21: cyberstrike.v1.ControlMessage.probe_task_state:type_name -> cyberstrike.v1.ProbeTaskState
+	15, // 22: cyberstrike.v1.ControlMessage.task_state_reply:type_name -> cyberstrike.v1.TaskStateReply
+	17, // 23: cyberstrike.v1.ControlMessage.update_endpoints:type_name -> cyberstrike.v1.UpdateEndpoints
+	18, // 24: cyberstrike.v1.ControlMessage.heartbeat_policy:type_name -> cyberstrike.v1.HeartbeatPolicy
+	19, // 25: cyberstrike.v1.ControlMessage.key_epoch_notice:type_name -> cyberstrike.v1.KeyEpochNotice
+	20, // 26: cyberstrike.v1.ControlMessage.self_destruct:type_name -> cyberstrike.v1.SelfDestruct
+	21, // 27: cyberstrike.v1.ControlMessage.blob_ack:type_name -> cyberstrike.v1.BlobAck
+	22, // 28: cyberstrike.v1.ControlMessage.blob_init:type_name -> cyberstrike.v1.BlobInit
+	23, // 29: cyberstrike.v1.ControlMessage.blob_init_ack:type_name -> cyberstrike.v1.BlobInitAck
+	24, // 30: cyberstrike.v1.ControlMessage.blob_finalize:type_name -> cyberstrike.v1.BlobFinalize
+	25, // 31: cyberstrike.v1.ControlMessage.blob_finalize_ack:type_name -> cyberstrike.v1.BlobFinalizeAck
+	30, // 32: cyberstrike.v1.PivotMessage.open:type_name -> cyberstrike.v1.PivotOpen
+	31, // 33: cyberstrike.v1.PivotMessage.data:type_name -> cyberstrike.v1.PivotData
+	32, // 34: cyberstrike.v1.PivotMessage.close:type_name -> cyberstrike.v1.PivotClose
+	27, // 35: cyberstrike.v1.PivotMessage.open_result:type_name -> cyberstrike.v1.PivotOpenResult
+	28, // 36: cyberstrike.v1.PivotMessage.credit:type_name -> cyberstrike.v1.PivotCredit
+	37, // 37: cyberstrike.v1.RelayHTTPRequest.headers:type_name -> cyberstrike.v1.RelayHTTPRequest.HeadersEntry
+	38, // 38: cyberstrike.v1.RelayHTTPResponse.headers:type_name -> cyberstrike.v1.RelayHTTPResponse.HeadersEntry
+	34, // 39: cyberstrike.v1.RelayMessage.request:type_name -> cyberstrike.v1.RelayHTTPRequest
+	35, // 40: cyberstrike.v1.RelayMessage.response:type_name -> cyberstrike.v1.RelayHTTPResponse
+	41, // [41:41] is the sub-list for method output_type
+	41, // [41:41] is the sub-list for method input_type
+	41, // [41:41] is the sub-list for extension type_name
+	41, // [41:41] is the sub-list for extension extendee
+	0,  // [0:41] is the sub-list for field type_name
 }
 
 func init() { file_cyberstrike_v1_wire_proto_init() }
@@ -2711,7 +3219,7 @@ func file_cyberstrike_v1_wire_proto_init() {
 	}
 	file_cyberstrike_v1_common_proto_init()
 	file_cyberstrike_v1_task_proto_init()
-	file_cyberstrike_v1_wire_proto_msgTypes[19].OneofWrappers = []any{
+	file_cyberstrike_v1_wire_proto_msgTypes[23].OneofWrappers = []any{
 		(*ControlMessage_Heartbeat)(nil),
 		(*ControlMessage_TaskDispatch)(nil),
 		(*ControlMessage_TaskResult)(nil),
@@ -2724,15 +3232,19 @@ func file_cyberstrike_v1_wire_proto_init() {
 		(*ControlMessage_KeyEpochNotice)(nil),
 		(*ControlMessage_SelfDestruct)(nil),
 		(*ControlMessage_BlobAck)(nil),
+		(*ControlMessage_BlobInit)(nil),
+		(*ControlMessage_BlobInitAck)(nil),
+		(*ControlMessage_BlobFinalize)(nil),
+		(*ControlMessage_BlobFinalizeAck)(nil),
 	}
-	file_cyberstrike_v1_wire_proto_msgTypes[22].OneofWrappers = []any{
+	file_cyberstrike_v1_wire_proto_msgTypes[26].OneofWrappers = []any{
 		(*PivotMessage_Open)(nil),
 		(*PivotMessage_Data)(nil),
 		(*PivotMessage_Close)(nil),
 		(*PivotMessage_OpenResult)(nil),
 		(*PivotMessage_Credit)(nil),
 	}
-	file_cyberstrike_v1_wire_proto_msgTypes[29].OneofWrappers = []any{
+	file_cyberstrike_v1_wire_proto_msgTypes[33].OneofWrappers = []any{
 		(*RelayMessage_Request)(nil),
 		(*RelayMessage_Response)(nil),
 	}
@@ -2742,7 +3254,7 @@ func file_cyberstrike_v1_wire_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cyberstrike_v1_wire_proto_rawDesc), len(file_cyberstrike_v1_wire_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   32,
+			NumMessages:   36,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

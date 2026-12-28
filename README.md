@@ -129,7 +129,8 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     拒绝、builder/analyzer 受限 RPC、既有连接吊销与活动流取消。
 - **M3 后续项**：`--admin-addr -` 已支持关闭 legacy token 管理端口并全局
   禁用 token 登录/鉴权（含 Web Login），仅保留角色证书 mTLS（仍须保留至少
-  一个控制面监听）；仍待按具体 Agent 细分角色证书并与 MCP 衔接；真实
+  一个控制面监听）；`--web-mtls-addr` 提供独立的证书认证 Web 工作台（复用
+  控制面 CA 与角色权限矩阵，每请求复验吊销/过期，SSE 事件流吊销即断）；仍待按具体 Agent 细分角色证书并与 MCP 衔接；真实
   GeoIP/ASN 情报源；ACME 证书与云 API IaC 编排/域名资产池；塑形低频词典
   编码与金丝雀字节码；DoH/Dead-Drop 备用载体；进程内无重启解锁（当前冷锁后
   需重启进程并重新输入口令）；一次性载荷托管。
@@ -176,13 +177,14 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     `lease.expired`/`lease.reclaimed`。恢复轮询先重发 P0 探测/取消对账，
     不重放 `AT_MOST_ONCE` 原任务；独占与共享租约过期由统一逻辑同步或后台释放。
     新建任务期限取 `max(2m, 2×最坏轮询窗口)`，避免长睡眠队列在下一次轮询前被 TTL 清理。
-  - Web 操作工作台（V1，按 `Docs/33-前端布局全面分析.md` 落地）：Teamserver
-    `--web-addr`（默认 `127.0.0.1:7446`）提供 `/ui/` 零构建单二进制内嵌工作台
-    与 Connect 兼容一元 JSON 入口 `/cyberstrike.v1.ControlService/<Method>`。
-    界面全中文（`zh-CN`），采用顶栏 + 左侧导航轨 + 会话树/P2P 树 + 中央资产矩阵
-    与世界模型简图 + 右侧实体检视/治理摘要 + 底部 C2 控制台/任务/事件 Dock；
-    支持 `Ctrl+K` 命令面板、`Ctrl+B` 侧栏、`Ctrl+反引号` Dock、VRF 过滤、
-    明亮/黑暗主题切换与 `cs_theme` 本地持久化。
+  - Web 操作工作台（Vite + React + TypeScript + Tailwind 构建，`web/dist` 内嵌单二进制）：
+    Teamserver `--web-addr`（默认 `127.0.0.1:7446`）提供 `/ui/` SPA 工作台与
+    Connect 兼容一元 JSON 入口 `/cyberstrike.v1.ControlService/<Method>`，并带
+    `script-src 'self'` 严格 CSP。界面全中文（`zh-CN`），采用低密度 CS/VShell 式
+    布局：48px 顶栏（连接状态、VRF、`Ctrl+K` 命令面板、主题切换、退出）+ 窄图标
+    导航（会话/监听器/载荷/基础设施/治理/事件/证据）+ 会话列表（搜索、仅在线、
+    P2P 缩进、右键菜单）+ 工作区四页签（控制台/文件/任务/概览，概览内含世界模型
+    交互图谱）；支持 `cs_theme` 本地持久化。
     “载荷锻造工厂”可在浏览器内创建监听器（RoE CIDR）、选择 Windows/Linux 与
     Ghost 档、配置休眠/抖动/失效时间、生成并下载 Workhorse 载荷，自动登记植入体
     与载荷血缘。创建 HTTP 监听器时 Teamserver 会立即在本机绑定 URL 对应的
@@ -194,11 +196,11 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     [JSON]`、`use/task/tasks/cancel/claim/release/events/help`，会在所选会话上创建
     任务、轮询状态并展示结果。任务结果经 `/api/web/tasks/<id>/result` 解码为
     结构化 JSON（大结果从 Blob 回读），控制台不再显示原始 Protobuf 字节。
-    右侧“文件”抽屉支持按会话浏览目录、分块下载、上传与删除（Web 单文件上限：
-    下载 64MiB / 上传 32MiB；上传与删除经人工确认后使用 `--force` 并登记足迹）。
-    右侧检视还支持独占接管、释放租约、活动/级联取消、关闭会话与吊销植入体；
-    HITL 审批、战术包络、租约、策略规则/模拟、产物检查、载荷血缘、能力契约、
-    事件时间线与清理台账均保留在新工作台对应视图中。
+    工作区“文件”页签支持按会话浏览目录、分块预览/下载、哈希、上传与删除（Web
+    单文件上限：下载 64MiB / 上传 32MiB；上传与删除经人工确认后使用 `--force`
+    并登记足迹）。概览页签与顶栏快捷操作支持独占接管、续期/释放租约、活动/级联
+    取消、关闭会话与吊销植入体；HITL 审批、战术包络、租约、策略规则/模拟、产物
+    检查、载荷血缘、能力契约、事件时间线与清理台账均在对应视图中。
   - 测试：`internal/policy`、`internal/capability`、`internal/task` 补齐单测；
     `tests/e2e` 新增 `TestM4GovernanceLifecycle`（linter、策略模拟/热重载回归/
     弱策略拒绝、HITL 审批与失效、包络预算、取消、AI 租约被人类抢占与旧令牌
@@ -217,9 +219,12 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
   `.sig`）；共享读租约已实现多持有者、独立 fencing token、竞争与高优先级
   抢占；后台生命周期收敛已补齐会话离线/级联、失联任务终态与租约过期/回收。
   Web V1 已可完成无 CLI 的监听器创建、载荷生成下载、会话控制与常用任务；
+  Workhorse 已应答 `CANCEL_TASK`/`PROBE_TASK_STATE`（`TaskCancelled`/
+  `TaskStateReply`，含环表缓存回执找回），Web 接入 `/api/web/events/stream`
+  SSE 实时事件流（`since`/`Last-Event-ID` 续传、证书吊销断流）替代 5 秒轮询；
   仍待 Docs/33 的 V2/V3 能力（WebGL 拓扑、透明代理流控表、凭据金库、AI 脱敏
   抽屉、载荷计分卡/YARA/KVM 回归、流量 DSL 工坊、PTY 等）以及 React/Connect
-  二进制流实时推送、CEL 强类型 Protobuf 变量声明。
+  迁移、Web 严格 CSP（当前仍有内联事件处理器）、CEL 强类型 Protobuf 变量声明。
 
 - **M5（构建验证工厂与离线解析闭环完成；更多语言/解析器与行为靶机待补）**：
   - 构建工厂 `internal/buildfactory`：声明式 `BuildSpec`（目标 OS/架构/Ghost/
@@ -357,6 +362,96 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
 - **M7 后续项**：FIDO2/WebAuthn 硬件令牌原生断言（当前为等价离线 Ed25519
   PEM 断言接口）；长周期多日无人值守 soak 与真实公网边缘混沌；全量内存
   forensic 自检；诊断视图进一步接入 Web 图形化时间线。
+- **M8（实装化：并发运行时、能力包 v1 与带内流式 Blob，进行中）**：
+  - 并发任务运行时：`implant/workhorse/runtime.go` 将能力执行从轮询循环中
+    解耦——固定 worker 池（默认 4，`c2ctl build/enroll --max-concurrent`，
+    配置项 `max_concurrent_tasks`）、有界队列（满则立即回执
+    `INTERNAL: task queue full`，不阻塞心跳）、per-task 截止时间（取
+    `TaskDispatch.deadline` 与 30 分钟硬上限）、运行中协作取消、重复派发去重、
+    完成即唤醒轮询；任务运行期间 poll 循环持续心跳，并按 500ms 粒度收取控制帧。
+  - 跨端纪律：排队/运行中任务收到 `CancelTask` 立即取消上下文并应答
+    `TaskCancelled`（服务端收敛 `CANCELLED_ON_TARGET`）；已完成未回传的任务不
+    回取消、结果照常发送（`COMPLETED_AFTER_CANCEL`）；`ProbeTaskState` 对
+    排队/运行中任务返回 `RUNNING`；传输断开时中止在途任务，由服务端按投递
+    语义探测/重派。`linux.cat` 的 FIFO 阻塞读与 BOF 原生调用采用看门狗方式，
+    超时/取消时释放 worker（后台 goroutine 自行结束）。
+  - 能力包 v1（Linux/Windows 双侧实现）：`linux.netstat`（TCP/UDP 连接与监听、
+    PID/进程名；Linux `/proc/net/*` + `/proc/<pid>/fd` inode，Windows
+    `GetExtendedTcpTable/GetExtendedUdpTable`）、`linux.users`（本地账户与
+    管理员组；`/etc/passwd`+`/etc/group` / `NetUserEnum`+
+    `NetLocalGroupGetMembers`）、`linux.env`、`linux.sysinfo`、`linux.hash`
+    （流式 SHA-256）、`linux.exec`（按显式 argv 启动短进程，不经过 shell、
+    非交互式，PTY 留给玻璃柜插件；stdout/stderr 各 1MiB 截断、退出码/耗时、
+    `timeout_sec` 超时杀进程组；noise tier 3、AT_MOST_ONCE、
+    `ai_allowed:false`，需人工审批或战术包络）。`c2ctl run --params-json`
+    支持数组/数字参数，`c2ctl task get` 新增结果解码，Web 控制台补充
+    `netstat/users/env/sysinfo/hash/exec` 命令与帮助。
+  - 新增 `agent.proto` 增量结果消息（`NetstatResult`、`LocalUsersResult`、
+    `EnvResult`、`SysInfoResult`、`FileHashResult`、`ExecResult`）。
+  - M8-3 带内流式 Blob 与大结果分片：`wire.proto` 增量 `BlobInit`/`BlobInitAck`/
+    `BlobFinalize`/`BlobFinalizeAck` 与 `BlobChunk.transfer_id/chunk_index`、
+    `BlobAck.transfer_id/error`；Workhorse 超过 256 KiB 的任务结果不再内联进
+    `TaskResult`，而是由 `implant/workhorse/blobout.go` 以 64 KiB
+    `FRAME_TYPE_BLOB`（P3 最低优先级）分片上传——每轮 poll 先发 `BLOB_INIT`，
+    再按服务端 `BlobAck.sack_bitmap` 只补发缺失分片（每 poll 最多 8 片），全部
+    确认后发 `BLOB_FINALIZE`（root SHA-256）；服务端 `internal/blobxfer` 将分片
+    `pwrite` 到 `blobs-staging/<transfer_id>.part`，SACK 位图驻留内存并仅每 4 MiB
+    / 2s 或在状态变化时 checkpoint 到 `blob_transfers` 表（迁移 0011），
+    `Finalize` 校验总大小与 SHA-256 后经 `task.Engine.HandleResults` 提交任务结果
+    （>16 KiB 自动入内容寻址 Blob 库并写 `artifact.created`），并删除暂存文件；
+    重连/重启后 `BLOB_INIT` 幂等返回当前位图续传。已在 Blob 库中的同内容 payload
+    以 `sha256` 预检去重（`BlobInitAck.dedup_hit`，零分片、直接 finalize）。
+    `executedRing` 增加 64 MiB 字节预算（溢出按最旧逐出并保留探测逐出窗口），
+    传输完成/失败后释放 outbox 持有的 payload 引用；`c2ctl` gRPC 客户端将消息
+    上限提升到 64 MiB 以便 `c2ctl artifact get` 取回大结果。仅算法侧为带内
+    上行 `task_result`（OOB 旁路、下行载荷、流式内存回调与每片独立压缩留待 M9）。
+  - 前端重构为 npm 构建的 React 工作台并补齐编辑/删除闭环：
+    - 工程：`web/` 使用 Vite 7 + React 19 + TypeScript + Tailwind v4 + Zustand，
+      `npm run build` 产出 hashed 资源到 `web/dist`（已入库），由 `web/embed.go`
+      以 `//go:embed all:dist` 内嵌；`internal/server/web.go` 提供 `/ui/` SPA 服务
+      （未知路由回退 `index.html`，缺失 `assets/*` 返回 404）与严格 CSP
+      （`script-src 'self'`、`style-src 'self' 'unsafe-inline'`、`object-src 'none'`、
+      `frame-ancestors 'none'`）。`make build` 依赖 `make web-build`；开发可用
+      `cd web && VITE_API_TARGET=http://127.0.0.1:7446 npm run dev`。原零构建
+      `web/public/{index.html,app.js,style.css}` 已整体删除。
+    - 信息架构：顶栏（品牌、连接/事件流状态、服务器信息、VRF、命令面板、主题、
+      退出）+ 窄图标导航（会话/监听器/载荷/基础设施/治理/事件/证据，带在线会话与
+      待审批角标）+ 会话工作区（会话列表；控制台历史/Tab 补全/Ctrl+L/结构化结果
+      卡片；文件面包屑、过滤/排序、预览/下载/哈希/上传/删除；任务筛选与任务详情
+      抽屉；概览含租约卡片、快速侦察、最近任务与世界模型交互图谱）。
+    - 通用对话框：确认/原因/租约、任务详情抽屉（每秒刷新、策略判定、状态时间线、
+      取消/重跑/诊断/产物）、运行能力（模板、包络、`--force`）、诊断中心、命令
+      面板（`Ctrl+K`）、文件预览（文本/十六进制）、SHA-256、服务器信息、边缘/证书
+      凭据 PEM 下载。
+    - 新增编辑/删除能力（proto 增量 + Go + Connect-JSON + Web API + `c2ctl`）：
+      `UpdateListener`（改名称/URL/RoE CIDR；URL 变化先绑定新端口，成功后释放无引用
+      旧端口；VRF 不可变）、`DeleteListener`（仍有未关闭会话或 ACTIVE 植入体时返回
+      412 并级联删除 `listener_endpoints`/`shaping_profiles`，随后释放动态端口；
+      `implantListenerManager.ReleaseURL`）、`UpdateEdgeNode`（已吊销节点不可改）、
+      `DeleteShapingProfile` 与 `EdgeProfile.active`（`PublishShapingProfile`/
+      `ListShapingProfiles` 返回启停状态，UI 支持启用/停用/删除）；Web 构建记录
+      `PATCH/DELETE /api/web/builds/{buildId}`（改名/移除记录，保留 Blob、植入体与
+      载荷血缘）；`c2ctl listener update/delete` 保持 CLI 对等。写审计
+      `listener.create/update/delete`、`edge.update`、`profile.delete`、
+      `payload.build.rename/delete`。
+    - 测试：`internal/server/control_crud_test.go` 覆盖监听器/边缘节点/Profile
+      CRUD（动态端口绑定与释放、共享 URL 引用计数、删除前置条件与级联、active
+      往返、审计）；`webbuild_test.go` 覆盖构建记录 PATCH/DELETE 鉴权、校验与血缘
+      保留；`implant_listeners_test.go` 覆盖 `ReleaseURL` 释放后可重绑；
+      `web_assets_test.go` 断言新 SPA 入口、hashed 资源、CSP 与 SPA 回退；
+      `tests/e2e/webui_test.go` 更新静态 UI 断言并增加上述 CRUD Connect/Web API
+      流程与真实载荷构建/下载校验。
+  - 测试：`runtime_test.go` 覆盖并发/唤醒/去重/取消四态/截止时间/队列满/中止
+    重派/RUNNING 探针；平台解析单测与 Windows 冒烟；`blobout_test.go` 覆盖分片
+    顺序/乱序位图补发/去重直通 finalize/断线重同步/失败与超时/有界保留；
+    `internal/blobxfer` 覆盖乱序 SACK、重复分片、校验失败、断点续传（重建
+    Service 走 checkpoint + staging）、去重、任务失效中止与参数校验；
+    `internal/gateway` 覆盖 blob 控制帧与分片帧路由；`internal/transfer` 覆盖
+    SACK 原始位图往返；Linux e2e `TestM8ConcurrentTasksKeepBeaconResponsive`、
+    `TestM8CapabilityPackV1`、`TestM8LargeResultBlobStreaming`（600 KiB
+    `linux.cat` 多片流式上传 → `artifact get` 校验内容 → 同内容二次任务去重），
+    并更新 `TestM4CancelAfterDispatchConverges` 为运行中取消收敛
+    `CANCELLED_ON_TARGET`。
 
 ## 目录
 
@@ -383,6 +478,7 @@ internal/policy/        CEL 五阶段策略引擎、默认规则包、回归与�
 internal/server/        Teamserver 启动、gRPC 控制面、鉴权与令牌
 internal/noisechan/     Noise_IK 配置与显式 nonce 封装
 internal/blob/          内容寻址 Blob 存储
+internal/blobxfer/      M8-3 带内流式 Blob 传输（暂存文件、SACK 位图、checkpoint、去重提交）
 internal/capability/    M1/M4 能力注册表、清单解析与三条硬门禁
 internal/provision/     植入体配置格式（c2ctl 写、植入体读）
 internal/buildfactory/  M5 BuildSpec、变异装配、静态预检、沙箱验证与血缘
@@ -408,7 +504,7 @@ scripts/build-ghost-stage0.sh  mingw-w64 构建原生 Ghost Stage-0 加载器
 scripts/supply-chain-check.sh  依赖锁哈希/零出网/密钥卫生校验
 deps.lock               go.mod / go.sum 的 SHA-256 依赖锁清单
 tests/e2e/              端到端测试（Linux/Windows/M3/M4/M5/M6/M7）
-web/                    TypeScript 契约生成物、嵌入式治理台与前端工程
+web/                    Vite+React+TS+Tailwind 工作台源码（web/src）、入库构建产物 web/dist 与生成 TS 契约
 policies/               示例策略包（YAML，CEL 表达式）
 capabilities/           示例能力清单（YAML）
 buildspecs/             示例 M5 构建配方（YAML）
@@ -426,7 +522,8 @@ adr/                    架构决策记录
 make proto       # buf generate（Go + TS）
 make lint        # buf lint
 make test        # go test ./...
-make build       # go build ./...
+make web-build   # cd web && npm run build（Vite 产物写入 web/dist 并内嵌）
+make build       # web-build + go build ./...
 make typecheck   # web 下 tsc --noEmit
 make check       # lint + test + build + typecheck
 make e2e         # 真实二进制端到端测试（Linux/Windows/M3/M4/M5/M6/M7）
@@ -585,6 +682,19 @@ unset CYBERSTRIKE_CREDENTIALS
 可用 `--admin-addr -` 重启 Teamserver 进入严格 mTLS 模式：legacy token gRPC
 不再监听，token 鉴权与 Web `Login` 全部拒绝（`--admin-addr` 与
 `--admin-mtls-addr` 不能同时为 `-`）。
+
+严格 mTLS 模式下浏览器操作台使用独立的 `--web-mtls-addr` 监听（控制面 CA
+签发服务端证书并强制客户端证书，`--web-mtls-host <dns>` 可追加 SAN）：
+
+```bash
+./bin/teamserver --data-dir ./var/teamserver --admin-addr - \
+  --admin-mtls-addr 127.0.0.1:7445 --web-addr - \
+  --web-mtls-addr 127.0.0.1:7447 --implant-addr 127.0.0.1:8080 ...
+# 浏览器信任控制面 CA 并出示 pki issue-role 签发的 operator 证书后打开
+# https://127.0.0.1:7447/ui/ ；页面经 /api/web/session 识别证书身份后免 token 登录。
+# 非 operator 证书沿用与 gRPC 相同的最小权限矩阵，/api/web/* 仅 operator 可用；
+# 吊销后下一次请求即 401，已订阅的 SSE 事件流同步断开。
+```
 
 边缘 `ListenAddr` 是纯 `host:port`，载荷的 `--edge-url` 使用 `https://`（边缘
 节点默认生成内存内一次性自签外层证书；植入体不固定外层证书，真实认证由

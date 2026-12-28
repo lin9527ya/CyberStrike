@@ -660,6 +660,29 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 	return nil
 }
 
+// TaskAcceptsResult reports whether taskID belongs to sessionID and is in a
+// state HandleResults still accepts. Streamed blob transfer finalization uses
+// it before spending work on a payload for an already-terminal task.
+func (e *Engine) TaskAcceptsResult(ctx context.Context, taskID, sessionID string) (bool, error) {
+	var taskSession, state string
+	err := e.store.DB().QueryRowContext(ctx, `SELECT session_id, state FROM tasks WHERE task_id = ?`, taskID).
+		Scan(&taskSession, &state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("task: accept check %s: %w", taskID, err)
+	}
+	if taskSession != sessionID {
+		return false, nil
+	}
+	switch state {
+	case StateQueued, StateDispatched, StateRunning, StateProbingTarget, StateCancelRequested:
+		return true, nil
+	}
+	return false, nil
+}
+
 func appendTaskEvent(ctx context.Context, tx *sql.Tx, taskID, sessionID, state, errorCode, capabilityID, traceID string, now time.Time) error {
 	payload, _ := json.Marshal(map[string]any{
 		"task_id": taskID, "session_id": sessionID, "state": state,
