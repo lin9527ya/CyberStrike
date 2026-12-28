@@ -151,6 +151,15 @@ VALUES (?, ?, 'HTTP', ?, ?, ?, 'ACTIVE', ?, ?, ?)`,
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	if c.app.implantListeners != nil {
+		if bindErr := c.app.implantListeners.EnsureURL(rawURL); bindErr != nil {
+			_ = c.app.store.Write(ctx, func(tx *sql.Tx) error {
+				_, delErr := tx.ExecContext(ctx, `DELETE FROM listeners WHERE listener_id = ?`, listenerID)
+				return delErr
+			})
+			return nil, status.Errorf(codes.FailedPrecondition, "listener HTTP address cannot be bound on Teamserver: %v", bindErr)
+		}
+	}
 	return &pb.CreateListenerResponse{Listener: &pb.Listener{
 		ListenerId: listenerID, Name: name, Kind: "HTTP", Url: rawURL, VrfId: vrf,
 		AllowedCidrs: cidrs, Status: "ACTIVE", CreatedAt: timestamppb.New(now),

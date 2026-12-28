@@ -15,6 +15,7 @@ web/dist/
 # Local state and secrets (never commit)
 *.pem
 *.key
+implant.json
 *.db
 *.db-shm
 *.db-wal
@@ -32,3 +33,4 @@ var/
 /builder
 /analyzer
 /analyzer-worker
+/*.exe

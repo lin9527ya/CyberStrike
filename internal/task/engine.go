@@ -31,6 +31,22 @@ const (
 	maxTasksPerDispatch = 8
 )
 
+func taskDeadlineWindow(sleepSec, jitterPct uint32) time.Duration {
+	if sleepSec == 0 {
+		sleepSec = 1
+	}
+	if jitterPct > 1000 {
+		jitterPct = 1000
+	}
+	base := time.Duration(sleepSec) * time.Second
+	pollWindow := base + base*time.Duration(jitterPct)/100
+	window := 2 * pollWindow
+	if window < defaultTaskTimeout {
+		return defaultTaskTimeout
+	}
+	return window
+}
+
 // ErrLeaseHeld is returned when an active lease conflicts with a new task.
 var ErrLeaseHeld = errors.New("task: session is under an active lease")
 
@@ -131,7 +147,7 @@ func (e *Engine) Create(ctx context.Context, in CreateInput) (*pb.Task, error) {
 		}
 		needsExclusive := capDesc.MutatesState || capDesc.NoiseTier >= 3 ||
 			capDesc.LeaseMode == pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE
-		if err := checkLeaseForTaskTx(ctx, tx, in.SessionID, actorID, actorKindString(actorKind),
+		if err := e.checkLeaseForTaskTx(ctx, tx, in.SessionID, actorID, actorKindString(actorKind),
 			prep.Input.Actor.Priority, in.FencingToken, needsExclusive, now); err != nil {
 			return err
 		}
@@ -140,7 +156,7 @@ func (e *Engine) Create(ctx context.Context, in CreateInput) (*pb.Task, error) {
 			return err
 		}
 		taskID := id.New()
-		deadline := now.Add(defaultTaskTimeout)
+		deadline := now.Add(taskDeadlineWindow(prep.Session.SleepSec, prep.Session.JitterPct))
 		actorPriority := prep.Input.Actor.Priority
 		var approvalID string
 		if _, err := tx.ExecContext(ctx, `
@@ -316,6 +332,17 @@ func (e *Engine) DispatchForSession(ctx context.Context, sessionID string) ([]*p
 	now := e.now()
 	var out []*pb.TaskDispatch
 	err := e.store.Write(ctx, func(tx *sql.Tx) error {
+		var sessionState string
+		err := tx.QueryRowContext(ctx, `SELECT state FROM sessions WHERE session_id = ?`, sessionID).Scan(&sessionState)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("task: dispatch session state: %w", err)
+		}
+		if sessionState != "ONLINE" {
+			return nil
+		}
 		rows, err := tx.QueryContext(ctx, `
 SELECT task_id, capability_id, capability_version, delivery_semantics, params_blob, params_type,
        deadline_at, state, trace_id, precondition_json, target_entity_id

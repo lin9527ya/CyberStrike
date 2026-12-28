@@ -167,17 +167,46 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     且照常清洗/登记足迹；超时任务转 `PROBING_TARGET` 并发送 P0
     `ProbeTaskState`（缓存回执可找回；AT_MOST_ONCE 未收到/已逐出进入
     `UNCERTAIN_MANUAL_CHECK`，绝不盲目重发）。
-  - Web 治理台：Teamserver `--web-addr`（默认 `127.0.0.1:7446`）提供
-    `/ui/` 零构建嵌入式控制台与 Connect 兼容一元 JSON 端点
-    `/cyberstrike.v1.ControlService/<Method>`（复用同一套 Protobuf/protojson
-    与鉴权）。页面包含态势图/会话、任务控制台（JSON 参数、包络、force、
-    fencing token）、HITL 审批、战术包络、租约、策略规则/模拟、审计事件、
-    清理计划、证据/载荷血缘。
+  - 时间驱动生命周期收敛：Teamserver 后台按 `--reconcile-interval` 扫描（默认
+    15s），按会话 `sleep_sec`/`jitter_pct` 加 `--session-offline-grace`（默认
+    30s）和 `--session-lost-grace`（默认 30m）识别 `SUSPENDED_OFFLINE` 与失联，
+    离线父会话会把未再联系的 P2P 后代一并挂起；失联后未派发任务转
+    `CANCELLED_LOCAL`、在途任务转 `UNCERTAIN_SESSION_LOST`、待审批单取消，
+    并强制释放租约且递增 fencing，写 `session.offline`/`session.lost`、
+    `lease.expired`/`lease.reclaimed`。恢复轮询先重发 P0 探测/取消对账，
+    不重放 `AT_MOST_ONCE` 原任务；独占与共享租约过期由统一逻辑同步或后台释放。
+    新建任务期限取 `max(2m, 2×最坏轮询窗口)`，避免长睡眠队列在下一次轮询前被 TTL 清理。
+  - Web 操作工作台（V1，按 `Docs/33-前端布局全面分析.md` 落地）：Teamserver
+    `--web-addr`（默认 `127.0.0.1:7446`）提供 `/ui/` 零构建单二进制内嵌工作台
+    与 Connect 兼容一元 JSON 入口 `/cyberstrike.v1.ControlService/<Method>`。
+    界面全中文（`zh-CN`），采用顶栏 + 左侧导航轨 + 会话树/P2P 树 + 中央资产矩阵
+    与世界模型简图 + 右侧实体检视/治理摘要 + 底部 C2 控制台/任务/事件 Dock；
+    支持 `Ctrl+K` 命令面板、`Ctrl+B` 侧栏、`Ctrl+反引号` Dock、VRF 过滤、
+    明亮/黑暗主题切换与 `cs_theme` 本地持久化。
+    “载荷锻造工厂”可在浏览器内创建监听器（RoE CIDR）、选择 Windows/Linux 与
+    Ghost 档、配置休眠/抖动/失效时间、生成并下载 Workhorse 载荷，自动登记植入体
+    与载荷血缘。创建 HTTP 监听器时 Teamserver 会立即在本机绑定 URL 对应的
+    `host:port`（`--implant-addr` 已覆盖则复用该端口，否则启动新的 HTTP 入口）；
+    绑定失败会回滚监听器创建，Teamserver 重启会自动恢复已有 ACTIVE 监听器端口。
+    构建接口由 `--web-build-source`（默认 `.`，需源码与 Go 工具链，
+    目录无效时禁用并提示）、`--web-build-go`、`--web-build-timeout` 控制。
+    C2 控制台支持 `whoami/hostname/ps/ls/cat/stat/rm/bof`、`run [--force] <能力>
+    [JSON]`、`use/task/tasks/cancel/claim/release/events/help`，会在所选会话上创建
+    任务、轮询状态并展示结果。任务结果经 `/api/web/tasks/<id>/result` 解码为
+    结构化 JSON（大结果从 Blob 回读），控制台不再显示原始 Protobuf 字节。
+    右侧“文件”抽屉支持按会话浏览目录、分块下载、上传与删除（Web 单文件上限：
+    下载 64MiB / 上传 32MiB；上传与删除经人工确认后使用 `--force` 并登记足迹）。
+    右侧检视还支持独占接管、释放租约、活动/级联取消、关闭会话与吊销植入体；
+    HITL 审批、战术包络、租约、策略规则/模拟、产物检查、载荷血缘、能力契约、
+    事件时间线与清理台账均保留在新工作台对应视图中。
   - 测试：`internal/policy`、`internal/capability`、`internal/task` 补齐单测；
     `tests/e2e` 新增 `TestM4GovernanceLifecycle`（linter、策略模拟/热重载回归/
     弱策略拒绝、HITL 审批与失效、包络预算、取消、AI 租约被人类抢占与旧令牌
     拒绝、RoE --force 硬拒、世界图）与 `TestM4WebGovernanceConsole`（静态 UI、
-    Connect-JSON 登录/策略/世界图/包络/审批/错误码）。
+    Connect-JSON 登录/监听器创建/策略/世界图/包络/审批/错误码，以及真实 Web
+    载荷构建与下载）；生命周期单测覆盖假时钟
+    级联/恢复/失联/TTL/租约过期，e2e 新增
+    `TestM4LifecycleReconcileOfflineRecoveryAndLostConvergence`。
 - **M4 后续项**：P2P 子会话经 L3 RELAY 上线时自动登记
   `parent_session_id` 与 `P2P_CHILD_OF` 边；`CancelSessionTasks` /
   `c2ctl sessions cancel-tasks --cascade` 可跨跳取消父子会话树中的活跃任务
@@ -186,8 +215,11 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
   （`--capability-pubkey`、`c2ctl capability sign`、publish
   `--key/--signature-file`，启动时校验持久化清单与 `--capability-dir` 的
   `.sig`）；共享读租约已实现多持有者、独立 fencing token、竞争与高优先级
-  抢占。仍待：Web 控制台迁移 React/Connect 二进制流与实时推送、CEL 强类型
-  Protobuf 变量声明。
+  抢占；后台生命周期收敛已补齐会话离线/级联、失联任务终态与租约过期/回收。
+  Web V1 已可完成无 CLI 的监听器创建、载荷生成下载、会话控制与常用任务；
+  仍待 Docs/33 的 V2/V3 能力（WebGL 拓扑、透明代理流控表、凭据金库、AI 脱敏
+  抽屉、载荷计分卡/YARA/KVM 回归、流量 DSL 工坊、PTY 等）以及 React/Connect
+  二进制流实时推送、CEL 强类型 Protobuf 变量声明。
 
 - **M5（构建验证工厂与离线解析闭环完成；更多语言/解析器与行为靶机待补）**：
   - 构建工厂 `internal/buildfactory`：声明式 `BuildSpec`（目标 OS/架构/Ghost/
@@ -570,7 +602,8 @@ Teamserver 启动时通过 `--shred-pubkey` 固定公钥。
 go build -o bin/teamserver ./cmd/teamserver
 go build -o bin/c2ctl ./cmd/c2ctl
 ./bin/teamserver --data-dir ./var/teamserver --operator-token devtoken \
-  --policy-file ./policies/example-policy.yaml &
+  --policy-file ./policies/example-policy.yaml \
+  --reconcile-interval 1s --session-offline-grace 5s --session-lost-grace 10m &
 ./bin/c2ctl login --server 127.0.0.1:7443 --token devtoken
 
 # 能力清单 lint / 发布（三条硬门禁）
@@ -620,11 +653,28 @@ go build -o bin/c2ctl ./cmd/c2ctl
 # P2P 父子会话仅在同一 L3 RELAY/中继链路下建立；PARENT 列显示父会话
 ./bin/c2ctl sessions ls
 ./bin/c2ctl sessions cancel-tasks <parent_session> --cascade --reason stop
+
+# 后台默认 15s 扫描；`sessions ls` 出现 SUSPENDED_OFFLINE 时任务不派发，
+# 超过 lost grace 后可看 `events` 中 session.lost / lease.reclaimed，并用
+# `c2ctl diagnose --session <session_id>` 查看 transport.session_lost 图层。
+./bin/c2ctl events --limit 500
+./bin/c2ctl diagnose --session <session_id>
 ```
 
-浏览器打开 `http://127.0.0.1:7446/ui/`，输入 operator token 即可使用治理台；
-页面通过 `/cyberstrike.v1.ControlService/<Method>` 的 Connect 兼容 JSON 端点
-调用同一套 Protobuf 接口。`--web-addr -` 可关闭 Web 监听，`--web-addr
+浏览器打开 `http://127.0.0.1:7446/ui/`，输入 operator token 即可使用操作工作台；
+页面通过 `/cyberstrike.v1.ControlService/<Method>` 与 `/api/web/build*` 调用
+同一套鉴权接口。纯浏览器上线流程：左侧“载荷”→ 创建监听器（RoE CIDR 必须覆盖
+目标上线 IP；URL 的 `host:port` 会立即被绑定，端口被占用会创建失败）→
+生成载荷并下载 → 在目标运行下载的载荷 → 工作台会话树出现会话
+→ 选中后在 C2 控制台执行 `whoami`、`ls` 等；右侧切到“文件”抽屉可输入目标路径
+浏览目录、下载/上传/删除文件（文件分块通过任务引擎执行，上传/删除会要求人工
+确认 `--force`）。Web 载荷构建需要在启动 Teamserver 时
+让 `--web-build-source` 指向 CyberStrike 源码根目录（默认 `.`）并确保 `go`
+可用；目录无效时“载荷锻造工厂”会显示禁用原因，监听器与配置管理仍可使用。
+默认 `127.0.0.1` 仅适合本机验证；跨主机上线请填写 Teamserver 可达的 IP/域名并放行
+对应端口；`https://` 与 `pipe://` 监听器不由本机动态端口逻辑绑定（分别交给边缘/TLS
+终止与命名管道承载）。
+页面顶部可随时切换明亮/黑暗主题，选择保存在浏览器本地。`--web-addr -` 可关闭 Web 监听，`--web-addr
 127.0.0.1:0` 可用于端口探测/测试。高噪能力（noise_tier >= 3）由人类显式
 `--force` 或有效包络覆盖；RoE 越界与 `--force` 无关，永远返回 HARD_DENY。
 

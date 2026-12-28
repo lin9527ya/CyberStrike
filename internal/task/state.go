@@ -28,6 +28,7 @@ const (
 	StateCompletedAfterCancel = "COMPLETED_AFTER_CANCEL"
 	StateFailed               = "FAILED"
 	StateCancelledPreempted   = "CANCELLED_PREEMPTED"
+	StateUncertainSessionLost = "UNCERTAIN_SESSION_LOST"
 )
 
 func stateShort(s pb.TaskState) string {
@@ -74,6 +75,8 @@ func stateShort(s pb.TaskState) string {
 		return StateFailed
 	case pb.TaskState_TASK_STATE_CANCELLED_PREEMPTED:
 		return StateCancelledPreempted
+	case pb.TaskState_TASK_STATE_UNCERTAIN_SESSION_LOST:
+		return StateUncertainSessionLost
 	default:
 		return "UNSPECIFIED"
 	}
@@ -123,6 +126,8 @@ func stateFromShort(s string) pb.TaskState {
 		return pb.TaskState_TASK_STATE_FAILED
 	case StateCancelledPreempted:
 		return pb.TaskState_TASK_STATE_CANCELLED_PREEMPTED
+	case StateUncertainSessionLost:
+		return pb.TaskState_TASK_STATE_UNCERTAIN_SESSION_LOST
 	default:
 		return pb.TaskState_TASK_STATE_UNSPECIFIED
 	}
@@ -141,7 +146,8 @@ func IsTerminal(s pb.TaskState) bool {
 		pb.TaskState_TASK_STATE_CANCELLED_ON_TARGET,
 		pb.TaskState_TASK_STATE_COMPLETED_AFTER_CANCEL,
 		pb.TaskState_TASK_STATE_FAILED,
-		pb.TaskState_TASK_STATE_CANCELLED_PREEMPTED:
+		pb.TaskState_TASK_STATE_CANCELLED_PREEMPTED,
+		pb.TaskState_TASK_STATE_UNCERTAIN_SESSION_LOST:
 		return true
 	default:
 		return false

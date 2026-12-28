@@ -140,6 +140,31 @@ func (c *ControlServer) GetDiagnostics(ctx context.Context, req *pb.GetDiagnosti
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	type sessionLifecycle struct {
+		parentSessionID string
+		offlineSince    int64
+		lostAt          int64
+	}
+	sessionLifecycleByID := map[string]sessionLifecycle{}
+	lifeRows, err := c.app.store.DB().QueryContext(ctx, `
+SELECT session_id, parent_session_id, offline_since, lost_at FROM sessions`)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	for lifeRows.Next() {
+		var sessionID string
+		var lc sessionLifecycle
+		if err := lifeRows.Scan(&sessionID, &lc.parentSessionID, &lc.offlineSince, &lc.lostAt); err != nil {
+			lifeRows.Close()
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+		sessionLifecycleByID[sessionID] = lc
+	}
+	if err := lifeRows.Err(); err != nil {
+		lifeRows.Close()
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	lifeRows.Close()
 	sessionMap := map[string]*pb.SessionSummary{}
 	for _, sm := range allSessions.GetSessions() {
 		sessionMap[sm.GetSessionId()] = sm
@@ -199,12 +224,23 @@ func (c *ControlServer) GetDiagnostics(ctx context.Context, req *pb.GetDiagnosti
 		if sm.GetLastSeenAt() != nil {
 			lastSeen = sm.GetLastSeenAt().AsTime().UTC().Format(time.RFC3339)
 		}
+		lc := sessionLifecycleByID[sid]
+		formatLifecycleTime := func(ms int64) string {
+			if ms <= 0 {
+				return ""
+			}
+			return time.UnixMilli(ms).UTC().Format(time.RFC3339)
+		}
 		ev := map[string]string{
 			"session_id": sm.GetSessionId(), "state": sm.GetState(), "sleep_sec": fmt.Sprint(sm.GetSleepSec()),
 			"last_seen_at": lastSeen, "vrf_id": sm.GetVrfId(),
+			"parent_session_id": lc.parentSessionID, "offline_since": formatLifecycleTime(lc.offlineSince),
+			"lost_at": formatLifecycleTime(lc.lostAt),
 		}
 		if sm.GetState() == "ONLINE" {
 			add("transport.session", "OK", "session ONLINE", ev)
+		} else if sm.GetState() == "SUSPENDED_OFFLINE" && lc.lostAt > 0 {
+			add("transport.session_lost", "BLOCKED", "session declared lost; unresolved tasks are terminal and leases were reclaimed", ev)
 		} else {
 			add("transport.implant_offline", "BLOCKED", "session state "+sm.GetState(), ev)
 		}
@@ -288,6 +324,8 @@ func (c *ControlServer) GetDiagnostics(ctx context.Context, req *pb.GetDiagnosti
 			add("implant.ack_loss", "WARN", "result receipt missing; probing task state", baseEv)
 		case "UNCERTAIN_MANUAL_CHECK":
 			add("task.manual_check", "BLOCKED", "AT_MOST_ONCE task state uncertain; manual check required", baseEv)
+		case "UNCERTAIN_SESSION_LOST":
+			add("task.session_lost", "BLOCKED", "session declared lost before target state could be reconciled: "+tk.GetErrorDetail(), baseEv)
 		case "RESULT_RECEIVED", "NORMALIZED":
 			add("task.pipeline", "INFO", "result in commit pipeline", baseEv)
 		case "CANCEL_REQUESTED":
@@ -358,8 +396,9 @@ func approvalSuffix(approvalID string) string {
 
 func probableDiagnosticLayer(findings []*pb.DiagnosticFinding) string {
 	priority := []string{
-		"governance.hitl", "governance.lease", "governance.policy", "transport.implant_offline",
-		"transport.session_missing", "task.manual_check", "governance.precondition",
+		"governance.hitl", "governance.lease", "governance.policy", "transport.session_lost",
+		"transport.implant_offline", "transport.session_missing", "task.session_lost", "task.manual_check",
+		"governance.precondition",
 		"implant.ack_loss", "implant.poll_window", "analyzer.offline_parse", "cleanup.footprints",
 		"task.dispatch_queue", "task.pipeline", "task.control_frame", "task.policy_eval", "task.lifecycle",
 	}

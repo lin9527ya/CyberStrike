@@ -30,6 +30,7 @@ import (
 	"github.com/cyberstrike/cyberstrike/internal/envelope"
 	"github.com/cyberstrike/cyberstrike/internal/events"
 	"github.com/cyberstrike/cyberstrike/internal/gateway"
+	"github.com/cyberstrike/cyberstrike/internal/lifecycle"
 	"github.com/cyberstrike/cyberstrike/internal/pivot"
 	"github.com/cyberstrike/cyberstrike/internal/pki"
 	"github.com/cyberstrike/cyberstrike/internal/policy"
@@ -56,6 +57,12 @@ type Config struct {
 	CapabilityDir           string
 	CapabilityPubKeyFile    string
 	DeadManTimeout          time.Duration
+	ReconcileInterval       time.Duration
+	SessionOfflineGrace     time.Duration
+	SessionLostGrace        time.Duration
+	WebBuildSource          string
+	WebBuildGoBinary        string
+	WebBuildTimeout         time.Duration
 	ShredHardwarePubKeyFile string
 	Logger                  *slog.Logger
 }
@@ -77,6 +84,7 @@ type App struct {
 	operatorTokenPath string
 	tokens            *tokenStore
 	gateway           *gateway.Gateway
+	implantListeners  *implantListenerManager
 	policyHolder      *policy.Holder
 	grpcServer        *grpc.Server
 	adminMTLSServer   *grpc.Server
@@ -101,6 +109,7 @@ type App struct {
 	tokenAuthDisabled bool
 	cancel            context.CancelFunc
 	dispatcherDone    chan struct{}
+	reconcilerDone    chan struct{}
 	done              chan struct{}
 	deadManTimeout    time.Duration
 	lastActivity      atomic.Int64
@@ -461,6 +470,7 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 
 	pivotManager := pivot.NewManager(logger)
 	gw := gateway.New(st, world, tasks, serverKey, pivotManager, logger)
+	implantListeners := newImplantListenerManager(gw, implantLn, logger)
 	var shredPubKey ed25519.PublicKey
 	if strings.TrimSpace(cfg.ShredHardwarePubKeyFile) != "" {
 		shredPubKey, err = pki.LoadEd25519PublicKey(cfg.ShredHardwarePubKeyFile)
@@ -468,16 +478,24 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 			return nil, fmt.Errorf("server: load shred hardware public key: %w", err)
 		}
 	}
+	reconciler, err := lifecycle.New(st, tasks, lifecycle.Config{
+		Interval: cfg.ReconcileInterval, OfflineGrace: cfg.SessionOfflineGrace, LostGrace: cfg.SessionLostGrace,
+	}, logger)
+	if err != nil {
+		return nil, fmt.Errorf("server: lifecycle reconciler: %w", err)
+	}
 	app := &App{
 		cfg: cfg, logger: logger, store: st, world: world, tasks: tasks, blobs: blobs,
 		pivot: pivotManager, policyHolder: policyHolder, bus: bus, projection: projection, serverKey: serverKey,
 		serverID: serverID(serverKey.Public), operatorToken: operatorToken,
 		operatorTokenPath: tokenPath, tokens: newTokenStore(), gateway: gw,
-		adminLn: adminLn, adminMTLSLn: adminMTLSLn, webLn: webLn, implantLn: implantLn, edgeLn: edgeLn,
+		implantListeners: implantListeners,
+		adminLn:          adminLn, adminMTLSLn: adminMTLSLn, webLn: webLn, implantLn: implantLn, edgeLn: edgeLn,
 		edgeAdvertiseAddr: edgeAdvertiseAddr, pkiMgr: pkiMgr, envelope: env,
 		envelopePath: envPath, vfsClose: vfsClose, envelopeEncrypted: envelopeEncrypted,
 		shredPubKey: shredPubKey, capabilityPubKey: capabilityPubKey, tokenAuthDisabled: legacyAdminDisabled,
 		done: make(chan struct{}), deadManTimeout: cfg.DeadManTimeout,
+		reconcilerDone: make(chan struct{}),
 	}
 	hub := newEdgeHub(app)
 	app.edgeHub = hub
@@ -515,6 +533,10 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 		defer close(app.dispatcherDone)
 		dispatcher.Run(appCtx)
 	}()
+	go func() {
+		defer close(app.reconcilerDone)
+		reconciler.Run(appCtx)
+	}()
 	app.httpServer = &http.Server{Handler: gw, ReadHeaderTimeout: 10 * time.Second}
 	if webLn != nil {
 		app.webServer = &http.Server{Handler: newConnectWeb(app).handler(), ReadHeaderTimeout: 10 * time.Second}
@@ -551,6 +573,9 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 			logger.Error("implant http server stopped", "err", err)
 		}
 	}()
+	if err := app.implantListeners.EnsureExisting(appCtx, st); err != nil {
+		logger.Warn("restore listener port bindings failed", "err", err)
+	}
 	if app.deadManTimeout > 0 {
 		app.lastActivity.Store(time.Now().UnixMilli())
 		go app.deadManLoop()
@@ -664,10 +689,18 @@ func (a *App) Close() error {
 		if a.dispatcherDone != nil {
 			<-a.dispatcherDone
 		}
+		if a.reconcilerDone != nil {
+			<-a.reconcilerDone
+		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		if a.httpServer != nil {
 			if err := a.httpServer.Shutdown(shutdownCtx); err != nil {
+				closeErr = err
+			}
+		}
+		if a.implantListeners != nil {
+			if err := a.implantListeners.Shutdown(shutdownCtx); err != nil && closeErr == nil {
 				closeErr = err
 			}
 		}

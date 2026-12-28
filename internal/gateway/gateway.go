@@ -366,25 +366,29 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := g.touchSession(r.Context(), t.sessionID, g.now()); err != nil {
-		g.logger.Error("heartbeat update failed", "session_id", t.sessionID, "err", err)
-		http.Error(w, "heartbeat failed", http.StatusInternalServerError)
-		return
-	}
 	if err := g.tasks.HandleResults(r.Context(), t.sessionID, results); err != nil {
 		g.logger.Error("task result handling failed", "session_id", t.sessionID, "err", err)
 		http.Error(w, "result handling failed", http.StatusInternalServerError)
 		return
 	}
 	now := g.now()
-	if err := g.tasks.ProbeOverdue(r.Context(), t.sessionID, now); err != nil {
-		g.logger.Warn("probe overdue scan failed", "session_id", t.sessionID, "err", err)
-	}
-	dispatches, err := g.tasks.DispatchForSession(r.Context(), t.sessionID)
+	touch, err := g.tasks.TouchSession(r.Context(), t.sessionID, now)
 	if err != nil {
-		g.logger.Error("task dispatch failed", "session_id", t.sessionID, "err", err)
-		http.Error(w, "dispatch failed", http.StatusInternalServerError)
+		g.logger.Error("heartbeat update failed", "session_id", t.sessionID, "err", err)
+		http.Error(w, "heartbeat failed", http.StatusInternalServerError)
 		return
+	}
+	var dispatches []*pb.TaskDispatch
+	if !touch.Resumed {
+		if err := g.tasks.ProbeOverdue(r.Context(), t.sessionID, now); err != nil {
+			g.logger.Warn("probe overdue scan failed", "session_id", t.sessionID, "err", err)
+		}
+		dispatches, err = g.tasks.DispatchForSession(r.Context(), t.sessionID)
+		if err != nil {
+			g.logger.Error("task dispatch failed", "session_id", t.sessionID, "err", err)
+			http.Error(w, "dispatch failed", http.StatusInternalServerError)
+			return
+		}
 	}
 	pivotFrames := g.pivot.DrainOutbound(t.sessionID, 32, 256<<10)
 	relayFrames := g.relay.DrainOutbound(t.sessionID, 32, 256<<10)
@@ -476,21 +480,6 @@ WHERE session_id = ? AND sent_at = 0 ORDER BY queue_id LIMIT 32`, sessionID)
 		return nil, err
 	}
 	return frames, nil
-}
-
-func (g *Gateway) touchSession(ctx context.Context, sessionID string, now time.Time) error {
-	return g.store.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `
-UPDATE sessions SET last_seen_at = ?, state = CASE WHEN state = 'SUSPENDED_OFFLINE' THEN 'ONLINE' ELSE state END
-WHERE session_id = ?`, now.UnixMilli(), sessionID)
-		if err != nil {
-			return fmt.Errorf("gateway: touch session: %w", err)
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return fmt.Errorf("gateway: session %s not found", sessionID)
-		}
-		return nil
-	})
 }
 
 func (g *Gateway) endpointUpdateFrame(ctx context.Context, t *transport) (*pb.Frame, error) {

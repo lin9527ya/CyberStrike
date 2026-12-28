@@ -21,9 +21,10 @@ import (
 const connectMaxBody = 2 << 20
 
 type connectWeb struct {
-	app     *App
-	control *ControlServer
-	assets  http.Handler
+	app      *App
+	control  *ControlServer
+	assets   http.Handler
+	buildSem chan struct{}
 }
 
 func newConnectWeb(app *App) *connectWeb {
@@ -32,7 +33,7 @@ func newConnectWeb(app *App) *connectWeb {
 	if err == nil {
 		assets = http.FileServer(http.FS(public))
 	}
-	return &connectWeb{app: app, control: NewControlServer(app), assets: assets}
+	return &connectWeb{app: app, control: NewControlServer(app), assets: assets, buildSem: make(chan struct{}, 1)}
 }
 
 func (w *connectWeb) handler() http.Handler {
@@ -49,6 +50,11 @@ func (w *connectWeb) handler() http.Handler {
 		http.NotFound(rw, r)
 	})
 	mux.Handle("/cyberstrike.v1.ControlService/", http.HandlerFunc(w.handleConnect))
+	mux.HandleFunc("/api/web/build/info", w.handleWebBuildInfo)
+	mux.HandleFunc("/api/web/build", w.handleWebBuild)
+	mux.HandleFunc("/api/web/builds", w.handleWebBuilds)
+	mux.HandleFunc("/api/web/builds/", w.handleWebBuildDownload)
+	mux.HandleFunc("/api/web/tasks/", w.handleWebTaskResult)
 	return mux
 }
 
@@ -68,10 +74,22 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.LoginRequest { return &pb.LoginRequest{} }, w.control.Login)
 	case "GetServerInfo":
 		handleJSONUnary(rw, r, ctx, func() *pb.GetServerInfoRequest { return &pb.GetServerInfoRequest{} }, w.control.GetServerInfo)
+	case "CreateListener":
+		handleJSONUnary(rw, r, ctx, func() *pb.CreateListenerRequest { return &pb.CreateListenerRequest{} }, w.control.CreateListener)
 	case "ListListeners":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListListenersRequest { return &pb.ListListenersRequest{} }, w.control.ListListeners)
+	case "EnrollImplant":
+		handleJSONUnary(rw, r, ctx, func() *pb.EnrollImplantRequest { return &pb.EnrollImplantRequest{} }, w.control.EnrollImplant)
+	case "GetImplant":
+		handleJSONUnary(rw, r, ctx, func() *pb.GetImplantRequest { return &pb.GetImplantRequest{} }, w.control.GetImplant)
+	case "RevokeImplant":
+		handleJSONUnary(rw, r, ctx, func() *pb.RevokeImplantRequest { return &pb.RevokeImplantRequest{} }, w.control.RevokeImplant)
 	case "ListSessions":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListSessionsRequest { return &pb.ListSessionsRequest{} }, w.control.ListSessions)
+	case "CloseSession":
+		handleJSONUnary(rw, r, ctx, func() *pb.CloseSessionRequest { return &pb.CloseSessionRequest{} }, w.control.CloseSession)
+	case "CancelSessionTasks":
+		handleJSONUnary(rw, r, ctx, func() *pb.CancelSessionTasksRequest { return &pb.CancelSessionTasksRequest{} }, w.control.CancelSessionTasks)
 	case "ListTasks":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListTasksRequest { return &pb.ListTasksRequest{} }, w.control.ListTasks)
 	case "GetTask":
@@ -86,16 +104,36 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.PublishCapabilityRequest { return &pb.PublishCapabilityRequest{} }, w.control.PublishCapability)
 	case "ListEvents":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListEventsRequest { return &pb.ListEventsRequest{} }, w.control.ListEvents)
+	case "GetTrace":
+		handleJSONUnary(rw, r, ctx, func() *pb.GetTraceRequest { return &pb.GetTraceRequest{} }, w.control.GetTrace)
 	case "GetArtifact":
 		handleJSONUnary(rw, r, ctx, func() *pb.GetArtifactRequest { return &pb.GetArtifactRequest{} }, w.control.GetArtifact)
 	case "ListFootprints":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListFootprintsRequest { return &pb.ListFootprintsRequest{} }, w.control.ListFootprints)
 	case "ListPayloads":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListPayloadsRequest { return &pb.ListPayloadsRequest{} }, w.control.ListPayloads)
+	case "RecordPayload":
+		handleJSONUnary(rw, r, ctx, func() *pb.RecordPayloadRequest { return &pb.RecordPayloadRequest{} }, w.control.RecordPayload)
+	case "CreateEdgeNode":
+		handleJSONUnary(rw, r, ctx, func() *pb.CreateEdgeNodeRequest { return &pb.CreateEdgeNodeRequest{} }, w.control.CreateEdgeNode)
 	case "ListEdgeNodes":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListEdgeNodesRequest { return &pb.ListEdgeNodesRequest{} }, w.control.ListEdgeNodes)
+	case "RevokeEdgeNode":
+		handleJSONUnary(rw, r, ctx, func() *pb.RevokeEdgeNodeRequest { return &pb.RevokeEdgeNodeRequest{} }, w.control.RevokeEdgeNode)
+	case "PublishShapingProfile":
+		handleJSONUnary(rw, r, ctx, func() *pb.PublishShapingProfileRequest { return &pb.PublishShapingProfileRequest{} }, w.control.PublishShapingProfile)
 	case "ListShapingProfiles":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListShapingProfilesRequest { return &pb.ListShapingProfilesRequest{} }, w.control.ListShapingProfiles)
+	case "GetEdgeBundle":
+		handleJSONUnary(rw, r, ctx, func() *pb.GetEdgeBundleRequest { return &pb.GetEdgeBundleRequest{} }, w.control.GetEdgeBundle)
+	case "SetListenerEndpoints":
+		handleJSONUnary(rw, r, ctx, func() *pb.SetListenerEndpointsRequest { return &pb.SetListenerEndpointsRequest{} }, w.control.SetListenerEndpoints)
+	case "IssueRoleCertificate":
+		handleJSONUnary(rw, r, ctx, func() *pb.IssueRoleCertificateRequest { return &pb.IssueRoleCertificateRequest{} }, w.control.IssueRoleCertificate)
+	case "RevokeCertificate":
+		handleJSONUnary(rw, r, ctx, func() *pb.RevokeCertificateRequest { return &pb.RevokeCertificateRequest{} }, w.control.RevokeCertificate)
+	case "ListCertificates":
+		handleJSONUnary(rw, r, ctx, func() *pb.ListCertificatesRequest { return &pb.ListCertificatesRequest{} }, w.control.ListCertificates)
 	case "ListApprovals":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListApprovalsRequest { return &pb.ListApprovalsRequest{} }, w.control.ListApprovals)
 	case "DecideApproval":
@@ -110,6 +148,8 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.ListLeasesRequest { return &pb.ListLeasesRequest{} }, w.control.ListLeases)
 	case "AcquireLease":
 		handleJSONUnary(rw, r, ctx, func() *pb.AcquireLeaseRequest { return &pb.AcquireLeaseRequest{} }, w.control.AcquireLease)
+	case "RenewLease":
+		handleJSONUnary(rw, r, ctx, func() *pb.RenewLeaseRequest { return &pb.RenewLeaseRequest{} }, w.control.RenewLease)
 	case "ReleaseLease":
 		handleJSONUnary(rw, r, ctx, func() *pb.ReleaseLeaseRequest { return &pb.ReleaseLeaseRequest{} }, w.control.ReleaseLease)
 	case "GetWorldGraph":

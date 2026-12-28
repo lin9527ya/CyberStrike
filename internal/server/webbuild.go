@@ -1,0 +1,475 @@
+package server
+
+import (
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/id"
+	"github.com/cyberstrike/cyberstrike/internal/noisechan"
+	"github.com/cyberstrike/cyberstrike/internal/provision"
+)
+
+const (
+	webBuildMaxBodyBytes   = 64 << 10
+	webBuildMaxBinaryBytes = 128 << 20
+)
+
+var webBuildFileNameUnsafe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+
+type webBuildRequest struct {
+	ListenerID string  `json:"listener_id"`
+	Name       string  `json:"name"`
+	GOOS       string  `json:"goos"`
+	GOARCH     string  `json:"goarch"`
+	Ghost      bool    `json:"ghost"`
+	SleepSec   uint32  `json:"sleep_sec"`
+	JitterPct  *uint32 `json:"jitter_pct"`
+	KillDate   string  `json:"kill_date"`
+	ServerURL  string  `json:"server_url"`
+}
+
+type webPayloadBuild struct {
+	BuildID     string `json:"buildId"`
+	PayloadID   string `json:"payloadId"`
+	ImplantUUID string `json:"implantUuid"`
+	ListenerID  string `json:"listenerId"`
+	Name        string `json:"name"`
+	GOOS        string `json:"goos"`
+	GOARCH      string `json:"goarch"`
+	Ghost       bool   `json:"ghost"`
+	Sha256      string `json:"sha256"`
+	SizeBytes   int64  `json:"sizeBytes"`
+	CreatedAt   string `json:"createdAt"`
+	DownloadURL string `json:"downloadUrl"`
+}
+
+func (w *connectWeb) authorizeAPI(r *http.Request) (context.Context, string, error) {
+	ctx := r.Context()
+	if auth := r.Header.Get("Authorization"); auth != "" {
+		ctx = metadata.NewIncomingContext(ctx, metadata.Pairs("authorization", auth))
+	}
+	who, err := w.control.auth(ctx)
+	return ctx, who, err
+}
+
+func writeWebJSON(rw http.ResponseWriter, code int, payload any) {
+	rw.Header().Set("Content-Type", "application/json; charset=utf-8")
+	rw.Header().Set("Cache-Control", "no-store")
+	rw.WriteHeader(code)
+	_ = json.NewEncoder(rw).Encode(payload)
+}
+
+func writeWebAuthError(rw http.ResponseWriter, err error) {
+	httpStatus := http.StatusInternalServerError
+	switch status.Code(err) {
+	case codes.Unauthenticated:
+		httpStatus = http.StatusUnauthorized
+	case codes.PermissionDenied:
+		httpStatus = http.StatusForbidden
+	}
+	writeWebJSON(rw, httpStatus, map[string]any{"error": err.Error()})
+}
+
+func (w *connectWeb) webBuildEnvironment() (sourceDir, goBinary string, enabled bool, reason string) {
+	if w.app == nil {
+		return "", "", false, "Teamserver 实例不可用"
+	}
+	sourceDir = strings.TrimSpace(w.app.cfg.WebBuildSource)
+	if sourceDir == "" {
+		return "", "", false, "Web 载荷构建未启用：启动 Teamserver 时设置 --web-build-source 指向 CyberStrike 源码目录"
+	}
+	abs, err := filepath.Abs(sourceDir)
+	if err != nil {
+		return "", "", false, "Web 载荷构建源目录无效"
+	}
+	if _, err := os.Stat(filepath.Join(abs, "go.mod")); err != nil {
+		return "", "", false, "Web 载荷构建未启用：源目录缺少 go.mod"
+	}
+	if _, err := os.Stat(filepath.Join(abs, "implant", "workhorse")); err != nil {
+		return "", "", false, "Web 载荷构建未启用：源目录缺少 implant/workhorse"
+	}
+	goBinary = strings.TrimSpace(w.app.cfg.WebBuildGoBinary)
+	if goBinary == "" {
+		goBinary = "go"
+	}
+	if _, err := exec.LookPath(goBinary); err != nil {
+		return "", "", false, "Web 载荷构建未启用：找不到 Go 工具链 " + goBinary
+	}
+	return abs, goBinary, true, ""
+}
+
+func (w *connectWeb) handleWebBuildInfo(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeWebJSON(rw, http.StatusMethodNotAllowed, map[string]any{"error": "仅支持 GET"})
+		return
+	}
+	if _, _, err := w.authorizeAPI(r); err != nil {
+		writeWebAuthError(rw, err)
+		return
+	}
+	_, _, enabled, reason := w.webBuildEnvironment()
+	timeout := w.app.cfg.WebBuildTimeout
+	if timeout <= 0 {
+		timeout = 3 * time.Minute
+	}
+	writeWebJSON(rw, http.StatusOK, map[string]any{
+		"enabled": enabled, "reason": reason, "goos": []string{"windows", "linux"},
+		"goarch": []string{"amd64"}, "timeoutSeconds": int(timeout.Seconds()),
+	})
+}
+
+func (w *connectWeb) handleWebBuilds(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeWebJSON(rw, http.StatusMethodNotAllowed, map[string]any{"error": "仅支持 GET"})
+		return
+	}
+	ctx, _, err := w.authorizeAPI(r)
+	if err != nil {
+		writeWebAuthError(rw, err)
+		return
+	}
+	builds, err := w.listWebPayloadBuilds(ctx)
+	if err != nil {
+		writeWebJSON(rw, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeWebJSON(rw, http.StatusOK, map[string]any{"builds": builds})
+}
+
+func (w *connectWeb) handleWebBuild(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeWebJSON(rw, http.StatusMethodNotAllowed, map[string]any{"error": "仅支持 POST"})
+		return
+	}
+	ctx, _, err := w.authorizeAPI(r)
+	if err != nil {
+		writeWebAuthError(rw, err)
+		return
+	}
+	select {
+	case w.buildSem <- struct{}{}:
+		defer func() { <-w.buildSem }()
+	default:
+		writeWebJSON(rw, http.StatusTooManyRequests, map[string]any{"error": "已有载荷构建任务正在运行，请稍后重试"})
+		return
+	}
+	var req webBuildRequest
+	r.Body = http.MaxBytesReader(rw, r.Body, webBuildMaxBodyBytes)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": "构建请求 JSON 无效：" + err.Error()})
+		return
+	}
+	build, code, err := w.buildWebPayload(ctx, req)
+	if err != nil {
+		writeWebJSON(rw, code, map[string]any{"error": err.Error()})
+		return
+	}
+	writeWebJSON(rw, http.StatusCreated, map[string]any{"build": build})
+}
+
+func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (*webPayloadBuild, int, error) {
+	sourceDir, goBinary, enabled, reason := w.webBuildEnvironment()
+	if !enabled {
+		return nil, http.StatusServiceUnavailable, errors.New(reason)
+	}
+	listenerID := strings.TrimSpace(req.ListenerID)
+	if listenerID == "" {
+		return nil, http.StatusBadRequest, errors.New("必须选择监听器")
+	}
+	var listenerURL, listenerStatus string
+	err := w.app.store.DB().QueryRowContext(ctx, `SELECT url, status FROM listeners WHERE listener_id = ?`, listenerID).
+		Scan(&listenerURL, &listenerStatus)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && listenerStatus != "ACTIVE") {
+		return nil, http.StatusBadRequest, errors.New("监听器不存在或未启用")
+	}
+	if err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+	goos := strings.ToLower(strings.TrimSpace(req.GOOS))
+	if goos == "" {
+		goos = "windows"
+	}
+	if goos != "windows" && goos != "linux" {
+		return nil, http.StatusBadRequest, errors.New("目标系统仅支持 windows 或 linux")
+	}
+	goarch := strings.ToLower(strings.TrimSpace(req.GOARCH))
+	if goarch == "" {
+		goarch = "amd64"
+	}
+	if goarch != "amd64" {
+		return nil, http.StatusBadRequest, errors.New("目标架构当前仅支持 amd64")
+	}
+	if req.Ghost && goos != "windows" {
+		return nil, http.StatusBadRequest, errors.New("Ghost 裁剪档当前仅支持 Windows")
+	}
+	sleepSec := req.SleepSec
+	if sleepSec == 0 {
+		sleepSec = 5
+	}
+	if sleepSec > 86400 {
+		return nil, http.StatusBadRequest, errors.New("休眠秒数过大")
+	}
+	jitterPct := uint32(20)
+	if req.JitterPct != nil {
+		jitterPct = *req.JitterPct
+	}
+	if jitterPct > 100 {
+		return nil, http.StatusBadRequest, errors.New("抖动百分比必须在 0 到 100 之间")
+	}
+	serverURL := strings.TrimSpace(req.ServerURL)
+	if serverURL == "" {
+		serverURL = listenerURL
+	} else {
+		u, parseErr := url.ParseRequestURI(serverURL)
+		if parseErr != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			return nil, http.StatusBadRequest, errors.New("服务器地址必须是 http(s) URL")
+		}
+	}
+	serverURL = strings.TrimRight(serverURL, "/")
+	killDate := time.Now().UTC().Add(7 * 24 * time.Hour)
+	if raw := strings.TrimSpace(req.KillDate); raw != "" {
+		parsed, parseErr := time.Parse(time.RFC3339, raw)
+		if parseErr != nil {
+			return nil, http.StatusBadRequest, errors.New("失效时间必须是 RFC3339 格式")
+		}
+		killDate = parsed.UTC()
+		if !killDate.After(time.Now()) {
+			return nil, http.StatusBadRequest, errors.New("失效时间必须晚于当前时间")
+		}
+	}
+
+	buildID := id.New()
+	implantUUID := id.New()
+	keyID := id.Random(12)
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = "web-" + goos + "-" + buildID[len(buildID)-6:]
+	}
+	if len(name) > 120 {
+		name = name[:120]
+	}
+	key, err := noisechan.GenerateStatic()
+	if err != nil {
+		return nil, http.StatusInternalServerError, fmt.Errorf("生成植入体密钥失败：%w", err)
+	}
+	cfg := provision.ImplantConfig{
+		ListenerID: listenerID, ServerURL: serverURL, ImplantUUID: implantUUID, KeyID: keyID,
+		PrivateKey:      base64.StdEncoding.EncodeToString(key.Private),
+		ServerPublicKey: base64.StdEncoding.EncodeToString(w.app.ServerPublicKey()),
+		SleepSec:        sleepSec, JitterPct: jitterPct, KillDateUnix: killDate.Unix(),
+	}
+	cfgBytes, err := provision.MarshalConfig(cfg)
+	if err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+	embeddedConfig := base64.StdEncoding.EncodeToString(cfgBytes)
+
+	timeout := w.app.cfg.WebBuildTimeout
+	if timeout <= 0 {
+		timeout = 3 * time.Minute
+	}
+	buildCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	buildDir := filepath.Join(w.app.cfg.DataDir, "web-builds")
+	if err := os.MkdirAll(buildDir, 0o700); err != nil {
+		return nil, http.StatusInternalServerError, fmt.Errorf("创建构建目录失败：%w", err)
+	}
+	ext := ""
+	if goos == "windows" {
+		ext = ".exe"
+	}
+	outPath := filepath.Join(buildDir, buildID+ext)
+	defer func() { _ = os.Remove(outPath) }()
+	args := []string{"build", "-trimpath", "-buildvcs=false", "-o", outPath}
+	if req.Ghost {
+		args = append(args, "-tags", "ghost")
+	}
+	args = append(args, "-ldflags", "-s -w -buildid= -X main.embeddedConfigB64="+embeddedConfig, "./implant/workhorse")
+	buildCmd := exec.CommandContext(buildCtx, goBinary, args...)
+	buildCmd.Dir = sourceDir
+	buildCmd.Env = append(os.Environ(),
+		"GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=auto")
+	if output, buildErr := buildCmd.CombinedOutput(); buildErr != nil {
+		detail := strings.TrimSpace(string(output))
+		if len(detail) > 4096 {
+			detail = detail[len(detail)-4096:]
+		}
+		if buildCtx.Err() == context.DeadlineExceeded {
+			return nil, http.StatusGatewayTimeout, fmt.Errorf("载荷构建超时（%s）", timeout)
+		}
+		return nil, http.StatusInternalServerError, fmt.Errorf("载荷构建失败：%v\n%s", buildErr, detail)
+	}
+	info, err := os.Stat(outPath)
+	if err != nil {
+		return nil, http.StatusInternalServerError, fmt.Errorf("读取构建产物失败：%w", err)
+	}
+	if info.Size() <= 0 || info.Size() > webBuildMaxBinaryBytes {
+		return nil, http.StatusInternalServerError, errors.New("构建产物大小超出允许范围")
+	}
+	binary, err := os.ReadFile(outPath)
+	if err != nil {
+		return nil, http.StatusInternalServerError, fmt.Errorf("读取构建产物失败：%w", err)
+	}
+	artifactID, sizeBytes, err := w.app.blobs.Put(binary)
+	if err != nil {
+		return nil, http.StatusInternalServerError, fmt.Errorf("保存构建产物失败：%w", err)
+	}
+	if _, err := w.control.EnrollImplant(ctx, &pb.EnrollImplantRequest{
+		ImplantUuid: implantUUID, KeyId: keyID, StaticPublicKey: key.Public,
+		ListenerId: listenerID, Name: name, ProfileJson: "{}",
+	}); err != nil {
+		return nil, statusToWebCode(err), fmt.Errorf("注册植入体失败：%w", err)
+	}
+	specJSON, _ := json.Marshal(map[string]any{
+		"goos": goos, "goarch": goarch, "ghost": req.Ghost,
+		"sleep_sec": sleepSec, "jitter_pct": jitterPct,
+		"kill_date_unix": killDate.Unix(), "source": "web-build", "listener_id": listenerID,
+	})
+	recorded, err := w.control.RecordPayload(ctx, &pb.RecordPayloadRequest{
+		ImplantUuid: implantUUID, ListenerId: listenerID, Name: name,
+		Sha256: artifactID, BuildSpecJson: string(specJSON), KillDate: timestamppb.New(killDate),
+	})
+	if err != nil {
+		_, _ = w.control.RevokeImplant(ctx, &pb.RevokeImplantRequest{ImplantUuid: implantUUID})
+		return nil, statusToWebCode(err), fmt.Errorf("登记载荷血缘失败：%w", err)
+	}
+	now := time.Now().UTC()
+	if err := w.app.store.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+INSERT INTO web_payload_builds
+  (build_id, payload_id, implant_uuid, listener_id, name, goos, goarch, ghost,
+   artifact_id, sha256, size_bytes, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			buildID, recorded.GetPayload().GetPayloadId(), implantUUID, listenerID, name, goos, goarch,
+			boolInt(req.Ghost), artifactID, artifactID, sizeBytes, now.UnixMilli())
+		return err
+	}); err != nil {
+		return nil, http.StatusInternalServerError, fmt.Errorf("保存构建记录失败：%w", err)
+	}
+	return &webPayloadBuild{
+		BuildID: buildID, PayloadID: recorded.GetPayload().GetPayloadId(), ImplantUUID: implantUUID,
+		ListenerID: listenerID, Name: name, GOOS: goos, GOARCH: goarch, Ghost: req.Ghost,
+		Sha256: artifactID, SizeBytes: sizeBytes, CreatedAt: now.Format(time.RFC3339),
+		DownloadURL: "/api/web/builds/" + buildID + "/download",
+	}, http.StatusCreated, nil
+}
+
+func statusToWebCode(err error) int {
+	switch status.Code(err) {
+	case codes.InvalidArgument, codes.FailedPrecondition, codes.AlreadyExists:
+		return http.StatusBadRequest
+	case codes.NotFound:
+		return http.StatusNotFound
+	case codes.Unauthenticated:
+		return http.StatusUnauthorized
+	case codes.PermissionDenied:
+		return http.StatusForbidden
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+func boolInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+func (w *connectWeb) listWebPayloadBuilds(ctx context.Context) ([]webPayloadBuild, error) {
+	rows, err := w.app.store.DB().QueryContext(ctx, `
+SELECT build_id, payload_id, implant_uuid, listener_id, name, goos, goarch, ghost,
+       sha256, size_bytes, created_at
+FROM web_payload_builds ORDER BY created_at DESC LIMIT 100`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	builds := make([]webPayloadBuild, 0)
+	for rows.Next() {
+		var b webPayloadBuild
+		var ghost int
+		var created int64
+		if err := rows.Scan(&b.BuildID, &b.PayloadID, &b.ImplantUUID, &b.ListenerID, &b.Name,
+			&b.GOOS, &b.GOARCH, &ghost, &b.Sha256, &b.SizeBytes, &created); err != nil {
+			return nil, err
+		}
+		b.Ghost = ghost != 0
+		b.CreatedAt = time.UnixMilli(created).UTC().Format(time.RFC3339)
+		b.DownloadURL = "/api/web/builds/" + b.BuildID + "/download"
+		builds = append(builds, b)
+	}
+	return builds, rows.Err()
+}
+
+func (w *connectWeb) handleWebBuildDownload(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeWebJSON(rw, http.StatusMethodNotAllowed, map[string]any{"error": "仅支持 GET"})
+		return
+	}
+	ctx, _, err := w.authorizeAPI(r)
+	if err != nil {
+		writeWebAuthError(rw, err)
+		return
+	}
+	rest := strings.TrimPrefix(r.URL.Path, "/api/web/builds/")
+	parts := strings.Split(rest, "/")
+	if len(parts) != 2 || parts[1] != "download" || parts[0] == "" {
+		writeWebJSON(rw, http.StatusNotFound, map[string]any{"error": "构建记录不存在"})
+		return
+	}
+	var artifactID, name, goos string
+	err = w.app.store.DB().QueryRowContext(ctx, `
+SELECT artifact_id, name, goos FROM web_payload_builds WHERE build_id = ?`, parts[0]).
+		Scan(&artifactID, &name, &goos)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeWebJSON(rw, http.StatusNotFound, map[string]any{"error": "构建记录不存在"})
+		return
+	}
+	if err != nil {
+		writeWebJSON(rw, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	data, err := w.app.blobs.Get(artifactID)
+	if err != nil {
+		writeWebJSON(rw, http.StatusNotFound, map[string]any{"error": "构建产物不可用：" + err.Error()})
+		return
+	}
+	filename := safeDownloadFilename(name, goos)
+	rw.Header().Set("Content-Type", "application/octet-stream")
+	rw.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	rw.Header().Set("Content-Length", fmt.Sprint(len(data)))
+	rw.Header().Set("Cache-Control", "no-store")
+	rw.WriteHeader(http.StatusOK)
+	_, _ = rw.Write(data)
+}
+
+func safeDownloadFilename(name, goos string) string {
+	filename := webBuildFileNameUnsafe.ReplaceAllString(strings.TrimSpace(name), "_")
+	filename = strings.Trim(filename, "._-")
+	if filename == "" {
+		filename = "payload"
+	}
+	if goos == "windows" && !strings.HasSuffix(strings.ToLower(filename), ".exe") {
+		filename += ".exe"
+	}
+	return filename
+}

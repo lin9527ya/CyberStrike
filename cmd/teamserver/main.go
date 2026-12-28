@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cyberstrike/cyberstrike/internal/harden"
+	"github.com/cyberstrike/cyberstrike/internal/lifecycle"
 	"github.com/cyberstrike/cyberstrike/internal/server"
 )
 
@@ -35,6 +36,16 @@ func main() {
 	flag.StringVar(&cfg.EnvelopePassphraseFile, "passphrase-file", "", "passphrase file enabling Argon2id key envelope encryption for DB and Blobs")
 	var deadMan time.Duration
 	flag.DurationVar(&deadMan, "deadman-timeout", 0, "operator inactivity before cold lock; 0 disables")
+	flag.DurationVar(&cfg.ReconcileInterval, "reconcile-interval", lifecycle.DefaultInterval,
+		"interval for background session/task/lease reconciliation")
+	flag.DurationVar(&cfg.SessionOfflineGrace, "session-offline-grace", lifecycle.DefaultOfflineGrace,
+		"extra time beyond a session's advertised poll interval before it is marked SUSPENDED_OFFLINE")
+	flag.DurationVar(&cfg.SessionLostGrace, "session-lost-grace", lifecycle.DefaultLostGrace,
+		"extra time beyond a session's advertised poll interval before it is declared lost (must be >= offline grace)")
+	flag.StringVar(&cfg.WebBuildSource, "web-build-source", ".",
+		"source directory for browser-triggered payload builds (must contain go.mod and implant/workhorse; empty disables)")
+	flag.StringVar(&cfg.WebBuildGoBinary, "web-build-go", "go", "Go toolchain binary for browser-triggered payload builds")
+	flag.DurationVar(&cfg.WebBuildTimeout, "web-build-timeout", 3*time.Minute, "timeout for one browser-triggered payload build")
 	flag.StringVar(&cfg.PolicyFile, "policy-file", "", "YAML policy bundle (default: built-in M4 bundle)")
 	flag.StringVar(&cfg.ShredHardwarePubKeyFile, "shred-pubkey", "", "Ed25519 PKIX public key PEM required to authorize irreversible key-envelope shredding")
 	flag.StringVar(&cfg.CapabilityDir, "capability-dir", "", "directory of capability manifest YAML files")

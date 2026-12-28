@@ -196,10 +196,25 @@ exercises the governance loop:
   yields REJECTED_POLICY / HARD_DENY / `roe.scope.strict_boundary`
 - world graph endpoint returns projection metadata
 
-`TestM4WebGovernanceConsole` checks the embedded `/ui/` page and JS, Connect
-JSON `Login` (401 without token, accessToken with token), `ListSessions`,
+`TestM4WebGovernanceConsole` checks the embedded V1 workbench shell: Chinese
+`zh-CN` title/labels, topbar/rail/session tree/asset matrix/C2 console/Dock and
+palette hooks, light/dark theme controls, light-theme CSS tokens and the
+persisted `cs_theme` browser state. It covers Connect JSON `Login` (401 without
+token, accessToken with token), `CreateListener`, `ListSessions`,
 `ListPolicyRules`, `GetWorldGraph`, envelope create/list/revoke,
-`ListApprovals`, and an unimplemented method returning 501 JSON.
+`ListApprovals`, and an unimplemented method returning 501 JSON. It also starts
+Teamserver with `--web-build-source <repo>`, verifies authenticated build info,
+creates a listener on a separate free port (not the bootstrap `--implant-addr`),
+confirms the new HTTP carrier port is actually bound and answers the Gateway with
+401, creates a real Linux payload through `POST /api/web/build`, checks the returned
+size against the downloaded ELF magic, and confirms `ListPayloads` contains the
+new lineage. The build requires the Go toolchain and populated module cache.
+
+`internal/server` additionally has platform-independent tests for the localized
+workbench assets, authenticated `/api/web/build/info` disabled-state behavior,
+safe download filenames, listener URL normalization, and dynamic HTTP port
+binding and shutdown, plus task-result protobuf-to-JSON decoding/validation for
+the Web file browser and C2 console result rendering.
 
 Existing M1/M2 e2e calls that exercise noise tier >= 3 human actions
 (`linux.upload`, chunk uploads, `linux.bof`, cleanup `linux.rm`) now pass
@@ -265,6 +280,34 @@ renewal, wrong-holder renewal, double release, per-holder token invalidation,
 human-priority preemption of shared AI readers (queued tasks become
 `CANCELLED_PREEMPTED`, `lease.preempted` outbox event), and task admission
 rules under `SHARED_READ`.
+
+## M4 time-driven lifecycle reconciliation (`TestM4LifecycleReconcileOfflineRecoveryAndLostConvergence`)
+
+Linux-only (`//go:build linux`, because it uses `SIGSTOP`/`SIGCONT` on the real
+Workhorse processes). It starts Teamserver with short reconciliation windows
+(`--reconcile-interval 200ms --session-offline-grace 500ms
+--session-lost-grace 8s`) and a real parent → L3 relay → child P2P pair:
+
+- acquires a 1s exclusive lease on the parent, pauses the parent process, and
+  waits until both parent and child become `SUSPENDED_OFFLINE` with no lease RPC
+- waits for the background `lease.expired` event and `lease list` returning
+  `LEASE_MODE_FREE` for the parent
+- creates a child task while both are offline, confirms it remains `QUEUED`,
+  then resumes the parent: child returns `ONLINE`, the task commits, and
+  `session.offline` / `session.resumed` events are present
+- pauses the parent again, queues another task, holds a 2m exclusive child
+  lease, and waits past the lost threshold: the lease is reclaimed (`FREE`),
+  the never-dispatched task becomes `CANCELLED_LOCAL`, and `diagnose --session`
+  exposes `transport.session_lost`
+- resumes the parent once more: the child returns `ONLINE` without
+  resurrecting the terminal task
+
+Unit coverage in `internal/task` and `internal/lifecycle` uses a fake clock for
+threshold boundaries, recursive P2P offline cascade without flicker, resume
+probing (AT_MOST_ONCE original tasks are never re-dispatched), all-or-nothing
+lost convergence (tasks, approvals, lease fencing), TTL expiry only for online
+sessions, exclusive/shared lease expiry, slow-beacon probe windows, and
+idempotent repeated ticks.
 
 ## M5 (`TestM5BuildFactoryAnalyzerAndCleanup`)
 

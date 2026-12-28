@@ -59,6 +59,7 @@ type sessionPolicyData struct {
 	VRFID        string
 	ListenerID   string
 	SleepSec     uint32
+	JitterPct    uint32
 	IPs          []string
 	AllowedCIDRs []string
 	ScopeErr     error
@@ -190,11 +191,11 @@ func (e *Engine) loadSessionPolicyData(ctx context.Context, sessionID string) (s
 	var d sessionPolicyData
 	var metadataJSON, allowedJSON string
 	err := e.store.DB().QueryRowContext(ctx, `
-SELECT s.state, s.host_entity_id, s.vrf_id, s.listener_id, s.sleep_sec, s.metadata_json,
+SELECT s.state, s.host_entity_id, s.vrf_id, s.listener_id, s.sleep_sec, s.jitter_pct, s.metadata_json,
        COALESCE(l.allowed_cidrs_json, '[]')
 FROM sessions s LEFT JOIN listeners l ON l.listener_id = s.listener_id
 WHERE s.session_id = ?`, sessionID).Scan(&d.State, &d.HostEntityID, &d.VRFID, &d.ListenerID,
-		&d.SleepSec, &metadataJSON, &allowedJSON)
+		&d.SleepSec, &d.JitterPct, &metadataJSON, &allowedJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, fmt.Errorf("task: session %q not found", sessionID)
 	}
@@ -997,9 +998,233 @@ func leaseForHolder(lease *pb.SessionLease, h leaseHolderRow) *pb.SessionLease {
 	return out
 }
 
-func cleanupExpiredLeaseHoldersTx(ctx context.Context, tx *sql.Tx, sessionID string, nowMS int64) error {
-	_, err := tx.ExecContext(ctx, `DELETE FROM session_lease_holders WHERE session_id = ? AND expires_at <= ?`, sessionID, nowMS)
-	return err
+// LeaseExpiryResult describes one lease state transition caused solely by
+// elapsed time. It is returned by both the background scan and synchronous
+// lease operations so they share the same fencing and event semantics.
+type LeaseExpiryResult struct {
+	SessionID      string
+	Expired        bool
+	Mode           string
+	ExpiredHolders []string
+	LockModeAfter  string
+	FencingToken   uint64
+}
+
+// LeaseReclaimResult describes the forced release of a lost session's lease.
+type LeaseReclaimResult struct {
+	Reclaimed    bool
+	OldMode      string
+	FencingToken uint64
+}
+
+func nextFencingToken(token int64) int64 {
+	token++
+	if token <= 0 {
+		token = 1
+	}
+	return token
+}
+
+// expireLeasesForSessionTx frees expired exclusive leases and removes expired
+// shared readers, emitting lease.expired once for the transition. Callers must
+// already be inside the store's serialized write path.
+func (e *Engine) expireLeasesForSessionTx(ctx context.Context, tx *sql.Tx, sessionID string, now time.Time) (*LeaseExpiryResult, error) {
+	nowMS := now.UnixMilli()
+	var lockMode string
+	var fencing, expires int64
+	err := tx.QueryRowContext(ctx, `
+SELECT lock_mode, fencing_token, expires_at FROM session_leases WHERE session_id = ?`, sessionID).
+		Scan(&lockMode, &fencing, &expires)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch lockMode {
+	case "SHARED_READ":
+		rows, err := tx.QueryContext(ctx, `
+SELECT holder_id, fencing_token FROM session_lease_holders
+WHERE session_id = ? AND expires_at <= ?
+ORDER BY fencing_token, holder_id`, sessionID, nowMS)
+		if err != nil {
+			return nil, err
+		}
+		type expiredHolder struct {
+			id    string
+			token int64
+		}
+		var expired []expiredHolder
+		for rows.Next() {
+			var h expiredHolder
+			if err := rows.Scan(&h.id, &h.token); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			expired = append(expired, h)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+		if len(expired) == 0 {
+			return nil, nil
+		}
+		if _, err := tx.ExecContext(ctx, `
+DELETE FROM session_lease_holders WHERE session_id = ? AND expires_at <= ?`, sessionID, nowMS); err != nil {
+			return nil, err
+		}
+		if err := refreshSharedLeaseTx(ctx, tx, sessionID, nowMS); err != nil {
+			return nil, err
+		}
+		holders, err := loadActiveLeaseHolders(ctx, tx, sessionID, nowMS)
+		if err != nil {
+			return nil, err
+		}
+		info := &LeaseExpiryResult{
+			SessionID: sessionID, Expired: true, Mode: "SHARED_READ",
+			LockModeAfter: "FREE", FencingToken: uint64(fencing),
+		}
+		if len(holders) > 0 {
+			info.LockModeAfter = "SHARED_READ"
+		}
+		for _, h := range expired {
+			info.ExpiredHolders = append(info.ExpiredHolders, h.id)
+			if h.token > fencing {
+				info.FencingToken = uint64(h.token)
+			}
+		}
+		if err := appendLeaseEventAs(ctx, tx, "lease.expired", sessionID, "SYSTEM", info.FencingToken,
+			map[string]any{
+				"mode": info.Mode, "expired_holders": info.ExpiredHolders,
+				"lock_mode_after": info.LockModeAfter, "reason": "ttl_expired",
+			}, "SYSTEM", now); err != nil {
+			return nil, err
+		}
+		return info, nil
+	case "EXCLUSIVE_MUTATE":
+		if expires <= 0 || expires > nowMS {
+			return nil, nil
+		}
+		newToken := nextFencingToken(fencing)
+		if _, err := tx.ExecContext(ctx, `
+UPDATE session_leases SET lock_mode = 'FREE', holder_id = '', holder_priority = 99, holder_kind = '',
+       fencing_token = ?, lease_phase = 'IDLE', bound_task_id = '', expires_at = 0, updated_at = ?
+WHERE session_id = ?`, newToken, nowMS, sessionID); err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM session_lease_holders WHERE session_id = ?`, sessionID); err != nil {
+			return nil, err
+		}
+		info := &LeaseExpiryResult{
+			SessionID: sessionID, Expired: true, Mode: "EXCLUSIVE_MUTATE",
+			LockModeAfter: "FREE", FencingToken: uint64(newToken),
+		}
+		if err := appendLeaseEventAs(ctx, tx, "lease.expired", sessionID, "SYSTEM", info.FencingToken,
+			map[string]any{
+				"mode": info.Mode, "lock_mode_after": info.LockModeAfter, "reason": "ttl_expired",
+			}, "SYSTEM", now); err != nil {
+			return nil, err
+		}
+		return info, nil
+	default:
+		return nil, nil
+	}
+}
+
+// ExpireLease performs synchronous expiry cleanup for one session.
+func (e *Engine) ExpireLease(ctx context.Context, sessionID string, now time.Time) (*LeaseExpiryResult, error) {
+	var result *LeaseExpiryResult
+	err := e.store.Write(ctx, func(tx *sql.Tx) error {
+		info, err := e.expireLeasesForSessionTx(ctx, tx, sessionID, now)
+		if err != nil {
+			return err
+		}
+		result = info
+		return nil
+	})
+	return result, err
+}
+
+// ExpireLeases scans lease tables without requiring session traffic and
+// releases every lease whose TTL has elapsed.
+func (e *Engine) ExpireLeases(ctx context.Context, now time.Time) (int, error) {
+	nowMS := now.UnixMilli()
+	rows, err := e.store.DB().QueryContext(ctx, `
+SELECT DISTINCT sl.session_id
+FROM session_leases sl
+WHERE (sl.lock_mode = 'EXCLUSIVE_MUTATE' AND sl.expires_at > 0 AND sl.expires_at <= ?)
+   OR (sl.lock_mode = 'SHARED_READ' AND EXISTS (
+        SELECT 1 FROM session_lease_holders h
+        WHERE h.session_id = sl.session_id AND h.expires_at <= ?
+   ))
+ORDER BY sl.session_id`, nowMS, nowMS)
+	if err != nil {
+		return 0, err
+	}
+	var sessionIDs []string
+	for rows.Next() {
+		var sessionID string
+		if err := rows.Scan(&sessionID); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		sessionIDs = append(sessionIDs, sessionID)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	rows.Close()
+	expired := 0
+	var errs []error
+	for _, sessionID := range sessionIDs {
+		res, err := e.ExpireLease(ctx, sessionID, now)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if res != nil && res.Expired {
+			expired++
+		}
+	}
+	return expired, errors.Join(errs...)
+}
+
+// reclaimSessionLeaseTx forcibly releases a lost session's lease and advances
+// its fencing sequence so zombie submissions cannot reuse an old token.
+func reclaimSessionLeaseTx(ctx context.Context, tx *sql.Tx, sessionID string, now time.Time) (*LeaseReclaimResult, error) {
+	var lockMode string
+	var fencing, expires int64
+	err := tx.QueryRowContext(ctx, `
+SELECT lock_mode, fencing_token, expires_at FROM session_leases WHERE session_id = ?`, sessionID).
+		Scan(&lockMode, &fencing, &expires)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &LeaseReclaimResult{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var holders int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM session_lease_holders WHERE session_id = ?`, sessionID).
+		Scan(&holders); err != nil {
+		return nil, err
+	}
+	if lockMode == "FREE" && expires == 0 && holders == 0 {
+		return &LeaseReclaimResult{}, nil
+	}
+	newToken := nextFencingToken(fencing)
+	if _, err := tx.ExecContext(ctx, `
+UPDATE session_leases SET lock_mode = 'FREE', holder_id = '', holder_priority = 99, holder_kind = '',
+       fencing_token = ?, lease_phase = 'IDLE', bound_task_id = '', expires_at = 0, updated_at = ?
+WHERE session_id = ?`, newToken, now.UnixMilli(), sessionID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM session_lease_holders WHERE session_id = ?`, sessionID); err != nil {
+		return nil, err
+	}
+	return &LeaseReclaimResult{Reclaimed: true, OldMode: lockMode, FencingToken: uint64(newToken)}, nil
 }
 
 func refreshSharedLeaseTx(ctx context.Context, tx *sql.Tx, sessionID string, nowMS int64) error {
@@ -1162,7 +1387,7 @@ func (e *Engine) AcquireLease(ctx context.Context, sessionID string, mode pb.Lea
 		if err := ensureLeaseTx(ctx, tx, sessionID, now); err != nil {
 			return err
 		}
-		if err := cleanupExpiredLeaseHoldersTx(ctx, tx, sessionID, nowMS); err != nil {
+		if _, err := e.expireLeasesForSessionTx(ctx, tx, sessionID, now); err != nil {
 			return err
 		}
 		lease, err := getLeaseTx(ctx, tx, sessionID, nowMS)
@@ -1374,6 +1599,11 @@ WHERE session_id = ?`, leaseModeShort(mode), actor.ID, actor.Priority, actor.Kin
 
 func appendLeaseEvent(ctx context.Context, tx *sql.Tx, topic, sessionID, actorID string,
 	token uint64, extra map[string]any, now time.Time) error {
+	return appendLeaseEventAs(ctx, tx, topic, sessionID, actorID, token, extra, "HUMAN", now)
+}
+
+func appendLeaseEventAs(ctx context.Context, tx *sql.Tx, topic, sessionID, actorID string,
+	token uint64, extra map[string]any, actorKind string, now time.Time) error {
 	payload := map[string]any{"session_id": sessionID, "actor_id": actorID, "fencing_token": token}
 	for k, v := range extra {
 		payload[k] = v
@@ -1382,7 +1612,7 @@ func appendLeaseEvent(ctx context.Context, tx *sql.Tx, topic, sessionID, actorID
 	if _, err := store.AppendOutbox(ctx, tx, topic, "session", sessionID, "", raw, now.UnixMilli()); err != nil {
 		return err
 	}
-	return store.AppendAudit(ctx, tx, "", "HUMAN", actorID, topic, "session", sessionID, raw, now.UnixMilli())
+	return store.AppendAudit(ctx, tx, "", actorKind, actorID, topic, "session", sessionID, raw, now.UnixMilli())
 }
 
 func (e *Engine) RenewLease(ctx context.Context, sessionID string, token uint64, ttl time.Duration, actorID string) (*pb.SessionLease, error) {
@@ -1393,7 +1623,7 @@ func (e *Engine) RenewLease(ctx context.Context, sessionID string, token uint64,
 	nowMS := now.UnixMilli()
 	var result *pb.SessionLease
 	err := e.store.Write(ctx, func(tx *sql.Tx) error {
-		if err := cleanupExpiredLeaseHoldersTx(ctx, tx, sessionID, nowMS); err != nil {
+		if _, err := e.expireLeasesForSessionTx(ctx, tx, sessionID, now); err != nil {
 			return err
 		}
 		lease, err := getLeaseTx(ctx, tx, sessionID, nowMS)
@@ -1460,7 +1690,7 @@ func (e *Engine) ReleaseLease(ctx context.Context, sessionID string, token uint6
 	nowMS := now.UnixMilli()
 	var result *pb.SessionLease
 	err := e.store.Write(ctx, func(tx *sql.Tx) error {
-		if err := cleanupExpiredLeaseHoldersTx(ctx, tx, sessionID, nowMS); err != nil {
+		if _, err := e.expireLeasesForSessionTx(ctx, tx, sessionID, now); err != nil {
 			return err
 		}
 		lease, err := getLeaseTx(ctx, tx, sessionID, nowMS)
@@ -1559,7 +1789,15 @@ FROM session_leases ORDER BY updated_at DESC`)
 		if r.expires > 0 {
 			lease.ExpiresAt = timestamppb.New(time.UnixMilli(r.expires).UTC())
 		}
-		if lease.LockMode == pb.LeaseMode_LEASE_MODE_SHARED_READ {
+		if lease.LockMode == pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE && r.expires > 0 && r.expires <= nowMS {
+			lease.LockMode = pb.LeaseMode_LEASE_MODE_FREE
+			lease.HolderId = ""
+			lease.HolderPriority = 99
+			lease.HolderKind = ""
+			lease.LeasePhase = pb.LeasePhase_LEASE_PHASE_IDLE
+			lease.BoundTaskId = ""
+			lease.ExpiresAt = nil
+		} else if lease.LockMode == pb.LeaseMode_LEASE_MODE_SHARED_READ {
 			holders, err := loadActiveLeaseHolders(ctx, e.store.DB(), r.sessionID, nowMS)
 			if err != nil {
 				return nil, err
@@ -1581,13 +1819,13 @@ FROM session_leases ORDER BY updated_at DESC`)
 	return out, nil
 }
 
-func checkLeaseForTaskTx(ctx context.Context, tx *sql.Tx, sessionID, actorID, actorKind string,
+func (e *Engine) checkLeaseForTaskTx(ctx context.Context, tx *sql.Tx, sessionID, actorID, actorKind string,
 	actorPriority uint32, fencing uint64, needsExclusive bool, now time.Time) error {
 	if err := ensureLeaseTx(ctx, tx, sessionID, now); err != nil {
 		return err
 	}
 	nowMS := now.UnixMilli()
-	if err := cleanupExpiredLeaseHoldersTx(ctx, tx, sessionID, nowMS); err != nil {
+	if _, err := e.expireLeasesForSessionTx(ctx, tx, sessionID, now); err != nil {
 		return err
 	}
 	lease, err := getLeaseTx(ctx, tx, sessionID, nowMS)
@@ -1852,16 +2090,32 @@ UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at 
 // (enqueueing a lightweight P0 ProbeTaskState frame) and unresolved probes to
 // UNCERTAIN_MANUAL_CHECK. It never re-sends the original AT_MOST_ONCE task.
 func (e *Engine) ProbeOverdue(ctx context.Context, sessionID string, now time.Time) error {
-	var sleepSec uint32
-	if err := e.store.DB().QueryRowContext(ctx, `SELECT sleep_sec FROM sessions WHERE session_id = ?`, sessionID).Scan(&sleepSec); err != nil {
-		return nil
-	}
-	if sleepSec == 0 {
-		sleepSec = 1
-	}
-	overdueMS := int64(2*time.Duration(sleepSec)*time.Second/time.Millisecond) + 12_000
-	uncertainMS := int64(60_000)
 	return e.store.Write(ctx, func(tx *sql.Tx) error {
+		var state string
+		var sleepSec, jitterPct uint32
+		err := tx.QueryRowContext(ctx, `SELECT state, sleep_sec, jitter_pct FROM sessions WHERE session_id = ?`, sessionID).
+			Scan(&state, &sleepSec, &jitterPct)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if state != "ONLINE" {
+			return nil
+		}
+		if sleepSec == 0 {
+			sleepSec = 1
+		}
+		overdueMS := int64(2*time.Duration(sleepSec)*time.Second/time.Millisecond) + 12_000
+		if jitterPct > 1000 {
+			jitterPct = 1000
+		}
+		expectedPollMS := int64(sleepSec)*1000 + int64(sleepSec)*1000*int64(jitterPct)/100
+		// A background scan can enqueue a probe between polls. Allow two full
+		// worst-case poll intervals for delivery and the state reply before
+		// declaring the target unknown.
+		uncertainMS := 2*expectedPollMS + 60_000
 		rows, err := tx.QueryContext(ctx, `
 SELECT task_id, state, trace_id, updated_at FROM tasks
 WHERE session_id = ? AND state IN (?, ?, ?)`, sessionID, StateDispatched, StateRunning, StateProbingTarget)

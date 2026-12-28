@@ -36,6 +36,7 @@ type e2eEnv struct {
 	implantAddr  string
 	tsLog, whLog string
 	tsCmd, whCmd *exec.Cmd
+	tsExtraArgs  []string
 }
 
 func repoRoot(t *testing.T) string {
@@ -88,14 +89,16 @@ func (e *e2eEnv) startTeamserver() {
 	if err != nil {
 		e.t.Fatalf("teamserver log: %v", err)
 	}
-	cmd := exec.Command(e.teamserver,
+	args := []string{
 		"--data-dir", e.dataDir,
 		"--admin-addr", e.adminAddr,
 		"--admin-mtls-addr", "127.0.0.1:0", "--web-addr", "127.0.0.1:0",
 		"--implant-addr", e.implantAddr,
 		"--edge-addr", "127.0.0.1:0",
 		"--operator-token", "e2e-operator-token",
-	)
+	}
+	args = append(args, e.tsExtraArgs...)
+	cmd := exec.Command(e.teamserver, args...)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	if err := cmd.Start(); err != nil {

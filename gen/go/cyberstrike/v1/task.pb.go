@@ -99,6 +99,7 @@ const (
 	TaskState_TASK_STATE_COMPLETED_AFTER_CANCEL TaskState = 19
 	TaskState_TASK_STATE_FAILED                 TaskState = 20
 	TaskState_TASK_STATE_CANCELLED_PREEMPTED    TaskState = 21
+	TaskState_TASK_STATE_UNCERTAIN_SESSION_LOST TaskState = 22
 )
 
 // Enum value maps for TaskState.
@@ -126,6 +127,7 @@ var (
 		19: "TASK_STATE_COMPLETED_AFTER_CANCEL",
 		20: "TASK_STATE_FAILED",
 		21: "TASK_STATE_CANCELLED_PREEMPTED",
+		22: "TASK_STATE_UNCERTAIN_SESSION_LOST",
 	}
 	TaskState_value = map[string]int32{
 		"TASK_STATE_UNSPECIFIED":            0,
@@ -150,6 +152,7 @@ var (
 		"TASK_STATE_COMPLETED_AFTER_CANCEL": 19,
 		"TASK_STATE_FAILED":                 20,
 		"TASK_STATE_CANCELLED_PREEMPTED":    21,
+		"TASK_STATE_UNCERTAIN_SESSION_LOST": 22,
 	}
 )
 
@@ -1322,7 +1325,7 @@ const file_cyberstrike_v1_task_proto_rawDesc = "" +
 	"\x11DeliverySemantics\x12\"\n" +
 	"\x1eDELIVERY_SEMANTICS_UNSPECIFIED\x10\x00\x12$\n" +
 	" DELIVERY_SEMANTICS_AT_LEAST_ONCE\x10\x01\x12#\n" +
-	"\x1fDELIVERY_SEMANTICS_AT_MOST_ONCE\x10\x02*\xa5\x05\n" +
+	"\x1fDELIVERY_SEMANTICS_AT_MOST_ONCE\x10\x02*\xcc\x05\n" +
 	"\tTaskState\x12\x1a\n" +
 	"\x16TASK_STATE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12TASK_STATE_CREATED\x10\x01\x12\x1a\n" +
@@ -1346,7 +1349,8 @@ const file_cyberstrike_v1_task_proto_rawDesc = "" +
 	"\x1eTASK_STATE_CANCELLED_ON_TARGET\x10\x12\x12%\n" +
 	"!TASK_STATE_COMPLETED_AFTER_CANCEL\x10\x13\x12\x15\n" +
 	"\x11TASK_STATE_FAILED\x10\x14\x12\"\n" +
-	"\x1eTASK_STATE_CANCELLED_PREEMPTED\x10\x15*n\n" +
+	"\x1eTASK_STATE_CANCELLED_PREEMPTED\x10\x15\x12%\n" +
+	"!TASK_STATE_UNCERTAIN_SESSION_LOST\x10\x16*n\n" +
 	"\tActorKind\x12\x1a\n" +
 	"\x16ACTOR_KIND_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10ACTOR_KIND_HUMAN\x10\x01\x12\x17\n" +

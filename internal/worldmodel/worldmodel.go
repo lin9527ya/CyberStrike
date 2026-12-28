@@ -113,10 +113,11 @@ func (s *Service) RegisterCheckin(ctx context.Context, in CheckinInput) (string,
 		// Session: reuse the active session for this implant so a teamserver
 		// restart or reconnect transparently resumes queued tasks.
 		var sessionEntityID string
+		var priorState string
 		err = tx.QueryRowContext(ctx, `
-SELECT session_id, entity_id FROM sessions
+SELECT session_id, entity_id, state FROM sessions
 WHERE implant_uuid = ? AND state IN ('ONLINE', 'SUSPENDED_OFFLINE')
-ORDER BY created_at DESC LIMIT 1`, in.ImplantUUID).Scan(&sessionID, &sessionEntityID)
+ORDER BY created_at DESC LIMIT 1`, in.ImplantUUID).Scan(&sessionID, &sessionEntityID, &priorState)
 		if errors.Is(err, sql.ErrNoRows) {
 			sessionID = id.New()
 			sessionEntityID, _, err = resolveOrCreate(ctx, tx, in.VRFID, "session", sessionID, now)
@@ -149,7 +150,8 @@ INSERT INTO sessions (session_id, entity_id, implant_uuid, vrf_id, host_entity_i
                       sleep_sec, jitter_pct, last_seen_at, created_at, listener_id, metadata_json, parent_session_id)
 VALUES (?, ?, ?, ?, ?, 'IMPLANT', 'ONLINE', ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(session_id) DO UPDATE SET
-  vrf_id = excluded.vrf_id, host_entity_id = excluded.host_entity_id, state = excluded.state,
+  vrf_id = excluded.vrf_id, host_entity_id = excluded.host_entity_id,
+  state = CASE WHEN sessions.state = 'SUSPENDED_OFFLINE' THEN 'SUSPENDED_OFFLINE' ELSE sessions.state END,
   sleep_sec = excluded.sleep_sec, jitter_pct = excluded.jitter_pct, last_seen_at = excluded.last_seen_at,
   listener_id = excluded.listener_id, metadata_json = excluded.metadata_json,
   parent_session_id = CASE WHEN excluded.parent_session_id != '' THEN excluded.parent_session_id ELSE sessions.parent_session_id END`,
@@ -183,8 +185,10 @@ ON CONFLICT(session_id) DO UPDATE SET
 			"session_id": sessionID, "implant_uuid": in.ImplantUUID,
 			"hostname": r.GetHostname(), "listener_id": in.ListenerID, "vrf_id": in.VRFID,
 		})
-		if _, err := store.AppendOutbox(ctx, tx, "session.online", "session", sessionID, in.TraceID, eventPayload, nowMS); err != nil {
-			return err
+		if priorState != "SUSPENDED_OFFLINE" {
+			if _, err := store.AppendOutbox(ctx, tx, "session.online", "session", sessionID, in.TraceID, eventPayload, nowMS); err != nil {
+				return err
+			}
 		}
 		if err := store.AppendAudit(ctx, tx, in.TraceID, "IMPLANT", in.ImplantUUID, "session.checkin",
 			"session", sessionID, []byte(`{}`), nowMS); err != nil {
