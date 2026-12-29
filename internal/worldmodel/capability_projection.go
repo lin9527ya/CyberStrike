@@ -646,6 +646,44 @@ func (p *projectionContext) projectStructResult(ctx context.Context, tx *sql.Tx,
 				}
 			}
 		}
+	case "linux.cred_collect":
+		if path, _ := res["path"].(string); strings.TrimSpace(path) != "" {
+			kind := pb.SecretKind_SECRET_KIND_PASSWORD
+			switch fmt.Sprintf("%v", res["kind"]) {
+			case "ssh_key":
+				kind = pb.SecretKind_SECRET_KIND_SSH_KEY
+			case "cloud_token":
+				kind = pb.SecretKind_SECRET_KIND_CLOUD_TOKEN
+			}
+			if err := p.projectSecretClue(ctx, tx, "cred:"+truncateField(path, 200), kind); err != nil {
+				return err
+			}
+		}
+	case "linux.persist_install":
+		mechanism, _ := res["mechanism"].(string)
+		name, _ := res["name"].(string)
+		path, _ := res["path"].(string)
+		if strings.TrimSpace(path) != "" || strings.TrimSpace(name) != "" {
+			anchor := truncateField("persist:"+mechanism+"|"+path+"|"+name, 200)
+			label := truncateField(strings.TrimSpace(mechanism+" "+name+" "+path), 255)
+			artID, _, err := resolveOrCreate(ctx, tx, p.vrfID, "persistence_item", anchor, p.now)
+			if err != nil {
+				return err
+			}
+			entity := &pb.Entity{
+				EntityId: artID, EntityType: pb.EntityType_ENTITY_TYPE_ARTIFACT, VrfId: p.vrfID,
+				Body: &pb.Entity_Artifact{Artifact: &pb.Artifact{
+					ArtifactId: artID, Summary: label,
+					ParseStatus: pb.ArtifactParseStatus_ARTIFACT_PARSE_STATUS_PENDING,
+				}},
+			}
+			if err := upsertNode(ctx, tx, entity, p.traceID, p.now); err != nil {
+				return err
+			}
+			if err := upsertEdge(ctx, tx, p.hostEntityID, artID, pb.EdgeType_EDGE_TYPE_EVIDENCED_BY, p.traceID, p.now); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

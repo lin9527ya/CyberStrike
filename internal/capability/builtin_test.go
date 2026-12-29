@@ -122,3 +122,98 @@ func TestV2BuiltinsLookupAndValidate(t *testing.T) {
 		t.Fatalf("port_check valid params rejected: %v", err)
 	}
 }
+
+func TestM84HighNoisePackMatrix(t *testing.T) {
+	known := knownCleanupSet()
+	if !known["linux.persist_remove"] {
+		t.Fatal("linux.persist_remove not recognized as a cleanup recipe")
+	}
+	for alias, want := range map[string]string{
+		"token_enum":      "linux.token_enum",
+		"cred_collect":    "linux.cred_collect",
+		"persist_install": "linux.persist_install",
+		"persist_remove":  "linux.persist_remove",
+		"inject":          "linux.inject",
+	} {
+		b, ok := Lookup(alias)
+		if !ok || b.ID != want {
+			t.Fatalf("alias %q resolved to %q (ok=%v), want %q", alias, b.ID, ok, want)
+		}
+		if err := LintBuiltin(b, known); err != nil {
+			t.Fatalf("builtin %s fails linter: %v", b.ID, err)
+		}
+		if b.NoiseTier < 3 || b.Delivery.String() != "DELIVERY_SEMANTICS_AT_MOST_ONCE" ||
+			b.AIAllowed || b.LeaseMode.String() != "LEASE_MODE_EXCLUSIVE_MUTATE" ||
+			len(b.EDRMatrix) == 0 || !b.RequiresCleanState || b.OutputNormalizer == "" {
+			t.Fatalf("builtin %s violates M8-4 high-noise matrix: %+v", b.ID, b)
+		}
+		if b.MutatesState && (b.CleanupRecipeID == "" || len(b.CleanupParamMap) == 0) {
+			t.Fatalf("stateful builtin %s lacks cleanup binding: %+v", b.ID, b)
+		}
+	}
+	exec, _ := Lookup("linux.exec")
+	if len(exec.EDRMatrix) == 0 || !exec.RequiresCleanState {
+		t.Fatalf("linux.exec must satisfy strict high-noise metadata: %+v", exec)
+	}
+
+	token, _ := Lookup("linux.token_enum")
+	if err := ValidateParams(token, []byte(`{}`)); err != nil {
+		t.Fatalf("token_enum empty params rejected: %v", err)
+	}
+	collect, _ := Lookup("linux.cred_collect")
+	for _, bad := range []string{`{}`, `{"path":""}`, `{"path":"/etc/passwd","max_bytes":0}`, `{"path":"/etc/passwd","max_bytes":524289}`} {
+		if err := ValidateParams(collect, []byte(bad)); err == nil {
+			t.Fatalf("cred_collect invalid params accepted: %s", bad)
+		}
+	}
+	if err := ValidateParams(collect, []byte(`{"path":"/etc/passwd","max_bytes":1024}`)); err != nil {
+		t.Fatalf("cred_collect valid params rejected: %v", err)
+	}
+	install, _ := Lookup("linux.persist_install")
+	for _, bad := range []string{
+		`{}`,
+		`{"mechanism":"weird","name":"n","path":"/tmp/x","command":"true"}`,
+		`{"mechanism":"file","name":"bad/name","path":"/tmp/x","command":"true"}`,
+		`{"mechanism":"file","name":"n","path":"/","command":"true"}`,
+		`{"mechanism":"file","name":"n","path":"/tmp/x","command":""}`,
+		`{"mechanism":"run_key","name":"n","path":"/tmp/x","command":"true"}`,
+	} {
+		if err := ValidateParams(install, []byte(bad)); err == nil {
+			t.Fatalf("persist_install invalid params accepted: %s", bad)
+		}
+	}
+	for _, ok := range []string{
+		`{"mechanism":"file","name":"n","path":"/tmp/x","command":"true"}`,
+		`{"mechanism":"cron","name":"n","path":"/etc/cron.d/cs","command":"* * * * * /bin/true"}`,
+		`{"mechanism":"run_key","name":"n","path":"HKCU\\Software\\CyberStrike","command":"cmd.exe"}`,
+	} {
+		if err := ValidateParams(install, []byte(ok)); err != nil {
+			t.Fatalf("persist_install valid params rejected: %s: %v", ok, err)
+		}
+	}
+	remove, _ := Lookup("linux.persist_remove")
+	for _, bad := range []string{`{}`, `{"name":"n"}`, `{"path":"/tmp/x"}`, `{"name":"a/b","path":"/tmp/x"}`} {
+		if err := ValidateParams(remove, []byte(bad)); err == nil {
+			t.Fatalf("persist_remove invalid params accepted: %s", bad)
+		}
+	}
+	if err := ValidateParams(remove, []byte(`{"name":"n","path":"/tmp/x"}`)); err != nil {
+		t.Fatalf("persist_remove valid params rejected: %v", err)
+	}
+	inject, _ := Lookup("linux.inject")
+	for _, bad := range []string{
+		`{}`,
+		`{"pid":0,"shellcode_base64":"ww=="}`,
+		`{"pid":1}`,
+		`{"pid":1,"shellcode_base64":"not-base64!"}`,
+		`{"pid":1,"shellcode_base64":"ww==","timeout_ms":50}`,
+		`{"pid":1,"shellcode_base64":"ww==","timeout_ms":60001}`,
+	} {
+		if err := ValidateParams(inject, []byte(bad)); err == nil {
+			t.Fatalf("inject invalid params accepted: %s", bad)
+		}
+	}
+	if err := ValidateParams(inject, []byte(`{"pid":1234,"shellcode_base64":"ww==","timeout_ms":1000}`)); err != nil {
+		t.Fatalf("inject valid params rejected: %v", err)
+	}
+}

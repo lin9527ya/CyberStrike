@@ -324,3 +324,56 @@ func TestNormalizeResultProjectsCronRegistryAndCredShapes(t *testing.T) {
 		t.Fatalf("projection counts (%d,%d) != db (%d,%d)", nodes, edges, wantNodes, wantEdges)
 	}
 }
+
+func TestNormalizeResultProjectsM8HighNoiseShapes(t *testing.T) {
+	svc, st, ctx := newTestService(t)
+	now := time.Date(2026, 12, 29, 16, 0, 0, 0, time.UTC)
+	sid, err := svc.RegisterCheckin(ctx, CheckinInput{
+		TraceID: "tr-m8", ListenerID: "l-1", VRFID: "vrf-1",
+		ImplantUUID: "imp-1", Report: sampleReport(), Now: now,
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	raw := func(m map[string]any) []byte {
+		t.Helper()
+		st, err := structpb.NewStruct(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := proto.Marshal(st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	credRaw := raw(map[string]any{"supported": true, "path": "/home/op/.ssh/id_ed25519", "kind": "ssh_key"})
+	persistRaw := raw(map[string]any{"supported": true, "mechanism": "file", "name": "sync", "path": "/tmp/cs-sync", "installed": true})
+	if err := st.Write(ctx, func(tx *sql.Tx) error {
+		for i, step := range []ResultNormalization{
+			{SessionID: sid, TaskID: "t-cred", CapabilityID: "linux.cred_collect", Payload: credRaw, PayloadType: "google.protobuf.Struct", TraceID: "tr-m8", Now: now.Add(time.Second)},
+			{SessionID: sid, TaskID: "t-persist", CapabilityID: "linux.persist_install", Payload: persistRaw, PayloadType: "google.protobuf.Struct", TraceID: "tr-m8", Now: now.Add(2 * time.Second)},
+		} {
+			_ = i
+			if _, err := svc.NormalizeResultTx(ctx, tx, step); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("normalize: %v", err)
+	}
+	db := st.DB()
+	if n := count(t, db, `SELECT COUNT(1) FROM canonical_nodes WHERE entity_type = 6`); n != 1 {
+		t.Fatalf("SECRET nodes = %d, want 1", n)
+	}
+	if n := count(t, db, `SELECT COUNT(1) FROM canonical_nodes WHERE entity_type = 10`); n != 1 {
+		t.Fatalf("ARTIFACT nodes = %d, want 1", n)
+	}
+	if n := count(t, db, `SELECT COUNT(1) FROM entity_anchors WHERE anchor_type = 'persistence_item' AND anchor_value = 'persist:file|/tmp/cs-sync|sync'`); n != 1 {
+		t.Fatalf("persistence artifact anchor missing (%d)", n)
+	}
+	if n := count(t, db, `SELECT COUNT(1) FROM canonical_edges WHERE edge_type = 'EDGE_TYPE_EVIDENCED_BY'`); n != 2 {
+		t.Fatalf("EVIDENCED_BY edges = %d, want 2", n)
+	}
+}

@@ -250,6 +250,17 @@ func LintBuiltin(b Builtin, cleanupRecipes map[string]bool) error {
 	if strings.TrimSpace(b.OutputNormalizer) == "" && !b.BlobRoute {
 		problems = append(problems, "io_contract requires output_normalizer or blob_route=true")
 	}
+	if b.NoiseTier >= 3 && !b.AIAllowed {
+		if b.LeaseMode != pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE {
+			problems = append(problems, "high-noise AI-disallowed capability must use EXCLUSIVE_MUTATE")
+		}
+		if len(b.EDRMatrix) == 0 {
+			problems = append(problems, "high-noise AI-disallowed capability requires edr_matrix")
+		}
+		if !b.RequiresCleanState {
+			problems = append(problems, "high-noise AI-disallowed capability requires requires_clean_state")
+		}
+	}
 	if len(problems) > 0 {
 		return fmt.Errorf("capability linter rejected %q: %s", b.ID, strings.Join(problems, "; "))
 	}

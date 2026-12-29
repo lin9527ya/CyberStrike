@@ -496,6 +496,41 @@ and chunk frame routing), `internal/transfer` (`Bytes`/`SACKFromBytes`), and
 out-of-order bitmap retransmit, transport-loss resync, dedup, timeout, bounded
 held set).
 
+## M8-4 high-noise capability pack (`TestM8HighNoiseCapabilityPack`)
+
+Linux-only (`//go:build linux`). Boots a real Teamserver + Workhorse session
+via `m8StartEnv` and exercises the default governance loop for every M8-4
+capability (all require HITL approval; `c2ctl approvals approve` queues them):
+
+- `linux.token_enum`: `PENDING_APPROVAL` -> approved -> `COMMITTED`; result
+  JSON contains `supported: true`, `os: linux` and capabilities/uid facts.
+- `linux.cred_collect`: collects a seeded `aws_credentials` file with
+  `max_bytes=4096`, returns its SHA-256 (`cloud_token` kind) and projects a
+  `secret_ref` anchor (`cred:<path>`) plus the `task.result.linux.cred_collect`
+  observation into SQLite.
+- `linux.persist_install` (`mechanism=file`) writes the entry, registers a
+  `PENDING_CLEANUP` footprint bound to `linux.persist_remove`; `cleanup plan`
+  lists it; approving `linux.persist_remove` with the mapped name/path deletes
+  the file, removes the pending plan entry and marks the footprint
+  `VERIFIED_CLEANED`, with `footprint.created`/`footprint.cleaned` outbox
+  events and `approval.approve` audit entries present.
+- `linux.inject` carries the approval gate and on Linux returns
+  `supported: false` without executing anything.
+
+Unit coverage: `internal/capability/builtin_test.go`
+(`TestM84HighNoisePackMatrix`: aliases, metadata matrix, linter, parameter
+validation for all five capabilities), `internal/capability/manifest_test.go`
+(`TestLinterHighNoiseAIDisallowedGates`), `internal/policy/policy_test.go`
+(AI-disallowed hard-deny rule even with an envelope), `internal/task/governance_test.go`
+(`TestM84HighNoiseCapabilitiesGovernanceAndCleanup`: human HITL, AI hard deny,
+envelope allow-for-human/reject-for-AI, footprint register/verify with cleanup
+params map, outbox/audit), `internal/worldmodel/capability_projection_test.go`
+(`TestNormalizeResultProjectsM8HighNoiseShapes`), and
+`implant/workhorse/caps_m8_test.go` plus `caps_m8_windows_test.go` (credential
+collection/truncation, file/cron install/remove idempotency, Windows Run key
+round-trip with registry cleanup, token metadata, and Windows self-injection
+of `xor eax,eax; ret` returning exit code 0).
+
 ## M9 transport hardening (`TestM9HeartbeatWorkWindow`, `TestM9SessionRekeyServerTrigger`, `TestM9SessionRekeyImplantTrigger`, `TestM9ServerKeyRotation`)
 
 Linux-only (`//go:build linux`). They use the real Teamserver/Workhorse

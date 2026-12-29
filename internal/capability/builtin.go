@@ -278,7 +278,9 @@ var builtins = []Builtin{
 		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
 		IntentTags: []string{"execution", "process"}, RiskPoints: 40,
 		OutputNormalizer: "norm.linux.exec.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
-		LeaseMode: pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		RequiresCleanState: true,
+		EDRMatrix:          map[string]string{"crowdstrike_falcon": "HIGH_DETECTION", "windows_defender": "MEDIUM_ALERT"},
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
 		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
 		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
 		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
@@ -333,6 +335,91 @@ var builtins = []Builtin{
 		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
 		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 	},
+	{
+		ID: "linux.token_enum", Version: "0.1.0",
+		Summary:          "Enumerate the implant process token: identity, elevation, privileges and capabilities (read-only, high-noise).",
+		ParamsSchemaJSON: defaultSchemaEmpty,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		IntentTags: []string{"discovery", "credential_access", "privilege"}, RiskPoints: 35,
+		OutputNormalizer: "norm.linux.token_enum.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		EDRMatrix:          map[string]string{"crowdstrike_falcon": "HIGH_DETECTION", "windows_defender": "MEDIUM_ALERT"},
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		DefaultTimeoutSec: 30,
+	},
+	{
+		ID: "linux.cred_collect", Version: "0.1.0",
+		Summary:          "Collect a bounded credential/secret artifact with hashing and structured metadata (high-noise, AI-disallowed).",
+		ParamsSchemaJSON: `{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"max_bytes":{"type":"integer","minimum":1,"maximum":524288,"default":65536}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		RequiredParams: []string{"path"},
+		IntentTags:     []string{"credential_access", "collection", "filesystem"}, RiskPoints: 40,
+		OutputNormalizer: "norm.linux.cred_collect.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		EDRMatrix:          map[string]string{"crowdstrike_falcon": "HIGH_DETECTION", "windows_defender": "HIGH_DETECTION"},
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		DefaultTimeoutSec: 30,
+	},
+	{
+		ID: "linux.persist_install", Version: "0.1.0",
+		Summary:          "Install a controlled persistence entry (file, cron line or Windows Run key) with a registered cleanup recipe.",
+		ParamsSchemaJSON: `{"type":"object","required":["mechanism","name","path","command"],"properties":{"mechanism":{"type":"string","enum":["file","cron","run_key"]},"name":{"type":"string"},"path":{"type":"string"},"command":{"type":"string"}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		RequiredParams: []string{"mechanism", "name", "path", "command"},
+		IntentTags:     []string{"persistence", "execution"}, RiskPoints: 45,
+		MutatesState: true, FootprintKind: "PERSISTENCE", CleanupRecipeID: "linux.persist_remove",
+		CleanupParamMap:  map[string]string{"name": "{{params.name}}", "path": "{{params.path}}"},
+		OutputNormalizer: "norm.linux.persist_install.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		EDRMatrix:          map[string]string{"crowdstrike_falcon": "HIGH_DETECTION", "windows_defender": "HIGH_DETECTION"},
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		Behaviors:         map[string]bool{"drops_file_to_disk": true},
+		DefaultTimeoutSec: 30,
+	},
+	{
+		ID: "linux.persist_remove", Version: "0.1.0",
+		Summary:          "Remove a persistence entry installed by linux.persist_install and verify its absence (cleanup recipe).",
+		ParamsSchemaJSON: `{"type":"object","required":["name","path"],"properties":{"name":{"type":"string"},"path":{"type":"string"}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		RequiredParams: []string{"name", "path"},
+		IntentTags:     []string{"cleanup", "persistence"}, RiskPoints: 35,
+		MutatesState: true, FootprintKind: "CLEANUP", CleanupRecipeID: "linux.persist_remove",
+		CleanupParamMap:  map[string]string{"name": "{{params.name}}", "path": "{{params.path}}"},
+		OutputNormalizer: "norm.linux.persist_remove.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		EDRMatrix:          map[string]string{"crowdstrike_falcon": "HIGH_DETECTION", "windows_defender": "MEDIUM_ALERT"},
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		Behaviors:         map[string]bool{"drops_file_to_disk": true},
+		DefaultTimeoutSec: 30,
+	},
+	{
+		ID: "linux.inject", Version: "0.1.0",
+		Summary:          "Inject a bounded shellcode buffer into an existing process (Windows remote thread; Linux reports unsupported).",
+		ParamsSchemaJSON: `{"type":"object","required":["pid"],"properties":{"pid":{"type":"integer","minimum":1},"shellcode_base64":{"type":"string"},"path":{"type":"string"},"timeout_ms":{"type":"integer","minimum":100,"maximum":60000}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		IntentTags: []string{"execution", "injection", "defense_evasion"}, RiskPoints: 50,
+		OutputNormalizer: "norm.linux.inject.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		EDRMatrix:          map[string]string{"crowdstrike_falcon": "HIGH_DETECTION", "windows_defender": "HIGH_DETECTION"},
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		Behaviors:         map[string]bool{"requires_interactive_boost": true},
+		DefaultTimeoutSec: 30,
+	},
 }
 
 var aliases = map[string]string{
@@ -342,6 +429,8 @@ var aliases = map[string]string{
 	"netstat": "linux.netstat", "users": "linux.users", "env": "linux.env",
 	"sysinfo": "linux.sysinfo", "hash": "linux.hash", "exec": "linux.exec",
 	"reg": "linux.reg", "cron": "linux.cron", "cred_enum": "linux.cred_enum", "port_check": "linux.port_check",
+	"token_enum": "linux.token_enum", "cred_collect": "linux.cred_collect",
+	"persist_install": "linux.persist_install", "persist_remove": "linux.persist_remove", "inject": "linux.inject",
 }
 
 // List returns a copy of all registered descriptors (built-ins + dynamically
@@ -624,6 +713,107 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 				return fmt.Errorf("timeout_sec must be an integer in [1,600]")
 			}
 		}
+	case "linux.cred_collect":
+		var target string
+		if err := json.Unmarshal(raw["path"], &target); err != nil || strings.TrimSpace(target) == "" {
+			return fmt.Errorf("path must be a non-empty string")
+		}
+		if v, ok := raw["max_bytes"]; ok {
+			var n int64
+			if err := json.Unmarshal(v, &n); err != nil || n < 1 || n > 524288 {
+				return fmt.Errorf("max_bytes must be an integer in [1,524288]")
+			}
+		}
+	case "linux.persist_install":
+		var mechanism, name, target, command string
+		if err := json.Unmarshal(raw["mechanism"], &mechanism); err != nil {
+			return fmt.Errorf("mechanism must be a string")
+		}
+		mechanism = strings.ToLower(strings.TrimSpace(mechanism))
+		switch mechanism {
+		case "file", "cron", "run_key":
+		default:
+			return fmt.Errorf("unsupported persistence mechanism %q", mechanism)
+		}
+		if err := json.Unmarshal(raw["name"], &name); err != nil || validatePersistName(name) != nil {
+			return fmt.Errorf("name must be 1..128 characters without path separators")
+		}
+		if err := json.Unmarshal(raw["path"], &target); err != nil || strings.TrimSpace(target) == "" {
+			return fmt.Errorf("path must be a non-empty string")
+		}
+		if len(target) > 512 {
+			return fmt.Errorf("path exceeds 512 bytes")
+		}
+		if err := json.Unmarshal(raw["command"], &command); err != nil || strings.TrimSpace(command) == "" {
+			return fmt.Errorf("command must be a non-empty string")
+		}
+		if len(command) > 4096 {
+			return fmt.Errorf("command exceeds 4096 bytes")
+		}
+		if mechanism == "run_key" {
+			if !looksLikeRegistryPath(target) {
+				return fmt.Errorf("run_key path must start with HKLM\\ or HKCU\\")
+			}
+		} else if path.Clean(target) == "/" {
+			return fmt.Errorf("refusing to persist at /")
+		}
+	case "linux.persist_remove":
+		var name, target string
+		if err := json.Unmarshal(raw["name"], &name); err != nil || validatePersistName(name) != nil {
+			return fmt.Errorf("name must be 1..128 characters without path separators")
+		}
+		if err := json.Unmarshal(raw["path"], &target); err != nil || strings.TrimSpace(target) == "" {
+			return fmt.Errorf("path must be a non-empty string")
+		}
+		if len(target) > 512 {
+			return fmt.Errorf("path exceeds 512 bytes")
+		}
+	case "linux.inject":
+		rawPID, ok := raw["pid"]
+		if !ok {
+			return fmt.Errorf("missing required param %q", "pid")
+		}
+		var pid int64
+		if err := json.Unmarshal(rawPID, &pid); err != nil || pid < 1 || pid > 0x7fffffff {
+			return fmt.Errorf("pid must be a positive 32-bit integer")
+		}
+		hasShellcode := false
+		if v, ok := raw["shellcode_base64"]; ok {
+			var data string
+			if err := json.Unmarshal(v, &data); err != nil {
+				return fmt.Errorf("shellcode_base64 must be a string")
+			}
+			decoded, err := base64.StdEncoding.DecodeString(data)
+			if err != nil {
+				return fmt.Errorf("shellcode_base64 is not valid base64")
+			}
+			if len(decoded) == 0 || len(decoded) > 1<<20 {
+				return fmt.Errorf("shellcode must be 1..1048576 bytes")
+			}
+			hasShellcode = true
+		}
+		hasPath := false
+		if v, ok := raw["path"]; ok {
+			var p string
+			if err := json.Unmarshal(v, &p); err != nil {
+				return fmt.Errorf("path must be a string")
+			}
+			if strings.TrimSpace(p) != "" {
+				if len(p) > 512 {
+					return fmt.Errorf("path exceeds 512 bytes")
+				}
+				hasPath = true
+			}
+		}
+		if !hasShellcode && !hasPath {
+			return fmt.Errorf("linux.inject requires shellcode_base64 or path")
+		}
+		if v, ok := raw["timeout_ms"]; ok {
+			var ms int64
+			if err := json.Unmarshal(v, &ms); err != nil || ms < 100 || ms > 60000 {
+				return fmt.Errorf("timeout_ms must be an integer in [100,60000]")
+			}
+		}
 	case "linux.port_check":
 		rawTarget, ok := raw["target"]
 		if !ok {
@@ -652,4 +842,23 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 		}
 	}
 	return nil
+}
+
+func validatePersistName(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 128 {
+		return fmt.Errorf("invalid persistence name length")
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' {
+			return fmt.Errorf("invalid persistence name character")
+		}
+	}
+	return nil
+}
+
+func looksLikeRegistryPath(p string) bool {
+	u := strings.ToUpper(strings.TrimSpace(p))
+	return strings.HasPrefix(u, `HKLM\`) || strings.HasPrefix(u, `HKCU\`) ||
+		strings.HasPrefix(u, `HKEY_LOCAL_MACHINE\`) || strings.HasPrefix(u, `HKEY_CURRENT_USER\`)
 }

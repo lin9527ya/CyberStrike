@@ -1,6 +1,7 @@
 package task
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -490,4 +491,170 @@ func TestSharedReadLeaseHoldersAndPreemption(t *testing.T) {
 		t.Fatalf("task after lease free: state=%v err=%v", tk.GetState(), err)
 	}
 	_ = taskA
+}
+
+func TestM84HighNoiseCapabilitiesGovernanceAndCleanup(t *testing.T) {
+	h := newHarness(t)
+	sid := h.checkin(t, "implant-m8-governance", "machine-m8-governance", []string{"127.0.0.1"})
+
+	cases := []struct {
+		capability string
+		params     string
+	}{
+		{"linux.token_enum", `{}`},
+		{"linux.cred_collect", `{"path":"/etc/hostname","max_bytes":1024}`},
+		{"linux.persist_install", `{"mechanism":"file","name":"cs-test","path":"/tmp/cs-governance-test","command":"echo hi"}`},
+		{"linux.inject", `{"pid":123,"shellcode_base64":"ww=="}`},
+	}
+	for i, tc := range cases {
+		created, err := h.eng.Create(h.ctx, CreateInput{
+			SessionID: sid, CapabilityID: tc.capability, ParamsJSON: []byte(tc.params),
+			IdempotencyKey: "idem-m8-hum-" + tc.capability, TraceID: "trace-m8-" + tc.capability, ActorID: "alice",
+		})
+		if err != nil {
+			t.Fatalf("%s human create: %v", tc.capability, err)
+		}
+		if created.GetState() != pb.TaskState_TASK_STATE_PENDING_APPROVAL || created.GetApprovalId() == "" {
+			t.Fatalf("%s state=%v approval=%q verdict=%+v", tc.capability, created.GetState(), created.GetApprovalId(), created.GetPolicyVerdict())
+		}
+		if got := created.GetPolicyVerdict().GetMatchedRuleId(); got != "opsec.noise.high_hitl" {
+			t.Fatalf("%s matched rule = %q, want opsec.noise.high_hitl", tc.capability, got)
+		}
+		aiRejected, err := h.eng.Create(h.ctx, CreateInput{
+			SessionID: sid, CapabilityID: tc.capability, ParamsJSON: []byte(tc.params),
+			IdempotencyKey: "idem-m8-ai-" + tc.capability, TraceID: "trace-m8-ai-" + tc.capability,
+			ActorID: "ai-agent", ActorKind: pb.ActorKind_ACTOR_KIND_AI_AGENT,
+		})
+		if err != nil {
+			t.Fatalf("%s AI create: %v", tc.capability, err)
+		}
+		if aiRejected.GetState() != pb.TaskState_TASK_STATE_REJECTED_POLICY {
+			t.Fatalf("%s AI state = %v, want REJECTED_POLICY", tc.capability, aiRejected.GetState())
+		}
+		if got := aiRejected.GetPolicyVerdict().GetMatchedRuleId(); got != "opsec.ai.not_allowed" {
+			t.Fatalf("%s AI rule = %q, want opsec.ai.not_allowed", tc.capability, got)
+		}
+		if aiRejected.GetApprovalId() != "" {
+			t.Fatalf("%s AI rejected task unexpectedly opened an approval", tc.capability)
+		}
+		approved, err := h.eng.DecideApproval(h.ctx, created.GetTaskId(), true, "alice", "m8 reviewed")
+		if err != nil {
+			t.Fatalf("%s approve: %v", tc.capability, err)
+		}
+		if approved.GetState() != pb.TaskState_TASK_STATE_QUEUED {
+			t.Fatalf("%s approved state = %v, want QUEUED", tc.capability, approved.GetState())
+		}
+		_ = i
+	}
+
+	// Envelope covers a high-noise capability without an approval prompt for a
+	// human actor; the AI actor remains hard-denied by opsec.ai.not_allowed.
+	// Use a fresh harness so velocity counters from the matrix loop do not
+	// interfere with this single enveloped submission.
+	hEnv := newHarness(t)
+	sidEnv := hEnv.checkin(t, "implant-m8-env", "machine-m8-env", []string{"127.0.0.1"})
+	now := time.Now().UTC().UnixMilli()
+	if _, err := hEnv.store.DB().Exec(`
+INSERT INTO envelopes (envelope_id, issued_by, vrf_id, capability_ids_json, intent_tags_json,
+  max_noise_tier, risk_budget, risk_spent, roe_version, policy_version, status, issued_at, expires_at)
+VALUES ('env-m8', 'alice', 'vrf-1', '["linux.cred_collect"]', '[]', 3, 40, 0, ?, ?, 'ACTIVE', ?, ?)`,
+		hEnv.eng.Policy().RoeVersion(), hEnv.eng.Policy().PolicyVersion(), now, now+3600_000); err != nil {
+		t.Fatal(err)
+	}
+	envTask, err := hEnv.eng.Create(hEnv.ctx, CreateInput{
+		SessionID: sidEnv, CapabilityID: "linux.cred_collect",
+		ParamsJSON:     []byte(`{"path":"/etc/hostname","max_bytes":1024}`),
+		IdempotencyKey: "idem-m8-env", TraceID: "trace-m8-env", ActorID: "alice", EnvelopeID: "env-m8",
+	})
+	if err != nil || envTask.GetState() != pb.TaskState_TASK_STATE_QUEUED {
+		t.Fatalf("enveloped M8 task state=%v err=%v verdict=%+v", envTask.GetState(), err, envTask.GetPolicyVerdict())
+	}
+	aiEnvTask, err := hEnv.eng.Create(hEnv.ctx, CreateInput{
+		SessionID: sidEnv, CapabilityID: "linux.cred_collect",
+		ParamsJSON:     []byte(`{"path":"/etc/hostname","max_bytes":1024}`),
+		IdempotencyKey: "idem-m8-ai-env", TraceID: "trace-m8-ai-env", ActorID: "ai-agent",
+		ActorKind: pb.ActorKind_ACTOR_KIND_AI_AGENT, EnvelopeID: "env-m8",
+	})
+	if err != nil {
+		t.Fatalf("AI enveloped create: %v", err)
+	}
+	if aiEnvTask.GetState() != pb.TaskState_TASK_STATE_REJECTED_POLICY ||
+		aiEnvTask.GetPolicyVerdict().GetMatchedRuleId() != "opsec.ai.not_allowed" {
+		t.Fatalf("AI enveloped M8 task state=%v rule=%q", aiEnvTask.GetState(), aiEnvTask.GetPolicyVerdict().GetMatchedRuleId())
+	}
+
+	// Cleanup loop: persist_install success registers a PENDING_CLEANUP
+	// footprint bound to linux.persist_remove; approved removal verifies it.
+	hClean := newHarness(t)
+	sidClean := hClean.checkin(t, "implant-m8-persist", "machine-m8-persist", []string{"127.0.0.1"})
+	installParams := `{"mechanism":"file","name":"cs-unit","path":"/tmp/cs-unit-persist","command":"echo hi"}`
+	installTask, err := hClean.eng.Create(hClean.ctx, CreateInput{
+		SessionID: sidClean, CapabilityID: "linux.persist_install", ParamsJSON: []byte(installParams),
+		IdempotencyKey: "idem-m8-install", TraceID: "trace-m8-install", ActorID: "alice",
+	})
+	if err != nil || installTask.GetState() != pb.TaskState_TASK_STATE_PENDING_APPROVAL {
+		t.Fatalf("install create state=%v err=%v", installTask.GetState(), err)
+	}
+	if _, err := hClean.eng.DecideApproval(hClean.ctx, installTask.GetTaskId(), true, "alice", "approved"); err != nil {
+		t.Fatalf("install approve: %v", err)
+	}
+	if _, err := hClean.eng.DispatchForSession(hClean.ctx, sidClean); err != nil {
+		t.Fatalf("install dispatch: %v", err)
+	}
+	if err := hClean.eng.HandleResults(hClean.ctx, sidClean, []*pb.TaskResult{{
+		TaskId: installTask.GetTaskId(), ErrorCode: pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_OK,
+	}}); err != nil {
+		t.Fatalf("install result: %v", err)
+	}
+	var fpID, cleanupCap, cleanupJSON, fpStatus string
+	if err := hClean.store.DB().QueryRow(`SELECT footprint_id, cleanup_capability_id, cleanup_params_json, status
+FROM footprints WHERE task_id = ?`, installTask.GetTaskId()).Scan(&fpID, &cleanupCap, &cleanupJSON, &fpStatus); err != nil {
+		t.Fatalf("load footprint: %v", err)
+	}
+	if cleanupCap != "linux.persist_remove" || fpStatus != "PENDING_CLEANUP" {
+		t.Fatalf("footprint cleanup=%s status=%s", cleanupCap, fpStatus)
+	}
+	var cleanupMap map[string]string
+	if err := json.Unmarshal([]byte(cleanupJSON), &cleanupMap); err != nil {
+		t.Fatalf("cleanup json %q: %v", cleanupJSON, err)
+	}
+	if cleanupMap["name"] != "cs-unit" || cleanupMap["path"] != "/tmp/cs-unit-persist" {
+		t.Fatalf("cleanup params = %v", cleanupMap)
+	}
+
+	removeTask, err := hClean.eng.Create(hClean.ctx, CreateInput{
+		SessionID: sidClean, CapabilityID: "linux.persist_remove",
+		ParamsJSON:     []byte(`{"name":"cs-unit","path":"/tmp/cs-unit-persist"}`),
+		IdempotencyKey: "idem-m8-remove", TraceID: "trace-m8-remove", ActorID: "alice",
+	})
+	if err != nil || removeTask.GetState() != pb.TaskState_TASK_STATE_PENDING_APPROVAL {
+		t.Fatalf("remove create state=%v err=%v", removeTask.GetState(), err)
+	}
+	if _, err := hClean.eng.DecideApproval(hClean.ctx, removeTask.GetTaskId(), true, "alice", "cleanup approved"); err != nil {
+		t.Fatalf("remove approve: %v", err)
+	}
+	if _, err := hClean.eng.DispatchForSession(hClean.ctx, sidClean); err != nil {
+		t.Fatalf("remove dispatch: %v", err)
+	}
+	if err := hClean.eng.HandleResults(hClean.ctx, sidClean, []*pb.TaskResult{{
+		TaskId: removeTask.GetTaskId(), ErrorCode: pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_OK,
+	}}); err != nil {
+		t.Fatalf("remove result: %v", err)
+	}
+	if err := hClean.store.DB().QueryRow(`SELECT status FROM footprints WHERE footprint_id = ?`, fpID).Scan(&fpStatus); err != nil {
+		t.Fatalf("reload footprint: %v", err)
+	}
+	if fpStatus != "VERIFIED_CLEANED" {
+		t.Fatalf("footprint status = %s, want VERIFIED_CLEANED", fpStatus)
+	}
+	var cleanedOutbox, approvalAudits int
+	if err := hClean.store.DB().QueryRow(`SELECT COUNT(1) FROM outbox WHERE topic = 'footprint.cleaned'`).Scan(&cleanedOutbox); err != nil {
+		t.Fatal(err)
+	}
+	if err := hClean.store.DB().QueryRow(`SELECT COUNT(1) FROM audit_ledger WHERE action = 'approval.approve'`).Scan(&approvalAudits); err != nil {
+		t.Fatal(err)
+	}
+	if cleanedOutbox < 1 || approvalAudits < 2 {
+		t.Fatalf("cleanedOutbox=%d approvalAudits=%d", cleanedOutbox, approvalAudits)
+	}
 }

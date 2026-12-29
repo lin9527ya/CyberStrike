@@ -141,6 +141,16 @@ func runCapability(ctx context.Context, capabilityID string, raw []byte) (capabi
 		return runCredEnum(ctx)
 	case "linux.port_check":
 		return runPortCheck(ctx, params)
+	case "linux.token_enum":
+		return runTokenEnum(ctx)
+	case "linux.cred_collect":
+		return runCredCollect(ctx, params)
+	case "linux.persist_install":
+		return runPersistInstall(ctx, params)
+	case "linux.persist_remove":
+		return runPersistRemove(ctx, params)
+	case "linux.inject":
+		return runInject(ctx, params)
 	default:
 		return capabilityResult{}, fmt.Errorf("capability %q not implemented", capabilityID)
 	}

@@ -90,6 +90,17 @@ func TestDefaultPolicyPipeline(t *testing.T) {
 		t.Fatalf("AI canary gate = %+v", v)
 	}
 
+	// AI actors are hard-denied on capabilities that are not AI-allowed, even
+	// with a valid envelope covering the high-noise HITL gate.
+	aiDisallowed := evalBase()
+	aiDisallowed.Capability.AIAllowed = false
+	aiDisallowed.Actor = ActorInput{ID: "ai-1", Kind: "AI_AGENT", Priority: 3, IsAI: true}
+	aiDisallowed.Envelope = EnvelopeInput{Provided: true, Valid: true, Covers: true, ID: "env-1", MaxNoiseTier: 3}
+	if v := eng.Evaluate(aiDisallowed); v.Verdict != pb.PolicyVerdictKind_POLICY_VERDICT_KIND_HARD_DENY ||
+		v.MatchedRuleId != "opsec.ai.not_allowed" {
+		t.Fatalf("AI disallowed capability verdict = %+v", v)
+	}
+
 	// EDR matrix triggers DENY_WITH_ALTERNATIVE with structured verdict.
 	edr := evalBase()
 	edr.Target.SecurityControls = []SecurityControl{{Product: "crowdstrike_falcon", Rating: "HIGH_DETECTION"}}

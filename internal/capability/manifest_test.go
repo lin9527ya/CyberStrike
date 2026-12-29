@@ -150,6 +150,36 @@ func TestLinterHardGates(t *testing.T) {
 	}
 }
 
+func TestLinterHighNoiseAIDisallowedGates(t *testing.T) {
+	base := strings.Replace(validManifest, "ai_allowed: true", "ai_allowed: false", 1)
+	if base == validManifest {
+		t.Fatal("ai_allowed replacement did not apply")
+	}
+	if _, err := BuiltinFromManifest(mustParseManifest(t, base)); err != nil {
+		t.Fatalf("AI-disallowed high-noise manifest rejected: %v", err)
+	}
+	bad := []struct {
+		name string
+		old  string
+		new  string
+	}{
+		{"lease not exclusive", `lease_mode: "EXCLUSIVE_MUTATE"`, `lease_mode: "SHARED_READ"`},
+		{"missing edr matrix", "    edr_matrix:\n      crowdstrike_falcon: \"HIGH_DETECTION\"", "    edr_matrix: {}"},
+		{"missing clean state", "    requires_clean_state: true", "    requires_clean_state: false"},
+	}
+	for _, tc := range bad {
+		t.Run(tc.name, func(t *testing.T) {
+			text := strings.Replace(base, tc.old, tc.new, 1)
+			if text == base {
+				t.Fatalf("replacement did not apply for %s", tc.name)
+			}
+			if _, err := BuiltinFromManifest(mustParseManifest(t, text)); err == nil {
+				t.Fatalf("linter accepted invalid high-noise AI-disallowed manifest: %s", tc.name)
+			}
+		})
+	}
+}
+
 func mustParseManifest(t *testing.T, text string) *Manifest {
 	t.Helper()
 	m, err := ParseManifestYAML([]byte(text))

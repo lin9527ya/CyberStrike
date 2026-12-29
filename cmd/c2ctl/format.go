@@ -7,6 +7,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
@@ -57,6 +58,8 @@ func formatResult(payload []byte, payloadType string) string {
 		msg = &pb.FileHashResult{}
 	case "cyberstrike.v1.ExecResult":
 		msg = &pb.ExecResult{}
+	case "google.protobuf.Struct":
+		msg = &structpb.Struct{}
 	default:
 		return fmt.Sprintf("<%s: %d bytes>", payloadType, len(payload))
 	}
