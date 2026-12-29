@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/blob"
 )
 
 func seedSecondProjectSession(t *testing.T, env *webTestEnv, vrfID, listenerID, implantUUID string) string {
@@ -152,6 +153,51 @@ func TestM11OperatorAccountsRBACAndProjectScope(t *testing.T) {
 			t.Fatalf("scoped graph leaked node from vrf %q", n.GetVrfId())
 		}
 	}
+	// Event/artifact project isolation: outbox events and blob artifacts tied to
+	// vrf-2 are hidden from the vrf-1 scoped operator while admin keeps access.
+	vrf2Task, err := ctrl.CreateTask(adminCtx, &pb.CreateTaskRequest{SessionId: sid2, CapabilityId: "linux.whoami", ParamsJson: []byte("{}")})
+	if err != nil {
+		t.Fatalf("admin CreateTask vrf-2: %v", err)
+	}
+	evResp, err := ctrl.ListEvents(opCtx, &pb.ListEventsRequest{Limit: 500})
+	if err != nil {
+		t.Fatalf("scoped ListEvents: %v", err)
+	}
+	if len(evResp.GetEvents()) == 0 {
+		t.Fatal("scoped ListEvents returned no vrf-1 events")
+	}
+	for _, ev := range evResp.GetEvents() {
+		if ev.GetAggregateId() == sid2 || ev.GetAggregateId() == vrf2Task.GetTask().GetTaskId() {
+			t.Fatalf("scoped ListEvents leaked vrf-2 event: %+v", ev)
+		}
+	}
+	evFilter := ctrl.newProjectEventFilter(opCtx)
+	if evFilter.allow("session", sid2) || !evFilter.allow("session", sid1) || evFilter.allow("task", vrf2Task.GetTask().GetTaskId()) || evFilter.allow("operator", opID) {
+		t.Fatalf("project event filter misclassified vrf-1/vrf-2/global events")
+	}
+	if !ctrl.newProjectEventFilter(adminCtx).allow("session", sid2) {
+		t.Fatal("admin event filter unexpectedly restricted")
+	}
+	blobStore, err := blob.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.app.blobs = blobStore
+	artID, _, err := blobStore.Put([]byte("vrf-2-secret-artifact"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.app.store.DB().Exec(`INSERT INTO blobs (artifact_id, size_bytes, mime_type, storage_path, summary, parse_status, created_by_task_id, created_at)
+VALUES (?, ?, 'text/plain', ?, '', 'PENDING', ?, ?)`, artID, len("vrf-2-secret-artifact"), artID, vrf2Task.GetTask().GetTaskId(), time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctrl.GetArtifact(opCtx, &pb.GetArtifactRequest{ArtifactId: artID}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("scoped GetArtifact vrf-2 code=%v err=%v, want PermissionDenied", status.Code(err), err)
+	}
+	if evFilter.allow("artifact", artID) {
+		t.Fatal("project event filter allowed vrf-2 artifact event")
+	}
+
 	// Operator cannot manage accounts directly even if bypassing the RPC layer.
 	if _, err := ctrl.CreateOperator(opCtx, &pb.CreateOperatorRequest{Name: "bob", Role: "operator", Projects: []string{"vrf-1"}}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("operator direct CreateOperator code=%v", status.Code(err))

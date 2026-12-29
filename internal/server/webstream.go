@@ -79,6 +79,11 @@ func (w *connectWeb) handleWebEventStream(rw http.ResponseWriter, r *http.Reques
 	flusher.Flush()
 
 	lastSent := parseEventSince(r)
+	ctrl := w.control
+	if ctrl == nil {
+		ctrl = NewControlServer(w.app)
+	}
+	eventFilter := ctrl.newProjectEventFilter(ctx)
 	send := func(ev *pb.Event) bool {
 		raw, err := protojson.Marshal(ev)
 		if err != nil {
@@ -103,8 +108,10 @@ func (w *connectWeb) handleWebEventStream(rw http.ResponseWriter, r *http.Reques
 				if uint64(row.Seq) <= lastSent {
 					continue
 				}
-				if !send(outboxRowToPB(row)) {
-					return false
+				if eventFilter.allow(row.AggregateType, row.AggregateID) {
+					if !send(outboxRowToPB(row)) {
+						return false
+					}
 				}
 				lastSent = uint64(row.Seq)
 			}

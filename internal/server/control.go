@@ -689,8 +689,12 @@ func (c *ControlServer) ListEvents(ctx context.Context, req *pb.ListEventsReques
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	filter := c.newProjectEventFilter(ctx)
 	resp := &pb.ListEventsResponse{}
 	for _, row := range rows {
+		if !filter.allow(row.AggregateType, row.AggregateID) {
+			continue
+		}
 		resp.Events = append(resp.Events, outboxRowToPB(row))
 	}
 	return resp, nil
@@ -703,6 +707,7 @@ func (c *ControlServer) WatchEvents(req *pb.WatchEventsRequest, stream grpc.Serv
 	}
 	ch, cancel := c.app.bus.Subscribe(256)
 	defer cancel()
+	eventFilter := c.newProjectEventFilter(ctx)
 	lastSent := req.GetSinceSeq()
 	backfill := func() error {
 		for {
@@ -717,8 +722,10 @@ func (c *ControlServer) WatchEvents(req *pb.WatchEventsRequest, stream grpc.Serv
 				if uint64(row.Seq) <= lastSent {
 					continue
 				}
-				if err := stream.Send(&pb.WatchEventsResponse{Event: outboxRowToPB(row)}); err != nil {
-					return err
+				if eventFilter.allow(row.AggregateType, row.AggregateID) {
+					if err := stream.Send(&pb.WatchEventsResponse{Event: outboxRowToPB(row)}); err != nil {
+						return err
+					}
 				}
 				lastSent = uint64(row.Seq)
 			}
@@ -749,8 +756,10 @@ func (c *ControlServer) WatchEvents(req *pb.WatchEventsRequest, stream grpc.Serv
 					continue
 				}
 			}
-			if err := stream.Send(&pb.WatchEventsResponse{Event: eventToPB(ev)}); err != nil {
-				return err
+			if eventFilter.allow(ev.AggregateType, ev.AggregateID) {
+				if err := stream.Send(&pb.WatchEventsResponse{Event: eventToPB(ev)}); err != nil {
+					return err
+				}
 			}
 			lastSent = uint64(ev.Seq)
 		}
@@ -784,6 +793,13 @@ func (c *ControlServer) GetTrace(ctx context.Context, req *pb.GetTraceRequest) (
 func (c *ControlServer) GetArtifact(ctx context.Context, req *pb.GetArtifactRequest) (*pb.GetArtifactResponse, error) {
 	if _, err := c.auth(ctx); err != nil {
 		return nil, err
+	}
+	allProjects, _ := c.effectiveAccountPrincipal(ctx).projectScope()
+	if !allProjects {
+		vrf, found := c.artifactProject(ctx, req.GetArtifactId())
+		if !found || !c.projectAllowed(ctx, vrf) {
+			return nil, status.Error(codes.PermissionDenied, "artifact is outside this account's project scope")
+		}
 	}
 	var mimeType, storagePath string
 	var size int64
