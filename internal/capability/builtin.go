@@ -141,6 +141,7 @@ var builtins = []Builtin{
 		CleanupParamMap:  map[string]string{"path": "{{params.path}}"},
 		OutputNormalizer: "norm.linux.upload.v1", AIAllowed: true, MaxDeceptionScore: 40,
 		RequiresCleanState: true,
+		EDRMatrix:          map[string]string{"crowdstrike_falcon": "HIGH_DETECTION"},
 		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
 		OS: []string{"linux"}, Arch: []string{"amd64"},
 		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
@@ -275,13 +276,62 @@ var builtins = []Builtin{
 		Summary:          "Run a short-lived process from an explicit argv (never through a shell) and capture its output.",
 		ParamsSchemaJSON: `{"type":"object","required":["argv"],"properties":{"argv":{"type":"array","items":{"type":"string"},"minItems":1},"cwd":{"type":"string"},"timeout_sec":{"type":"integer","minimum":1,"maximum":600}},"additionalProperties":false}`,
 		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
-		IntentTags:     []string{"execution", "process"}, RiskPoints: 40,
+		IntentTags: []string{"execution", "process"}, RiskPoints: 40,
 		OutputNormalizer: "norm.linux.exec.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
 		LeaseMode: pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
 		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
 		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
 		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 		Behaviors:      map[string]bool{"spawns_child_process": true},
+	},
+	{
+		ID: "linux.reg", Version: "0.1.0",
+		Summary:          "Read/enumerate Windows registry keys or values (read-only; native registry API, no shell).",
+		ParamsSchemaJSON: `{"type":"object","properties":{"hive":{"type":"string","default":"HKLM"},"path":{"type":"string"},"name":{"type":"string"}},"additionalProperties":false}`,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"discovery", "registry", "persistence"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.reg.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"windows", "linux"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+	},
+	{
+		ID: "linux.cron", Version: "0.1.0",
+		Summary:          "Enumerate scheduled tasks/cron entries and systemd service units (read-only).",
+		ParamsSchemaJSON: defaultSchemaEmpty,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"discovery", "persistence", "host"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.cron.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+	},
+	{
+		ID: "linux.cred_enum", Version: "0.1.0",
+		Summary:          "Read-only credential clue check: shadow readability, SSH keys/config and shell history paths.",
+		ParamsSchemaJSON: defaultSchemaEmpty,
+		NoiseTier:        2, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"credential_access", "discovery", "identity"}, RiskPoints: 20,
+		OutputNormalizer: "norm.linux.cred_enum.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+	},
+	{
+		ID: "linux.port_check", Version: "0.1.0",
+		Summary:          "Check reachability of an internal host:port with a bounded TCP dial (pivot/lateral probe).",
+		ParamsSchemaJSON: `{"type":"object","required":["target"],"properties":{"target":{"type":"string"},"timeout_ms":{"type":"integer","minimum":50,"maximum":10000}},"additionalProperties":false}`,
+		NoiseTier:        2, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		RequiredParams: []string{"target"},
+		IntentTags:     []string{"discovery", "network", "pivot"}, RiskPoints: 20,
+		OutputNormalizer: "norm.linux.port_check.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 	},
 }
 
@@ -291,6 +341,7 @@ var aliases = map[string]string{
 	"p2p_listen": "linux.p2p_listen", "upload_chunk": "linux.upload_chunk",
 	"netstat": "linux.netstat", "users": "linux.users", "env": "linux.env",
 	"sysinfo": "linux.sysinfo", "hash": "linux.hash", "exec": "linux.exec",
+	"reg": "linux.reg", "cron": "linux.cron", "cred_enum": "linux.cred_enum", "port_check": "linux.port_check",
 }
 
 // List returns a copy of all registered descriptors (built-ins + dynamically
@@ -571,6 +622,24 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 			var timeout int64
 			if err := json.Unmarshal(timeoutRaw, &timeout); err != nil || timeout < 1 || timeout > 600 {
 				return fmt.Errorf("timeout_sec must be an integer in [1,600]")
+			}
+		}
+	case "linux.port_check":
+		rawTarget, ok := raw["target"]
+		if !ok {
+			return fmt.Errorf("missing required param %q", "target")
+		}
+		var target string
+		if err := json.Unmarshal(rawTarget, &target); err != nil || strings.TrimSpace(target) == "" {
+			return fmt.Errorf("target must be a non-empty host:port string")
+		}
+		if _, _, err := net.SplitHostPort(strings.TrimSpace(target)); err != nil {
+			return fmt.Errorf("target must be host:port: %w", err)
+		}
+		if v, ok := raw["timeout_ms"]; ok {
+			var ms int64
+			if err := json.Unmarshal(v, &ms); err != nil || ms < 50 || ms > 10000 {
+				return fmt.Errorf("timeout_ms must be an integer in [50,10000]")
 			}
 		}
 	default:

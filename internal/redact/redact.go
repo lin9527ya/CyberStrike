@@ -15,9 +15,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+
+	"golang.org/x/crypto/chacha20poly1305"
 )
 
 type Mode string
@@ -62,20 +65,61 @@ type Redactor struct {
 	mu        sync.Mutex
 	path      string
 	mode      Mode
+	key       []byte
 	origToSyn map[string]string
 	synToOrig map[string]string
 	counters  map[string]int
 	ip24      map[string]string
 }
 
+var redactSealedMagic = []byte("CSREDACT1")
+
+func sealState(key, plaintext []byte) ([]byte, error) {
+	aead, err := chacha20poly1305.NewX(key)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, chacha20poly1305.NonceSizeX)
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	out := append([]byte(nil), redactSealedMagic...)
+	out = append(out, nonce...)
+	return aead.Seal(out, nonce, plaintext, redactSealedMagic), nil
+}
+
+func openSealedState(key, sealed []byte) ([]byte, error) {
+	if len(sealed) < len(redactSealedMagic)+chacha20poly1305.NonceSizeX+chacha20poly1305.Overhead {
+		return nil, errors.New("sealed state too short")
+	}
+	aead, err := chacha20poly1305.NewX(key)
+	if err != nil {
+		return nil, err
+	}
+	body := sealed[len(redactSealedMagic):]
+	nonce := body[:chacha20poly1305.NonceSizeX]
+	return aead.Open(nil, nonce, body[chacha20poly1305.NonceSizeX:], redactSealedMagic)
+}
+
 // Open loads or creates a redactor backed by path. An empty path keeps the
 // mapping in memory only (tests/embedding).
 func Open(path string, mode Mode) (*Redactor, error) {
+	return OpenWithKey(path, mode, nil)
+}
+
+// OpenWithKey loads or creates a redactor backed by path, sealing the mapping
+// file at rest with XChaCha20-Poly1305 when key is non-nil (32 bytes). The
+// sealed format starts with "CSREDACT1" and is decrypted before JSON parsing;
+// legacy plaintext mapping files remain readable when no key is configured.
+func OpenWithKey(path string, mode Mode, key []byte) (*Redactor, error) {
 	if mode == "" {
 		mode = ModeSemantic
 	}
+	if key != nil && len(key) != chacha20poly1305.KeySize {
+		return nil, errors.New("redact: key must be 32 bytes")
+	}
 	r := &Redactor{
-		path: path, mode: mode,
+		path: path, mode: mode, key: append([]byte(nil), key...),
 		origToSyn: map[string]string{}, synToOrig: map[string]string{},
 		counters: map[string]int{}, ip24: map[string]string{},
 	}
@@ -88,6 +132,13 @@ func Open(path string, mode Mode) (*Redactor, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(r.key) > 0 && bytes.HasPrefix(raw, redactSealedMagic) {
+		plain, derr := openSealedState(r.key, raw)
+		if derr != nil {
+			return nil, fmt.Errorf("redact: decrypt mapping file: %w", derr)
+		}
+		raw = plain
 	}
 	var pm persistedMap
 	if err := json.Unmarshal(raw, &pm); err != nil {
@@ -135,6 +186,12 @@ func (r *Redactor) saveLocked() error {
 	raw, err := json.MarshalIndent(pm, "", "  ")
 	if err != nil {
 		return err
+	}
+	if len(r.key) > 0 {
+		raw, err = sealState(r.key, raw)
+		if err != nil {
+			return err
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(r.path), 0o700); err != nil {
 		return err
@@ -407,6 +464,10 @@ func (r *Redactor) ProjectIP(ip string) (string, error) {
 func (r *Redactor) ProjectCIDR(cidr string) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.projectCIDRLocked(cidr)
+}
+
+func (r *Redactor) projectCIDRLocked(cidr string) (string, error) {
 	ip, network, err := net.ParseCIDR(strings.TrimSpace(cidr))
 	if err != nil || ip.To4() == nil {
 		return "", fmt.Errorf("redact: invalid IPv4 CIDR %q", cidr)
@@ -452,11 +513,82 @@ func (r *Redactor) ProjectCIDR(cidr string) (string, error) {
 
 var tokenRE = regexp.MustCompile(`\b(?:[HU]_[A-Z0-9_]+_\d{3,}(?:\.dom\d+\.local)?|(?:SREF|SESS)_\d{3,}|dom\d+\.local|198\.1[89]\.\d{1,3}\.\d{1,3}(?:/\d{1,2})?)\b`)
 
+var (
+	ipv4CIDRRE  = regexp.MustCompile(`^(?:\d{1,3}\.){3}\d{1,3}/\d{1,2}`)
+	ipv4RE      = regexp.MustCompile(`^(?:\d{1,3}\.){3}\d{1,3}`)
+	fqdnRE      = regexp.MustCompile(`^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}\.?`)
+	synDomainRE = regexp.MustCompile(`^dom\d+\.local$`)
+)
+
+func isWordByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_'
+}
+
+func isSyntheticIPv4(ip net.IP) bool {
+	v4 := ip.To4()
+	if v4 == nil {
+		return false
+	}
+	return v4[0] == 198 && (v4[1] == 18 || v4[1] == 19)
+}
+
+func (r *Redactor) projectCIDRForTextLocked(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	ip, network, err := net.ParseCIDR(raw)
+	if err != nil || ip.To4() == nil {
+		return "", false
+	}
+	if syn, err := r.projectCIDRLocked(raw); err == nil {
+		return syn, true
+	}
+	ones, _ := network.Mask.Size()
+	key := "CIDR_BROAD:" + network.String()
+	if v, ok := r.origToSyn[key]; ok {
+		return v, true
+	}
+	synIP, err := r.projectIPLocked(network.IP.String())
+	if err != nil {
+		return "", false
+	}
+	syn := fmt.Sprintf("%s/%d", synIP, ones)
+	r.origToSyn[key] = syn
+	r.synToOrig[syn] = network.String()
+	_ = r.saveLocked()
+	return syn, true
+}
+
+func replaceWithBoundaries(s, old, replacement string) string {
+	if old == "" || !strings.Contains(strings.ToLower(s), strings.ToLower(old)) && !strings.Contains(s, old) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		if i+len(old) <= len(s) && strings.EqualFold(s[i:i+len(old)], old) {
+			startOK := i == 0 || !isWordByte(s[i-1])
+			end := i + len(old)
+			endOK := end >= len(s) || !isWordByte(s[end])
+			if startOK && endOK {
+				b.WriteString(replacement)
+				i = end
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
 // ProjectText replaces already-mapped real values inside free-form text with
-// their registered synthetic tokens (longest real value first). Unknown free
-// text is left for taint fencing/local-only routing; this is a best-effort
-// redaction layer on top of structured projection.
+// their registered synthetic tokens using identifier boundaries (longest real
+// value first). Unmapped IPv4/CIDR/FQDNs are dynamically mapped into the same
+// reversible synthetic namespace so raw target identifiers do not escape
+// through free-form untrusted payloads.
 func (r *Redactor) ProjectText(s string) string {
+	if s == "" {
+		return ""
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	type pair struct{ orig, syn string }
@@ -467,19 +599,103 @@ func (r *Redactor) ProjectText(s string) string {
 		}
 	}
 	// Longest originals first to avoid partial replacements (e.g. db vs db01).
-	for i := 1; i < len(pairs); i++ {
-		cur := pairs[i]
-		j := i - 1
-		for j >= 0 && len(pairs[j].orig) < len(cur.orig) {
-			pairs[j+1] = pairs[j]
-			j--
+	sort.SliceStable(pairs, func(i, j int) bool {
+		if len(pairs[i].orig) != len(pairs[j].orig) {
+			return len(pairs[i].orig) > len(pairs[j].orig)
 		}
-		pairs[j+1] = cur
-	}
+		return pairs[i].orig < pairs[j].orig
+	})
 	for _, pr := range pairs {
-		s = strings.ReplaceAll(s, pr.orig, pr.syn)
+		s = replaceWithBoundaries(s, pr.orig, pr.syn)
 	}
-	return s
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		remaining := s[i:]
+		// Never re-project already synthetic tokens.
+		if loc := tokenRE.FindStringIndex(remaining); loc != nil && loc[0] == 0 {
+			b.WriteString(remaining[:loc[1]])
+			i += loc[1]
+			continue
+		}
+		// Unmapped IPv4 CIDR.
+		if loc := ipv4CIDRRE.FindStringIndex(remaining); loc != nil {
+			end := i + loc[1]
+			if end >= len(s) || !isWordByte(s[end]) {
+				candidate := remaining[:loc[1]]
+				if _, _, err := net.ParseCIDR(candidate); err == nil {
+					if syn, ok := r.projectCIDRForTextLocked(candidate); ok {
+						b.WriteString(syn)
+					} else {
+						b.WriteString("[REDACTED_CIDR]")
+					}
+					i = end
+					continue
+				}
+			}
+		}
+		// Unmapped IPv4 address.
+		if loc := ipv4RE.FindStringIndex(remaining); loc != nil {
+			end := i + loc[1]
+			if end >= len(s) || !isWordByte(s[end]) {
+				candidate := remaining[:loc[1]]
+				if ip := net.ParseIP(candidate); ip != nil && ip.To4() != nil {
+					if syn, ok := r.origToSyn["IP:"+ip.To4().String()]; ok {
+						b.WriteString(syn)
+						i = end
+						continue
+					}
+					if isSyntheticIPv4(ip) {
+						b.WriteString(candidate)
+						i = end
+						continue
+					}
+					if syn, err := r.projectIPLocked(candidate); err == nil {
+						b.WriteString(syn)
+					} else {
+						b.WriteString("[REDACTED_IP]")
+					}
+					i = end
+					continue
+				}
+			}
+		}
+		// Unmapped FQDN / domain.
+		if loc := fqdnRE.FindStringIndex(remaining); loc != nil {
+			token := remaining[:loc[1]]
+			hasTrailingDot := strings.HasSuffix(token, ".")
+			core := strings.TrimSuffix(token, ".")
+			end := i + loc[1]
+			if end >= len(s) || !isWordByte(s[end]) {
+				if synDomainRE.MatchString(core) {
+					b.WriteString(token)
+					i = end
+					continue
+				}
+				if syn, ok := r.origToSyn["H:"+strings.ToLower(core)]; ok {
+					b.WriteString(syn)
+					if hasTrailingDot {
+						b.WriteByte('.')
+					}
+					i = end
+					continue
+				}
+				if syn, err := r.projectHostLocked(core); err == nil {
+					b.WriteString(syn)
+					if hasTrailingDot {
+						b.WriteByte('.')
+					}
+				} else {
+					b.WriteString("[REDACTED_HOST]")
+				}
+				i = end
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
 }
 
 // RestoreText replaces registered synthetic tokens with their originals and

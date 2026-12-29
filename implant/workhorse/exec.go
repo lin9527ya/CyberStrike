@@ -133,6 +133,14 @@ func runCapability(ctx context.Context, capabilityID string, raw []byte) (capabi
 		return runUsers(ctx)
 	case "linux.exec":
 		return runExecCommand(ctx, params)
+	case "linux.reg":
+		return runRegistryQuery(ctx, params)
+	case "linux.cron":
+		return runPersistenceEnum(ctx)
+	case "linux.cred_enum":
+		return runCredEnum(ctx)
+	case "linux.port_check":
+		return runPortCheck(ctx, params)
 	default:
 		return capabilityResult{}, fmt.Errorf("capability %q not implemented", capabilityID)
 	}

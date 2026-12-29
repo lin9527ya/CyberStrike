@@ -233,7 +233,7 @@ ON CONFLICT(session_id) DO UPDATE SET
 
 		// Identity: local OS user, anchored to the host.
 		if r.GetUsername() != "" {
-			idAnchor := hostID + ":" + r.GetUsername()
+			idAnchor := hostID + ":" + strings.ToLower(strings.TrimSpace(r.GetUsername()))
 			identityID, _, err := resolveOrCreate(ctx, tx, in.VRFID, "username", idAnchor, now)
 			if err != nil {
 				return err
@@ -341,6 +341,24 @@ WHERE entity_id = ? ORDER BY updated_at LIMIT 1`, hostEntityID).Scan(&anchorType
 	if _, err := store.AppendOutbox(ctx, tx, "world.observation.appended", "world.observation", obsID, n.TraceID, payload, now.UnixMilli()); err != nil {
 		return "", err
 	}
+	pc := &projectionContext{
+		vrfID:           vrfID,
+		hostEntityID:    hostEntityID,
+		sessionID:       n.SessionID,
+		taskID:          n.TaskID,
+		traceID:         n.TraceID,
+		now:             now,
+		taint:           taint,
+		verification:    pb.Verification_VERIFICATION_VERIFIED,
+		sourceSessionID: n.SessionID,
+	}
+	var sessionEntityID string
+	if err := tx.QueryRowContext(ctx, `SELECT entity_id FROM sessions WHERE session_id = ?`, n.SessionID).Scan(&sessionEntityID); err == nil && sessionEntityID != "" {
+		pc.sessionID = sessionEntityID
+	}
+	if err := pc.projectStructuredResult(ctx, tx, n); err != nil {
+		return "", err
+	}
 	return obsID, nil
 }
 
@@ -404,8 +422,13 @@ VALUES (?, ?, ?, ?, ?)`, vrfID, anchorType, anchorValue, entityID, now.UnixMilli
 
 func upsertNode(ctx context.Context, tx *sql.Tx, e *pb.Entity, traceID string, now time.Time) error {
 	var epoch uint64
-	err := tx.QueryRowContext(ctx, `SELECT epoch FROM canonical_nodes WHERE entity_id = ?`, e.GetEntityId()).Scan(&epoch)
-	if errors.Is(err, sql.ErrNoRows) {
+	var existingStatus, existingROE, existingProps string
+	var existingDirty, existingDeception int
+	err := tx.QueryRowContext(ctx, `
+SELECT epoch, status, roe_scope, state_dirty, deception_score, props_json FROM canonical_nodes WHERE entity_id = ?`,
+		e.GetEntityId()).Scan(&epoch, &existingStatus, &existingROE, &existingDirty, &existingDeception, &existingProps)
+	isNew := errors.Is(err, sql.ErrNoRows)
+	if isNew {
 		epoch = 1
 	} else if err != nil {
 		return fmt.Errorf("worldmodel: read entity epoch: %w", err)
@@ -415,17 +438,64 @@ func upsertNode(ctx context.Context, tx *sql.Tx, e *pb.Entity, traceID string, n
 		return err
 	}
 	e.Epoch = epoch
-	e.Status = pb.EntityStatus_ENTITY_STATUS_ACTIVE
 	if e.Meta == nil {
 		e.Meta = &pb.MetaEnvelope{}
 	}
-	e.Meta.Verification = pb.Verification_VERIFICATION_VERIFIED
-	e.Meta.RoeScope = pb.RoeScope_ROE_SCOPE_IN_SCOPE
+	if isNew {
+		e.Status = pb.EntityStatus_ENTITY_STATUS_ACTIVE
+		e.Meta.Verification = pb.Verification_VERIFICATION_VERIFIED
+		e.Meta.RoeScope = pb.RoeScope_ROE_SCOPE_IN_SCOPE
+		e.Meta.FirstSeenAt = timestamppb.New(now)
+	} else {
+		// Preserve lifecycle/verification metadata and manual governance flags
+		// across re-observations. A superseded/merged entity must not be revived
+		// by a later check-in or task result.
+		var prevEntity pb.Entity
+		if strings.TrimSpace(existingProps) != "" &&
+			(protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(existingProps), &prevEntity) == nil {
+			if prevEntity.Meta != nil {
+				if prevEntity.Meta.FirstSeenAt != nil {
+					e.Meta.FirstSeenAt = prevEntity.Meta.FirstSeenAt
+				}
+				if prevEntity.Meta.Verification != pb.Verification_VERIFICATION_UNSPECIFIED {
+					e.Meta.Verification = prevEntity.Meta.Verification
+				}
+				if prevEntity.Meta.RoeScope != pb.RoeScope_ROE_SCOPE_UNSPECIFIED {
+					e.Meta.RoeScope = prevEntity.Meta.RoeScope
+				}
+				if len(prevEntity.GetSupersededBy()) > 0 && len(e.GetSupersededBy()) == 0 {
+					e.SupersededBy = append([]string(nil), prevEntity.GetSupersededBy()...)
+				}
+			}
+		}
+		if st, ok := pb.EntityStatus_value[existingStatus]; ok && pb.EntityStatus(st) != pb.EntityStatus_ENTITY_STATUS_UNSPECIFIED {
+			e.Status = pb.EntityStatus(st)
+		} else {
+			e.Status = pb.EntityStatus_ENTITY_STATUS_ACTIVE
+		}
+		if rs, ok := pb.RoeScope_value[existingROE]; ok && pb.RoeScope(rs) != pb.RoeScope_ROE_SCOPE_UNSPECIFIED {
+			e.Meta.RoeScope = pb.RoeScope(rs)
+		}
+		if e.Meta.Verification == pb.Verification_VERIFICATION_UNSPECIFIED {
+			e.Meta.Verification = pb.Verification_VERIFICATION_VERIFIED
+		}
+		if e.Meta.RoeScope == pb.RoeScope_ROE_SCOPE_UNSPECIFIED {
+			e.Meta.RoeScope = pb.RoeScope_ROE_SCOPE_IN_SCOPE
+		}
+		if e.Meta.FirstSeenAt == nil {
+			e.Meta.FirstSeenAt = timestamppb.New(now)
+		}
+		if existingDirty != 0 {
+			e.StateDirty = true
+		}
+		// Deception score is monotonic unless explicitly reduced via
+		// ClearStateDirty; re-observing a host must not erase a canary signal.
+		if uint32(existingDeception) > e.GetDeceptionScore() {
+			e.DeceptionScore = uint32(existingDeception)
+		}
+	}
 	e.Meta.VersionSeq = version
 	e.Meta.LastVerifiedAt = timestamppb.New(now)
-	if e.Meta.FirstSeenAt == nil {
-		e.Meta.FirstSeenAt = timestamppb.New(now)
-	}
 	props, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(e)
 	if err != nil {
 		return fmt.Errorf("worldmodel: marshal entity: %w", err)
@@ -433,16 +503,17 @@ func upsertNode(ctx context.Context, tx *sql.Tx, e *pb.Entity, traceID string, n
 	_, err = tx.ExecContext(ctx, `
 INSERT INTO canonical_nodes (entity_id, entity_type, vrf_id, epoch, status, superseded_by, roe_scope,
                              deception_score, state_dirty, props_json, version_seq, updated_at)
-VALUES (?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(entity_id) DO UPDATE SET
   entity_type = excluded.entity_type,
   vrf_id = excluded.vrf_id,
   status = excluded.status,
+  superseded_by = excluded.superseded_by,
   props_json = excluded.props_json,
   version_seq = excluded.version_seq,
   updated_at = excluded.updated_at`,
 		e.GetEntityId(), int32(e.GetEntityType()), e.GetVrfId(), epoch,
-		pb.EntityStatus_ENTITY_STATUS_ACTIVE.String(), e.Meta.GetRoeScope().String(),
+		e.GetStatus().String(), marshalStringList(e.GetSupersededBy()), e.Meta.GetRoeScope().String(),
 		e.GetDeceptionScore(), boolToInt(e.GetStateDirty()), string(props), version, now.UnixMilli())
 	if err != nil {
 		return fmt.Errorf("worldmodel: upsert node: %w", err)
@@ -455,6 +526,321 @@ ON CONFLICT(entity_id) DO UPDATE SET
 		return err
 	}
 	return nil
+}
+
+func marshalStringList(items []string) string {
+	if len(items) == 0 {
+		return "[]"
+	}
+	raw, err := json.Marshal(items)
+	if err != nil {
+		return "[]"
+	}
+	return string(raw)
+}
+
+// ClearStateDirty resets the manual StateDirty flag on a target entity after
+// the operator confirms the environment has been cleaned/verified. It bumps
+// the entity epoch and world version so pending approvals must be re-evaluated.
+func (s *Service) ClearStateDirty(ctx context.Context, entityID, traceID string, now time.Time) (bool, error) {
+	entityID = strings.TrimSpace(entityID)
+	if entityID == "" {
+		return false, errors.New("worldmodel: entity_id required")
+	}
+	if now.IsZero() {
+		now = s.now()
+	}
+	if traceID == "" {
+		traceID = id.New()
+	}
+	updated := false
+	err := s.store.Write(ctx, func(tx *sql.Tx) error {
+		var propsJSON string
+		err := tx.QueryRowContext(ctx, `SELECT props_json FROM canonical_nodes WHERE entity_id = ?`, entityID).Scan(&propsJSON)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		version, err := bumpVersion(ctx, tx)
+		if err != nil {
+			return err
+		}
+		var ent pb.Entity
+		_ = (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(propsJSON), &ent)
+		if ent.Meta == nil {
+			ent.Meta = &pb.MetaEnvelope{}
+		}
+		ent.StateDirty = false
+		if ent.GetHost() != nil {
+			ent.GetHost().StateDirty = false
+		}
+		ent.Epoch++
+		ent.Meta.VersionSeq = version
+		ent.Meta.LastVerifiedAt = timestamppb.New(now)
+		raw, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(&ent)
+		if err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `
+UPDATE canonical_nodes SET state_dirty = 0, epoch = epoch + 1, props_json = ?, version_seq = ?, updated_at = ?
+WHERE entity_id = ?`, string(raw), version, now.UnixMilli(), entityID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil
+		}
+		updated = true
+		payload, _ := json.Marshal(map[string]any{"entity_id": entityID, "state_dirty": false, "epoch": ent.GetEpoch()})
+		if _, err := store.AppendOutbox(ctx, tx, "world.entity.state_cleared", "world.entity", entityID, traceID, payload, now.UnixMilli()); err != nil {
+			return err
+		}
+		return store.AppendAudit(ctx, tx, traceID, "HUMAN", "operator", "world.entity.clean", "world.entity", entityID, payload, now.UnixMilli())
+	})
+	return updated, err
+}
+
+// RecordDeceptionSignal projects a DeceptionSignal observation onto its target
+// entity, writing deception_score back to canonical_nodes (monotonic max) and
+// updating the target entity's epoch whenever the score increases.
+func (s *Service) RecordDeceptionSignal(ctx context.Context, vrfID, targetEntityID, signalID string, score uint32, indicators []string, traceID string, now time.Time) (uint32, error) {
+	vrfID = strings.TrimSpace(vrfID)
+	targetEntityID = strings.TrimSpace(targetEntityID)
+	if vrfID == "" || targetEntityID == "" {
+		return 0, errors.New("worldmodel: vrf_id and target_entity_id required")
+	}
+	if score > 100 {
+		score = 100
+	}
+	if now.IsZero() {
+		now = s.now()
+	}
+	if traceID == "" {
+		traceID = id.New()
+	}
+	if strings.TrimSpace(signalID) == "" {
+		signalID = "signal:" + targetEntityID
+	}
+	var finalScore uint32
+	err := s.store.Write(ctx, func(tx *sql.Tx) error {
+		sigID, _, err := resolveOrCreate(ctx, tx, vrfID, "deception_signal", signalID, now)
+		if err != nil {
+			return err
+		}
+		sig := &pb.Entity{
+			EntityId: sigID, EntityType: pb.EntityType_ENTITY_TYPE_DECEPTION_SIGNAL, VrfId: vrfID,
+			DeceptionScore: score,
+			Body: &pb.Entity_DeceptionSignal{DeceptionSignal: &pb.DeceptionSignal{
+				SignalId: sigID, TargetEntityId: targetEntityID, Score: score,
+				Indicators: append([]string(nil), indicators...),
+			}},
+		}
+		if err := upsertNode(ctx, tx, sig, traceID, now); err != nil {
+			return err
+		}
+		if err := upsertEdge(ctx, tx, sigID, targetEntityID, pb.EdgeType_EDGE_TYPE_EVIDENCED_BY, traceID, now); err != nil {
+			return err
+		}
+		var cur int64
+		var propsJSON string
+		if err := tx.QueryRowContext(ctx, `SELECT deception_score, props_json FROM canonical_nodes WHERE entity_id = ?`, targetEntityID).Scan(&cur, &propsJSON); err != nil {
+			return err
+		}
+		newScore := cur
+		if int64(score) > newScore {
+			newScore = int64(score)
+		}
+		finalScore = uint32(newScore)
+		if newScore != cur {
+			var ent pb.Entity
+			_ = (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(propsJSON), &ent)
+			ent.EntityId = targetEntityID
+			ent.DeceptionScore = uint32(newScore)
+			if ent.GetHost() != nil {
+				// Host body has no deception field; keep hostname/os metadata intact.
+			}
+			raw, merr := protojson.MarshalOptions{UseProtoNames: true}.Marshal(&ent)
+			if merr != nil {
+				return merr
+			}
+			if _, err := tx.ExecContext(ctx, `
+UPDATE canonical_nodes SET deception_score = ?, epoch = epoch + 1, props_json = ?, updated_at = ?
+WHERE entity_id = ?`, newScore, string(raw), now.UnixMilli(), targetEntityID); err != nil {
+				return err
+			}
+		}
+		payload, _ := json.Marshal(map[string]any{
+			"signal_id": sigID, "target_entity_id": targetEntityID, "score": finalScore, "indicators": indicators,
+		})
+		_, err = store.AppendOutbox(ctx, tx, "world.deception.recorded", "world.entity", targetEntityID, traceID, payload, now.UnixMilli())
+		return err
+	})
+	return finalScore, err
+}
+
+// ClearStateDirtyEntity is retained as a small alias for callers that prefer
+// the convenience naming in tests.
+func (s *Service) CleanTargetState(ctx context.Context, entityID string) error {
+	_, err := s.ClearStateDirty(ctx, entityID, "", s.now())
+	return err
+}
+
+// MergeEntities merges sourceID into targetID, marking the source superseded by
+// merge, reparenting edges, and bumping target epoch so approvals invalidate.
+func (s *Service) MergeEntities(ctx context.Context, sourceID, targetID, traceID string, now time.Time) error {
+	sourceID, targetID = strings.TrimSpace(sourceID), strings.TrimSpace(targetID)
+	if sourceID == "" || targetID == "" || sourceID == targetID {
+		return errors.New("worldmodel: source_id and target_id must be distinct non-empty values")
+	}
+	if now.IsZero() {
+		now = s.now()
+	}
+	if traceID == "" {
+		traceID = id.New()
+	}
+	return s.store.Write(ctx, func(tx *sql.Tx) error {
+		var exists int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM canonical_nodes WHERE entity_id = ?`, targetID).Scan(&exists); err != nil {
+			return err
+		}
+		if exists == 0 {
+			return fmt.Errorf("worldmodel: target entity %q not found", targetID)
+		}
+		var propsJSON, existingStatus string
+		if err := tx.QueryRowContext(ctx, `SELECT status, props_json FROM canonical_nodes WHERE entity_id = ?`, sourceID).Scan(&existingStatus, &propsJSON); err != nil {
+			return err
+		}
+		var src pb.Entity
+		_ = (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(propsJSON), &src)
+		if src.Meta == nil {
+			src.Meta = &pb.MetaEnvelope{}
+		}
+		src.Status = pb.EntityStatus_ENTITY_STATUS_SUPERSEDED_BY_MERGE
+		src.SupersededBy = []string{targetID}
+		version, err := bumpVersion(ctx, tx)
+		if err != nil {
+			return err
+		}
+		src.Meta.VersionSeq = version
+		src.Meta.LastVerifiedAt = timestamppb.New(now)
+		raw, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(&src)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+UPDATE canonical_nodes SET status = ?, superseded_by = ?, props_json = ?, version_seq = ?, updated_at = ?
+WHERE entity_id = ?`, src.GetStatus().String(), marshalStringList(src.GetSupersededBy()), string(raw), version, now.UnixMilli(), sourceID); err != nil {
+			return err
+		}
+		// Reparent edges and drop self-loops created by the merge.
+		if _, err := tx.ExecContext(ctx, `UPDATE canonical_edges SET src_entity_id = ? WHERE src_entity_id = ?`, targetID, sourceID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE canonical_edges SET dst_entity_id = ? WHERE dst_entity_id = ?`, targetID, sourceID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM canonical_edges WHERE src_entity_id = ? AND dst_entity_id = ?`, targetID, targetID); err != nil {
+			return err
+		}
+		// Bump target epoch and clear its state_dirty if the source was marked.
+		var srcDirty int
+		_ = tx.QueryRowContext(ctx, `SELECT state_dirty FROM canonical_nodes WHERE entity_id = ?`, sourceID).Scan(&srcDirty)
+		if srcDirty != 0 {
+			_, _ = tx.ExecContext(ctx, `UPDATE canonical_nodes SET state_dirty = 1 WHERE entity_id = ?`, targetID)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE canonical_nodes SET epoch = epoch + 1, updated_at = ? WHERE entity_id = ?`, now.UnixMilli(), targetID); err != nil {
+			return err
+		}
+		if err := upsertEdge(ctx, tx, sourceID, targetID, pb.EdgeType_EDGE_TYPE_MAY_BE_SAME_AS, traceID, now); err != nil {
+			return err
+		}
+		return store.AppendAudit(ctx, tx, traceID, "HUMAN", "operator", "world.entity.merge", "world.entity", sourceID,
+			[]byte(`{"target_id":"`+targetID+`"}`), now.UnixMilli())
+	})
+}
+
+// SplitEntity creates a new canonical entity from a source entity, marking the
+// source as superseded by split and bumping both epochs.
+func (s *Service) SplitEntity(ctx context.Context, sourceID, newAnchorType, newAnchorValue string, newEntityType pb.EntityType, traceID string, now time.Time) (string, error) {
+	sourceID = strings.TrimSpace(sourceID)
+	if sourceID == "" || strings.TrimSpace(newAnchorValue) == "" {
+		return "", errors.New("worldmodel: source_id and anchor_value required")
+	}
+	if now.IsZero() {
+		now = s.now()
+	}
+	if traceID == "" {
+		traceID = id.New()
+	}
+	var newID string
+	err := s.store.Write(ctx, func(tx *sql.Tx) error {
+		var vrfID, propsJSON string
+		if err := tx.QueryRowContext(ctx, `SELECT vrf_id, props_json FROM canonical_nodes WHERE entity_id = ?`, sourceID).Scan(&vrfID, &propsJSON); err != nil {
+			return err
+		}
+		if newEntityType == pb.EntityType_ENTITY_TYPE_UNSPECIFIED {
+			newEntityType = pb.EntityType_ENTITY_TYPE_HOST
+		}
+		var created bool
+		var err error
+		newID, created, err = resolveOrCreate(ctx, tx, vrfID, newAnchorType, newAnchorValue, now)
+		if err != nil {
+			return err
+		}
+		if !created {
+			return fmt.Errorf("worldmodel: split target anchor already maps to %s", newID)
+		}
+		var src pb.Entity
+		_ = (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(propsJSON), &src)
+		version, err := bumpVersion(ctx, tx)
+		if err != nil {
+			return err
+		}
+		splitEntity := &pb.Entity{
+			EntityId: newID, EntityType: newEntityType, VrfId: vrfID, Epoch: 1,
+			Status: pb.EntityStatus_ENTITY_STATUS_ACTIVE,
+			Body:   &pb.Entity_Host{Host: &pb.Host{Hostname: newAnchorValue}},
+		}
+		switch newEntityType {
+		case pb.EntityType_ENTITY_TYPE_IDENTITY:
+			splitEntity.Body = &pb.Entity_Identity{Identity: &pb.Identity{Name: newAnchorValue}}
+		case pb.EntityType_ENTITY_TYPE_ENDPOINT:
+			splitEntity.Body = &pb.Entity_Endpoint{Endpoint: &pb.Endpoint{VrfId: vrfID, Ip: newAnchorValue}}
+		case pb.EntityType_ENTITY_TYPE_SECURITY_CONTROL:
+			splitEntity.Body = &pb.Entity_SecurityControl{SecurityControl: &pb.SecurityControl{Product: newAnchorValue}}
+		}
+		if err := upsertNode(ctx, tx, splitEntity, traceID, now); err != nil {
+			return err
+		}
+		if src.Meta == nil {
+			src.Meta = &pb.MetaEnvelope{}
+		}
+		src.Status = pb.EntityStatus_ENTITY_STATUS_SUPERSEDED_BY_SPLIT
+		src.SupersededBy = append(src.SupersededBy, newID)
+		src.Epoch++
+		src.Meta.VersionSeq = version
+		src.Meta.LastVerifiedAt = timestamppb.New(now)
+		raw, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(&src)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+UPDATE canonical_nodes SET status = ?, superseded_by = ?, epoch = ?, props_json = ?, version_seq = ?, updated_at = ?
+WHERE entity_id = ?`, src.GetStatus().String(), marshalStringList(src.GetSupersededBy()), src.GetEpoch(), string(raw), version, now.UnixMilli(), sourceID); err != nil {
+			return err
+		}
+		if err := upsertEdge(ctx, tx, newID, sourceID, pb.EdgeType_EDGE_TYPE_NOT_SAME_AS, traceID, now); err != nil {
+			return err
+		}
+		payload, _ := json.Marshal(map[string]any{"source_entity_id": sourceID, "new_entity_id": newID, "anchor_type": newAnchorType, "anchor_value": newAnchorValue})
+		if _, err := store.AppendOutbox(ctx, tx, "world.entity_split", "world.entity", sourceID, traceID, payload, now.UnixMilli()); err != nil {
+			return err
+		}
+		return store.AppendAudit(ctx, tx, traceID, "HUMAN", "operator", "world.entity.split", "world.entity", sourceID, payload, now.UnixMilli())
+	})
+	return newID, err
 }
 
 func upsertEdge(ctx context.Context, tx *sql.Tx, src, dst string, typ pb.EdgeType, traceID string, now time.Time) error {
@@ -492,6 +878,79 @@ func bumpVersion(ctx context.Context, tx *sql.Tx) (uint64, error) {
 		return 0, fmt.Errorf("worldmodel: bump version: %w", err)
 	}
 	return v, nil
+}
+
+// TelemetryInput describes one FRAME_TYPE_TELEMETRY payload reported by an
+// implant. The payload is untrusted target data and stored as a bounded
+// observation only; it never mutates canonical entities directly.
+type TelemetryInput struct {
+	SessionID string
+	TraceID   string
+	TaskID    string
+	StreamID  uint64
+	Payload   []byte
+	Now       time.Time
+}
+
+// RecordTelemetry appends one bounded target telemetry observation linked to
+// the session's host anchor.
+func (s *Service) RecordTelemetry(ctx context.Context, in TelemetryInput) (string, error) {
+	if strings.TrimSpace(in.SessionID) == "" {
+		return "", errors.New("worldmodel: session_id required")
+	}
+	if len(in.Payload) == 0 {
+		return "", nil
+	}
+	if len(in.Payload) > 16<<10 {
+		in.Payload = in.Payload[:16<<10]
+	}
+	if in.Now.IsZero() {
+		in.Now = s.now()
+	}
+	if in.TraceID == "" {
+		in.TraceID = id.New()
+	}
+	claim, err := json.Marshal(struct {
+		StreamID uint64 `json:"stream_id,omitempty"`
+		TaskID   string `json:"task_id,omitempty"`
+		Payload  []byte `json:"payload"`
+	}{StreamID: in.StreamID, TaskID: in.TaskID, Payload: in.Payload})
+	if err != nil {
+		return "", err
+	}
+	var obsID string
+	err = s.store.Write(ctx, func(tx *sql.Tx) error {
+		var vrfID, hostEntityID string
+		if err := tx.QueryRowContext(ctx, `SELECT vrf_id, host_entity_id FROM sessions WHERE session_id = ?`, in.SessionID).
+			Scan(&vrfID, &hostEntityID); err != nil {
+			return fmt.Errorf("worldmodel: telemetry session %s: %w", in.SessionID, err)
+		}
+		if hostEntityID == "" {
+			hostEntityID = in.SessionID
+		}
+		obs, err := insertObservation(ctx, tx, observationInput{
+			vrfID: vrfID, entityType: pb.EntityType_ENTITY_TYPE_HOST,
+			anchorType: "entity_id", anchorValue: hostEntityID,
+			claimKey: "implant.telemetry", claimValue: claim,
+			taint:        pb.TaintLevel_TAINT_LEVEL_UNTRUSTED_TARGET_TEXT,
+			verification: pb.Verification_VERIFICATION_INFERRED,
+			source:       pb.SourceKind_SOURCE_KIND_LOCAL_API,
+			sourceTaskID: in.TaskID, sourceSessionID: in.SessionID, now: in.Now,
+		})
+		if err != nil {
+			return err
+		}
+		obsID = obs
+		payload, _ := json.Marshal(map[string]any{
+			"obs_id": obs, "session_id": in.SessionID, "task_id": in.TaskID,
+			"entity_id": hostEntityID, "stream_id": in.StreamID,
+		})
+		if _, err := store.AppendOutbox(ctx, tx, "world.telemetry.recorded", "world.observation", obs, in.TraceID, payload, in.Now.UnixMilli()); err != nil {
+			return err
+		}
+		return nil
+	})
+	return obsID, err
 }
 
 func boolToInt(b bool) int {

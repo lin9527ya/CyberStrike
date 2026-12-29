@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/cyberstrike/cyberstrike/internal/events"
+	"github.com/cyberstrike/cyberstrike/internal/oob"
+	"github.com/cyberstrike/cyberstrike/internal/pivot"
 	"github.com/cyberstrike/cyberstrike/internal/pki"
 	"github.com/cyberstrike/cyberstrike/internal/store"
 )
@@ -49,6 +51,7 @@ func newWebTestEnv(t *testing.T) *webTestEnv {
 	app := &App{
 		store: st, tokens: newTokenStore(), logger: slog.Default(),
 		pkiMgr: mgr, bus: events.NewBus(),
+		oobHub: oob.NewHub(), pivot: pivot.NewManager(nil),
 	}
 	app.controlMTLS = newControlMTLS(app)
 	return &webTestEnv{app: app, mgr: mgr, web: newConnectWeb(app)}

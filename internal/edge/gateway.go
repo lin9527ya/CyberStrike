@@ -28,7 +28,11 @@ import (
 	"github.com/cyberstrike/cyberstrike/internal/shaping"
 )
 
-const maxRequestBytes = 4 << 20
+const (
+	maxRequestBytes          = 4 << 20
+	edgeForwardTimeout       = 30 * time.Second
+	edgeWebSocketIdleTimeout = 2 * time.Minute
+)
 
 var decoyHTML = []byte(`<!doctype html>
 <html lang="en">
@@ -395,19 +399,49 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request) {
 		g.respondDecoy(w, r, "decode")
 		return
 	}
-	payload, err := shaping.DecodeRequestPayload(admitted.snapshot.Spec, body)
-	if err != nil {
-		g.respondDecoy(w, r, "decode")
-		return
+	internalPath := internalPathForRequest(admitted.snapshot.Spec, r)
+	payload := body
+	if internalPath == "/oob/" {
+		// OOB chunk requests are already opaque ciphertext; only the L1 gate
+		// token is required. Pass the raw body through unchanged.
+	} else {
+		payload, err = shaping.DecodeRequestPayload(admitted.snapshot.Spec, body)
+		if err != nil {
+			g.respondDecoy(w, r, "decode")
+			return
+		}
 	}
-	headers, internalPath := forwardHeaders(admitted.snapshot.Spec, r.Header)
-	resp, err := g.fwd.Forward(r.Context(), &pb.EdgeForwardRequest{
-		Method: http.MethodPost, Path: internalPath, Headers: headers, Body: payload,
+	headers := forwardHeadersForRequest(admitted.snapshot.Spec, r, internalPath)
+	fwdCtx, cancel := context.WithTimeout(r.Context(), edgeForwardTimeout)
+	resp, err := g.fwd.Forward(fwdCtx, &pb.EdgeForwardRequest{
+		Method: r.Method, Path: internalPath, Headers: headers, Body: payload,
 		RemoteAddr: r.RemoteAddr, TlsFingerprint: g.fpStore.get(r.RemoteAddr),
 	})
+	cancel()
 	if err != nil {
 		g.counters.backhaulErrors.Add(1)
 		g.respondDecoy(w, r, "backhaul")
+		return
+	}
+	if resp.GetStatusCode() >= 400 {
+		g.counters.backhaulErrors.Add(1)
+		g.respondDecoy(w, r, "status")
+		return
+	}
+	if internalPath == "/oob/" {
+		g.counters.admitted.Add(1)
+		for k, v := range resp.GetHeaders() {
+			if strings.EqualFold(k, "Content-Length") {
+				continue
+			}
+			w.Header().Set(k, v)
+		}
+		status := int(resp.GetStatusCode())
+		if status == 0 {
+			status = http.StatusOK
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write(resp.GetBody())
 		return
 	}
 	status, respHeaders, respBody, err := shaping.EncodeResponse(admitted.snapshot.Spec, resp.GetBody(), time.Now().UTC())
@@ -421,6 +455,24 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(status)
 	_, _ = w.Write(respBody)
+}
+
+// internalPathForRequest maps a shaped public request to the Teamserver
+// gateway path. OOB chunk transfers (/oob/...) bypass L2 decoding and are
+// forwarded verbatim after L1 admission; WebSocket upgrades target /v1/ws.
+func internalPathForRequest(spec shaping.Profile, r *http.Request) string {
+	if strings.HasPrefix(r.URL.Path, "/oob/") {
+		return "/oob/"
+	}
+	if websocket.IsWebSocketUpgrade(r) {
+		return "/v1/ws"
+	}
+	for _, name := range spec.Upstream.PassthroughHeaders {
+		if strings.EqualFold(name, "X-CS-Transport") && r.Header.Get(name) != "" {
+			return "/v1/poll"
+		}
+	}
+	return "/v1/handshake"
 }
 
 func forwardHeaders(spec shaping.Profile, in http.Header) (map[string]string, string) {
@@ -438,6 +490,24 @@ func forwardHeaders(spec shaping.Profile, in http.Header) (map[string]string, st
 	return out, internalPath
 }
 
+func forwardHeadersForRequest(spec shaping.Profile, r *http.Request, internalPath string) map[string]string {
+	out := make(map[string]string)
+	for _, name := range spec.Upstream.PassthroughHeaders {
+		if v := r.Header.Get(name); v != "" {
+			out[http.CanonicalHeaderKey(name)] = v
+		}
+	}
+	if internalPath == "/oob/" {
+		if v := r.Header.Get("Authorization"); v != "" {
+			out["Authorization"] = v
+		}
+		if v := r.Header.Get("Content-Type"); v != "" {
+			out["Content-Type"] = v
+		}
+	}
+	return out
+}
+
 func (g *Gateway) handleWebSocket(w http.ResponseWriter, r *http.Request, admitted *admittedRequest) {
 	headers, internalPath := forwardHeaders(admitted.snapshot.Spec, r.Header)
 	conn, err := g.upgrader.Upgrade(w, r, nil)
@@ -446,32 +516,51 @@ func (g *Gateway) handleWebSocket(w http.ResponseWriter, r *http.Request, admitt
 	}
 	defer conn.Close()
 	conn.SetReadLimit(maxRequestBytes)
+	_ = conn.SetReadDeadline(time.Now().Add(edgeWebSocketIdleTimeout))
 	g.counters.admitted.Add(1)
 	fp := g.fpStore.get(r.RemoteAddr)
 	for {
-		_, body, err := conn.ReadMessage()
+		msgType, body, err := conn.ReadMessage()
 		if err != nil {
 			return
 		}
+		_ = conn.SetReadDeadline(time.Now().Add(edgeWebSocketIdleTimeout))
 		payload, err := shaping.DecodeRequestPayload(admitted.snapshot.Spec, body)
 		if err != nil {
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), edgeForwardTimeout)
 		resp, err := g.fwd.Forward(ctx, &pb.EdgeForwardRequest{
 			Method: http.MethodPost, Path: internalPath, Headers: headers, Body: payload,
 			RemoteAddr: r.RemoteAddr, TlsFingerprint: fp,
 		})
 		cancel()
-		if err != nil {
+		if err != nil || resp.GetStatusCode() >= 400 {
 			g.counters.backhaulErrors.Add(1)
+			status := int32(http.StatusBadGateway)
+			if resp != nil && resp.GetStatusCode() >= 400 {
+				status = resp.GetStatusCode()
+			}
+			appErr := []byte(fmt.Sprintf("edge upstream status %d", status))
+			if err := conn.WriteControl(websocket.CloseMessage,
+				websocket.FormatCloseMessage(int(status), "upstream error"), time.Now().Add(time.Second)); err != nil {
+				_ = appErr
+			}
+			_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+			_ = conn.WriteMessage(websocket.CloseMessage,
+				websocket.FormatCloseMessage(websocket.CloseInternalServerErr, "upstream error"))
 			return
+		}
+		outType := msgType
+		if outType != websocket.TextMessage && outType != websocket.BinaryMessage {
+			outType = websocket.TextMessage
 		}
 		_, _, respBody, err := shaping.EncodeResponse(admitted.snapshot.Spec, resp.GetBody(), time.Now().UTC())
 		if err != nil {
 			return
 		}
-		if err := conn.WriteMessage(websocket.TextMessage, respBody); err != nil {
+		_ = conn.SetWriteDeadline(time.Now().Add(edgeWebSocketIdleTimeout))
+		if err := conn.WriteMessage(outType, respBody); err != nil {
 			return
 		}
 	}

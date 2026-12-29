@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 )
@@ -29,6 +30,8 @@ var taskResultFactories = map[string]func() proto.Message{
 	"cyberstrike.v1.SysInfoResult":          func() proto.Message { return &pb.SysInfoResult{} },
 	"cyberstrike.v1.FileHashResult":         func() proto.Message { return &pb.FileHashResult{} },
 	"cyberstrike.v1.ExecResult":             func() proto.Message { return &pb.ExecResult{} },
+	"google.protobuf.Struct":                func() proto.Message { return &structpb.Struct{} },
+	"google.protobuf.Value":                 func() proto.Message { return &structpb.Value{} },
 }
 
 func decodeTaskResult(resultType string, raw []byte) (proto.Message, error) {

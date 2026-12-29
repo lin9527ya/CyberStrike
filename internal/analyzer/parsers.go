@@ -110,8 +110,7 @@ func redactSecret(s string) string {
 }
 
 func secretFact(kind, secret, parser, ref string) *pb.OfflineFact {
-	sum := sha256.Sum256([]byte(secret))
-	fp := hex.EncodeToString(sum[:])
+	fp := sha256HexBytes([]byte(secret))
 	claim, _ := json.Marshal(map[string]any{
 		"kind": kind, "redacted": redactSecret(secret), "fingerprint": fp[:16], "parser": parser,
 	})
@@ -123,6 +122,11 @@ func secretFact(kind, secret, parser, ref string) *pb.OfflineFact {
 		Verification:   pb.Verification_VERIFICATION_INFERRED,
 		SourceParser:   parser, EvidenceRef: ref,
 	}
+}
+
+func sha256HexBytes(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 func (s *parserState) scanSecrets(data []byte, parser, refPrefix string) error {
@@ -202,6 +206,18 @@ func (s *parserState) parseContent(data []byte, depth int, prefix string) (strin
 	}
 	if len(data) >= 4 && bytes.Equal(data[:4], []byte("MDMP")) {
 		return "minidump", s.parseMinidump(data, prefix)
+	}
+	if len(data) >= 16 && bytes.Equal(data[:16], []byte("SQLite format 3\x00")) {
+		return "sqlite-db", s.parseSQLite(data, prefix)
+	}
+	if len(data) >= 4096 && bytes.Equal(data[:4], []byte("regf")) {
+		return "registry-hive", s.parseRegistryHive(data, prefix)
+	}
+	if kind, lines, ok := detectLinuxAccountFile(data, prefix); ok {
+		if kind == "linux-shadow" {
+			return kind, s.parseLinuxShadow(lines, prefix)
+		}
+		return kind, s.parseLinuxPasswd(lines, prefix)
 	}
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) > 0 && trimmed[0] == '{' {

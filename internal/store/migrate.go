@@ -67,7 +67,13 @@ func OpenEncrypted(dbPath string, key []byte) (*sql.DB, func() error, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("store: register encrypted VFS: %w", err)
 	}
-	u := &url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}
+	dsnPath := filepath.ToSlash(abs)
+	if !strings.HasPrefix(dsnPath, "/") {
+		// Windows drive paths (C:/...) must be rooted in a file URI as
+		// file:///C:/...; otherwise C: is parsed as a URI authority.
+		dsnPath = "/" + dsnPath
+	}
+	u := &url.URL{Scheme: "file", Path: dsnPath}
 	q := u.Query()
 	q.Set("vfs", vfsName)
 	u.RawQuery = q.Encode()

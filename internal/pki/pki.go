@@ -34,6 +34,7 @@ const (
 	RoleEdge          = "edge"
 	RoleOperator      = "operator"
 	RoleAI            = "ai"
+	RoleMCP           = "mcp"
 	RoleBuilder       = "builder"
 	RoleAnalyzer      = "analyzer"
 	RoleBackhaul      = "backhaul"
@@ -382,7 +383,7 @@ func (m *Manager) IssueRoleCertificate(role, commonName string, ttl time.Duratio
 	switch role {
 	case RoleOperator:
 		maxTTL = 7 * 24 * time.Hour
-	case RoleAI, RoleBuilder, RoleAnalyzer:
+	case RoleAI, RoleMCP, RoleBuilder, RoleAnalyzer:
 	default:
 		return CertificateBundle{}, fmt.Errorf("pki: unsupported role %q", role)
 	}

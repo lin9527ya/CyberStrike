@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -183,8 +184,9 @@ func (h *edgeHub) forward(ctx context.Context, req *pb.EdgeForwardRequest) *pb.E
 	fail := func(msg string) *pb.EdgeForwardResponse {
 		return &pb.EdgeForwardResponse{RequestId: req.GetRequestId(), Error: msg}
 	}
-	if req.GetPath() != "/v1/handshake" && req.GetPath() != "/v1/poll" {
-		return fail("backhaul only accepts L2 envelope paths")
+	path := req.GetPath()
+	if path != "/v1/handshake" && path != "/v1/poll" && path != "/v1/ws" && !strings.HasPrefix(path, "/oob/") {
+		return fail("backhaul only accepts L2 envelope or OOB paths")
 	}
 	if len(req.GetBody()) > 4<<20 {
 		return fail("body too large")
@@ -193,14 +195,33 @@ func (h *edgeHub) forward(ctx context.Context, req *pb.EdgeForwardRequest) *pb.E
 	if method == "" {
 		method = http.MethodPost
 	}
-	httpReq := httptest.NewRequestWithContext(ctx, method, req.GetPath(), bytes.NewReader(req.GetBody()))
+	var body io.Reader = bytes.NewReader(req.GetBody())
+	if method == http.MethodGet {
+		body = nil
+	}
+	// OOB bearer tokens are carried in Authorization; execute against the
+	// in-process gateway handler.
+	httpReq := httptest.NewRequestWithContext(ctx, method, path, body)
+	if path == "/oob/" {
+		httpReq.URL.Path = "/oob/"
+		// Preserve the concrete OOB path and query. httptest.NewRequest has
+		// already parsed it; make sure the raw path is present for routing.
+		httpReq.URL.RawPath = req.GetPath()
+	}
 	if req.GetRemoteAddr() != "" {
 		httpReq.RemoteAddr = req.GetRemoteAddr()
 	} else {
 		httpReq.RemoteAddr = "edge:0"
 	}
 	for k, v := range req.GetHeaders() {
+		if strings.EqualFold(k, "Host") {
+			httpReq.Host = v
+			continue
+		}
 		httpReq.Header.Set(k, v)
+	}
+	if path == "/v1/ws" {
+		httpReq.Header.Set("X-CS-Backhaul-WS", "1")
 	}
 	rec := httptest.NewRecorder()
 	h.app.gateway.ServeHTTP(rec, httpReq)

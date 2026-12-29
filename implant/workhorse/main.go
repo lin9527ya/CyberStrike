@@ -175,6 +175,7 @@ func run(ctx context.Context, c *implantClient, logger *slog.Logger) error {
 		if errors.Is(err, errTransportLost) {
 			logger.Warn("transport lost; re-handshaking")
 			pivots.CloseAll()
+			l3Relays.CloseAll()
 			rt.AbortAll()
 			blobOut.OnTransportLost()
 			c.resetTransport()
@@ -401,14 +402,23 @@ func sleepCtxOrWake(ctx context.Context, wake <-chan struct{}, d time.Duration) 
 
 func loadImplantConfig(path string) (provision.ImplantConfig, error) {
 	if path != "" {
-		return provision.LoadConfig(path)
+		cfg, err := provision.LoadConfig(path)
+		if err != nil {
+			return cfg, err
+		}
+		cfg.ConfigPath = path
+		return cfg, nil
 	}
 	if embeddedConfigB64 != "" {
 		raw, err := base64.StdEncoding.DecodeString(embeddedConfigB64)
 		if err != nil {
 			return provision.ImplantConfig{}, fmt.Errorf("implant: decode embedded config: %w", err)
 		}
-		return provision.ParseConfig(raw)
+		cfg, err := provision.ParseConfig(raw)
+		cfg.ConfigPath = "implant.json"
+		return cfg, err
 	}
-	return provision.LoadConfig("implant.json")
+	cfg, err := provision.LoadConfig("implant.json")
+	cfg.ConfigPath = "implant.json"
+	return cfg, err
 }

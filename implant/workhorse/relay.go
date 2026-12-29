@@ -114,7 +114,14 @@ func (r *implantRelay) acceptLoop(acceptor relayAcceptor) {
 	for {
 		conn, err := acceptor.Accept()
 		if err != nil {
-			r.logger.Warn("relay accept loop ended", "addr", acceptor.Addr(), "err", err)
+			// Closing the relay acceptor is a normal shutdown; only warn for
+			// unexpected accept errors while the listener is still tracked.
+			r.mu.Lock()
+			_, active := r.listeners[acceptor.Addr()]
+			r.mu.Unlock()
+			if active {
+				r.logger.Warn("relay accept loop ended", "addr", acceptor.Addr(), "err", err)
+			}
 			return
 		}
 		go r.handleConn(conn)
@@ -312,6 +319,28 @@ func (r *implantRelay) Busy() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.outbound) > 0 || len(r.pending) > 0
+}
+
+// CloseAll tears down all local relay listeners, clears queued outbound frames
+// and fails pending roundtrips so transport resets do not hang child requests.
+func (r *implantRelay) CloseAll() {
+	r.mu.Lock()
+	listeners := r.listeners
+	r.listeners = map[string]relayAcceptor{}
+	pending := r.pending
+	r.pending = map[uint64]chan *pb.RelayHTTPResponse{}
+	r.outbound = nil
+	r.outboundBytes = 0
+	r.mu.Unlock()
+	for _, ln := range listeners {
+		_ = ln.Close()
+	}
+	for _, ch := range pending {
+		select {
+		case ch <- &pb.RelayHTTPResponse{StatusCode: 503, Error: "relay transport reset"}:
+		default:
+		}
+	}
 }
 
 type relayListenResult struct {

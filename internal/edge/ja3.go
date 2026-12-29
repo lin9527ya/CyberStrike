@@ -50,39 +50,102 @@ func (f *fingerprintStore) delete(remoteAddr string) {
 
 // fingerprintListener peeks at the TLS ClientHello of each accepted
 // connection to compute JA3 before handing the bytes to tls.NewListener.
+//
+// The ClientHello read runs in a per-connection goroutine so a slow or idle
+// client (or a plaintext probe) can never stall Accept() for other clients.
+// A background janitor records the fingerprint once the ClientHello arrives
+// (or marks it "unknown" on timeout/error) and puts the buffered bytes back
+// in front of the connection. The server handler always runs after the TLS
+// handshake, which cannot complete without the full ClientHello, so the
+// fingerprint is guaranteed to be populated before admit() reads it.
 type fingerprintListener struct {
 	net.Listener
 	store *fingerprintStore
+	wg    sync.WaitGroup
+	once  sync.Once
 }
+
+const clientHelloTimeout = 5 * time.Second
 
 func (l *fingerprintListener) Accept() (net.Conn, error) {
 	c, err := l.Listener.Accept()
 	if err != nil {
 		return nil, err
 	}
-	fp, prefix, err := readClientHelloFingerprint(c)
-	if err != nil {
-		fp = "unknown"
+	pc := &peekedConn{
+		Conn:  c,
+		peek:  make(chan []byte, 1),
+		done:  make(chan struct{}),
+		ready: make(chan struct{}),
 	}
-	if prefix != nil {
-		c = &prefixedConn{Conn: c, prefix: prefix}
-	}
-	l.store.set(c.RemoteAddr().String(), fp)
-	return c, nil
+	l.wg.Add(1)
+	go func() {
+		defer l.wg.Done()
+		fp, prefix, readErr := readClientHelloFingerprint(c)
+		_ = readErr
+		l.store.set(c.RemoteAddr().String(), fp)
+		pc.peek <- prefix
+		close(pc.ready)
+	}()
+	return pc, nil
 }
 
-type prefixedConn struct {
+// Close waits for in-flight ClientHello probes bounded by the read deadline.
+func (l *fingerprintListener) Close() error {
+	err := l.Listener.Close()
+	done := make(chan struct{})
+	go func() {
+		l.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(clientHelloTimeout + 500*time.Millisecond):
+	}
+	return err
+}
+
+// peekedConn lets the TLS listener Read the ClientHello bytes once the
+// fingerprint goroutine has replayed them through the peek channel.
+type peekedConn struct {
 	net.Conn
-	prefix []byte
+	peek  chan []byte
+	done  chan struct{}
+	ready chan struct{}
+	once  sync.Once
+	mu    sync.Mutex
+	buf   []byte
 }
 
-func (c *prefixedConn) Read(p []byte) (int, error) {
-	if len(c.prefix) > 0 {
-		n := copy(p, c.prefix)
-		c.prefix = c.prefix[n:]
+func (c *peekedConn) waitPeek() {
+	c.once.Do(func() {
+		<-c.ready
+		prefix := <-c.peek
+		c.mu.Lock()
+		c.buf = prefix
+		c.mu.Unlock()
+	})
+}
+
+func (c *peekedConn) Read(p []byte) (int, error) {
+	c.waitPeek()
+	c.mu.Lock()
+	if len(c.buf) > 0 {
+		n := copy(p, c.buf)
+		c.buf = c.buf[n:]
+		c.mu.Unlock()
 		return n, nil
 	}
+	c.mu.Unlock()
 	return c.Conn.Read(p)
+}
+
+// CloseWrite/CloseRead are preserved if the wrapped conn supports them.
+func (c *peekedConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return nil
 }
 
 func isGREASE(v uint16) bool {
@@ -90,7 +153,7 @@ func isGREASE(v uint16) bool {
 }
 
 func readClientHelloFingerprint(conn net.Conn) (string, []byte, error) {
-	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(clientHelloTimeout))
 	defer func() { _ = conn.SetReadDeadline(time.Time{}) }()
 
 	var all []byte

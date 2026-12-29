@@ -21,8 +21,9 @@ type writeRequest struct {
 // transaction at a time. Reads may use DB directly.
 type Store struct {
 	db       *sql.DB
+	mu       sync.RWMutex
+	closed   bool
 	requests chan writeRequest
-	closed   chan struct{}
 	wg       sync.WaitGroup
 	once     sync.Once
 }
@@ -32,7 +33,6 @@ func New(db *sql.DB) *Store {
 	s := &Store{
 		db:       db,
 		requests: make(chan writeRequest, 256),
-		closed:   make(chan struct{}),
 	}
 	s.wg.Add(1)
 	go s.writeLoop()
@@ -48,12 +48,17 @@ func (s *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 		return errors.New("store: nil write function")
 	}
 	req := writeRequest{ctx: ctx, fn: fn, done: make(chan error, 1)}
+	s.mu.RLock()
+	if s.closed {
+		s.mu.RUnlock()
+		return ErrClosed
+	}
 	select {
 	case s.requests <- req:
+		s.mu.RUnlock()
 	case <-ctx.Done():
+		s.mu.RUnlock()
 		return ctx.Err()
-	case <-s.closed:
-		return ErrClosed
 	}
 	select {
 	case err := <-req.done:
@@ -67,9 +72,13 @@ func (s *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 func (s *Store) Close() error {
 	var err error
 	s.once.Do(func() {
+		// Prevent concurrent submitters from sending on the channel while we
+		// close it, then wait for the write loop to drain accepted requests.
+		s.mu.Lock()
+		s.closed = true
 		close(s.requests)
+		s.mu.Unlock()
 		s.wg.Wait()
-		close(s.closed)
 		err = s.db.Close()
 	})
 	return err

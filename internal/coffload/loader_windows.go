@@ -256,6 +256,27 @@ func LoadWithResolver(data []byte, resolve Resolver) (*Module, error) {
 		}
 	}
 
+	// Map sections initially RW only for copying and relocations; executable
+	// sections are switched to RX/RWX only after patches are applied (W^X).
+	for i := range sections {
+		sh := &sections[i]
+		size := sh.sizeRaw
+		if sh.virtualSize > size {
+			size = sh.virtualSize
+		}
+		if size == 0 {
+			continue
+		}
+		protect := uint32(windows.PAGE_READWRITE)
+		var old uint32
+		if err := windows.VirtualProtect(base+uintptr(sh.offset), uintptr(size), protect, &old); err != nil {
+			return nil, fmt.Errorf("coffload: VirtualProtect %q: %w", sh.name, err)
+		}
+	}
+
+	// Apply final W^X protections after relocations are written. Sections that
+	// are both executable and writable remain RWX only because BOF data may be
+	// patched at runtime; executable-only sections are RX and data sections RW.
 	for i := range sections {
 		sh := &sections[i]
 		size := sh.sizeRaw
@@ -296,7 +317,7 @@ func LoadWithResolver(data []byte, resolve Resolver) (*Module, error) {
 	return mod, nil
 }
 
-func (m *Module) CallBOF(entry string, args []byte) (uintptr, error) {
+func (m *Module) CallBOF(entry string, args []byte) (ret uintptr, err error) {
 	if m == nil || m.closed {
 		return 0, errors.New("coffload: module is closed")
 	}
@@ -304,6 +325,15 @@ func (m *Module) CallBOF(entry string, args []byte) (uintptr, error) {
 	if !exists {
 		return 0, fmt.Errorf("coffload: entry symbol %q not found", entry)
 	}
+	// BOF entry points are native code; a panic inside the loader wrapper or
+	// memory fault outside the BOF's own SEH is converted into a recoverable
+	// error instead of crashing the implant process.
+	defer func() {
+		if r := recover(); r != nil {
+			ret = 0
+			err = fmt.Errorf("coffload: plugin crashed: %v", r)
+		}
+	}()
 	var argsPtr uintptr
 	if len(args) > 0 {
 		argsPtr = uintptr(unsafe.Pointer(&args[0]))
@@ -322,6 +352,20 @@ func (m *Module) Close() error {
 		_ = windows.VirtualFree(slot, 0, windows.MEM_RELEASE)
 	}
 	m.slots = nil
+	// Clear module memory before release so patched code/data or loaded BOF
+	// constants are not retained in freed heap pages.
+	if m.base != 0 && m.size > 0 {
+		_ = windows.VirtualProtect(m.base, m.size, windows.PAGE_READWRITE, new(uint32))
+		mem := unsafe.Slice((*byte)(unsafe.Pointer(m.base)), int(m.size))
+		for i := range mem {
+			mem[i] = 0
+		}
+		// FlushInstructionCache is on the raw Win32 API; use LazyDLL to avoid
+		// relying on x/sys/windows having the wrapper in older versions.
+		kernel32 := windows.NewLazySystemDLL("kernel32.dll")
+		flushICache := kernel32.NewProc("FlushInstructionCache")
+		_, _, _ = flushICache.Call(uintptr(windows.CurrentProcess()), m.base, m.size)
+	}
 	return windows.VirtualFree(m.base, 0, windows.MEM_RELEASE)
 }
 

@@ -26,6 +26,7 @@ type RuntimeConfig struct {
 	Goal            string
 	VRF             string
 	DataDir         string
+	StateKey        []byte
 	Tools           ToolInvoker
 	Router          *ModelRouter
 	Budget          Budget
@@ -78,8 +79,8 @@ func NewRuntime(cfg RuntimeConfig) (*Runtime, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	store := &CheckpointStore{Dir: cfg.DataDir}
-	ledger, err := OpenTrajectory(cfg.DataDir, cfg.AgentID)
+	store := &CheckpointStore{Dir: cfg.DataDir, Key: append([]byte(nil), cfg.StateKey...)}
+	ledger, err := OpenTrajectoryWithKey(cfg.DataDir, cfg.AgentID, cfg.StateKey)
 	if err != nil {
 		return nil, err
 	}

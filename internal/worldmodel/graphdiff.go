@@ -30,6 +30,20 @@ func offlineEntity(factType pb.EntityType, entityID, vrfID, anchorValue string) 
 		e.Body = &pb.Entity_Identity{Identity: &pb.Identity{Name: anchorValue}}
 	case pb.EntityType_ENTITY_TYPE_SECRET:
 		e.Body = &pb.Entity_Secret{Secret: &pb.Secret{SecretId: anchorValue}}
+	case pb.EntityType_ENTITY_TYPE_GROUP:
+		e.Body = &pb.Entity_Group{Group: &pb.Group{Name: anchorValue}}
+	case pb.EntityType_ENTITY_TYPE_PROCESS:
+		e.Body = &pb.Entity_Process{Process: &pb.Process{Name: anchorValue}}
+	case pb.EntityType_ENTITY_TYPE_SECURITY_CONTROL:
+		e.Body = &pb.Entity_SecurityControl{SecurityControl: &pb.SecurityControl{Product: anchorValue}}
+	case pb.EntityType_ENTITY_TYPE_ARTIFACT:
+		e.Body = &pb.Entity_Artifact{Artifact: &pb.Artifact{ArtifactId: anchorValue}}
+	case pb.EntityType_ENTITY_TYPE_FOOTPRINT:
+		e.Body = &pb.Entity_Footprint{Footprint: &pb.Footprint{FootprintId: anchorValue}}
+	case pb.EntityType_ENTITY_TYPE_BUSINESS_ASSET:
+		e.Body = &pb.Entity_BusinessAsset{BusinessAsset: &pb.BusinessAsset{AssetId: anchorValue}}
+	case pb.EntityType_ENTITY_TYPE_DECEPTION_SIGNAL:
+		e.Body = &pb.Entity_DeceptionSignal{DeceptionSignal: &pb.DeceptionSignal{SignalId: anchorValue, Score: 50}}
 	}
 	return e
 }

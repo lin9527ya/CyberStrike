@@ -40,7 +40,17 @@ func controlPrincipalFromContext(ctx context.Context) (controlPrincipal, bool) {
 // other role must be explicitly listed; unknown/management RPCs are denied.
 var controlRoleMethods = map[string]map[string]bool{
 	pki.RoleOperator: nil, // nil means all methods
+	// RoleAI is intentionally minimal: raw data-plane and execution RPCs are
+	// reserved for RoleMCP (the MCP adapter), which applies redaction and role
+	// filtering before exposing anything to AI models.
 	pki.RoleAI: {
+		"GetServerInfo":  true,
+		"Keepalive":      true,
+		"SimulatePolicy": true,
+	},
+	// RoleMCP is used by agentd's MCP server to read redacted projections and
+	// submit governed tasks. It still has no infrastructure or policy-write RPCs.
+	pki.RoleMCP: {
 		"GetServerInfo":    true,
 		"ListListeners":    true,
 		"ListSessions":     true,
@@ -160,7 +170,7 @@ SELECT domain, role, revoked_at, not_after FROM pki_certificates WHERE serial = 
 
 func isControlClientRole(role string) bool {
 	switch role {
-	case pki.RoleOperator, pki.RoleAI, pki.RoleBuilder, pki.RoleAnalyzer:
+	case pki.RoleOperator, pki.RoleAI, pki.RoleMCP, pki.RoleBuilder, pki.RoleAnalyzer:
 		return true
 	default:
 		return false

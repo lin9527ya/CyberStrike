@@ -570,6 +570,15 @@ func (s *Server) handleToolsCall(ctx context.Context, raw json.RawMessage) (any,
 	if res == nil {
 		res = map[string]any{}
 	}
+	// Hard-cap MCP tool output so a large projection cannot exhaust the model
+	// context or MCP HTTP response budget; expose truncation explicitly.
+	const maxToolOutputBytes = 512 << 10
+	if len(text) > maxToolOutputBytes {
+		text = text[:maxToolOutputBytes]
+		return ToolCallResult{Content: []ToolContent{{Type: "text", Text: text}}, StructuredContent: map[string]any{
+			"truncated": true, "original_bytes": len(resultText), "text_prefix": text,
+		}}, nil
+	}
 	return ToolCallResult{Content: []ToolContent{{Type: "text", Text: text}}, StructuredContent: res}, nil
 }
 

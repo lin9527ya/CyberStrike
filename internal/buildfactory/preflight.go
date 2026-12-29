@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"debug/elf"
 	"debug/pe"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
@@ -107,8 +109,113 @@ func RunPreflight(data []byte, sourceRoot string, spec Spec) []Check {
 		checks = append(checks, Check{ID: "preflight.rules", Status: "PASS",
 			Detail: fmt.Sprintf("%d private rule(s) clean", len(spec.Hygiene.Rules))})
 	}
+	checks = append(checks, embeddedConfigChecks(data, spec)...)
 	checks = append(checks, binaryStructureChecks(data)...)
 	return checks
+}
+
+// embeddedConfigChecks decodes base64/JSON embedded implant config blobs and
+// checks them against forbidden domains/strings even when the outer binary
+// carries the configuration encoded (so plaintext substring scans miss it).
+func embeddedConfigChecks(data []byte, spec Spec) []Check {
+	type embedded struct {
+		ServerURL    string `json:"server_url"`
+		ListenerID   string `json:"listener_id"`
+		ImplantUUID  string `json:"implant_uuid"`
+		PrivateKey   string `json:"private_key"`
+		PublicKey    string `json:"server_public_key"`
+		EndpointURLs []struct {
+			URL string `json:"url"`
+		} `json:"endpoints"`
+		Edge struct {
+			GateKey  string `json:"gate_key"`
+			Profiles []struct {
+				Spec struct {
+					Hosts []string `json:"hosts"`
+					Paths []string `json:"paths"`
+				} `json:"spec"`
+			} `json:"profiles"`
+		} `json:"edge"`
+	}
+	var b64Hits []map[string]any
+	// Scan every JSON-ish base64 blob that starts with {" or decodes to JSON.
+	candidates := []string{}
+	// Find long base64 runs in the binary (config blobs are typically >200B).
+	re := regexp.MustCompile(`[A-Za-z0-9+/]{120,}={0,2}`)
+	for _, tok := range re.FindAll(data, 64) {
+		s := string(tok)
+		decoded, err := base64.StdEncoding.DecodeString(s)
+		if err != nil {
+			decoded, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(s, "="))
+		}
+		if err != nil || len(decoded) < 32 || !bytes.HasPrefix(bytes.TrimSpace(decoded), []byte("{")) {
+			continue
+		}
+		candidates = append(candidates, string(decoded))
+	}
+	// Also look for literal embeddedConfigB64 strings in test/fake binaries.
+	for _, tok := range re.FindAll(data, 32) {
+		s := string(tok)
+		if decoded, err := base64.StdEncoding.DecodeString(s); err == nil && len(decoded) > 0 {
+			trimmed := bytes.TrimSpace(decoded)
+			if bytes.HasPrefix(trimmed, []byte("{")) && !bytes.Contains(bytes.Join(blockedBytes(candidates), nil), trimmed) {
+				candidates = append(candidates, string(trimmed))
+			}
+		}
+	}
+	for _, raw := range candidates {
+		var cfg embedded
+		if json.Unmarshal([]byte(raw), &cfg) != nil {
+			continue
+		}
+		urls := []string{cfg.ServerURL}
+		for _, e := range cfg.EndpointURLs {
+			urls = append(urls, e.URL)
+		}
+		for _, p := range cfg.Edge.Profiles {
+			urls = append(urls, p.Spec.Hosts...)
+		}
+		joined := strings.ToLower(strings.Join(urls, " "))
+		for _, domain := range spec.Hygiene.ForbiddenDomains {
+			domain = strings.ToLower(strings.TrimSpace(domain))
+			if domain == "" {
+				continue
+			}
+			if strings.Contains(joined, domain) {
+				b64Hits = append(b64Hits, map[string]any{"pattern": domain, "source": "embedded_config"})
+			}
+		}
+		for _, needle := range spec.Hygiene.ForbiddenStrings {
+			if needle == "" {
+				continue
+			}
+			if strings.Contains(raw, needle) {
+				b64Hits = append(b64Hits, map[string]any{"pattern": needle, "source": "embedded_config"})
+			}
+		}
+		// Flag plaintext private key material leaking in embedded config.
+		if cfg.PrivateKey != "" {
+			if keyBytes, err := base64.StdEncoding.DecodeString(cfg.PrivateKey); err == nil && len(keyBytes) > 0 {
+				if idx := bytes.Index(data, []byte(cfg.PrivateKey)); idx >= 0 {
+					b64Hits = append(b64Hits, map[string]any{"pattern": "private_key_base64", "offset": idx, "source": "embedded_config"})
+				}
+			}
+		}
+	}
+	if len(b64Hits) > 0 {
+		return []Check{{ID: "preflight.embedded_config", Status: "FAIL",
+			Detail: fmt.Sprintf("%d embedded config hygiene violation(s)", len(b64Hits)), Evidence: map[string]any{"matches": b64Hits}}}
+	}
+	return []Check{{ID: "preflight.embedded_config", Status: "PASS",
+		Detail: fmt.Sprintf("scanned %d embedded base64 config blob(s)", len(candidates))}}
+}
+
+func blockedBytes(list []string) [][]byte {
+	out := make([][]byte, len(list))
+	for i, s := range list {
+		out[i] = []byte(s)
+	}
+	return out
 }
 
 func binaryStructureChecks(data []byte) []Check {

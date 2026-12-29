@@ -49,6 +49,9 @@ type ImplantConfig struct {
 	Endpoints []EndpointConfig `json:"endpoints,omitempty"`
 	// Edge enables L1 shaped transport over an edge gateway.
 	Edge *EdgeClientConfig `json:"edge,omitempty"`
+	// ConfigPath is the on-disk config path used by the implant to persist
+	// rotated server static keys across restarts. Never serialized into config.
+	ConfigPath string `json:"-"`
 }
 
 // EndpointConfig is one carrier endpoint.

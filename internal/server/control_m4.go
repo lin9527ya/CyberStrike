@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -31,7 +32,7 @@ func actorFromContext(ctx context.Context, operator string) (actorID string, kin
 		if name == "" {
 			name = principal.Role
 		}
-		if principal.Role == pki.RoleAI {
+		if principal.Role == pki.RoleAI || principal.Role == pki.RoleMCP {
 			return name, pb.ActorKind_ACTOR_KIND_AI_AGENT, 3
 		}
 		return name, pb.ActorKind_ACTOR_KIND_HUMAN, 1
@@ -59,8 +60,13 @@ func (c *ControlServer) SimulatePolicy(ctx context.Context, req *pb.SimulatePoli
 	if req.GetActorId() != "" {
 		actorID = req.GetActorId()
 	}
-	// A human operator may simulate an AI actor; an AI certificate cannot
-	// self-escalate to human in simulation.
+	// AI/MCP certificates cannot self-escalate to a human actor in simulation.
+	if principal, ok := controlPrincipalFromContext(ctx); ok &&
+		(principal.Role == pki.RoleAI || principal.Role == pki.RoleMCP) &&
+		strings.EqualFold(strings.TrimSpace(req.GetActorKind()), "HUMAN") {
+		return nil, status.Error(codes.PermissionDenied, "ai/mcp role certificates cannot simulate human actor")
+	}
+	// A human operator may simulate an AI actor.
 	if kind == pb.ActorKind_ACTOR_KIND_HUMAN && req.GetActorKind() != "" {
 		switch strings.ToUpper(strings.TrimSpace(req.GetActorKind())) {
 		case "AI_AGENT", "AI":
@@ -88,7 +94,27 @@ func (c *ControlServer) ReloadPolicy(ctx context.Context, req *pb.ReloadPolicyRe
 	}
 	bundle := req.GetBundleYaml()
 	if strings.TrimSpace(bundle) == "" {
-		return nil, status.Error(codes.InvalidArgument, "bundle_yaml required")
+		// Empty bundle reloads from the configured Teamserver policy file, then
+		// from the active persisted bundle, and finally from the default bundle.
+		switch {
+		case strings.TrimSpace(c.app.cfg.PolicyFile) != "":
+			raw, readErr := os.ReadFile(c.app.cfg.PolicyFile)
+			if readErr != nil {
+				return nil, status.Errorf(codes.FailedPrecondition, "read policy file: %v", readErr)
+			}
+			bundle = string(raw)
+		default:
+			var stored string
+			if qerr := c.app.store.DB().QueryRowContext(ctx, `
+SELECT bundle_yaml FROM policy_bundles WHERE active = 1 ORDER BY loaded_at DESC LIMIT 1`).Scan(&stored); qerr == nil && strings.TrimSpace(stored) != "" {
+				bundle = stored
+			} else {
+				bundle = policy.DefaultBundleYAML
+			}
+		}
+		if strings.TrimSpace(bundle) == "" {
+			return nil, status.Error(codes.InvalidArgument, "bundle_yaml required")
+		}
 	}
 	eng, err := policy.CompileValidated([]byte(bundle))
 	if err != nil {

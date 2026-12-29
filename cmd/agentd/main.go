@@ -6,13 +6,14 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/cyberstrike/cyberstrike/internal/harden"
 	"log/slog"
 	"net"
 	"net/http"
@@ -28,6 +29,7 @@ import (
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/ai"
+	"github.com/cyberstrike/cyberstrike/internal/harden"
 	"github.com/cyberstrike/cyberstrike/internal/mcp"
 	"github.com/cyberstrike/cyberstrike/internal/pki"
 	"github.com/cyberstrike/cyberstrike/internal/redact"
@@ -41,8 +43,12 @@ var flags struct {
 	redactionMode                  string
 	mcpStdio                       bool
 	mcpListen                      string
+	mcpTLSCert                     string
+	mcpTLSKey                      string
+	mcpAuthToken                   string
 	role                           string
 	agentID                        string
+	dataKeyFile                    string
 	goal, vrf, modelConfig         string
 	maxSteps, maxTokens            int
 	maxNoProgress                  int
@@ -59,7 +65,7 @@ type identity struct {
 
 func loadIdentity() (*identity, error) {
 	if flags.cert == "" || flags.key == "" || flags.ca == "" {
-		return nil, errors.New("agentd requires --cert, --key and --ca (AI-role mTLS certificate)")
+		return nil, errors.New("agentd requires --cert, --key and --ca (MCP-role mTLS certificate)")
 	}
 	cert, err := tls.LoadX509KeyPair(flags.cert, flags.key)
 	if err != nil {
@@ -73,10 +79,51 @@ func loadIdentity() (*identity, error) {
 		return nil, fmt.Errorf("agentd: parse leaf certificate: %w", err)
 	}
 	role, ok := pki.RoleFromCertificate(leaf)
-	if !ok || role != pki.RoleAI {
-		return nil, fmt.Errorf("agentd: certificate role %q is not %q", role, pki.RoleAI)
+	if !ok || role != pki.RoleMCP {
+		return nil, fmt.Errorf("agentd: certificate role %q is not %q", role, pki.RoleMCP)
 	}
 	return &identity{cert: cert, leaf: leaf, commonName: leaf.Subject.CommonName}, nil
+}
+
+// validateMCPListen enforces that plaintext MCP HTTP/SSE listens only on
+// loopback; external interfaces must be protected with TLS.
+func validateMCPListen(addr, tlsCert, tlsKey string) error {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return nil
+	}
+	if (tlsCert == "") != (tlsKey == "") {
+		return errors.New("--mcp-tls-cert and --mcp-tls-key must both be set")
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("invalid --mcp-listen %q: %w", addr, err)
+	}
+	loopback := strings.EqualFold(host, "localhost")
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		loopback = true
+	}
+	if !loopback && tlsCert == "" {
+		return fmt.Errorf("--mcp-listen %q is non-loopback; configure --mcp-tls-cert/--mcp-tls-key or bind to 127.0.0.1", addr)
+	}
+	return nil
+}
+
+func withMCPAuth(next http.Handler, token string) http.Handler {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return next
+	}
+	want := []byte("Bearer " + token)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := []byte(strings.TrimSpace(r.Header.Get("Authorization")))
+		if len(got) != len(want) || subtle.ConstantTimeCompare(got, want) != 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func dial(id *identity) (*grpc.ClientConn, error) {
@@ -101,6 +148,29 @@ func dial(id *identity) (*grpc.ClientConn, error) {
 	})))
 }
 
+func loadStateKey() ([]byte, error) {
+	if strings.TrimSpace(flags.dataKeyFile) == "" {
+		return nil, nil
+	}
+	raw, err := os.ReadFile(flags.dataKeyFile)
+	if err != nil {
+		return nil, fmt.Errorf("agentd: read data key: %w", err)
+	}
+	key := strings.TrimSpace(string(raw))
+	if decoded, derr := hex.DecodeString(key); derr == nil && len(decoded) == 32 {
+		return decoded, nil
+	}
+	if len(raw) == 32 {
+		return append([]byte(nil), raw...), nil
+	}
+	return nil, errors.New("agentd: data key file must contain 32 raw bytes or 64 hex chars")
+}
+
+func stateKeyFromFlags() []byte {
+	key, _ := loadStateKey()
+	return key
+}
+
 func buildServer(client pb.ControlServiceClient, role roles.Role) (*mcp.Server, *redact.Redactor, error) {
 	mode, err := redact.ParseMode(flags.redactionMode)
 	if err != nil {
@@ -112,7 +182,11 @@ func buildServer(client pb.ControlServiceClient, role roles.Role) (*mcp.Server, 
 	if err := os.MkdirAll(flags.dataDir, 0o700); err != nil {
 		return nil, nil, err
 	}
-	red, err := redact.Open(filepath.Join(flags.dataDir, "redaction-map.json"), mode)
+	stateKey, err := loadStateKey()
+	if err != nil {
+		return nil, nil, err
+	}
+	red, err := redact.OpenWithKey(filepath.Join(flags.dataDir, "redaction-map.json"), mode, stateKey)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -126,15 +200,19 @@ func buildServer(client pb.ControlServiceClient, role roles.Role) (*mcp.Server, 
 func main() {
 	_ = harden.DisableCoreDumps()
 	flag.StringVar(&flags.server, "server", "", "Teamserver control-plane mTLS address")
-	flag.StringVar(&flags.cert, "cert", "", "AI-role mTLS client certificate PEM")
-	flag.StringVar(&flags.key, "key", "", "AI-role mTLS client private key PEM")
+	flag.StringVar(&flags.cert, "cert", "", "MCP-role mTLS client certificate PEM")
+	flag.StringVar(&flags.key, "key", "", "MCP-role mTLS client private key PEM")
 	flag.StringVar(&flags.ca, "ca", "", "control-plane CA PEM")
 	flag.StringVar(&flags.dataDir, "data-dir", "./var/agentd", "checkpoint/trajectory/redaction state directory")
 	flag.StringVar(&flags.redactionMode, "redaction-mode", "SEMANTIC_BALANCED", "SEMANTIC_BALANCED | PARANOID_BLIND | STRICT_LOCAL")
 	flag.BoolVar(&flags.mcpStdio, "mcp-stdio", false, "serve native MCP JSON-RPC over stdin/stdout")
-	flag.StringVar(&flags.mcpListen, "mcp-listen", "", "serve native MCP over HTTP/SSE at this address")
+	flag.StringVar(&flags.mcpListen, "mcp-listen", "", "serve native MCP over HTTP/SSE at this address (loopback-only unless TLS is configured)")
+	flag.StringVar(&flags.mcpTLSCert, "mcp-tls-cert", "", "TLS certificate PEM for non-loopback --mcp-listen")
+	flag.StringVar(&flags.mcpTLSKey, "mcp-tls-key", "", "TLS private key PEM for non-loopback --mcp-listen")
+	flag.StringVar(&flags.mcpAuthToken, "mcp-auth-token", "", "optional Bearer token required for --mcp-listen HTTP/SSE requests")
 	flag.StringVar(&flags.role, "role", "executor", "agent/MCP role: recon|planner|executor|evasion|offline_analyst")
 	flag.StringVar(&flags.agentID, "agent-id", "", "agent identifier (default: certificate CN)")
+	flag.StringVar(&flags.dataKeyFile, "data-key-file", "", "optional 32-byte/hex key file to encrypt agentd state (redaction map) at rest")
 	flag.StringVar(&flags.goal, "goal", "", "agent goal for orchestration mode")
 	flag.StringVar(&flags.vrf, "vrf", "", "optional VRF filter for world projections")
 	flag.StringVar(&flags.modelConfig, "model-config", "", "YAML/JSON model endpoint config for orchestration mode")
@@ -157,6 +235,10 @@ func main() {
 	}
 	if flags.mcpStdio && flags.mcpListen != "" {
 		fmt.Fprintln(os.Stderr, "error: --mcp-stdio and --mcp-listen are mutually exclusive")
+		os.Exit(2)
+	}
+	if err := validateMCPListen(flags.mcpListen, flags.mcpTLSCert, flags.mcpTLSKey); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(2)
 	}
 	id, err := loadIdentity()
@@ -195,16 +277,29 @@ func main() {
 		}
 	case flags.mcpListen != "":
 		go srv.StartEvents(ctx)
-		httpSrv := &http.Server{Addr: flags.mcpListen, Handler: srv.HTTPHandler(), ReadHeaderTimeout: 10 * time.Second}
+		handler := withMCPAuth(srv.HTTPHandler(), flags.mcpAuthToken)
+		httpSrv := &http.Server{
+			Addr:              flags.mcpListen,
+			Handler:           handler,
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       120 * time.Second,
+		}
 		go func() {
 			<-ctx.Done()
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_ = httpSrv.Shutdown(shutdownCtx)
 		}()
-		logger.Info("mcp http listening", "addr", flags.mcpListen, "role", role)
-		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			fmt.Fprintln(os.Stderr, "error:", err)
+		logger.Info("mcp http listening", "addr", flags.mcpListen, "role", role,
+			"tls", flags.mcpTLSCert != "", "auth", flags.mcpAuthToken != "")
+		var serveErr error
+		if flags.mcpTLSCert != "" {
+			serveErr = httpSrv.ListenAndServeTLS(flags.mcpTLSCert, flags.mcpTLSKey)
+		} else {
+			serveErr = httpSrv.ListenAndServe()
+		}
+		if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			fmt.Fprintln(os.Stderr, "error:", serveErr)
 			os.Exit(1)
 		}
 	default:
@@ -237,7 +332,8 @@ func runOrchestrator(ctx context.Context, srv *mcp.Server, red *redact.Redactor,
 	}
 	rt, err := ai.NewRuntime(ai.RuntimeConfig{
 		AgentID: flags.agentID, Role: role, Goal: goal, VRF: flags.vrf, DataDir: flags.dataDir,
-		Tools: mcp.RoleCaller{S: srv}, Router: router,
+		StateKey: stateKeyFromFlags(),
+		Tools:    mcp.RoleCaller{S: srv}, Router: router,
 		Budget:          ai.Budget{MaxSteps: flags.maxSteps, MaxTokens: flags.maxTokens, MaxCostMicros: flags.maxCostMicros, MaxNoProgress: flags.maxNoProgress},
 		WaitTimeout:     flags.waitTimeout,
 		StrictLocal:     red.Mode() == redact.ModeStrict,

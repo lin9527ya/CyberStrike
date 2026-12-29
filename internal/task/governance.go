@@ -30,17 +30,25 @@ import (
 var ErrStaleFencingToken = errors.New("task: stale fencing token")
 
 const (
-	approvalPending     = "PENDING"
-	approvalApproved    = "APPROVED"
-	approvalRejected    = "REJECTED"
-	approvalInvalidated = "INVALIDATED"
-	approvalCancelled   = "CANCELLED"
+	approvalPending          = "PENDING"
+	approvalApproved         = "APPROVED"
+	approvalRejected         = "REJECTED"
+	approvalInvalidated      = "INVALIDATED"
+	approvalInvalidatedStale = "INVALIDATED_STALE"
+	approvalCancelled        = "CANCELLED"
 
 	envelopeActive  = "ACTIVE"
 	envelopeRevoked = "REVOKED"
 	envelopeExpired = "EXPIRED"
 	envelopeFrozen  = "FROZEN"
 )
+
+var errEnvelopeNotConsumable = errors.New("task: envelope expired, revoked, or risk budget exhausted")
+
+type sqlQueryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
 
 type EvalRequest struct {
 	SessionID     string
@@ -193,11 +201,15 @@ func normalizeRoeScope(raw string) string {
 }
 
 func (e *Engine) loadSessionPolicyData(ctx context.Context, sessionID string) (sessionPolicyData, error) {
+	return loadSessionPolicyDataFrom(ctx, e.store.DB(), sessionID)
+}
+
+func loadSessionPolicyDataFrom(ctx context.Context, q sqlQueryer, sessionID string) (sessionPolicyData, error) {
 	var d sessionPolicyData
 	var metadataJSON, allowedJSON string
 	var repSleep, repJitter, hbSleep, hbJitter, hbGen uint32
 	var hbWindow string
-	err := e.store.DB().QueryRowContext(ctx, `
+	err := q.QueryRowContext(ctx, `
 SELECT s.state, s.host_entity_id, s.vrf_id, s.listener_id, s.sleep_sec, s.jitter_pct, s.metadata_json,
        COALESCE(l.allowed_cidrs_json, '[]'),
        s.hb_sleep_sec, s.hb_jitter_pct, s.hb_work_window, s.hb_generation
@@ -231,52 +243,149 @@ WHERE s.session_id = ?`, sessionID).Scan(&d.State, &d.HostEntityID, &d.VRFID, &d
 }
 
 func (e *Engine) loadTargetInput(ctx context.Context, hostEntityID string) (policy.TargetInput, error) {
+	return loadTargetInputFrom(ctx, e.store.DB(), hostEntityID)
+}
+
+func loadTargetInputFrom(ctx context.Context, q sqlQueryer, hostEntityID string) (policy.TargetInput, error) {
 	t := policy.TargetInput{EntityID: hostEntityID, RoeScope: "IN_SCOPE"}
-	if hostEntityID == "" {
-		return t, nil
-	}
-	var roeScope, propsJSON string
-	var deception int64
-	var dirty int
-	err := e.store.DB().QueryRowContext(ctx, `
+	if hostEntityID != "" {
+		var roeScope, propsJSON string
+		var deception int64
+		var dirty int
+		err := q.QueryRowContext(ctx, `
 SELECT epoch, roe_scope, deception_score, state_dirty, props_json
 FROM canonical_nodes WHERE entity_id = ?`, hostEntityID).
-		Scan(&t.Epoch, &roeScope, &deception, &dirty, &propsJSON)
-	if errors.Is(err, sql.ErrNoRows) {
-		return t, nil
-	}
-	if err != nil {
-		return t, fmt.Errorf("task: load target entity: %w", err)
-	}
-	t.RoeScope = normalizeRoeScope(roeScope)
-	t.DeceptionScore = uint32(deception)
-	t.StateDirty = dirty != 0
-	// Optional security-control annotations may be attached to props_json by
-	// integrations; the core world model currently leaves this list empty.
-	var props struct {
-		SecurityControls []struct {
-			Product string `json:"product"`
-			Rating  string `json:"rating"`
-		} `json:"security_controls"`
-	}
-	if strings.TrimSpace(propsJSON) != "" && json.Unmarshal([]byte(propsJSON), &props) == nil {
-		for _, c := range props.SecurityControls {
-			if strings.TrimSpace(c.Product) == "" {
-				continue
+			Scan(&t.Epoch, &roeScope, &deception, &dirty, &propsJSON)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return t, fmt.Errorf("task: load target entity: %w", err)
+		}
+		if err == nil {
+			t.RoeScope = normalizeRoeScope(roeScope)
+			t.DeceptionScore = uint32(deception)
+			t.StateDirty = dirty != 0
+			controls, cerr := loadTargetSecurityControls(ctx, q, hostEntityID, propsJSON)
+			if cerr != nil {
+				return t, cerr
 			}
-			rating := strings.ToUpper(strings.TrimSpace(c.Rating))
-			if rating == "" {
-				rating = "UNKNOWN"
-			}
-			t.SecurityControls = append(t.SecurityControls, policy.SecurityControl{Product: c.Product, Rating: rating})
+			t.SecurityControls = controls
 		}
 	}
 	sort.Slice(t.SecurityControls, func(i, j int) bool {
-		return t.SecurityControls[i].Product < t.SecurityControls[j].Product
+		if t.SecurityControls[i].Product != t.SecurityControls[j].Product {
+			return t.SecurityControls[i].Product < t.SecurityControls[j].Product
+		}
+		return t.SecurityControls[i].Rating < t.SecurityControls[j].Rating
 	})
 	sum := sha256.Sum256([]byte(securityControlsFingerprint(t.SecurityControls)))
 	t.EDRFingerprintHash = hex.EncodeToString(sum[:16])
 	return t, nil
+}
+
+type rawSecurityControl struct {
+	Product   string `json:"product"`
+	Rating    string `json:"rating"`
+	Detection string `json:"detection"`
+	Version   string `json:"version"`
+}
+
+func parseSecurityControlJSON(propsJSON string) []policy.SecurityControl {
+	if strings.TrimSpace(propsJSON) == "" {
+		return nil
+	}
+	var props struct {
+		SecurityControls   []rawSecurityControl `json:"security_controls"`
+		SecurityControl    *rawSecurityControl  `json:"security_control"`
+		SecurityControlCam *rawSecurityControl  `json:"securityControl"`
+		Product            string               `json:"product"`
+		Rating             string               `json:"rating"`
+		Detection          string               `json:"detection"`
+		Version            string               `json:"version"`
+		Host               *struct {
+			SecurityControls []rawSecurityControl `json:"security_controls"`
+		} `json:"host"`
+	}
+	if err := json.Unmarshal([]byte(propsJSON), &props); err != nil {
+		return nil
+	}
+	var raws []rawSecurityControl
+	if props.Host != nil {
+		raws = append(raws, props.Host.SecurityControls...)
+	}
+	raws = append(raws, props.SecurityControls...)
+	if props.SecurityControl != nil {
+		raws = append(raws, *props.SecurityControl)
+	}
+	if props.SecurityControlCam != nil {
+		raws = append(raws, *props.SecurityControlCam)
+	}
+	if props.Product != "" {
+		raws = append(raws, rawSecurityControl{
+			Product: props.Product, Rating: props.Rating, Detection: props.Detection, Version: props.Version,
+		})
+	}
+	var out []policy.SecurityControl
+	for _, raw := range raws {
+		product := strings.ToLower(strings.TrimSpace(raw.Product))
+		if product == "" {
+			continue
+		}
+		rating := strings.ToUpper(strings.TrimSpace(raw.Rating))
+		if rating == "" {
+			rating = strings.ToUpper(strings.TrimSpace(raw.Detection))
+		}
+		if rating == "" {
+			rating = strings.ToUpper(strings.TrimSpace(raw.Version))
+		}
+		if rating == "" {
+			rating = "UNKNOWN"
+		}
+		out = append(out, policy.SecurityControl{Product: product, Rating: rating})
+	}
+	return out
+}
+
+func loadTargetSecurityControls(ctx context.Context, q sqlQueryer, hostEntityID, hostPropsJSON string) ([]policy.SecurityControl, error) {
+	var controls []policy.SecurityControl
+	controls = append(controls, parseSecurityControlJSON(hostPropsJSON)...)
+	if hostEntityID != "" {
+		rows, err := q.QueryContext(ctx, `
+SELECT c.props_json FROM canonical_nodes c
+JOIN canonical_edges e ON (
+  (e.src_entity_id = c.entity_id AND e.dst_entity_id = ?) OR
+  (e.src_entity_id = ? AND e.dst_entity_id = c.entity_id)
+)
+WHERE c.entity_type = ? AND e.edge_type IN ('EDGE_TYPE_RUNS_ON', 'EDGE_TYPE_HOSTS_APP')`,
+			hostEntityID, hostEntityID, int32(pb.EntityType_ENTITY_TYPE_SECURITY_CONTROL))
+		if err != nil {
+			return nil, fmt.Errorf("task: load target security controls: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var props string
+			if err := rows.Scan(&props); err != nil {
+				return nil, fmt.Errorf("task: scan target security control: %w", err)
+			}
+			controls = append(controls, parseSecurityControlJSON(props)...)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("task: iterate target security controls: %w", err)
+		}
+	}
+	sort.Slice(controls, func(i, j int) bool {
+		if controls[i].Product != controls[j].Product {
+			return controls[i].Product < controls[j].Product
+		}
+		return controls[i].Rating < controls[j].Rating
+	})
+	// Deduplicate exact (product, rating) pairs while preserving determinism.
+	out := controls[:0]
+	for _, c := range controls {
+		if len(out) > 0 && out[len(out)-1] == c {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out, nil
 }
 
 func securityControlsFingerprint(controls []policy.SecurityControl) string {
@@ -291,12 +400,16 @@ func securityControlsFingerprint(controls []policy.SecurityControl) string {
 }
 
 func (e *Engine) loadEnvelope(ctx context.Context, envelopeID string) (*envelopeRow, error) {
+	return loadEnvelopeFrom(ctx, e.store.DB(), envelopeID)
+}
+
+func loadEnvelopeFrom(ctx context.Context, q sqlQueryer, envelopeID string) (*envelopeRow, error) {
 	if strings.TrimSpace(envelopeID) == "" {
 		return nil, nil
 	}
 	var row envelopeRow
 	var targets, cidrs, caps, tags string
-	err := e.store.DB().QueryRowContext(ctx, `
+	err := q.QueryRowContext(ctx, `
 SELECT envelope_id, issued_by, vrf_id, target_entity_ids_json, target_cidrs_json,
        capability_ids_json, intent_tags_json, max_noise_tier, risk_budget, risk_spent,
        roe_version, policy_version, status, reason, issued_at, expires_at
@@ -556,14 +669,13 @@ func makePreconditionGuards(ctx context.Context, tx *sql.Tx, hostEntityID string
 		PolicyVersion:     eng.PolicyVersion(),
 		MaxDeceptionScore: capDesc.MaxDeceptionScore,
 	}
-	if hostEntityID != "" {
-		var epoch uint64
-		err := tx.QueryRowContext(ctx, `SELECT epoch FROM canonical_nodes WHERE entity_id = ?`, hostEntityID).Scan(&epoch)
-		if err == nil {
-			guards.EntityEpochs = append(guards.EntityEpochs, &pb.EntityEpochGuard{EntityId: hostEntityID, Epoch: epoch})
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
+	target, err := loadTargetInputFrom(ctx, tx, hostEntityID)
+	if err != nil {
+		return nil, err
+	}
+	guards.EdrFingerprintHash = target.EDRFingerprintHash
+	if hostEntityID != "" && target.Epoch > 0 {
+		guards.EntityEpochs = append(guards.EntityEpochs, &pb.EntityEpochGuard{EntityId: hostEntityID, Epoch: target.Epoch})
 	}
 	_ = tx.QueryRowContext(ctx, `SELECT version_seq FROM world_meta WHERE id = 1`).Scan(&guards.WorldVersion)
 	raw, err := protojson.Marshal(guards)
@@ -598,7 +710,10 @@ func verifyPreconditionGuards(ctx context.Context, tx *sql.Tx, guardJSON string,
 	}
 	for _, eg := range guards.GetEntityEpochs() {
 		var epoch uint64
-		err := tx.QueryRowContext(ctx, `SELECT epoch FROM canonical_nodes WHERE entity_id = ?`, eg.GetEntityId()).Scan(&epoch)
+		var deception int64
+		var propsJSON string
+		err := tx.QueryRowContext(ctx, `SELECT epoch, deception_score, props_json FROM canonical_nodes WHERE entity_id = ?`, eg.GetEntityId()).
+			Scan(&epoch, &deception, &propsJSON)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, "target entity disappeared", nil
 		}
@@ -608,24 +723,38 @@ func verifyPreconditionGuards(ctx context.Context, tx *sql.Tx, guardJSON string,
 		if epoch != eg.GetEpoch() {
 			return false, fmt.Sprintf("target entity epoch changed (%d -> %d)", eg.GetEpoch(), epoch), nil
 		}
+		if max := guards.GetMaxDeceptionScore(); max > 0 && uint32(deception) > max {
+			return false, fmt.Sprintf("target deception score %d exceeds max %d", deception, max), nil
+		}
+		if want := strings.TrimSpace(guards.GetEdrFingerprintHash()); want != "" {
+			controls, cerr := loadTargetSecurityControls(ctx, tx, eg.GetEntityId(), propsJSON)
+			if cerr != nil {
+				return false, "", cerr
+			}
+			sum := sha256.Sum256([]byte(securityControlsFingerprint(controls)))
+			if got := hex.EncodeToString(sum[:16]); got != want {
+				return false, "target EDR fingerprint changed", nil
+			}
+		}
 	}
 	return true, "", nil
 }
 
-func consumeEnvelopeTx(ctx context.Context, tx *sql.Tx, env *envelopeRow, capDesc capability.Builtin) error {
+func consumeEnvelopeTx(ctx context.Context, tx *sql.Tx, env *envelopeRow, capDesc capability.Builtin, now time.Time) error {
 	if env == nil || env.ID == "" || env.Status != envelopeActive {
 		return nil
 	}
 	res, err := tx.ExecContext(ctx, `
 UPDATE envelopes SET risk_spent = risk_spent + ?
 WHERE envelope_id = ? AND status = 'ACTIVE'
+  AND (expires_at = 0 OR expires_at >= ?)
   AND (risk_budget = 0 OR risk_spent + ? <= risk_budget)`,
-		capDesc.RiskPoints, env.ID, capDesc.RiskPoints)
+		capDesc.RiskPoints, env.ID, now.UnixMilli(), capDesc.RiskPoints)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return errors.New("task: envelope risk budget exhausted")
+		return errEnvelopeNotConsumable
 	}
 	return nil
 }
@@ -685,36 +814,35 @@ VALUES (?, ?, ?, ?, 'PENDING', 'SYSTEM', ?)`, approvalID, taskID, sessionID, cap
 			return err
 		}
 		if !guardsOK {
-			detail := "approval invalidated: " + why
-			if _, err := tx.ExecContext(ctx, `
-UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at = ? WHERE task_id = ? AND state = ?`,
-				StateInvalidatedStale, detail, now.UnixMilli(), taskID, StatePendingApproval); err != nil {
-				return err
+			return invalidateApprovalTx(ctx, tx, taskID, approvalID, sessionID, capabilityID, traceID,
+				actorID, approvalInvalidated, why, now)
+		}
+
+		if approve && strings.TrimSpace(envelopeID) != "" {
+			capDesc, ok := capability.Lookup(capabilityID)
+			if !ok {
+				return fmt.Errorf("task: unknown capability %q", capabilityID)
 			}
-			if err := appendTransition(ctx, tx, taskID, StatePendingApproval, StateInvalidatedStale, detail, actorID, traceID, now); err != nil {
-				return err
+			session, serr := loadSessionPolicyDataFrom(ctx, tx, sessionID)
+			if serr != nil {
+				return serr
 			}
-			if _, err := tx.ExecContext(ctx, `
-UPDATE approvals SET state = ?, decided_by = ?, decided_at = ?, reason = ? WHERE task_id = ?`,
-				approvalInvalidated, actorID, now.UnixMilli(), why, taskID); err != nil {
-				return err
+			envRow, eerr := loadEnvelopeFrom(ctx, tx, envelopeID)
+			if eerr != nil {
+				return eerr
 			}
-			if err := appendTaskEvent(ctx, tx, taskID, sessionID, StateInvalidatedStale, "", capabilityID, traceID, now); err != nil {
-				return err
+			envInput := evaluateEnvelope(envRow, session, capDesc, eng, now)
+			if !envInput.Valid || !envInput.Covers {
+				return invalidateApprovalTx(ctx, tx, taskID, approvalID, sessionID, capabilityID, traceID,
+					actorID, approvalInvalidatedStale, envInput.Reason, now)
 			}
-			detailJSON, _ := json.Marshal(map[string]any{"task_id": taskID, "approval_state": approvalInvalidated, "why": why})
-			if err := store.AppendAudit(ctx, tx, traceID, "HUMAN", actorID, "approval.invalidated", "task", taskID, detailJSON, now.UnixMilli()); err != nil {
-				return err
+			if cerr := consumeEnvelopeTx(ctx, tx, envRow, capDesc, now); cerr != nil {
+				if errors.Is(cerr, errEnvelopeNotConsumable) {
+					return invalidateApprovalTx(ctx, tx, taskID, approvalID, sessionID, capabilityID, traceID,
+						actorID, approvalInvalidatedStale, errEnvelopeNotConsumable.Error(), now)
+				}
+				return cerr
 			}
-			decidedPayload, _ := json.Marshal(map[string]any{
-				"approval_id": approvalID, "task_id": taskID, "session_id": sessionID,
-				"capability_id": capabilityID, "approval_state": approvalInvalidated,
-				"reason": why, "decided_by": actorID,
-			})
-			if _, err := store.AppendOutbox(ctx, tx, "approval.decided", "task", taskID, traceID, decidedPayload, now.UnixMilli()); err != nil {
-				return err
-			}
-			return nil
 		}
 
 		newState := StateRejectedHuman
@@ -761,6 +889,38 @@ UPDATE approvals SET state = ?, decided_by = ?, decided_at = ?, reason = ? WHERE
 		return nil, err
 	}
 	return e.GetTask(ctx, taskID)
+}
+
+func invalidateApprovalTx(ctx context.Context, tx *sql.Tx, taskID, approvalID, sessionID, capabilityID,
+	traceID, actorID, approvalState, why string, now time.Time) error {
+	detail := "approval invalidated: " + why
+	if _, err := tx.ExecContext(ctx, `
+UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at = ? WHERE task_id = ? AND state = ?`,
+		StateInvalidatedStale, detail, now.UnixMilli(), taskID, StatePendingApproval); err != nil {
+		return err
+	}
+	if err := appendTransition(ctx, tx, taskID, StatePendingApproval, StateInvalidatedStale, detail, actorID, traceID, now); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+UPDATE approvals SET state = ?, decided_by = ?, decided_at = ?, reason = ? WHERE task_id = ?`,
+		approvalState, actorID, now.UnixMilli(), why, taskID); err != nil {
+		return err
+	}
+	if err := appendTaskEvent(ctx, tx, taskID, sessionID, StateInvalidatedStale, "", capabilityID, traceID, now); err != nil {
+		return err
+	}
+	detailJSON, _ := json.Marshal(map[string]any{"task_id": taskID, "approval_state": approvalState, "why": why})
+	if err := store.AppendAudit(ctx, tx, traceID, "HUMAN", actorID, "approval.invalidated", "task", taskID, detailJSON, now.UnixMilli()); err != nil {
+		return err
+	}
+	decidedPayload, _ := json.Marshal(map[string]any{
+		"approval_id": approvalID, "task_id": taskID, "session_id": sessionID,
+		"capability_id": capabilityID, "approval_state": approvalState,
+		"reason": why, "decided_by": actorID,
+	})
+	_, err := store.AppendOutbox(ctx, tx, "approval.decided", "task", taskID, traceID, decidedPayload, now.UnixMilli())
+	return err
 }
 
 func (e *Engine) ListApprovals(ctx context.Context, includeDecided bool) ([]*pb.Approval, error) {

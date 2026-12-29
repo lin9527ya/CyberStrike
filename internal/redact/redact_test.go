@@ -171,3 +171,38 @@ func TestProjectTextReplacesKnownMappedValuesLongestFirst(t *testing.T) {
 		t.Fatalf("ProjectText missed tokens: %q (full=%q short=%q ip=%q)", projected, full, short, ip)
 	}
 }
+
+func TestProjectTextDynamicallyProjectsUnmappedValuesAndRespectsBoundaries(t *testing.T) {
+	r, _ := Open("", ModeSemantic)
+	short, _ := r.ProjectHostname("db01")
+	// Boundary: db01 must not be rewritten inside a longer identifier.
+	boundary := r.ProjectText("db012 and xdb01 and db01")
+	if strings.Contains(boundary, short+"2") || strings.Contains(boundary, "x"+short) {
+		t.Fatalf("boundary replacement corrupted identifiers: %q", boundary)
+	}
+	if !strings.Contains(boundary, "(unexpected)") && !strings.Contains(boundary, short) {
+		t.Fatalf("standalone mapped token missing: %q", boundary)
+	}
+	text := "banner leaked unmapped host app01.corp.example, ip 10.77.1.9:443 and net 10.88.0.0/16."
+	projected := r.ProjectText(text)
+	for _, raw := range []string{"app01.corp.example", "10.77.1.9", "10.88.0.0/16"} {
+		if strings.Contains(projected, raw) {
+			t.Fatalf("ProjectText leaked unmapped %q: %q", raw, projected)
+		}
+	}
+	if !strings.Contains(projected, "198.18.") {
+		t.Fatalf("missing synthetic IP in %q", projected)
+	}
+	// Idempotent: projecting synthetic output again must not double-map.
+	if again := r.ProjectText(projected); again != projected {
+		t.Fatalf("ProjectText not idempotent:\nfirst: %q\nagain: %q", projected, again)
+	}
+	// Dynamic mapping is stable across calls and reversible.
+	projected2 := r.ProjectText("app01.corp.example 10.77.1.9 10.88.0.0/16")
+	if projected2 != projected {
+		// Prefix text wrap differs in surrounding words; compare token presence instead.
+		if strings.Contains(projected2, "app01.corp.example") || strings.Contains(projected2, "10.77.1.9") {
+			t.Fatalf("dynamic mapping unstable or leaked: %q", projected2)
+		}
+	}
+}

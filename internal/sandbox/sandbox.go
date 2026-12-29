@@ -182,10 +182,7 @@ func Run(ctx context.Context, opts Options) Result {
 	cmd.WaitDelay = time.Second
 	// Kill the entire process group on cancellation/timeout.
 	cmd.Cancel = func() error {
-		if cmd.Process != nil {
-			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
-		return nil
+		return killProcess(cmd)
 	}
 	start := time.Now()
 	err := cmd.Run()

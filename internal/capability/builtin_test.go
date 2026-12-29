@@ -74,3 +74,51 @@ func TestM8BuiltinsLookupAndValidate(t *testing.T) {
 		t.Fatalf("netstat OS platforms = %v, want linux+windows", netstat.OS)
 	}
 }
+
+func TestV2BuiltinsLookupAndValidate(t *testing.T) {
+	for alias, want := range map[string]string{
+		"reg":        "linux.reg",
+		"cron":       "linux.cron",
+		"cred_enum":  "linux.cred_enum",
+		"port_check": "linux.port_check",
+	} {
+		b, ok := Lookup(alias)
+		if !ok || b.ID != want {
+			t.Fatalf("alias %q resolved to %q (ok=%v), want %q", alias, b.ID, ok, want)
+		}
+		if err := LintBuiltin(b, knownCleanupSet()); err != nil {
+			t.Fatalf("builtin %s fails linter: %v", b.ID, err)
+		}
+	}
+	cred, _ := Lookup("linux.cred_enum")
+	if cred.AIAllowed {
+		t.Fatal("linux.cred_enum must not be AIAllowed")
+	}
+	reg, _ := Lookup("linux.reg")
+	if err := ValidateParams(reg, []byte(`{}`)); err != nil {
+		t.Fatalf("reg default params rejected: %v", err)
+	}
+	if err := ValidateParams(reg, []byte(`{"root":"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"}`)); err != nil {
+		t.Fatalf("reg valid root rejected: %v", err)
+	}
+	cron, _ := Lookup("linux.cron")
+	if err := ValidateParams(cron, []byte(`{}`)); err != nil {
+		t.Fatalf("cron default params rejected: %v", err)
+	}
+	pc, _ := Lookup("linux.port_check")
+	if pc.NoiseTier != 2 {
+		t.Fatalf("port_check noise tier = %d, want 2", pc.NoiseTier)
+	}
+	if err := ValidateParams(pc, []byte(`{}`)); err == nil {
+		t.Fatal("port_check without target should fail")
+	}
+	if err := ValidateParams(pc, []byte(`{"target":"bad-target"}`)); err == nil {
+		t.Fatal("port_check invalid target should fail")
+	}
+	if err := ValidateParams(pc, []byte(`{"target":"127.0.0.1:22","timeout_ms":10}`)); err == nil {
+		t.Fatal("port_check timeout below min should fail")
+	}
+	if err := ValidateParams(pc, []byte(`{"target":"127.0.0.1:22","timeout_ms":500}`)); err != nil {
+		t.Fatalf("port_check valid params rejected: %v", err)
+	}
+}

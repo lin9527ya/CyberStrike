@@ -13,3 +13,4 @@ var l3Relays = &ghostRelay{}
 func (g *ghostRelay) DrainOutbound(int, int) []*pb.Frame { return nil }
 func (g *ghostRelay) HandleFrame(*pb.Frame) error        { return nil }
 func (g *ghostRelay) Busy() bool                         { return false }
+func (g *ghostRelay) CloseAll()                          {}

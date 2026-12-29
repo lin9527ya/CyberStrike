@@ -2,6 +2,8 @@ package ai
 
 import (
 	"bufio"
+	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/crypto/chacha20poly1305"
 
 	"github.com/cyberstrike/cyberstrike/internal/roles"
 )
@@ -70,6 +74,7 @@ type Checkpoint struct {
 
 type CheckpointStore struct {
 	Dir string
+	Key []byte
 }
 
 func (s *CheckpointStore) sanitize(agentID string) string {
@@ -92,6 +97,34 @@ func (s *CheckpointStore) path(agentID string) string {
 	return filepath.Join(s.Dir, "checkpoint-"+s.sanitize(agentID)+".json")
 }
 
+var checkpointSealedMagic = []byte("CSCKPT01")
+
+func sealCheckpoint(key, raw []byte) ([]byte, error) {
+	aead, err := chacha20poly1305.NewX(key)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, chacha20poly1305.NonceSizeX)
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	out := append([]byte(nil), checkpointSealedMagic...)
+	out = append(out, nonce...)
+	return aead.Seal(out, nonce, raw, checkpointSealedMagic), nil
+}
+
+func openCheckpoint(key, sealed []byte) ([]byte, error) {
+	if len(sealed) < len(checkpointSealedMagic)+chacha20poly1305.NonceSizeX+chacha20poly1305.Overhead {
+		return nil, errors.New("ai: sealed checkpoint too short")
+	}
+	aead, err := chacha20poly1305.NewX(key)
+	if err != nil {
+		return nil, err
+	}
+	body := sealed[len(checkpointSealedMagic):]
+	return aead.Open(nil, body[:chacha20poly1305.NonceSizeX], body[chacha20poly1305.NonceSizeX:], checkpointSealedMagic)
+}
+
 func (s *CheckpointStore) Load(agentID string) (*Checkpoint, error) {
 	raw, err := os.ReadFile(s.path(agentID))
 	if errors.Is(err, os.ErrNotExist) {
@@ -99,6 +132,13 @@ func (s *CheckpointStore) Load(agentID string) (*Checkpoint, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(s.Key) > 0 && bytes.HasPrefix(raw, checkpointSealedMagic) {
+		plain, derr := openCheckpoint(s.Key, raw)
+		if derr != nil {
+			return nil, fmt.Errorf("ai: decrypt checkpoint: %w", derr)
+		}
+		raw = plain
 	}
 	var cp Checkpoint
 	if err := json.Unmarshal(raw, &cp); err != nil {
@@ -122,6 +162,12 @@ func (s *CheckpointStore) Save(cp *Checkpoint) error {
 	raw, err := json.MarshalIndent(cp, "", "  ")
 	if err != nil {
 		return err
+	}
+	if len(s.Key) > 0 {
+		raw, err = sealCheckpoint(s.Key, raw)
+		if err != nil {
+			return err
+		}
 	}
 	tmp := s.path(cp.AgentID) + ".tmp"
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
@@ -163,9 +209,22 @@ type TrajectoryLedger struct {
 	mu      sync.Mutex
 	path    string
 	nextSeq int64
+	key     []byte
 }
 
 func OpenTrajectory(dataDir, agentID string) (*TrajectoryLedger, error) {
+	ledger, err := OpenTrajectoryWithKey(dataDir, agentID, nil)
+	return ledger, err
+}
+
+// OpenTrajectoryWithKey opens the append-only trajectory ledger. When key is
+// non-nil (32 bytes) each JSON line is sealed at rest with XChaCha20-Poly1305
+// (prefix "CSTRAJ1:") so trajectories cannot leak target text even if the
+// agentd data directory is copied.
+func OpenTrajectoryWithKey(dataDir, agentID string, key []byte) (*TrajectoryLedger, error) {
+	if key != nil && len(key) != chacha20poly1305.KeySize {
+		return nil, errors.New("ai: trajectory key must be 32 bytes")
+	}
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -174,16 +233,50 @@ func OpenTrajectory(dataDir, agentID string) (*TrajectoryLedger, error) {
 	next := int64(1)
 	if f, err := os.Open(path); err == nil {
 		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+		sc.Buffer(make([]byte, 64*1024), 8*1024*1024)
 		for sc.Scan() {
+			line := sc.Bytes()
+			if len(key) > 0 && bytes.HasPrefix(line, trajSealedMagic) {
+				if plain, derr := openTrajectoryLine(key, line); derr == nil {
+					line = plain
+				}
+			}
 			var e TrajectoryEntry
-			if json.Unmarshal(sc.Bytes(), &e) == nil && e.Seq >= next {
+			if json.Unmarshal(line, &e) == nil && e.Seq >= next {
 				next = e.Seq + 1
 			}
 		}
 		_ = f.Close()
 	}
-	return &TrajectoryLedger{path: path, nextSeq: next}, nil
+	return &TrajectoryLedger{path: path, nextSeq: next, key: append([]byte(nil), key...)}, nil
+}
+
+var trajSealedMagic = []byte("CSTRAJ1:")
+
+func sealTrajectoryLine(key, raw []byte) ([]byte, error) {
+	aead, err := chacha20poly1305.NewX(key)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, chacha20poly1305.NonceSizeX)
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	out := append([]byte(nil), trajSealedMagic...)
+	out = append(out, nonce...)
+	return aead.Seal(out, nonce, raw, trajSealedMagic), nil
+}
+
+func openTrajectoryLine(key, line []byte) ([]byte, error) {
+	body := line[len(trajSealedMagic):]
+	if len(body) < chacha20poly1305.NonceSizeX+chacha20poly1305.Overhead {
+		return nil, errors.New("ai: sealed trajectory line too short")
+	}
+	aead, err := chacha20poly1305.NewX(key)
+	if err != nil {
+		return nil, err
+	}
+	return aead.Open(nil, body[:chacha20poly1305.NonceSizeX], body[chacha20poly1305.NonceSizeX:], trajSealedMagic)
 }
 
 func (l *TrajectoryLedger) Append(e TrajectoryEntry) error {
@@ -197,6 +290,12 @@ func (l *TrajectoryLedger) Append(e TrajectoryEntry) error {
 	raw, err := json.Marshal(e)
 	if err != nil {
 		return err
+	}
+	if len(l.key) > 0 {
+		raw, err = sealTrajectoryLine(l.key, raw)
+		if err != nil {
+			return err
+		}
 	}
 	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -222,13 +321,21 @@ func (l *TrajectoryLedger) Entries() ([]TrajectoryEntry, error) {
 	defer f.Close()
 	var out []TrajectoryEntry
 	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	sc.Buffer(make([]byte, 64*1024), 8*1024*1024)
 	for sc.Scan() {
-		if len(strings.TrimSpace(sc.Text())) == 0 {
+		line := sc.Bytes()
+		if len(strings.TrimSpace(string(line))) == 0 {
 			continue
 		}
+		if len(l.key) > 0 && bytes.HasPrefix(line, trajSealedMagic) {
+			plain, derr := openTrajectoryLine(l.key, line)
+			if derr != nil {
+				return nil, fmt.Errorf("ai: decrypt trajectory line: %w", derr)
+			}
+			line = plain
+		}
 		var e TrajectoryEntry
-		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
+		if err := json.Unmarshal(line, &e); err != nil {
 			return nil, err
 		}
 		out = append(out, e)

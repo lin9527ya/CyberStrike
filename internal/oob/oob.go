@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -125,12 +126,48 @@ func (h *Hub) Offer(baseURL string, chunkCount int, ttl time.Duration) (*Offer, 
 	}
 	exp := h.Now().Add(ttl)
 	h.mu.Lock()
+	h.cleanupExpiredLocked(h.Now())
 	h.transfers[id] = &transferState{token: tok, expires: exp, chunkCount: chunkCount, chunks: map[uint32][]byte{}}
 	h.mu.Unlock()
 	return &Offer{
 		TransferID: id, Endpoint: strings.TrimRight(baseURL, "/") + "/oob/" + id, Token: tok,
 		ChunkSize: ChunkSize, ChunkCount: chunkCount, ExpiresAt: exp,
 	}, nil
+}
+
+func (h *Hub) cleanupExpiredLocked(now time.Time) int {
+	removed := 0
+	for id, st := range h.transfers {
+		if st == nil || now.After(st.expires) {
+			delete(h.transfers, id)
+			removed++
+		}
+	}
+	return removed
+}
+
+// CleanupExpired removes expired offers and all retained ciphertext chunks.
+// It is called automatically on Offer and can also be invoked periodically.
+func (h *Hub) CleanupExpired() int {
+	now := h.Now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.cleanupExpiredLocked(now)
+}
+
+func bearerToken(header string) string {
+	header = strings.TrimSpace(header)
+	if len(header) >= 7 && strings.EqualFold(header[:7], "Bearer ") {
+		return strings.TrimSpace(header[7:])
+	}
+	return ""
+}
+
+func constantTimeTokenEqual(got, want string) bool {
+	if got == "" || want == "" || len(got) != len(want) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
 func (h *Hub) state(id string) *transferState {
@@ -159,8 +196,8 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "offer expired or unknown", http.StatusNotFound)
 		return
 	}
-	auth := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
-	if auth == "" || auth != st.token {
+	auth := bearerToken(r.Header.Get("Authorization"))
+	if !constantTimeTokenEqual(auth, st.token) {
 		http.Error(w, "bad oob token", http.StatusForbidden)
 		return
 	}
@@ -214,6 +251,35 @@ func (h *Hub) DeleteTransfer(id string) {
 	h.mu.Lock()
 	delete(h.transfers, id)
 	h.mu.Unlock()
+}
+
+// Summary is safe metadata about an active OOB offer (never includes token or
+// chunk payloads).
+type Summary struct {
+	TransferID string    `json:"transfer_id"`
+	ChunkCount int       `json:"chunk_count"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+// ActiveOffers returns a snapshot of non-expired OOB offers sorted by expiry.
+func (h *Hub) ActiveOffers() []Summary {
+	now := h.Now()
+	h.mu.Lock()
+	h.cleanupExpiredLocked(now)
+	defer h.mu.Unlock()
+	out := make([]Summary, 0, len(h.transfers))
+	for id, st := range h.transfers {
+		if st == nil || now.After(st.expires) {
+			continue
+		}
+		out = append(out, Summary{TransferID: id, ChunkCount: st.chunkCount, ExpiresAt: st.expires})
+	}
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j].ExpiresAt.Before(out[j-1].ExpiresAt); j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	return out
 }
 
 // TransferResult is the client-side upload outcome. Completed lists chunk
@@ -332,8 +398,8 @@ func (h *Hub) AdminOfferHandler(adminToken string) http.HandlerFunc {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		auth := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
-		if adminToken == "" || auth != adminToken {
+		auth := bearerToken(r.Header.Get("Authorization"))
+		if adminToken == "" || !constantTimeTokenEqual(auth, adminToken) {
 			http.Error(w, "bad admin token", http.StatusForbidden)
 			return
 		}
@@ -348,7 +414,11 @@ func (h *Hub) AdminOfferHandler(adminToken string) http.HandlerFunc {
 		}
 		base := req.BaseURL
 		if base == "" {
-			base = "http://" + r.Host
+			scheme := "http"
+			if r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
+				scheme = "https"
+			}
+			base = scheme + "://" + r.Host
 		}
 		offer, err := h.Offer(base, req.ChunkCount, time.Duration(req.TTLSeconds)*time.Second)
 		if err != nil {

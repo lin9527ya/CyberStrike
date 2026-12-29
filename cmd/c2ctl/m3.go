@@ -275,7 +275,7 @@ var issueRoleFlags struct {
 
 var issueRoleCmd = &cobra.Command{
 	Use:   "issue-role",
-	Short: "Issue a short-lived control-plane client certificate for operator/ai/builder/analyzer",
+	Short: "Issue a short-lived control-plane client certificate for operator/ai/mcp/builder/analyzer",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if issueRoleFlags.role == "" {
 			return errors.New("--role is required")
@@ -508,7 +508,7 @@ func init() {
 	listenerEndpointsCmd.Flags().Uint32Var(&listenerEndpointsFlags.priority, "priority", 0, "starting priority")
 
 	pkiCmd.AddCommand(issueRoleCmd, revokeCertCmd, listCertsCmd, coldRootCmd)
-	issueRoleCmd.Flags().StringVar(&issueRoleFlags.role, "role", "", "operator|ai|builder|analyzer")
+	issueRoleCmd.Flags().StringVar(&issueRoleFlags.role, "role", "", "operator|ai|mcp|builder|analyzer")
 	issueRoleCmd.Flags().StringVar(&issueRoleFlags.name, "name", "", "common name")
 	issueRoleCmd.Flags().DurationVar(&issueRoleFlags.ttl, "ttl", 8*time.Hour, "certificate TTL")
 	issueRoleCmd.Flags().StringVar(&issueRoleFlags.outPrefix, "out-prefix", "", "output path prefix (default role name)")

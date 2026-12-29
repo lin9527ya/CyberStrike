@@ -226,7 +226,7 @@ WHERE task_id = ? AND state = ?`,
 			return err
 		}
 		if finalState == StateQueued {
-			if err := consumeEnvelopeTx(ctx, tx, prep.Envelope, capDesc); err != nil {
+			if err := consumeEnvelopeTx(ctx, tx, prep.Envelope, capDesc, now); err != nil {
 				return err
 			}
 			if prep.Input.Actor.IsHuman && prep.Input.Actor.Force &&
@@ -465,17 +465,20 @@ SELECT session_id, capability_id, state, trace_id, version, params_blob FROM tas
 			if taskSession != sessionID {
 				continue
 			}
-			if state != StateDispatched && state != StateRunning && state != StateQueued &&
+			if state != StateDispatched && state != StateRunning &&
 				state != StateProbingTarget && state != StateCancelRequested {
 				continue
 			}
 			originalState := state
+			errCode := errorCodeShort(res.GetErrorCode())
 			finalState := StateCommitted
 			if originalState == StateCancelRequested {
 				finalState = StateCompletedAfterCancel
 			}
+			if errCode != "OK" && finalState != StateCompletedAfterCancel {
+				finalState = StateFailed
+			}
 
-			errCode := errorCodeShort(res.GetErrorCode())
 			inlinePayload := res.GetPayload()
 			storedPayload := res.GetPayload()
 			if storedPayload == nil {
@@ -484,6 +487,7 @@ SELECT session_id, capability_id, state, trace_id, version, params_blob FROM tas
 				storedPayload = []byte{}
 			}
 			resultArtifactID := ""
+			normalizePayload := res.GetPayload()
 			if len(inlinePayload) > inlineResultLimit && e.blobs != nil {
 				artifactID, _, putErr := e.blobs.Put(inlinePayload)
 				if putErr != nil {
@@ -499,10 +503,6 @@ VALUES (?, ?, 'application/x-protobuf', ?, 'task result', 'PENDING', ?, ?)
 ON CONFLICT(artifact_id) DO NOTHING`, artifactID, len(inlinePayload), path, res.GetTaskId(), now.UnixMilli()); err != nil {
 					return fmt.Errorf("task: record blob: %w", err)
 				}
-				artifactIDPayload, _ := json.Marshal(map[string]any{
-					"artifact_id": artifactID, "payload_type": res.GetPayloadType(), "size_bytes": len(inlinePayload),
-				})
-				inlinePayload = artifactIDPayload
 				storedPayload = []byte{}
 				resultArtifactID = artifactID
 				if err := appendArtifactEvent(ctx, tx, artifactID, sessionID, res.GetTaskId(), traceID, now); err != nil {
@@ -529,14 +529,14 @@ WHERE task_id = ? AND state = ?`,
 				return err
 			}
 
-			if errCode == "OK" {
+			if errCode == "OK" && len(normalizePayload) > 0 {
 				taint := true
 				if capDesc, ok := capability.Lookup(capabilityID); ok {
 					taint = capDesc.TaintOutput
 				}
 				if _, err := e.world.NormalizeResultTx(ctx, tx, worldmodel.ResultNormalization{
 					SessionID: sessionID, TaskID: res.GetTaskId(), CapabilityID: capabilityID,
-					Payload: inlinePayload, PayloadType: res.GetPayloadType(), TaintOutput: taint,
+					Payload: normalizePayload, PayloadType: res.GetPayloadType(), TaintOutput: taint,
 					TraceID: traceID, Now: now,
 				}); err != nil {
 					return fmt.Errorf("task: normalize %s: %w", res.GetTaskId(), err)
@@ -557,8 +557,11 @@ WHERE task_id = ? AND state = ?`,
 				return err
 			}
 			finalReason := "committed"
-			if finalState == StateCompletedAfterCancel {
+			switch finalState {
+			case StateCompletedAfterCancel:
 				finalReason = "completed_after_cancel"
+			case StateFailed:
+				finalReason = "failed"
 			}
 			if err := appendTransition(ctx, tx, res.GetTaskId(), StateNormalized, finalState, finalReason, "SYSTEM", traceID, now); err != nil {
 				return err
@@ -682,7 +685,7 @@ func (e *Engine) TaskAcceptsResult(ctx context.Context, taskID, sessionID string
 		return false, nil
 	}
 	switch state {
-	case StateQueued, StateDispatched, StateRunning, StateProbingTarget, StateCancelRequested:
+	case StateDispatched, StateRunning, StateProbingTarget, StateCancelRequested:
 		return true, nil
 	}
 	return false, nil

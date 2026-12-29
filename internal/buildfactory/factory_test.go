@@ -63,7 +63,13 @@ func TestMutationSetupDeterministicAndSeedDependent(t *testing.T) {
 	if err := json.Unmarshal(raw, &ov); err != nil {
 		t.Fatal(err)
 	}
-	gen := ov.Replace["/src/implant/workhorse/mutation_generated.go"]
+	var gen string
+	for k, v := range ov.Replace {
+		if strings.TrimPrefix(filepath.ToSlash(k), "//") == "/src/implant/workhorse/mutation_generated.go" ||
+			filepath.ToSlash(k) == "/src/implant/workhorse/mutation_generated.go" {
+			gen = v
+		}
+	}
 	if gen == "" {
 		t.Fatalf("overlay does not replace mutation generated file: %s", raw)
 	}

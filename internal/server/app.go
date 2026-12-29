@@ -31,6 +31,7 @@ import (
 	"github.com/cyberstrike/cyberstrike/internal/events"
 	"github.com/cyberstrike/cyberstrike/internal/gateway"
 	"github.com/cyberstrike/cyberstrike/internal/lifecycle"
+	"github.com/cyberstrike/cyberstrike/internal/oob"
 	"github.com/cyberstrike/cyberstrike/internal/pivot"
 	"github.com/cyberstrike/cyberstrike/internal/pki"
 	"github.com/cyberstrike/cyberstrike/internal/policy"
@@ -87,6 +88,7 @@ type App struct {
 	tasks             *task.Engine
 	blobs             *blob.Store
 	pivot             *pivot.Manager
+	oobHub            *oob.Hub
 	bus               *events.Bus
 	projection        *worldmodel.Projection
 	serverKeys        *serverKeyRing
@@ -125,6 +127,7 @@ type App struct {
 	cancel            context.CancelFunc
 	dispatcherDone    chan struct{}
 	reconcilerDone    chan struct{}
+	oobCleanupDone    chan struct{}
 	done              chan struct{}
 	deadManTimeout    time.Duration
 	lastActivity      atomic.Int64
@@ -283,6 +286,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 		}
 	} else {
 		tokenPath = ""
+		if env != nil {
+			if err := saveOperatorTokenSealed(filepath.Join(cfg.DataDir, "operator.token.sealed"), env, operatorToken); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	if env != nil {
@@ -399,7 +407,15 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	world := worldmodel.New(st)
 	tasks := task.New(st, world, blobs)
 	tasks.SetPolicy(policyHolder)
-	blobTransfers, err := blobxfer.New(st, blobs, tasks, filepath.Join(cfg.DataDir, "blobs-staging"), logger)
+	stagingDir := filepath.Join(cfg.DataDir, "blobs-staging")
+	if orphaned, gerr := filepath.Glob(filepath.Join(stagingDir, "*.part")); gerr == nil {
+		for _, p := range orphaned {
+			if err := envelope.Shred(p); err != nil {
+				logger.Warn("wipe orphaned blob staging file failed", "path", p, "err", err)
+			}
+		}
+	}
+	blobTransfers, err := blobxfer.New(st, blobs, tasks, stagingDir, logger)
 	if err != nil {
 		return nil, fmt.Errorf("server: blob transfers: %w", err)
 	}
@@ -521,7 +537,9 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	}
 
 	pivotManager := pivot.NewManager(logger)
+	oobHub := oob.NewHub()
 	gw := gateway.New(st, world, tasks, serverKeys, pivotManager, blobTransfers, logger)
+	gw.SetOOBHub(oobHub)
 	gw.RekeyAfterBytes = cfg.TransportRekeyBytes
 	gw.RekeyAfterAge = cfg.TransportRekeyAge
 	implantListeners := newImplantListenerManager(gw, implantLn, logger)
@@ -540,7 +558,7 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	}
 	app := &App{
 		cfg: cfg, logger: logger, store: st, world: world, tasks: tasks, blobs: blobs,
-		pivot: pivotManager, policyHolder: policyHolder, bus: bus, projection: projection, serverKeys: serverKeys,
+		pivot: pivotManager, oobHub: oobHub, policyHolder: policyHolder, bus: bus, projection: projection, serverKeys: serverKeys,
 		coldRootPubKey: coldRootPubKey, serverID: serverKeys.ServerID(), operatorToken: operatorToken,
 		operatorTokenPath: tokenPath, tokens: newTokenStore(), gateway: gw,
 		implantListeners: implantListeners,
@@ -596,6 +614,8 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 		defer close(app.reconcilerDone)
 		reconciler.Run(appCtx)
 	}()
+	app.oobCleanupDone = make(chan struct{})
+	go runOOBCleanup(appCtx, oobHub, oobCleanupInterval, app.oobCleanupDone)
 	app.httpServer = &http.Server{Handler: gw, ReadHeaderTimeout: 10 * time.Second}
 	webHandler := newConnectWeb(app).handler()
 	if webLn != nil {
@@ -664,6 +684,27 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 		"web_addr", app.WebAddr(), "web_mtls_addr", app.WebMTLSAddr(), "implant_addr", app.ImplantAddr(), "edge_addr", app.EdgeAddr(), "envelope_encrypted", envelopeEncrypted,
 		"operator_token_file", app.operatorTokenPath)
 	return app, nil
+}
+
+const oobCleanupInterval = time.Minute
+
+// runOOBCleanup periodically drops expired OOB offers and retained ciphertext
+// chunks so a long-running Teamserver does not leak transient transfer data.
+func runOOBCleanup(ctx context.Context, hub *oob.Hub, interval time.Duration, done chan struct{}) {
+	defer close(done)
+	if hub == nil || interval <= 0 {
+		return
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			hub.CleanupExpired()
+		}
+	}
 }
 
 func serverID(pub []byte) string {
@@ -776,6 +817,25 @@ func (a *App) StartShred() error {
 		} else {
 			a.logger.Warn("key envelope shredded; database and blobs are now cryptographically unrecoverable")
 		}
+		// Also wipe sealed bootstrap credentials and in-flight staging files so
+		// no plaintext/key material survives an irreversible shred.
+		for _, p := range []string{
+			filepath.Join(a.cfg.DataDir, "operator.token.sealed"),
+			filepath.Join(a.cfg.DataDir, "server_key.sealed"),
+			filepath.Join(a.cfg.DataDir, "pki", "ca_control.key"),
+			filepath.Join(a.cfg.DataDir, "pki", "ca_edge.key"),
+		} {
+			if err := envelope.Shred(p); err != nil {
+				a.logger.Warn("shred sensitive file failed", "path", p, "err", err)
+			}
+		}
+		if staging, gerr := filepath.Glob(filepath.Join(a.cfg.DataDir, "blobs-staging", "*.part")); gerr == nil {
+			for _, p := range staging {
+				if err := envelope.Shred(p); err != nil {
+					a.logger.Warn("shred staging file failed", "path", p, "err", err)
+				}
+			}
+		}
 		_ = a.Close()
 	}()
 	return nil
@@ -795,6 +855,9 @@ func (a *App) Close() error {
 		}
 		if a.reconcilerDone != nil {
 			<-a.reconcilerDone
+		}
+		if a.oobCleanupDone != nil {
+			<-a.oobCleanupDone
 		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

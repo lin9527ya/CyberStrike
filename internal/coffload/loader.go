@@ -21,6 +21,8 @@ import (
 // callMS is implemented in call_amd64.s.
 func callMS(fn, args, n uintptr) uintptr
 
+const scnMemWrite = 0x80000000
+
 type section struct {
 	name         string
 	virtualSize  uint32
@@ -211,7 +213,14 @@ func LoadWithResolver(data []byte, resolve Resolver) (*Module, error) {
 				addend := uint64(binary.LittleEndian.Uint32(mem[patch : patch+4]))
 				binary.LittleEndian.PutUint32(mem[patch:patch+4], uint32(uint64(target)+addend))
 			case relType == relAddr32NB:
-				return nil, errors.New("coffload: ADDR32NB relocation is not supported")
+				// ADDR32NB is an image-relative RVA; on Linux there is no
+				// preferred image base, so emit the offset from our mapping base.
+				addend := uint64(binary.LittleEndian.Uint32(mem[patch : patch+4]))
+				rva := uint64(target) - uint64(base) + addend
+				if target < base {
+					return nil, errors.New("coffload: ADDR32NB target below module base")
+				}
+				binary.LittleEndian.PutUint32(mem[patch:patch+4], uint32(rva))
 			case relType >= relRel32 && relType <= relRel325:
 				addend := int64(int32(binary.LittleEndian.Uint32(mem[patch : patch+4])))
 				p := int64(base + uintptr(patch))
@@ -233,7 +242,20 @@ func LoadWithResolver(data []byte, resolve Resolver) (*Module, error) {
 		}
 		mod.symbols[s.name] = base + uintptr(sections[s.section-1].offset) + uintptr(s.value)
 	}
-	if err := syscall.Mprotect(mem, syscall.PROT_READ|syscall.PROT_EXEC); err != nil {
+	// Keep pure-code objects strict RX; if any section is writable keep RWX so
+	// BOF data globals stay writable (page-granular Linux mprotect).
+	hasWritable := false
+	for i := range sections {
+		if sections[i].characterics&scnMemWrite != 0 {
+			hasWritable = true
+			break
+		}
+	}
+	if hasWritable {
+		if err := syscall.Mprotect(mem, syscall.PROT_READ|syscall.PROT_WRITE|syscall.PROT_EXEC); err != nil {
+			return nil, fmt.Errorf("coffload: mprotect: %w", err)
+		}
+	} else if err := syscall.Mprotect(mem, syscall.PROT_READ|syscall.PROT_EXEC); err != nil {
 		return nil, fmt.Errorf("coffload: mprotect: %w", err)
 	}
 	ok = true
@@ -264,6 +286,10 @@ func (m *Module) Close() error {
 		return nil
 	}
 	m.closed = true
+	// Clear before unmap so loaded code/data does not linger in freed pages.
+	for i := range m.mem {
+		m.mem[i] = 0
+	}
 	return syscall.Munmap(m.mem)
 }
 

@@ -133,3 +133,13 @@ func (m *RelayManager) Pending(sessionID string) int {
 	defer m.mu.Unlock()
 	return len(m.outbound[sessionID])
 }
+
+// CloseSession drops queued relay responses and sequence state for a session
+// when its transport is lost or the session is revoked.
+func (m *RelayManager) CloseSession(sessionID string) {
+	m.mu.Lock()
+	delete(m.outbound, sessionID)
+	delete(m.bytes, sessionID)
+	delete(m.seq, sessionID)
+	m.mu.Unlock()
+}

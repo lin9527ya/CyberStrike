@@ -101,6 +101,16 @@ func TestHubUploadFetchBurnAndExpiry(t *testing.T) {
 	if resp != nil {
 		resp.Body.Close()
 	}
+	// Expired offers are purged from memory on the next cleanup/offer.
+	if got := hub.CleanupExpired(); got == 0 {
+		t.Fatal("expired offer was not cleaned up")
+	}
+	hub.mu.Lock()
+	if _, ok := hub.transfers[offer2.TransferID]; ok {
+		hub.mu.Unlock()
+		t.Fatal("expired offer still retained after CleanupExpired")
+	}
+	hub.mu.Unlock()
 }
 
 func TestAdminOfferHandler(t *testing.T) {

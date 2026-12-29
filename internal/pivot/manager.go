@@ -220,6 +220,9 @@ func (m *Manager) Open(ctx context.Context, sessionID, host string, port uint32)
 	}
 	id := ss.nextID
 	ss.nextID += 2
+	if _, exists := ss.streams[id]; exists {
+		return nil, errors.New("pivot: stream id collision")
+	}
 	s := &Stream{
 		mgr: m, sessionID: sessionID, id: id,
 		opened: make(chan error, 1), incoming: make(chan Event, incomingBuffer),
@@ -353,6 +356,71 @@ func (m *Manager) ActiveStreams(sessionID string) int {
 		return len(ss.streams)
 	}
 	return 0
+}
+
+// StreamInfo is a read-only diagnostic snapshot of one active L3 pivot stream.
+type StreamInfo struct {
+	SessionID     string `json:"sessionId"`
+	StreamID      uint32 `json:"streamId"`
+	QueuedInbound int    `json:"queuedInbound"`
+	SendCredit    int64  `json:"sendCredit"`
+}
+
+// Snapshot returns all active streams and per-session outbound queue stats.
+func (m *Manager) Snapshot() (streams []StreamInfo, outboundFrames map[string]int, outboundBytes map[string]int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	outboundFrames = make(map[string]int)
+	outboundBytes = make(map[string]int)
+	for sid, ss := range m.sessions {
+		if ss == nil {
+			continue
+		}
+		if len(ss.outbound) > 0 {
+			outboundFrames[sid] = len(ss.outbound)
+			outboundBytes[sid] = ss.outboundBytes
+		}
+		ids := make([]uint32, 0, len(ss.streams))
+		for id := range ss.streams {
+			ids = append(ids, id)
+		}
+		for i := 1; i < len(ids); i++ {
+			for j := i; j > 0 && ids[j] < ids[j-1]; j-- {
+				ids[j], ids[j-1] = ids[j-1], ids[j]
+			}
+		}
+		for _, id := range ids {
+			s := ss.streams[id]
+			if s == nil {
+				continue
+			}
+			s.creditMu.Lock()
+			credit := s.sendCredit
+			s.creditMu.Unlock()
+			streams = append(streams, StreamInfo{
+				SessionID:     sid,
+				StreamID:      s.id,
+				QueuedInbound: len(s.incoming),
+				SendCredit:    credit,
+			})
+		}
+	}
+	return streams, outboundFrames, outboundBytes
+}
+
+// CloseSession tears down every active stream and drops queued outbound
+// frames for a session after transport loss, revocation or close.
+func (m *Manager) CloseSession(sessionID string) {
+	m.mu.Lock()
+	ss := m.sessions[sessionID]
+	delete(m.sessions, sessionID)
+	m.mu.Unlock()
+	if ss == nil {
+		return
+	}
+	for _, s := range ss.streams {
+		s.closeOnce.Do(func() { close(s.done) })
+	}
 }
 
 func (m *Manager) removeStream(sessionID string, id uint32) {

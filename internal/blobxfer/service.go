@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -115,14 +116,70 @@ func New(st *store.Store, blobs *blob.Store, sink ResultSink, stagingDir string,
 	if err := os.MkdirAll(stagingDir, 0o700); err != nil {
 		return nil, fmt.Errorf("blobxfer: create staging dir: %w", err)
 	}
-	return &Service{
+	// Clean staging files that have no resumable transfer row (orphaned from a
+	// prior crash/shred or completed/failed transfers). Active rows are kept so
+	// restart resume continues to work from their checkpointed bitmap.
+	svc := &Service{
 		store: st, blobs: blobs, sink: sink, stagingDir: stagingDir, logger: logger,
 		now:                 func() time.Time { return time.Now().UTC() },
 		maxTransferBytes:    MaxTransferBytes,
 		checkpointBytes:     DefaultCheckpointSize,
 		maxActivePerSession: MaxActivePerSession,
 		active:              make(map[string]*transferRecord),
-	}, nil
+	}
+	svc.cleanupOrphanStaging(context.Background())
+	return svc, nil
+}
+
+// cleanupOrphanStaging removes *.part files in stagingDir that do not belong
+// to an INIT/TRANSFERRING row in blob_transfers. Files are zero-overwritten
+// before deletion so partial target payloads do not linger on disk.
+func (s *Service) cleanupOrphanStaging(ctx context.Context) {
+	entries, err := os.ReadDir(s.stagingDir)
+	if err != nil {
+		return
+	}
+	live := map[string]bool{}
+	if rows, qerr := s.store.DB().QueryContext(ctx, `
+SELECT transfer_id FROM blob_transfers WHERE state IN ('INIT', 'TRANSFERRING')`); qerr == nil {
+		for rows.Next() {
+			var id string
+			if rows.Scan(&id) == nil {
+				live[id+".part"] = true
+			}
+		}
+		rows.Close()
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".part") || live[e.Name()] {
+			continue
+		}
+		path := filepath.Join(s.stagingDir, e.Name())
+		_ = shredFile(path)
+	}
+}
+
+func shredFile(path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return os.Remove(path)
+	}
+	if fi, serr := f.Stat(); serr == nil && fi.Size() > 0 {
+		buf := make([]byte, 64<<10)
+		var off int64
+		for off < fi.Size() {
+			n := int64(len(buf))
+			if fi.Size()-off < n {
+				n = fi.Size() - off
+			}
+			if _, werr := f.WriteAt(buf[:n], off); werr != nil {
+				break
+			}
+			off += n
+		}
+	}
+	_ = f.Close()
+	return os.Remove(path)
 }
 
 // StagingDir returns the directory holding in-flight .part files.
@@ -550,7 +607,10 @@ func (s *Service) Finalize(ctx context.Context, sessionID string, fin *pb.BlobFi
 				t.TotalChunks-len(t.Sack.Missing()), t.TotalChunks)
 			return ack
 		}
-		data, err := os.ReadFile(t.StagingPath)
+		// Stream the staging file through SHA-256 without buffering the whole
+		// payload twice. Once verified, hand the payload to the task engine
+		// (which spools results above inlineResultLimit into the blob store).
+		f, err := os.Open(t.StagingPath)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				ack.Error = "staging file missing"
@@ -559,19 +619,49 @@ func (s *Service) Finalize(ctx context.Context, sessionID string, fin *pb.BlobFi
 			}
 			return ack
 		}
-		if int64(len(data)) != t.TotalBytes {
+		hasher := sha256.New()
+		written, copyErr := io.Copy(hasher, f)
+		if copyErr != nil {
+			_ = f.Close()
+			ack.Error = "staging read failed"
+			return ack
+		}
+		if written != t.TotalBytes {
+			_ = f.Close()
 			s.abortLocked(ctx, t)
 			ack.Error, ack.State = "size mismatch", StateAborted
 			return ack
 		}
-		sum := sha256.Sum256(data)
-		got := hex.EncodeToString(sum[:])
+		got := hex.EncodeToString(hasher.Sum(nil))
 		if expected == "" {
 			expected = got
 		}
 		if got != expected {
+			_ = f.Close()
 			s.abortLocked(ctx, t)
 			ack.Error, ack.State = fmt.Sprintf("sha256 mismatch: got %s want %s", got, expected), StateAborted
+			return ack
+		}
+		if t.TotalBytes > s.maxTransferBytes {
+			_ = f.Close()
+			s.abortLocked(ctx, t)
+			ack.Error, ack.State = "payload exceeds maximum transfer size", StateAborted
+			return ack
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			_ = f.Close()
+			ack.Error = "staging seek failed"
+			return ack
+		}
+		data, err := io.ReadAll(io.LimitReader(f, t.TotalBytes+1))
+		_ = f.Close()
+		if err != nil {
+			ack.Error = "staging read failed"
+			return ack
+		}
+		if int64(len(data)) != t.TotalBytes {
+			s.abortLocked(ctx, t)
+			ack.Error, ack.State = "size mismatch", StateAborted
 			return ack
 		}
 		payload = data
@@ -601,7 +691,7 @@ UPDATE blob_transfers SET state = ?, received_bytes = ?, ack_bitmap = ?, artifac
 		s.logger.Warn("blobxfer: commit checkpoint failed", "transfer_id", t.ID, "err", err)
 	}
 	delete(s.active, t.ID)
-	_ = os.Remove(t.StagingPath)
+	_ = shredFile(t.StagingPath)
 	ack.Committed, ack.ArtifactId, ack.State = true, t.ArtifactID, StateCommitted
 	return ack
 }
@@ -609,7 +699,7 @@ UPDATE blob_transfers SET state = ?, received_bytes = ?, ack_bitmap = ?, artifac
 func (s *Service) abortLocked(ctx context.Context, t *transferRecord) {
 	t.State = StateAborted
 	delete(s.active, t.ID)
-	_ = os.Remove(t.StagingPath)
+	_ = shredFile(t.StagingPath)
 	nowMS := s.now().UnixMilli()
 	bitmap := t.Sack.Bytes()
 	if err := s.store.Write(ctx, func(tx *sql.Tx) error {

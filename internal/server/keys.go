@@ -529,3 +529,42 @@ func loadOperatorTokenSealed(path string, env *envelope.Envelope) (string, error
 	}
 	return token, nil
 }
+
+// saveOperatorTokenSealed writes the operator bootstrap token sealed under the
+// key envelope so an envelope-encrypted data directory can restart without
+// requiring --operator-token on every launch.
+func saveOperatorTokenSealed(path string, env *envelope.Envelope, token string) error {
+	if env == nil {
+		return errors.New("server: envelope is required to save sealed operator token")
+	}
+	token = strings.TrimSpace(token)
+	if len(token) < 16 {
+		return errors.New("server: operator token must be at least 16 characters")
+	}
+	sealed, err := env.Seal([]byte(token))
+	if err != nil {
+		return fmt.Errorf("server: seal operator token: %w", err)
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".operator-token-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer func() { _ = os.Remove(tmpName) }()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(sealed); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
+}

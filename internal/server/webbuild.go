@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -24,6 +25,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/buildfactory"
 	"github.com/cyberstrike/cyberstrike/internal/id"
 	"github.com/cyberstrike/cyberstrike/internal/noisechan"
 	"github.com/cyberstrike/cyberstrike/internal/pki"
@@ -39,15 +41,17 @@ const (
 var webBuildFileNameUnsafe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 type webBuildRequest struct {
-	ListenerID string  `json:"listener_id"`
-	Name       string  `json:"name"`
-	GOOS       string  `json:"goos"`
-	GOARCH     string  `json:"goarch"`
-	Ghost      bool    `json:"ghost"`
-	SleepSec   uint32  `json:"sleep_sec"`
-	JitterPct  *uint32 `json:"jitter_pct"`
-	KillDate   string  `json:"kill_date"`
-	ServerURL  string  `json:"server_url"`
+	ListenerID    string  `json:"listener_id"`
+	Name          string  `json:"name"`
+	GOOS          string  `json:"goos"`
+	GOARCH        string  `json:"goarch"`
+	Ghost         bool    `json:"ghost"`
+	MutationLevel int     `json:"mutation_level"`
+	MutationSeed  int64   `json:"seed"`
+	SleepSec      uint32  `json:"sleep_sec"`
+	JitterPct     *uint32 `json:"jitter_pct"`
+	KillDate      string  `json:"kill_date"`
+	ServerURL     string  `json:"server_url"`
 }
 
 type webPayloadBuild struct {
@@ -241,6 +245,12 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	if req.Ghost && goos != "windows" {
 		return nil, http.StatusBadRequest, errors.New("Ghost 裁剪档当前仅支持 Windows")
 	}
+	if req.MutationLevel < 0 || req.MutationLevel > 3 {
+		return nil, http.StatusBadRequest, errors.New("mutation_level 必须在 0 到 3 之间")
+	}
+	if req.MutationSeed < 0 {
+		return nil, http.StatusBadRequest, errors.New("seed 必须为正整数")
+	}
 	sleepSec := req.SleepSec
 	if sleepSec == 0 {
 		sleepSec = 5
@@ -325,11 +335,24 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	if req.Ghost {
 		args = append(args, "-tags", "ghost")
 	}
-	args = append(args, "-ldflags", "-s -w -buildid= -X main.embeddedConfigB64="+embeddedConfig, "./implant/workhorse")
+	salt := ""
+	if req.MutationLevel >= 1 {
+		if req.MutationSeed != 0 {
+			salt = strconv.FormatInt(req.MutationSeed, 10)
+		} else {
+			salt = "0"
+		}
+	}
+	ldflags := "-s -w -buildid= -X main.embeddedConfigB64=" + embeddedConfig
+	if salt != "" {
+		ldflags += " -X main.mutationSalt=" + salt
+	}
+	ldflags += fmt.Sprintf(" -X main.mutationLevel=%d", req.MutationLevel)
+	args = append(args, "-ldflags", ldflags, "./implant/workhorse")
 	buildCmd := exec.CommandContext(buildCtx, goBinary, args...)
 	buildCmd.Dir = sourceDir
 	buildCmd.Env = append(os.Environ(),
-		"GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=auto")
+		"GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS=")
 	if output, buildErr := buildCmd.CombinedOutput(); buildErr != nil {
 		detail := strings.TrimSpace(string(output))
 		if len(detail) > 4096 {
@@ -355,6 +378,26 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	if err != nil {
 		return nil, http.StatusInternalServerError, fmt.Errorf("保存构建产物失败：%w", err)
 	}
+	// Run the same static preflight scorecard before enrolling lineage so a
+	// hygiene/format failure blocks issuance consistently with buildfactory.
+	preflightSpec := buildfactory.Spec{
+		SpecVersion: "1", ListenerID: listenerID,
+		Target:   buildfactory.TargetSpec{GOOS: goos, GOARCH: goarch, Ghost: req.Ghost},
+		Mutation: buildfactory.MutationSpec{Level: req.MutationLevel, Seed: req.MutationSeed},
+		SleepSec: sleepSec, JitterPct: jitterPct,
+	}
+	preCheck := &buildfactory.Scorecard{Target: goos + "/" + goarch, Seed: req.MutationSeed}
+	checks := buildfactory.RunPreflight(binary, sourceDir, preflightSpec)
+	preCheck.Checks = checks
+	preCheck.Passed = !preCheck.Failed()
+	if preCheck.Failed() {
+		for _, c := range checks {
+			if c.Status == "FAIL" {
+				preCheck.Diagnostics = append(preCheck.Diagnostics, c.ID+": "+c.Detail)
+			}
+		}
+		return nil, http.StatusBadRequest, fmt.Errorf("静态预检失败：%s", strings.Join(preCheck.Diagnostics, "; "))
+	}
 	if _, err := w.control.EnrollImplant(ctx, &pb.EnrollImplantRequest{
 		ImplantUuid: implantUUID, KeyId: keyID, StaticPublicKey: key.Public,
 		ListenerId: listenerID, Name: name, ProfileJson: "{}",
@@ -363,8 +406,10 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	}
 	specJSON, _ := json.Marshal(map[string]any{
 		"goos": goos, "goarch": goarch, "ghost": req.Ghost,
+		"mutation_level": req.MutationLevel, "seed": req.MutationSeed,
 		"sleep_sec": sleepSec, "jitter_pct": jitterPct,
 		"kill_date_unix": killDate.Unix(), "source": "web-build", "listener_id": listenerID,
+		"scorecard": preCheck,
 	})
 	recorded, err := w.control.RecordPayload(ctx, &pb.RecordPayloadRequest{
 		ImplantUuid: implantUUID, ListenerId: listenerID, Name: name,

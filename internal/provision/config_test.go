@@ -120,3 +120,37 @@ func TestServerKeyEpochAndColdRootRoundTrip(t *testing.T) {
 		t.Fatal("missing server_public_key accepted")
 	}
 }
+
+func TestParseConfigAcceptsWebSocketAndMixedEndpoints(t *testing.T) {
+	cfg := ImplantConfig{
+		ListenerID: "l1", ServerURL: "ws://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",
+		PrivateKey:      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ServerPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		Endpoints: []EndpointConfig{
+			{URL: "wss://edge.example.test/ws/", Transport: "ws", Priority: 0},
+			{URL: "ws://127.0.0.1:8080/", Priority: 1},
+		},
+	}
+	data, err := MarshalConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseConfig(data)
+	if err != nil {
+		t.Fatalf("parse ws config: %v", err)
+	}
+	if got.ServerURL != "ws://127.0.0.1:8080" {
+		t.Fatalf("ServerURL = %q", got.ServerURL)
+	}
+	if len(got.Endpoints) != 2 {
+		t.Fatalf("endpoints = %+v", got.Endpoints)
+	}
+	if got.Endpoints[0].URL != "wss://edge.example.test/ws" || got.Endpoints[0].Transport != "ws" {
+		t.Fatalf("endpoint[0] = %+v", got.Endpoints[0])
+	}
+	// A ws:// endpoint without an explicit transport still parses; transport
+	// selection happens in the Workhorse client by URL scheme.
+	if got.Endpoints[1].URL != "ws://127.0.0.1:8080" {
+		t.Fatalf("endpoint[1] url = %q", got.Endpoints[1].URL)
+	}
+}

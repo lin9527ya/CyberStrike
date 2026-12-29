@@ -525,6 +525,38 @@ func TestNotificationsOnEvents(t *testing.T) {
 	}
 }
 
+func TestNotificationsRedactSensitiveFields(t *testing.T) {
+	f := newFakeControl()
+	srv, _ := newTestServer(t, f, roles.Executor)
+	ch, cancel := srv.SubscribeNotifications(16)
+	defer cancel()
+	srv.ProcessEvent(&pb.Event{Seq: 10, Topic: "approval.decided", PayloadJson: []byte(
+		`{"task_id":"t2","approval_id":"APR-1","approval_state":"REJECTED","reason":"do not touch 10.44.9.8 or app01.corp.example","decided_by":"alice"}`)})
+	srv.ProcessEvent(&pb.Event{Seq: 11, Topic: "entity.split", AggregateId: "host-10.44.9.8",
+		PayloadJson: []byte(`{"host":"app01.corp.example","target":"10.44.9.8","nested":{"list":["db01.secret.corp"]}}`)})
+	deadline := time.After(time.Second)
+	sawApproval, sawSplit := false, false
+	for !sawApproval || !sawSplit {
+		select {
+		case n := <-ch:
+			raw, _ := json.Marshal(n.Params)
+			for _, leak := range []string{"10.44.9.8", "app01.corp.example", "db01.secret.corp"} {
+				if strings.Contains(string(raw), leak) {
+					t.Fatalf("notification %s leaked %q: %s", n.Method, leak, raw)
+				}
+			}
+			switch n.Method {
+			case "notifications/approval_decided":
+				sawApproval = true
+			case "notifications/entity_split":
+				sawSplit = true
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for redacted notifications (approval=%v split=%v)", sawApproval, sawSplit)
+		}
+	}
+}
+
 func TestTicketErrorDetailTaintFencing(t *testing.T) {
 	f := newFakeControl()
 	srv, red := newTestServer(t, f, roles.Executor)

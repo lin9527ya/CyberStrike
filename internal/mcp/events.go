@@ -79,13 +79,16 @@ func (s *Server) ProcessEvent(ev *pb.Event) {
 	case "approval.decided":
 		params := map[string]any{
 			"task_id": str(payload["task_id"]), "approval_id": str(payload["approval_id"]),
-			"approval_state": str(payload["approval_state"]), "reason": str(payload["reason"]),
-			"decided_by": str(payload["decided_by"]), "capability_id": str(payload["capability_id"]),
+			"approval_state": str(payload["approval_state"]),
+			"reason":         s.redactor.ProjectText(str(payload["reason"])),
+			"decided_by":     s.redactor.ProjectText(str(payload["decided_by"])),
+			"capability_id":  str(payload["capability_id"]),
 		}
 		s.Notify("notifications/approval_decided", params)
 	case "lease.preempted":
 		params := map[string]any{
-			"old_holder": str(payload["old_holder"]), "actor_id": str(payload["actor_id"]),
+			"old_holder":    s.redactor.ProjectText(str(payload["old_holder"])),
+			"actor_id":      s.redactor.ProjectText(str(payload["actor_id"])),
 			"fencing_token": payload["fencing_token"], "cancelled_tasks": payload["cancelled_tasks"],
 		}
 		if sid := ev.GetAggregateId(); sid != "" {
@@ -95,9 +98,34 @@ func (s *Server) ProcessEvent(ev *pb.Event) {
 		}
 		s.Notify("notifications/lease_preempted", params)
 	case "entity.split", "world.entity.split", "world.entity_split":
-		s.Notify("notifications/entity_split", map[string]any{"aggregate_id": ev.GetAggregateId(), "payload": payload})
+		s.Notify("notifications/entity_split", map[string]any{
+			"aggregate_id": s.redactor.ProjectText(ev.GetAggregateId()),
+			"payload":      s.projectEventValue(payload, 0),
+		})
 	case "world.entity.upserted", "world.edge.upserted", "world.observation.appended", "analyzer.graph_diff.applied", "artifact.created":
 		s.notifyResourceUpdates(ev, payload)
+	}
+}
+
+func (s *Server) projectEventValue(v any, depth int) any {
+	if depth > 8 {
+		return v
+	}
+	switch x := v.(type) {
+	case string:
+		return s.redactor.ProjectText(x)
+	case []any:
+		for i := range x {
+			x[i] = s.projectEventValue(x[i], depth+1)
+		}
+		return x
+	case map[string]any:
+		for k, val := range x {
+			x[k] = s.projectEventValue(val, depth+1)
+		}
+		return x
+	default:
+		return v
 	}
 }
 

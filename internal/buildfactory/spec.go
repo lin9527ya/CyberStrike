@@ -45,8 +45,13 @@ type MutationSpec struct {
 	Level int   `yaml:"level,omitempty" json:"level,omitempty"`
 	Seed  int64 `yaml:"seed,omitempty" json:"seed,omitempty"`
 	// LabFault is an explicit test hook used to verify the sandbox diagnostic
-	// path ("crash" makes the self-test panic). It must stay empty in real builds.
+	// path ("crash" makes the self-test panic). It is accepted only when
+	// AllowLabFault is set by the test harness; production builds reject it.
 	LabFault string `yaml:"lab_fault,omitempty" json:"lab_fault,omitempty"`
+	// AllowLabFault is a non-serialized test-only gate. Callers must request
+	// it explicitly (e.g. unit/e2e harness compiles with this flag); it is
+	// never persisted or accepted from user YAML.
+	AllowLabFault bool `yaml:"-" json:"-"`
 }
 
 type VerificationSpec struct {
@@ -164,8 +169,13 @@ func (s *Spec) Normalize() error {
 	if s.Mutation.Level < 0 || s.Mutation.Level > 3 {
 		return fmt.Errorf("buildfactory: mutation.level must be 0..3, got %d", s.Mutation.Level)
 	}
-	if s.Mutation.LabFault != "" && s.Mutation.LabFault != "crash" {
-		return fmt.Errorf("buildfactory: unsupported lab_fault %q", s.Mutation.LabFault)
+	if s.Mutation.LabFault != "" {
+		if !s.Mutation.AllowLabFault {
+			return errors.New("buildfactory: lab_fault is forbidden in production builds")
+		}
+		if s.Mutation.LabFault != "crash" {
+			return fmt.Errorf("buildfactory: unsupported lab_fault %q", s.Mutation.LabFault)
+		}
 	}
 	if s.Mutation.Seed == 0 {
 		seed, err := randomSeed()

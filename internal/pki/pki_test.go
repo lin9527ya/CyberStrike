@@ -66,6 +66,21 @@ func TestSegregatedDomainsAndRevocationIdentity(t *testing.T) {
 	if len(cert.URIs) != 1 || cert.URIs[0].String() != "spiffe://cyberstrike/role/ai" {
 		t.Fatalf("role URI SAN = %v", cert.URIs)
 	}
+	mcpCert, err := m.IssueRoleCertificate(RoleMCP, "mcp-server", time.Hour)
+	if err != nil {
+		t.Fatalf("IssueRoleCertificate(mcp): %v", err)
+	}
+	block, _ = pem.Decode(mcpCert.CertPEM)
+	if block == nil {
+		t.Fatal("mcp cert not PEM")
+	}
+	mcpParsed, _ := x509.ParseCertificate(block.Bytes)
+	if got, ok := RoleFromCertificate(mcpParsed); !ok || got != RoleMCP {
+		t.Fatalf("mcp role = %q, %v", got, ok)
+	}
+	if len(mcpParsed.URIs) != 1 || mcpParsed.URIs[0].String() != "spiffe://cyberstrike/role/mcp" {
+		t.Fatalf("mcp role URI SAN = %v", mcpParsed.URIs)
+	}
 	if _, err := m.IssueRoleCertificate("root", "x", time.Hour); err == nil {
 		t.Fatal("unknown role accepted")
 	}

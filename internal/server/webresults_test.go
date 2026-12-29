@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 )
@@ -60,6 +61,37 @@ func TestDecodeTaskResultM8Types(t *testing.T) {
 		if _, err := decodeTaskResult(tc.name, raw); err != nil {
 			t.Fatalf("decode %s: %v", tc.name, err)
 		}
+	}
+}
+
+func TestDecodeTaskResultStruct(t *testing.T) {
+	st, err := structpb.NewStruct(map[string]any{
+		"target":    "10.0.0.5:22",
+		"reachable": true,
+		"latencyMs": 12.0,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := proto.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := decodeTaskResult("google.protobuf.Struct", raw)
+	if err != nil {
+		t.Fatalf("decode protobuf Struct: %v", err)
+	}
+	encoded, err := (protojson.MarshalOptions{UseProtoNames: false}).Marshal(msg)
+	if err != nil {
+		t.Fatalf("marshal decoded Struct: %v", err)
+	}
+	for _, want := range []string{`"target":"10.0.0.5:22"`, `"reachable":true`, `"latencyMs":12`} {
+		if !strings.Contains(string(encoded), want) {
+			t.Fatalf("encoded Struct %s missing %s", encoded, want)
+		}
+	}
+	if _, err := decodeTaskResult("google.protobuf.Value", []byte{}); err != nil {
+		t.Fatalf("decode protobuf Value: %v", err)
 	}
 }
 
