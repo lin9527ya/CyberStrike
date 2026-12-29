@@ -726,7 +726,9 @@ export function SessionsView() {
                         <button
                           type="button"
                           className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[11.5px] tabular-nums text-muted hover:bg-hover hover:text-text"
-                          title="点击调整心跳与工作窗口策略"
+                          title={`点击调整心跳与工作窗口策略${
+                            session.heartbeatPolicy?.longTailPct ? ` · 长尾 +${session.heartbeatPolicy.longTailPct}%` : ''
+                          }`}
                           onClick={() => setHeartbeatTarget(session)}
                         >
                           <span>
@@ -736,6 +738,11 @@ export function SessionsView() {
                           {session.heartbeatPolicy?.workWindow ? (
                             <span className="text-accent" title={`工作窗口：${session.heartbeatPolicy.workWindow}`}>
                               ⏱
+                            </span>
+                          ) : null}
+                          {session.heartbeatPolicy?.longTailPct ? (
+                            <span className="text-amber" title={`长尾心跳 +${session.heartbeatPolicy.longTailPct}%`}>
+                              ↯
                             </span>
                           ) : null}
                         </button>

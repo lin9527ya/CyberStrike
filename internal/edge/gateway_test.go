@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -383,6 +384,121 @@ func TestGatewayWebSocketCarrier(t *testing.T) {
 	}
 }
 
+func TestGatewayWebSocketImplantActionFrames(t *testing.T) {
+	profile := testEdgeProfile(t)
+	profile.Methods = []string{"GET"}
+	profile.Paths = []string{"/ws/events"}
+	profile.Gate.TokenIn = shaping.TokenInQuery
+	profile.Gate.TokenParam = "trace"
+	profile.Gate.TokenHeader = ""
+	if err := profile.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	key := bytes.Repeat([]byte{0x42}, 32)
+	fwd := &fakeForwarder{profiles: []ProfileSnapshot{{ID: "ws-action", ListenerID: "listener-ws", Version: 1, Spec: profile, GateKey: key}}}
+	_, addr := startTestGateway(t, Config{EdgeID: "edge-ws-action", BackhaulAddr: "unused"}, fwd)
+
+	dial := func() *websocket.Conn {
+		t.Helper()
+		token, _, err := shaping.GenerateGateToken(profile, key, "listener-ws", 1, time.Now().UTC())
+		if err != nil {
+			t.Fatalf("generate gate token: %v", err)
+		}
+		dialer := websocket.Dialer{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+		conn, resp, err := dialer.Dial("wss://"+addr+profile.Paths[0]+"?trace="+token, nil)
+		if err != nil {
+			if resp != nil {
+				t.Fatalf("ws dial: %v (status %d)", err, resp.StatusCode)
+			}
+			t.Fatalf("ws dial: %v", err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		return conn
+	}
+	headerValue := func(h map[string]string, name string) string {
+		for k, v := range h {
+			if strings.EqualFold(k, name) {
+				return v
+			}
+		}
+		return ""
+	}
+
+	conn := dial()
+
+	// Handshake action frame: 0x01 + HandshakeMessage bytes.
+	hsBody := []byte("handshake-message-bytes")
+	hsFrame := append([]byte{1}, hsBody...)
+	sreq, err := shaping.EncodeRequest(profile, key, "listener-ws", 1, hsFrame, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.WriteMessage(websocket.BinaryMessage, sreq.Body); err != nil {
+		t.Fatalf("write handshake frame: %v", err)
+	}
+	_, msg, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("read handshake reply: %v", err)
+	}
+	got, err := shaping.DecodeResponsePayload(profile, msg)
+	if err != nil {
+		t.Fatalf("decode handshake reply %q: %v", msg, err)
+	}
+	if !bytes.Equal(got, append([]byte("echo:"), hsBody...)) {
+		t.Fatalf("handshake ws reply = %q", got)
+	}
+	fr := fwd.lastForward()
+	if fr == nil || fr.GetPath() != "/v1/ws" {
+		t.Fatalf("handshake forward = %+v", fr)
+	}
+	if act := headerValue(fr.GetHeaders(), "X-CS-WS-Action"); act != "handshake" {
+		t.Fatalf("handshake action header = %q headers=%v", act, fr.GetHeaders())
+	}
+	if !bytes.Equal(fr.GetBody(), hsBody) {
+		t.Fatalf("handshake forwarded body = %q, want action prefix stripped", fr.GetBody())
+	}
+
+	// Poll action frame: 0x02 + uint16BE(len(tid)) + tid + SealedEnvelope.
+	tid := "transport-123"
+	sealed := []byte{0xde, 0xad, 0xbe, 0xef, 0x01}
+	pollFrame := make([]byte, 3+len(tid)+len(sealed))
+	pollFrame[0] = 2
+	binary.BigEndian.PutUint16(pollFrame[1:3], uint16(len(tid)))
+	copy(pollFrame[3:], tid)
+	copy(pollFrame[3+len(tid):], sealed)
+	sreq, err = shaping.EncodeRequest(profile, key, "listener-ws", 1, pollFrame, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.WriteMessage(websocket.BinaryMessage, sreq.Body); err != nil {
+		t.Fatalf("write poll frame: %v", err)
+	}
+	_, msg, err = conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("read poll reply: %v", err)
+	}
+	got, err = shaping.DecodeResponsePayload(profile, msg)
+	if err != nil {
+		t.Fatalf("decode poll reply %q: %v", msg, err)
+	}
+	wantPollBody := pollFrame[1:]
+	if !bytes.Equal(got, append([]byte("echo:"), wantPollBody...)) {
+		t.Fatalf("poll ws reply = %q", got)
+	}
+	fr = fwd.lastForward()
+	if fr == nil || fr.GetPath() != "/v1/ws" {
+		t.Fatalf("poll forward = %+v", fr)
+	}
+	if act := headerValue(fr.GetHeaders(), "X-CS-WS-Action"); act != "poll" {
+		t.Fatalf("poll action header = %q headers=%v", act, fr.GetHeaders())
+	}
+	// The transportID length prefix stays in the body for the backhaul
+	// handler to parse when X-CS-WS-Action is set.
+	if !bytes.Equal(fr.GetBody(), wantPollBody) {
+		t.Fatalf("poll forwarded body = %x, want %x", fr.GetBody(), wantPollBody)
+	}
+}
+
 func TestReplayGuardAndProfileRotate(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	g := newReplayGuard()
@@ -406,4 +522,43 @@ func TestReplayGuardAndProfileRotate(t *testing.T) {
 		t.Fatalf("profile round trip: %v", err)
 	}
 	_ = fmt.Sprintf("%v", g)
+}
+
+func TestGatewayDoHPassthrough(t *testing.T) {
+	profile := testEdgeProfile(t)
+	key := bytes.Repeat([]byte{0x24}, 32)
+	fwd := &fakeForwarder{profiles: []ProfileSnapshot{{ID: "saas", ListenerID: "listener-1", Version: 1, Spec: profile, GateKey: key}}}
+	gw, addr := startTestGateway(t, Config{EdgeID: "edge-doh", BackhaulAddr: "unused"}, fwd)
+	_ = gw
+	dnsBody := []byte{0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
+	token, _, err := shaping.GenerateGateToken(profile, key, "listener-1", 1, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodPost, "https://"+addr+"/v2/ingest/events", bytes.NewReader(dnsBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = profile.DefaultRequestHost()
+	req.Header.Set("Content-Type", "application/dns-message")
+	req.Header.Set(profile.Gate.TokenHeader, token)
+	resp, err := httpClientFor(t, false).Do(req)
+	if err != nil {
+		t.Fatalf("doh passthrough request: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !bytes.Equal(body, append([]byte("echo:"), dnsBody...)) {
+		t.Fatalf("doh passthrough response = %d %x", resp.StatusCode, body)
+	}
+	fr := fwd.lastForward()
+	if fr == nil || fr.GetPath() != "/v1/doh" || fr.GetMethod() != http.MethodPost {
+		t.Fatalf("doh forward = %+v", fr)
+	}
+	if !bytes.Equal(fr.GetBody(), dnsBody) {
+		t.Fatalf("doh forwarded body = %x, want raw body", fr.GetBody())
+	}
+	if got := fr.GetHeaders()["Content-Type"]; got != "application/dns-message" {
+		t.Fatalf("doh forwarded content-type = %q", got)
+	}
 }

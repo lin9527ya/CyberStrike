@@ -181,6 +181,9 @@ message CreateListenerRequest {
   string url = 2;
   string vrf_id = 3;
   repeated string allowed_cidrs = 4;
+  // Prefer OOB handoff for blob results on this listener regardless of the
+  // global size threshold (still requires the Teamserver OOB hub).
+  bool prefer_oob = 5;
 }
 
 message Listener {
@@ -192,6 +195,7 @@ message Listener {
   repeated string allowed_cidrs = 6;
   string status = 7;
   google.protobuf.Timestamp created_at = 8;
+  bool prefer_oob = 9;
 }
 
 message CreateListenerResponse {
@@ -207,6 +211,7 @@ message UpdateListenerRequest {
   string name = 2;
   string url = 3;
   repeated string allowed_cidrs = 4;
+  bool prefer_oob = 5;
 }
 
 message UpdateListenerResponse {
@@ -304,6 +309,9 @@ message SetSessionHeartbeatPolicyRequest {
   // Work window spec, e.g. "Mon-Fri 09:00-19:00 Asia/Shanghai" or
   // "* 00:00-24:00 UTC"; empty means every day, all day.
   string work_window = 4;
+  // Non-uniform bounded long-tail percentage (0..400) added to in-window
+  // idle sleeps; 0 disables the long tail.
+  uint32 long_tail_pct = 5;
 }
 
 message SetSessionHeartbeatPolicyResponse {
@@ -314,6 +322,7 @@ message SetSessionHeartbeatPolicyResponse {
   uint32 jitter_pct = 3;
   string work_window = 4;
   uint32 generation = 5;
+  uint32 long_tail_pct = 6;
 }
 
 message CreateTaskRequest {

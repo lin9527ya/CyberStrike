@@ -116,7 +116,7 @@ func TestHeartbeatPolicyFrameGenerationSemantics(t *testing.T) {
 
 	// Set an override: exactly one frame is emitted for this transport.
 	if _, err := g.store.DB().ExecContext(ctx, `
-UPDATE sessions SET hb_sleep_sec = 30, hb_jitter_pct = 15, hb_work_window = 'Mon-Fri 09:00-19:00 UTC', hb_generation = 1
+UPDATE sessions SET hb_sleep_sec = 30, hb_jitter_pct = 15, hb_work_window = 'Mon-Fri 09:00-19:00 UTC', hb_long_tail_pct = 200, hb_generation = 1
 WHERE session_id = ?`, sessionID); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ WHERE session_id = ?`, sessionID); err != nil {
 		t.Fatalf("policy frame: %v", err)
 	}
 	hp := decodePolicyFrame(t, f)
-	if hp.GetSleepSec() != 30 || hp.GetJitterPct() != 15 || hp.GetWorkWindow() != "Mon-Fri 09:00-19:00 UTC" {
+	if hp.GetSleepSec() != 30 || hp.GetJitterPct() != 15 || hp.GetWorkWindow() != "Mon-Fri 09:00-19:00 UTC" || hp.GetLongTailPct() != 200 {
 		t.Fatalf("policy = %+v", hp)
 	}
 	if f2, err := g.heartbeatPolicyFrame(ctx, tr); err != nil || f2 != nil {
@@ -134,7 +134,7 @@ WHERE session_id = ?`, sessionID); err != nil {
 
 	// Clearing advances the generation and emits a zeroed policy (revert).
 	if _, err := g.store.DB().ExecContext(ctx, `
-UPDATE sessions SET hb_sleep_sec = 0, hb_jitter_pct = 0, hb_work_window = '', hb_generation = 2
+UPDATE sessions SET hb_sleep_sec = 0, hb_jitter_pct = 0, hb_work_window = '', hb_long_tail_pct = 0, hb_generation = 2
 WHERE session_id = ?`, sessionID); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ WHERE session_id = ?`, sessionID); err != nil {
 		t.Fatalf("clear frame: %v", err)
 	}
 	hpClear := decodePolicyFrame(t, clearFrame)
-	if hpClear.GetSleepSec() != 0 || hpClear.GetJitterPct() != 0 || hpClear.GetWorkWindow() != "" {
+	if hpClear.GetSleepSec() != 0 || hpClear.GetJitterPct() != 0 || hpClear.GetWorkWindow() != "" || hpClear.GetLongTailPct() != 0 {
 		t.Fatalf("clear policy = %+v", hpClear)
 	}
 

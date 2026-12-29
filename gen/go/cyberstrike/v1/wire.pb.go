@@ -1233,11 +1233,16 @@ func (x *UpdateEndpoints) GetRolloutGeneration() uint32 {
 // reverts to the compiled-in sleep/jitter with no work window. The work
 // window syntax is "<days> <HH:MM>-<HH:MM>[,<HH:MM>-<HH:MM>...] [<IANA TZ>]",
 // e.g. "Mon-Fri 09:00-19:00 Asia/Shanghai"; empty means always active.
+// long_tail_pct (0..400) adds a non-uniform bounded long-tail extension to
+// each in-window idle sleep: base*(1 + (long_tail_pct/100) * u^3), so most
+// polls stay near the base interval while occasional sleeps stretch up to
+// base*(1 + long_tail_pct/100).
 type HeartbeatPolicy struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SleepSec      uint32                 `protobuf:"varint,1,opt,name=sleep_sec,json=sleepSec,proto3" json:"sleep_sec,omitempty"`
 	JitterPct     uint32                 `protobuf:"varint,2,opt,name=jitter_pct,json=jitterPct,proto3" json:"jitter_pct,omitempty"`
 	WorkWindow    string                 `protobuf:"bytes,3,opt,name=work_window,json=workWindow,proto3" json:"work_window,omitempty"`
+	LongTailPct   uint32                 `protobuf:"varint,4,opt,name=long_tail_pct,json=longTailPct,proto3" json:"long_tail_pct,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1291,6 +1296,13 @@ func (x *HeartbeatPolicy) GetWorkWindow() string {
 		return x.WorkWindow
 	}
 	return ""
+}
+
+func (x *HeartbeatPolicy) GetLongTailPct() uint32 {
+	if x != nil {
+		return x.LongTailPct
+	}
+	return 0
 }
 
 // KeyEpochNotice asks the implant to rekey its session transport by
@@ -1682,6 +1694,15 @@ type BlobInitAck struct {
 	SackBitmap    []byte                 `protobuf:"bytes,7,opt,name=sack_bitmap,json=sackBitmap,proto3" json:"sack_bitmap,omitempty"`
 	ReceivedBytes uint32                 `protobuf:"varint,8,opt,name=received_bytes,json=receivedBytes,proto3" json:"received_bytes,omitempty"`
 	State         string                 `protobuf:"bytes,9,opt,name=state,proto3" json:"state,omitempty"` // INIT | TRANSFERRING | COMMITTED | ABORTED
+	// M9 OOB auto handoff: when oob_endpoint is non-empty the sender may upload
+	// ciphertext chunks via HTTP PUT to <oob_endpoint>/<index> with
+	// Authorization: Bearer <oob_token>, then send BlobFinalize with oob_key.
+	// Empty fields mean the sender continues with the in-band BlobChunk path.
+	OobEndpoint   string `protobuf:"bytes,10,opt,name=oob_endpoint,json=oobEndpoint,proto3" json:"oob_endpoint,omitempty"`
+	OobToken      string `protobuf:"bytes,11,opt,name=oob_token,json=oobToken,proto3" json:"oob_token,omitempty"`
+	OobChunkSize  uint32 `protobuf:"varint,12,opt,name=oob_chunk_size,json=oobChunkSize,proto3" json:"oob_chunk_size,omitempty"`
+	OobChunkCount uint32 `protobuf:"varint,13,opt,name=oob_chunk_count,json=oobChunkCount,proto3" json:"oob_chunk_count,omitempty"`
+	OobTransferId string `protobuf:"bytes,14,opt,name=oob_transfer_id,json=oobTransferId,proto3" json:"oob_transfer_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1779,12 +1800,50 @@ func (x *BlobInitAck) GetState() string {
 	return ""
 }
 
+func (x *BlobInitAck) GetOobEndpoint() string {
+	if x != nil {
+		return x.OobEndpoint
+	}
+	return ""
+}
+
+func (x *BlobInitAck) GetOobToken() string {
+	if x != nil {
+		return x.OobToken
+	}
+	return ""
+}
+
+func (x *BlobInitAck) GetOobChunkSize() uint32 {
+	if x != nil {
+		return x.OobChunkSize
+	}
+	return 0
+}
+
+func (x *BlobInitAck) GetOobChunkCount() uint32 {
+	if x != nil {
+		return x.OobChunkCount
+	}
+	return 0
+}
+
+func (x *BlobInitAck) GetOobTransferId() string {
+	if x != nil {
+		return x.OobTransferId
+	}
+	return ""
+}
+
 // BlobFinalize asks the receiver to verify the staged payload (size + sha256)
 // and commit it as the owning task's result. Idempotent once committed.
 type BlobFinalize struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TransferId    string                 `protobuf:"bytes,1,opt,name=transfer_id,json=transferId,proto3" json:"transfer_id,omitempty"`
-	Sha256        string                 `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	TransferId string                 `protobuf:"bytes,1,opt,name=transfer_id,json=transferId,proto3" json:"transfer_id,omitempty"`
+	Sha256     string                 `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	// M9 OOB auto handoff: 32-byte XChaCha20-Poly1305 key for chunks uploaded
+	// to the OOB endpoint. Empty means the payload was sent in-band.
+	OobKey        []byte `protobuf:"bytes,3,opt,name=oob_key,json=oobKey,proto3" json:"oob_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1831,6 +1890,13 @@ func (x *BlobFinalize) GetSha256() string {
 		return x.Sha256
 	}
 	return ""
+}
+
+func (x *BlobFinalize) GetOobKey() []byte {
+	if x != nil {
+		return x.OobKey
+	}
+	return nil
 }
 
 type BlobFinalizeAck struct {
@@ -3038,13 +3104,14 @@ const file_cyberstrike_v1_wire_proto_rawDesc = "" +
 	"expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\x81\x01\n" +
 	"\x0fUpdateEndpoints\x12?\n" +
 	"\tendpoints\x18\x01 \x03(\v2!.cyberstrike.v1.EndpointCandidateR\tendpoints\x12-\n" +
-	"\x12rollout_generation\x18\x02 \x01(\rR\x11rolloutGeneration\"n\n" +
+	"\x12rollout_generation\x18\x02 \x01(\rR\x11rolloutGeneration\"\x92\x01\n" +
 	"\x0fHeartbeatPolicy\x12\x1b\n" +
 	"\tsleep_sec\x18\x01 \x01(\rR\bsleepSec\x12\x1d\n" +
 	"\n" +
 	"jitter_pct\x18\x02 \x01(\rR\tjitterPct\x12\x1f\n" +
 	"\vwork_window\x18\x03 \x01(\tR\n" +
-	"workWindow\"-\n" +
+	"workWindow\x12\"\n" +
+	"\rlong_tail_pct\x18\x04 \x01(\rR\vlongTailPct\"-\n" +
 	"\x0eKeyEpochNotice\x12\x1b\n" +
 	"\tkey_epoch\x18\x01 \x01(\rR\bkeyEpoch\"d\n" +
 	"\x0fServerKeyUpdate\x12\x14\n" +
@@ -3082,7 +3149,7 @@ const file_cyberstrike_v1_wire_proto_rawDesc = "" +
 	"\x06sha256\x18\a \x01(\tR\x06sha256\x12\x16\n" +
 	"\x06detail\x18\b \x01(\tR\x06detail\x12@\n" +
 	"\n" +
-	"error_code\x18\t \x01(\x0e2!.cyberstrike.v1.SemanticErrorCodeR\terrorCode\"\xa2\x02\n" +
+	"error_code\x18\t \x01(\x0e2!.cyberstrike.v1.SemanticErrorCodeR\terrorCode\"\xd8\x03\n" +
 	"\vBlobInitAck\x12\x1f\n" +
 	"\vtransfer_id\x18\x01 \x01(\tR\n" +
 	"transferId\x12\x1d\n" +
@@ -3096,11 +3163,18 @@ const file_cyberstrike_v1_wire_proto_rawDesc = "" +
 	"\vsack_bitmap\x18\a \x01(\fR\n" +
 	"sackBitmap\x12%\n" +
 	"\x0ereceived_bytes\x18\b \x01(\rR\rreceivedBytes\x12\x14\n" +
-	"\x05state\x18\t \x01(\tR\x05state\"G\n" +
+	"\x05state\x18\t \x01(\tR\x05state\x12!\n" +
+	"\foob_endpoint\x18\n" +
+	" \x01(\tR\voobEndpoint\x12\x1b\n" +
+	"\toob_token\x18\v \x01(\tR\boobToken\x12$\n" +
+	"\x0eoob_chunk_size\x18\f \x01(\rR\foobChunkSize\x12&\n" +
+	"\x0foob_chunk_count\x18\r \x01(\rR\roobChunkCount\x12&\n" +
+	"\x0foob_transfer_id\x18\x0e \x01(\tR\roobTransferId\"`\n" +
 	"\fBlobFinalize\x12\x1f\n" +
 	"\vtransfer_id\x18\x01 \x01(\tR\n" +
 	"transferId\x12\x16\n" +
-	"\x06sha256\x18\x02 \x01(\tR\x06sha256\"\x9d\x01\n" +
+	"\x06sha256\x18\x02 \x01(\tR\x06sha256\x12\x17\n" +
+	"\aoob_key\x18\x03 \x01(\fR\x06oobKey\"\x9d\x01\n" +
 	"\x0fBlobFinalizeAck\x12\x1f\n" +
 	"\vtransfer_id\x18\x01 \x01(\tR\n" +
 	"transferId\x12\x1c\n" +

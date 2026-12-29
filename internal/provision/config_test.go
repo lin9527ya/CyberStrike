@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"path/filepath"
 	"testing"
+
+	"github.com/cyberstrike/cyberstrike/internal/shaping"
 )
 
 func TestSaveLoadConfig(t *testing.T) {
@@ -152,5 +154,78 @@ func TestParseConfigAcceptsWebSocketAndMixedEndpoints(t *testing.T) {
 	// selection happens in the Workhorse client by URL scheme.
 	if got.Endpoints[1].URL != "ws://127.0.0.1:8080" {
 		t.Fatalf("endpoint[1] url = %q", got.Endpoints[1].URL)
+	}
+}
+
+func TestParseConfigBeaconShapingValidationAndCarrierEndpoints(t *testing.T) {
+	validProfile := shaping.Profile{
+		Hosts:   []string{"127.0.0.1"},
+		Methods: []string{"POST"},
+		Paths:   []string{"/api/v2/sync"},
+		Gate: shaping.GateSpec{
+			TokenIn: shaping.TokenInHeader, TokenHeader: "X-Trace",
+			TokenPrefix: "tr-", WindowSec: 120, SkewSlices: 1,
+		},
+		Upstream:   shaping.UpstreamSpec{ExtraFields: map[string]any{"app": "sync"}},
+		Downstream: shaping.DownstreamSpec{},
+		Chaff:      shaping.ChaffSpec{MinBytes: 8, MaxBytes: 24, Alphabet: shaping.AlphabetAlnum},
+	}
+	base := ImplantConfig{
+		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",
+		PrivateKey:      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ServerPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		Endpoints: []EndpointConfig{
+			{URL: "tcp://127.0.0.1:7447"},
+			{URL: "doh://127.0.0.1:8443"},
+			{URL: "ws://127.0.0.1:8080/v1/ws"},
+		},
+		Beacon: &BeaconShapingConfig{
+			GateKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+			Version: 2, Spec: validProfile,
+		},
+	}
+	data, err := MarshalConfig(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseConfig(data)
+	if err != nil {
+		t.Fatalf("parse beacon config: %v", err)
+	}
+	if got.Beacon == nil || got.Beacon.Version != 2 || got.Beacon.Spec.Methods[0] != "POST" {
+		t.Fatalf("beacon config = %+v", got.Beacon)
+	}
+	if got.Endpoints[0].Transport != "tcp" || got.Endpoints[1].Transport != "doh" || got.Endpoints[2].Transport != "ws" {
+		t.Fatalf("endpoint transports = %+v", got.Endpoints)
+	}
+
+	// Invalid beacon gate key and invalid profile are rejected at parse time.
+	bad := base
+	bad.Beacon = &BeaconShapingConfig{GateKey: base64.StdEncoding.EncodeToString([]byte("short")), Spec: validProfile}
+	data, _ = MarshalConfig(bad)
+	if _, err := ParseConfig(data); err == nil {
+		t.Fatal("short beacon gate key accepted")
+	}
+	badProfile := validProfile
+	badProfile.Hosts = nil
+	bad.Beacon = &BeaconShapingConfig{GateKey: base64.StdEncoding.EncodeToString(make([]byte, 32)), Spec: badProfile}
+	data, _ = MarshalConfig(bad)
+	if _, err := ParseConfig(data); err == nil {
+		t.Fatal("invalid beacon profile accepted")
+	}
+	// Beacon and edge shaping cannot be combined.
+	both := base
+	both.Edge = &EdgeClientConfig{GateKey: base64.StdEncoding.EncodeToString(make([]byte, 32)), Profiles: []EdgeProfileConfig{{Version: 1, Spec: validProfile}}}
+	data, _ = MarshalConfig(both)
+	if _, err := ParseConfig(data); err == nil {
+		t.Fatal("beacon + edge config accepted")
+	}
+	// Zero version normalizes to 1.
+	zero := base
+	zero.Beacon = &BeaconShapingConfig{GateKey: base64.StdEncoding.EncodeToString(make([]byte, 32)), Spec: validProfile}
+	data, _ = MarshalConfig(zero)
+	got, err = ParseConfig(data)
+	if err != nil || got.Beacon.Version != 1 {
+		t.Fatalf("normalized beacon version = %+v err=%v", got.Beacon, err)
 	}
 }

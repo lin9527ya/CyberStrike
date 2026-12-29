@@ -54,11 +54,11 @@ func shouldNotifyRekey(age time.Duration, bytes, maxBytes uint64, maxAge time.Du
 // already received. It mirrors endpointUpdateFrame: delivery is idempotent per
 // transport and re-sent automatically after any reconnect or rekey.
 func (g *Gateway) heartbeatPolicyFrame(ctx context.Context, t *transport) (*pb.Frame, error) {
-	var hbSleep, hbJitter, hbGen uint32
+	var hbSleep, hbJitter, hbGen, hbTail uint32
 	var hbWindow string
 	err := g.store.DB().QueryRowContext(ctx, `
-SELECT hb_sleep_sec, hb_jitter_pct, hb_work_window, hb_generation
-FROM sessions WHERE session_id = ?`, t.sessionID).Scan(&hbSleep, &hbJitter, &hbWindow, &hbGen)
+SELECT hb_sleep_sec, hb_jitter_pct, hb_work_window, hb_generation, hb_long_tail_pct
+FROM sessions WHERE session_id = ?`, t.sessionID).Scan(&hbSleep, &hbJitter, &hbWindow, &hbGen, &hbTail)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -71,7 +71,7 @@ FROM sessions WHERE session_id = ?`, t.sessionID).Scan(&hbSleep, &hbJitter, &hbW
 	t.lastPolicyGen = hbGen
 	policy := &pb.HeartbeatPolicy{}
 	if hbSleep > 0 {
-		policy.SleepSec, policy.JitterPct, policy.WorkWindow = hbSleep, hbJitter, hbWindow
+		policy.SleepSec, policy.JitterPct, policy.WorkWindow, policy.LongTailPct = hbSleep, hbJitter, hbWindow, hbTail
 	}
 	msg := &pb.ControlMessage{Body: &pb.ControlMessage_HeartbeatPolicy{HeartbeatPolicy: policy}}
 	payload, err := wire.MarshalDeterministic(msg)

@@ -12,6 +12,7 @@
 package blobxfer
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -30,6 +31,7 @@ import (
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/blob"
+	"github.com/cyberstrike/cyberstrike/internal/oob"
 	"github.com/cyberstrike/cyberstrike/internal/store"
 	"github.com/cyberstrike/cyberstrike/internal/transfer"
 )
@@ -59,6 +61,15 @@ type ResultSink interface {
 	HandleResults(ctx context.Context, sessionID string, results []*pb.TaskResult) error
 }
 
+// oobGrant is the in-memory OOB upload handoff for one active transfer.
+type oobGrant struct {
+	TransferID string
+	Endpoint   string
+	Token      string
+	ChunkSize  uint32
+	ChunkCount uint32
+}
+
 type transferRecord struct {
 	ID             string
 	SessionID      string
@@ -77,6 +88,7 @@ type transferRecord struct {
 	Dedup          bool
 	Sack           *transfer.SACK
 	StagingPath    string
+	OOB            *oobGrant
 
 	checkpointedBytes uint64
 	checkpointAt      time.Time
@@ -95,6 +107,10 @@ type Service struct {
 	maxTransferBytes    int64
 	checkpointBytes     uint64
 	maxActivePerSession int
+
+	oobHub       *oob.Hub
+	oobThreshold int64
+	oobTTL       time.Duration
 
 	mu     sync.Mutex
 	active map[string]*transferRecord
@@ -185,6 +201,59 @@ func shredFile(path string) error {
 // StagingDir returns the directory holding in-flight .part files.
 func (s *Service) StagingDir() string { return s.stagingDir }
 
+// ConfigureOOB enables automatic OOB handoff for blob results using hub.
+// Transfers larger than threshold bytes (or any transfer on a listener with
+// oob_handoff=1) receive an OOB offer in BlobInitAck; threshold <= 0 disables
+// the size trigger while still honoring per-listener preference. Passing a
+// nil hub disables OOB entirely.
+func (s *Service) ConfigureOOB(hub *oob.Hub, threshold int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.oobHub = hub
+	s.oobThreshold = threshold
+	if s.oobTTL <= 0 {
+		s.oobTTL = 30 * time.Minute
+	}
+}
+
+func (s *Service) prepareOOB(ctx context.Context, sessionID string, totalBytes int64) *oobGrant {
+	if s.oobHub == nil || totalBytes <= 0 {
+		return nil
+	}
+	var listenerURL string
+	var prefer int
+	if err := s.store.DB().QueryRowContext(ctx, `
+SELECT l.url, l.oob_handoff FROM sessions s JOIN listeners l ON l.listener_id = s.listener_id
+WHERE s.session_id = ?`, sessionID).Scan(&listenerURL, &prefer); err != nil {
+		return nil
+	}
+	if prefer == 0 && (s.oobThreshold <= 0 || totalBytes <= s.oobThreshold) {
+		return nil
+	}
+	chunkSize := oob.ChunkSize
+	chunkCount := int((totalBytes + int64(chunkSize) - 1) / int64(chunkSize))
+	if chunkCount <= 0 || chunkCount > 4096 {
+		return nil
+	}
+	base := strings.TrimRight(strings.TrimSpace(listenerURL), "/")
+	if base == "" {
+		return nil
+	}
+	ttl := s.oobTTL
+	if ttl <= 0 {
+		ttl = 30 * time.Minute
+	}
+	offer, err := s.oobHub.Offer(base, chunkCount, ttl)
+	if err != nil {
+		s.logger.Warn("blobxfer: create oob offer failed", "session_id", sessionID, "err", err)
+		return nil
+	}
+	return &oobGrant{
+		TransferID: offer.TransferID, Endpoint: offer.Endpoint, Token: offer.Token,
+		ChunkSize: uint32(chunkSize), ChunkCount: uint32(offer.ChunkCount),
+	}
+}
+
 func validTransferID(id string) bool {
 	if len(id) < 8 || len(id) > 64 {
 		return false
@@ -257,6 +326,9 @@ func (s *Service) InitTransfer(ctx context.Context, sessionID string, in *pb.Blo
 		if !initParamsMatch(t, in, kind, chunk, total) {
 			ack.Error = "transfer parameters mismatch"
 			return ack
+		}
+		if t.OOB != nil && (s.oobHub == nil || !s.oobHub.HasTransfer(t.OOB.TransferID)) {
+			t.OOB = nil
 		}
 		return fillInitAck(t, ack)
 	}
@@ -341,6 +413,7 @@ func (s *Service) InitTransfer(ctx context.Context, sessionID string, in *pb.Blo
 		ack.Error = "transfer init failed"
 		return ack
 	}
+	t.OOB = s.prepareOOB(ctx, sessionID, total)
 	s.active[t.ID] = t
 	return fillInitAck(t, ack)
 }
@@ -370,6 +443,13 @@ func fillInitAck(t *transferRecord, ack *pb.BlobInitAck) *pb.BlobInitAck {
 		ack.SackBitmap = t.Sack.Bytes()
 	}
 	ack.State = t.State
+	if t.OOB != nil {
+		ack.OobEndpoint = t.OOB.Endpoint
+		ack.OobToken = t.OOB.Token
+		ack.OobChunkSize = t.OOB.ChunkSize
+		ack.OobChunkCount = t.OOB.ChunkCount
+		ack.OobTransferId = t.OOB.TransferID
+	}
 	return ack
 }
 
@@ -582,7 +662,42 @@ func (s *Service) Finalize(ctx context.Context, sessionID string, fin *pb.BlobFi
 	}
 
 	var payload []byte
-	if t.Dedup {
+	if oobKey := fin.GetOobKey(); len(oobKey) > 0 {
+		if t.OOB == nil {
+			ack.Error = "oob offer missing or expired"
+			return ack
+		}
+		if len(oobKey) != 32 {
+			ack.Error = "invalid oob key"
+			return ack
+		}
+		data, err := s.fetchOOBPayloadLocked(ctx, t, oobKey)
+		if err != nil {
+			ack.Error = err.Error()
+			return ack
+		}
+		if int64(len(data)) != t.TotalBytes {
+			s.abortLocked(ctx, t)
+			ack.Error, ack.State = "size mismatch", StateAborted
+			return ack
+		}
+		sum := sha256.Sum256(data)
+		got := hex.EncodeToString(sum[:])
+		if expected == "" {
+			expected = got
+		}
+		if got != expected {
+			s.abortLocked(ctx, t)
+			ack.Error, ack.State = fmt.Sprintf("sha256 mismatch: got %s want %s", got, expected), StateAborted
+			return ack
+		}
+		if t.TotalBytes > s.maxTransferBytes {
+			s.abortLocked(ctx, t)
+			ack.Error, ack.State = "payload exceeds maximum transfer size", StateAborted
+			return ack
+		}
+		payload = data
+	} else if t.Dedup {
 		if t.ExpectedSHA256 == "" {
 			ack.Error = "dedup transfer is missing an expected hash"
 			return ack
@@ -692,13 +807,46 @@ UPDATE blob_transfers SET state = ?, received_bytes = ?, ack_bitmap = ?, artifac
 	}
 	delete(s.active, t.ID)
 	_ = shredFile(t.StagingPath)
+	if t.OOB != nil && s.oobHub != nil {
+		s.oobHub.DeleteTransfer(t.OOB.TransferID)
+		t.OOB = nil
+	}
 	ack.Committed, ack.ArtifactId, ack.State = true, t.ArtifactID, StateCommitted
 	return ack
+}
+
+// fetchOOBPayloadLocked pulls the uploaded ciphertext chunks from the OOB hub,
+// decrypts each with the transfer key (AAD binds transfer ID + index) and
+// concatenates the plaintext for SHA-256 verification.
+func (s *Service) fetchOOBPayloadLocked(ctx context.Context, t *transferRecord, key []byte) ([]byte, error) {
+	if s.oobHub == nil || t.OOB == nil {
+		return nil, errors.New("oob hub unavailable")
+	}
+	chunks, err := s.oobHub.FetchChunks(t.OOB.TransferID, t.OOB.Token)
+	if err != nil {
+		return nil, fmt.Errorf("oob fetch: %v", err)
+	}
+	var out bytes.Buffer
+	for i, blobChunk := range chunks {
+		plain, openErr := oob.OpenChunk(key, t.OOB.TransferID, uint32(i), blobChunk)
+		if openErr != nil {
+			return nil, fmt.Errorf("oob decrypt chunk %d failed", i)
+		}
+		if len(plain) > int(t.OOB.ChunkSize) {
+			return nil, errors.New("oob chunk exceeds chunk_size")
+		}
+		out.Write(plain)
+	}
+	return out.Bytes(), nil
 }
 
 func (s *Service) abortLocked(ctx context.Context, t *transferRecord) {
 	t.State = StateAborted
 	delete(s.active, t.ID)
+	if t.OOB != nil && s.oobHub != nil {
+		s.oobHub.DeleteTransfer(t.OOB.TransferID)
+		t.OOB = nil
+	}
 	_ = shredFile(t.StagingPath)
 	nowMS := s.now().UnixMilli()
 	bitmap := t.Sack.Bytes()

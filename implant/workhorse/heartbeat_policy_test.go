@@ -20,12 +20,12 @@ func newPolicyTestClient() *implantClient {
 func TestApplyHeartbeatPolicySetAndClear(t *testing.T) {
 	c := newPolicyTestClient()
 	if err := c.applyHeartbeatPolicy(&pb.HeartbeatPolicy{
-		SleepSec: 30, JitterPct: 15, WorkWindow: "  Mon-Fri  09:00-19:00  Asia/Shanghai ",
+		SleepSec: 30, JitterPct: 15, WorkWindow: "  Mon-Fri  09:00-19:00  Asia/Shanghai ", LongTailPct: 100,
 	}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
-	if c.sleepSec != 30 || c.jitterPct != 15 || c.window == nil {
-		t.Fatalf("applied state = sleep %d jitter %d window %v", c.sleepSec, c.jitterPct, c.window)
+	if c.sleepSec != 30 || c.jitterPct != 15 || c.longTailPct != 100 || c.window == nil {
+		t.Fatalf("applied state = sleep %d jitter %d tail %d window %v", c.sleepSec, c.jitterPct, c.longTailPct, c.window)
 	}
 	if c.workWindow != "Mon-Fri 09:00-19:00 Asia/Shanghai" {
 		t.Fatalf("normalized window = %q", c.workWindow)
@@ -34,29 +34,33 @@ func TestApplyHeartbeatPolicySetAndClear(t *testing.T) {
 	if err := c.applyHeartbeatPolicy(&pb.HeartbeatPolicy{SleepSec: 10, JitterPct: 0}); err != nil {
 		t.Fatalf("apply no window: %v", err)
 	}
-	if c.sleepSec != 10 || c.jitterPct != 0 || c.window != nil || c.workWindow != "" {
-		t.Fatalf("no-window state = sleep %d jitter %d window %v raw %q", c.sleepSec, c.jitterPct, c.window, c.workWindow)
+	if c.sleepSec != 10 || c.jitterPct != 0 || c.longTailPct != 0 || c.window != nil || c.workWindow != "" {
+		t.Fatalf("no-window state = sleep %d jitter %d tail %d window %v raw %q", c.sleepSec, c.jitterPct, c.longTailPct, c.window, c.workWindow)
 	}
 	// sleep_sec == 0 clears back to the compiled-in configuration.
-	if err := c.applyHeartbeatPolicy(&pb.HeartbeatPolicy{SleepSec: 30, JitterPct: 15, WorkWindow: "* 00:00-24:00 UTC"}); err != nil {
+	if err := c.applyHeartbeatPolicy(&pb.HeartbeatPolicy{SleepSec: 30, JitterPct: 15, WorkWindow: "* 00:00-24:00 UTC", LongTailPct: 50}); err != nil {
 		t.Fatalf("apply again: %v", err)
+	}
+	if c.longTailPct != 50 {
+		t.Fatalf("tail after re-apply = %d, want 50", c.longTailPct)
 	}
 	if err := c.applyHeartbeatPolicy(&pb.HeartbeatPolicy{}); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
-	if c.sleepSec != 2 || c.jitterPct != 5 || c.window != nil || c.workWindow != "" {
-		t.Fatalf("cleared state = sleep %d jitter %d window %v raw %q", c.sleepSec, c.jitterPct, c.window, c.workWindow)
+	if c.sleepSec != 2 || c.jitterPct != 5 || c.longTailPct != 0 || c.window != nil || c.workWindow != "" {
+		t.Fatalf("cleared state = sleep %d jitter %d tail %d window %v raw %q", c.sleepSec, c.jitterPct, c.longTailPct, c.window, c.workWindow)
 	}
 }
 
 func TestApplyHeartbeatPolicyRejectsInvalid(t *testing.T) {
 	c := newPolicyTestClient()
-	if err := c.applyHeartbeatPolicy(&pb.HeartbeatPolicy{SleepSec: 30, JitterPct: 10}); err != nil {
+	if err := c.applyHeartbeatPolicy(&pb.HeartbeatPolicy{SleepSec: 30, JitterPct: 10, LongTailPct: 25}); err != nil {
 		t.Fatalf("seed apply: %v", err)
 	}
 	bad := []*pb.HeartbeatPolicy{
 		{SleepSec: 999999},
 		{SleepSec: 5, JitterPct: 200},
+		{SleepSec: 5, LongTailPct: 401},
 		{SleepSec: 5, WorkWindow: "Fri-Mon 09:00-10:00 UTC"},
 		{SleepSec: 5, WorkWindow: "Mon 19:00-08:00 UTC"},
 		{SleepSec: 5, WorkWindow: "Mon 09:00-10:00 No/Such_Zone"},
@@ -67,8 +71,8 @@ func TestApplyHeartbeatPolicyRejectsInvalid(t *testing.T) {
 		}
 	}
 	// Rejected policies must not mutate the applied state.
-	if c.sleepSec != 30 || c.jitterPct != 10 || c.window != nil {
-		t.Fatalf("state mutated by rejected policy: sleep %d jitter %d window %v", c.sleepSec, c.jitterPct, c.window)
+	if c.sleepSec != 30 || c.jitterPct != 10 || c.longTailPct != 25 || c.window != nil {
+		t.Fatalf("state mutated by rejected policy: sleep %d jitter %d tail %d window %v", c.sleepSec, c.jitterPct, c.longTailPct, c.window)
 	}
 	if err := c.applyHeartbeatPolicy(nil); err != nil {
 		t.Fatalf("nil policy: %v", err)
@@ -154,5 +158,28 @@ func TestResetTransportDropsEpochButKeepsAppliedPolicy(t *testing.T) {
 	}
 	if c.sleepSec != 20 || c.window == nil {
 		t.Fatalf("applied policy lost on transport reset: sleep %d window %v", c.sleepSec, c.window)
+	}
+}
+
+func TestJitteredSleepLongTailBounds(t *testing.T) {
+	c := newPolicyTestClient()
+	c.sleepSec, c.jitterPct, c.longTailPct = 2, 0, 100
+	min, max := 2*time.Second, 4*time.Second
+	sawExtended := false
+	for i := 0; i < 500; i++ {
+		d := jitteredSleep(c)
+		if d < min || d > max {
+			t.Fatalf("jitteredSleep = %v, want within [%v,%v]", d, min, max)
+		}
+		if d > min+300*time.Millisecond {
+			sawExtended = true
+		}
+	}
+	if !sawExtended {
+		t.Fatal("long tail never extended the idle sleep")
+	}
+	c.longTailPct = 0
+	if d := jitteredSleep(c); d != min {
+		t.Fatalf("without tail sleep = %v, want %v", d, min)
 	}
 }

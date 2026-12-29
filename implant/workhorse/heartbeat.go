@@ -20,6 +20,7 @@ func (c *implantClient) applyHeartbeatPolicy(p *pb.HeartbeatPolicy) error {
 	if p.GetSleepSec() == 0 {
 		c.sleepSec = c.cfg.SleepSec
 		c.jitterPct = c.cfg.JitterPct
+		c.longTailPct = 0
 		c.workWindow = ""
 		c.window = nil
 		return nil
@@ -30,12 +31,16 @@ func (c *implantClient) applyHeartbeatPolicy(p *pb.HeartbeatPolicy) error {
 	if p.GetJitterPct() > hbpolicy.MaxJitterPct {
 		return errors.New("heartbeat policy: jitter_pct out of range")
 	}
+	if p.GetLongTailPct() > hbpolicy.MaxLongTailPct {
+		return errors.New("heartbeat policy: long_tail_pct out of range")
+	}
 	win, err := hbpolicy.ParseWindow(p.GetWorkWindow())
 	if err != nil {
 		return err
 	}
 	c.sleepSec = p.GetSleepSec()
 	c.jitterPct = p.GetJitterPct()
+	c.longTailPct = p.GetLongTailPct()
 	c.workWindow = strings.Join(strings.Fields(p.GetWorkWindow()), " ")
 	c.window = win
 	return nil

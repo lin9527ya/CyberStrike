@@ -7,6 +7,9 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"hash/crc32"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +19,7 @@ import (
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/blob"
+	"github.com/cyberstrike/cyberstrike/internal/oob"
 	"github.com/cyberstrike/cyberstrike/internal/store"
 )
 
@@ -500,4 +504,158 @@ func TestInitValidationAndOwnership(t *testing.T) {
 	if fin := svc.Finalize(ctx, "sess-2", &pb.BlobFinalize{TransferId: "tx-valid-0001"}); fin.Error != "transfer belongs to another session" {
 		t.Fatalf("finalize cross-session = %+v", fin)
 	}
+}
+
+func TestOOBHandoffUploadFinalizeExpandAndFallback(t *testing.T) {
+	ctx := context.Background()
+	sink := &fakeSink{accepts: map[string]bool{"task-oob": true, "task-oob2": true}}
+	svc, st, _, _ := newTestService(t, sink)
+	hub := oob.NewHub()
+	base := time.Now().UTC()
+	hub.Now = func() time.Time { return base }
+	oobSrv := httptest.NewServer(hub)
+	defer oobSrv.Close()
+	if _, err := st.DB().ExecContext(ctx, `
+INSERT INTO listeners (listener_id, name, url, vrf_id, allowed_cidrs_json, status, created_at, updated_at, oob_handoff)
+VALUES ('lis-oob', 'oob-test', ?, 'vrf-oob', '["127.0.0.0/8"]', 'ACTIVE', 1, 1, 1)`, oobSrv.URL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB().ExecContext(ctx, `
+INSERT INTO sessions (session_id, entity_id, implant_uuid, vrf_id, state, listener_id, last_seen_at, created_at)
+VALUES ('sess-1', 'ent-1', 'imp-1', 'vrf-oob', 'ONLINE', 'lis-oob', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	// Threshold high: the listener's prefer_oob flag forces the handoff.
+	svc.ConfigureOOB(hub, 1<<30)
+
+	const chunk = 64 << 10
+	payload := make([]byte, 150*1024)
+	for i := range payload {
+		payload[i] = byte((i*23 + i/9) % 251)
+	}
+	txID := "tx-oob-handoff-1"
+	init := initReq(txID, "task-oob", payload, chunk)
+	ack := svc.InitTransfer(ctx, "sess-1", init)
+	if ack.Error != "" {
+		t.Fatalf("init: %s", ack.Error)
+	}
+	if ack.OobEndpoint == "" || ack.OobToken == "" || ack.OobTransferId == "" ||
+		ack.OobChunkSize != uint32(oob.ChunkSize) || ack.OobChunkCount != 3 {
+		t.Fatalf("init ack oob fields = %+v", ack)
+	}
+	if !strings.HasPrefix(ack.OobEndpoint, oobSrv.URL+"/oob/") {
+		t.Fatalf("oob endpoint = %q", ack.OobEndpoint)
+	}
+	// Bad token is rejected by the hub and by the fetch API.
+	if _, err := hub.FetchChunks(ack.OobTransferId, "wrong-token"); err == nil {
+		t.Fatal("FetchChunks accepted a bad token")
+	}
+	badReq, _ := http.NewRequest(http.MethodPut, ack.OobEndpoint+"/0", bytes.NewReader([]byte("x")))
+	badReq.Header.Set("Authorization", "Bearer wrong-token")
+	badResp, err := http.DefaultClient.Do(badReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	badResp.Body.Close()
+	if badResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("bad token PUT status = %d, want 403", badResp.StatusCode)
+	}
+
+	key, err := oob.NewTransferKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Upload chunks out of order (2, 0, 1) as sealed ciphertext.
+	for _, idx := range []int{2, 0, 1} {
+		start := idx * oob.ChunkSize
+		end := start + oob.ChunkSize
+		if end > len(payload) {
+			end = len(payload)
+		}
+		sealed, err := oob.SealChunk(key, ack.OobTransferId, uint32(idx), payload[start:end])
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequest(http.MethodPut, ack.OobEndpoint+"/"+itoaTest(idx), bytes.NewReader(sealed))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+ack.OobToken)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("PUT chunk %d status = %d", idx, resp.StatusCode)
+		}
+	}
+	// Wrong key fails decryption without committing or aborting.
+	wrongKey := append([]byte(nil), key...)
+	wrongKey[0] ^= 0xFF
+	badFin := svc.Finalize(ctx, "sess-1", &pb.BlobFinalize{
+		TransferId: txID, Sha256: sha256Hex(payload), OobKey: wrongKey,
+	})
+	if badFin.Committed || !strings.Contains(badFin.Error, "decrypt") || badFin.State == StateAborted {
+		t.Fatalf("wrong key finalize = %+v", badFin)
+	}
+	if sink.resultCount() != 0 {
+		t.Fatal("wrong key finalize committed a result")
+	}
+	// Correct key commits through the task result sink and burns the hub offer.
+	fin := svc.Finalize(ctx, "sess-1", &pb.BlobFinalize{
+		TransferId: txID, Sha256: sha256Hex(payload), OobKey: key,
+	})
+	if !fin.Committed || fin.State != StateCommitted || fin.ArtifactId != sha256Hex(payload) {
+		t.Fatalf("oob finalize = %+v", fin)
+	}
+	state, artifact, _, _ := dbTransferState(t, st, txID)
+	if state != StateCommitted || artifact != sha256Hex(payload) {
+		t.Fatalf("db state = %s artifact=%s", state, artifact)
+	}
+	if hub.HasTransfer(ack.OobTransferId) {
+		t.Fatal("oob offer was not burned after commit")
+	}
+	sink.mu.Lock()
+	if len(sink.results) != 1 || !bytes.Equal(sink.results[0].GetPayload(), payload) {
+		t.Fatalf("sink result mismatch: count=%d", len(sink.results))
+	}
+	sink.mu.Unlock()
+
+	// Expired offer: re-init clears the offer and the sender can fall back to
+	// in-band chunks and finalize without an oob key.
+	tx2 := "tx-oob-expired-2"
+	ack2 := svc.InitTransfer(ctx, "sess-1", initReq(tx2, "task-oob2", payload, chunk))
+	if ack2.Error != "" || ack2.OobEndpoint == "" {
+		t.Fatalf("second init = %+v", ack2)
+	}
+	hub.Now = func() time.Time { return base.Add(2 * time.Hour) }
+	expiredAck := svc.InitTransfer(ctx, "sess-1", initReq(tx2, "task-oob2", payload, chunk))
+	if expiredAck.Error != "" || expiredAck.OobEndpoint != "" {
+		t.Fatalf("expired offer still advertised: %+v", expiredAck)
+	}
+	for i := 0; i < 3; i++ {
+		if err := svc.HandleChunk(ctx, "sess-1", chunkReq(tx2, i, payload, chunk)); err != nil {
+			t.Fatalf("fallback chunk %d: %v", i, err)
+		}
+	}
+	fallbackFin := svc.Finalize(ctx, "sess-1", &pb.BlobFinalize{TransferId: tx2, Sha256: sha256Hex(payload)})
+	if !fallbackFin.Committed {
+		t.Fatalf("fallback finalize = %+v", fallbackFin)
+	}
+}
+
+func itoaTest(v int) string {
+	if v == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for v > 0 {
+		i--
+		buf[i] = byte('0' + v%10)
+		v /= 10
+	}
+	return string(buf[i:])
 }

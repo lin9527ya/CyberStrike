@@ -245,6 +245,39 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// HasTransfer reports whether an unexpired offer with id currently exists.
+func (h *Hub) HasTransfer(id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	st := h.transfers[id]
+	return st != nil && !h.Now().After(st.expires)
+}
+
+// FetchChunks returns copies of every uploaded chunk for an unexpired offer
+// after validating the bearer token. Missing chunks fail with an error so the
+// caller can fall back to the in-band blob path.
+func (h *Hub) FetchChunks(id, token string) ([][]byte, error) {
+	now := h.Now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	st := h.transfers[id]
+	if st == nil || now.After(st.expires) {
+		return nil, errors.New("oob: offer expired or unknown")
+	}
+	if !constantTimeTokenEqual(token, st.token) {
+		return nil, errors.New("oob: bad token")
+	}
+	out := make([][]byte, st.chunkCount)
+	for i := 0; i < st.chunkCount; i++ {
+		data, ok := st.chunks[uint32(i)]
+		if !ok {
+			return nil, fmt.Errorf("oob: missing chunk %d", i)
+		}
+		out[i] = append([]byte(nil), data...)
+	}
+	return out, nil
+}
+
 // DeleteTransfer is the "remote burn" step after the server pulls and
 // verifies all chunks.
 func (h *Hub) DeleteTransfer(id string) {

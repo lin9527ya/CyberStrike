@@ -33,6 +33,8 @@ var buildFlags struct {
 	rekeyAfterBytes                                                uint64
 	ghost                                                          bool
 	edgeURLs                                                       []string
+	edgeTransport                                                  string
+	beaconShaping                                                  bool
 }
 
 var buildCmd = &cobra.Command{
@@ -91,9 +93,14 @@ var buildCmd = &cobra.Command{
 			cancel()
 			return err
 		}
+		if buildFlags.beaconShaping && len(buildFlags.edgeURLs) > 0 {
+			cancel()
+			return errors.New("--beacon-shaping and --edge-url are mutually exclusive")
+		}
 		var edgeConfig *provision.EdgeClientConfig
+		var beaconConfig *provision.BeaconShapingConfig
 		var endpoints []provision.EndpointConfig
-		if len(buildFlags.edgeURLs) > 0 {
+		if len(buildFlags.edgeURLs) > 0 || buildFlags.beaconShaping {
 			bundle, bundleErr := client.GetEdgeBundle(setupCtx, &pb.GetEdgeBundleRequest{ListenerId: buildFlags.listener})
 			if bundleErr != nil {
 				cancel()
@@ -116,21 +123,37 @@ var buildCmd = &cobra.Command{
 				cancel()
 				return errors.New("no active shaping profile for listener; publish one first")
 			}
-			for i, raw := range buildFlags.edgeURLs {
-				u, parseErr := url.Parse(strings.TrimSpace(raw))
-				if parseErr != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-					cancel()
-					return fmt.Errorf("invalid --edge-url %q", raw)
+			if buildFlags.beaconShaping {
+				beaconConfig = &provision.BeaconShapingConfig{
+					GateKey: base64.StdEncoding.EncodeToString(bundle.GetListenerGateKey()),
+					Version: profiles[0].Version, Spec: profiles[0].Spec,
 				}
-				endpoints = append(endpoints, provision.EndpointConfig{
-					URL: strings.TrimRight(strings.TrimSpace(raw), "/"), Transport: "edge", Priority: uint32(i),
-				})
+			} else {
+				edgeTransport := "edge"
+				switch strings.ToLower(strings.TrimSpace(buildFlags.edgeTransport)) {
+				case "", "http", "edge":
+				case "ws", "wss", "edge-ws":
+					edgeTransport = "edge-ws"
+				default:
+					cancel()
+					return fmt.Errorf("invalid --edge-transport %q (want http or ws)", buildFlags.edgeTransport)
+				}
+				for i, raw := range buildFlags.edgeURLs {
+					u, parseErr := url.Parse(strings.TrimSpace(raw))
+					if parseErr != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+						cancel()
+						return fmt.Errorf("invalid --edge-url %q", raw)
+					}
+					endpoints = append(endpoints, provision.EndpointConfig{
+						URL: strings.TrimRight(strings.TrimSpace(raw), "/"), Transport: edgeTransport, Priority: uint32(i),
+					})
+				}
+				edgeConfig = &provision.EdgeClientConfig{
+					GateKey:  base64.StdEncoding.EncodeToString(bundle.GetListenerGateKey()),
+					Profiles: profiles,
+				}
+				serverURL = endpoints[0].URL
 			}
-			edgeConfig = &provision.EdgeClientConfig{
-				GateKey:  base64.StdEncoding.EncodeToString(bundle.GetListenerGateKey()),
-				Profiles: profiles,
-			}
-			serverURL = endpoints[0].URL
 		}
 		cancel()
 
@@ -158,7 +181,7 @@ var buildCmd = &cobra.Command{
 			MaxConcurrentTasks: buildFlags.maxConcurrent,
 			RekeyAfterSec:      buildFlags.rekeyAfterSec,
 			RekeyAfterBytes:    buildFlags.rekeyAfterBytes,
-			Endpoints:          endpoints, Edge: edgeConfig,
+			Endpoints:          endpoints, Edge: edgeConfig, Beacon: beaconConfig,
 		}
 		cfgBytes, err := provision.MarshalConfig(cfg)
 		if err != nil {
@@ -212,7 +235,7 @@ var buildCmd = &cobra.Command{
 			"sleep_sec": buildFlags.sleep, "jitter_pct": buildFlags.jitter,
 			"rekey_after_sec": cfg.EffectiveRekeyAfterSec(), "rekey_after_bytes": cfg.EffectiveRekeyAfterBytes(),
 			"kill_date_unix": killDate.Unix(), "source": source,
-			"edge": len(endpoints) > 0, "edge_endpoints": len(endpoints),
+			"edge": len(endpoints) > 0, "edge_endpoints": len(endpoints), "beacon_shaping": beaconConfig != nil,
 		})
 		recordCtx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 30*time.Second)
 		defer cancel()
@@ -270,4 +293,6 @@ func init() {
 	buildCmd.Flags().Uint64Var(&buildFlags.rekeyAfterBytes, "rekey-after-bytes", 0, "implant-initiated transport rekey byte volume (0 = default 64 MiB)")
 	buildCmd.Flags().BoolVar(&buildFlags.ghost, "ghost", false, "build the Ghost profile (no pivot/P2P engine)")
 	buildCmd.Flags().StringArrayVar(&buildFlags.edgeURLs, "edge-url", nil, "edge gateway base URL (repeat for primary/backup failover)")
+	buildCmd.Flags().StringVar(&buildFlags.edgeTransport, "edge-transport", "http", "edge carrier transport: http (shaped request/response) or ws (shaped RFC6455 /v1/ws action frames)")
+	buildCmd.Flags().BoolVar(&buildFlags.beaconShaping, "beacon-shaping", false, "embed the listener's active shaping profile for direct beacon-level HTTP/WS shaping (no edge gateway)")
 }

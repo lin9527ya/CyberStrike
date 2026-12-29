@@ -49,6 +49,9 @@ type ImplantConfig struct {
 	Endpoints []EndpointConfig `json:"endpoints,omitempty"`
 	// Edge enables L1 shaped transport over an edge gateway.
 	Edge *EdgeClientConfig `json:"edge,omitempty"`
+	// Beacon enables direct beacon-level L1 shaping using a listener shaping
+	// profile and gate key, without routing through an edge gateway.
+	Beacon *BeaconShapingConfig `json:"beacon_shaping,omitempty"`
 	// ConfigPath is the on-disk config path used by the implant to persist
 	// rotated server static keys across restarts. Never serialized into config.
 	ConfigPath string `json:"-"`
@@ -72,6 +75,27 @@ type EdgeClientConfig struct {
 type EdgeProfileConfig struct {
 	Version uint32          `json:"version"`
 	Spec    shaping.Profile `json:"spec"`
+}
+
+// BeaconShapingConfig is the optional direct beacon-level shaping profile.
+// The Workhorse rewrites HTTP/WS requests through Spec (JSON envelope, path,
+// method, headers and gate token) and decodes shaped responses itself.
+type BeaconShapingConfig struct {
+	GateKey string          `json:"gate_key"`
+	Version uint32          `json:"version,omitempty"`
+	Spec    shaping.Profile `json:"spec"`
+}
+
+// GateKeyBytes decodes the beacon L1 gate key.
+func (b BeaconShapingConfig) GateKeyBytes() ([]byte, error) {
+	key, err := base64.StdEncoding.DecodeString(b.GateKey)
+	if err != nil {
+		return nil, fmt.Errorf("provision: decode beacon gate key: %w", err)
+	}
+	if len(key) != 32 {
+		return nil, errors.New("provision: beacon gate key must be 32 bytes")
+	}
+	return key, nil
 }
 
 // EdgeGateKey decodes the L1 gate key.
@@ -200,9 +224,17 @@ func ParseConfig(data []byte) (ImplantConfig, error) {
 			return ImplantConfig{}, errors.New("provision: endpoint url is empty")
 		}
 		if cfg.Endpoints[i].Transport == "" {
-			if cfg.Edge != nil {
+			lower := strings.ToLower(cfg.Endpoints[i].URL)
+			switch {
+			case cfg.Edge != nil:
 				cfg.Endpoints[i].Transport = "edge"
-			} else {
+			case strings.HasPrefix(lower, "tcp://"):
+				cfg.Endpoints[i].Transport = "tcp"
+			case strings.HasPrefix(lower, "doh://"), strings.HasPrefix(lower, "dohs://"), strings.HasPrefix(lower, "doh+http://"):
+				cfg.Endpoints[i].Transport = "doh"
+			case strings.HasPrefix(lower, "ws://"), strings.HasPrefix(lower, "wss://"):
+				cfg.Endpoints[i].Transport = "ws"
+			default:
 				cfg.Endpoints[i].Transport = "http"
 			}
 		}
@@ -220,6 +252,25 @@ func ParseConfig(data []byte) (ImplantConfig, error) {
 			if err := cfg.Edge.Profiles[i].Spec.Normalize(); err != nil {
 				return ImplantConfig{}, fmt.Errorf("provision: edge profile[%d]: %w", i, err)
 			}
+		}
+	}
+	if cfg.Beacon != nil {
+		if cfg.Edge != nil {
+			return ImplantConfig{}, errors.New("provision: edge and beacon_shaping are mutually exclusive")
+		}
+		key, err := cfg.Beacon.GateKeyBytes()
+		if err != nil {
+			return ImplantConfig{}, err
+		}
+		clear(key)
+		if err := cfg.Beacon.Spec.Normalize(); err != nil {
+			return ImplantConfig{}, fmt.Errorf("provision: beacon_shaping profile: %w", err)
+		}
+		if len(cfg.Beacon.Spec.Paths) == 0 || len(cfg.Beacon.Spec.Methods) == 0 {
+			return ImplantConfig{}, errors.New("provision: beacon_shaping profile requires method and path")
+		}
+		if cfg.Beacon.Version == 0 {
+			cfg.Beacon.Version = 1
 		}
 	}
 	if cfg.SleepSec == 0 {

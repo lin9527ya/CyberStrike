@@ -37,6 +37,7 @@ func main() {
 		return nil
 	})
 	flag.StringVar(&cfg.ImplantAddr, "implant-addr", "127.0.0.1:8080", "implant HTTP carrier listen address")
+	flag.StringVar(&cfg.ImplantTCPAddr, "implant-tcp-addr", "", "optional implant raw TCP length-prefixed carrier listen address (empty disables)")
 	flag.StringVar(&cfg.EdgeAddr, "edge-addr", "127.0.0.1:7444", "mTLS edge backhaul listen address")
 	flag.StringVar(&cfg.EdgeAdvertiseAddr, "edge-advertise-addr", "", "edge backhaul address returned to edge enrollments (default: --edge-addr)")
 	flag.StringVar(&cfg.OperatorToken, "operator-token", "", "operator bootstrap token (default: generated in <data-dir>/operator.token)")
@@ -53,6 +54,8 @@ func main() {
 		"per-transport byte volume after which the server asks the implant to rekey (0 disables)")
 	flag.DurationVar(&cfg.TransportRekeyAge, "transport-rekey-age", 6*time.Hour,
 		"per-transport age after which the server asks the implant to rekey (0 disables)")
+	flag.Int64Var(&cfg.OOBHandoffBytes, "oob-handoff-bytes", 1<<20,
+		"blob results larger than this many bytes get an OOB upload offer (0 disables the size trigger; negative disables OOB handoff)")
 	flag.StringVar(&cfg.ColdRootPubKeyFile, "cold-root-pubkey", "",
 		"Ed25519 PKIX public key PEM of the offline cold root (verifies server static key rotations and is embedded into new payloads)")
 	flag.DurationVar(&cfg.ServerKeyRetireGrace, "server-key-retire-grace", 24*time.Hour,

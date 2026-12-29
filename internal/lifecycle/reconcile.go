@@ -192,11 +192,12 @@ type sessionSnapshot struct {
 	hbJitter     uint32
 	hbWindow     string
 	hbGen        uint32
+	hbTail       uint32
 }
 
 // override returns the effective operator override for the snapshot.
 func (s sessionSnapshot) override() hbpolicy.Override {
-	return hbpolicy.Override{Generation: s.hbGen, SleepSec: s.hbSleep, JitterPct: s.hbJitter, WorkWindow: s.hbWindow}
+	return hbpolicy.Override{Generation: s.hbGen, SleepSec: s.hbSleep, JitterPct: s.hbJitter, WorkWindow: s.hbWindow, LongTailPct: s.hbTail}
 }
 
 // workWindowSpec is the active work window, empty when no override applies.
@@ -215,17 +216,10 @@ func (r *Reconciler) expectedIntervalMS(s sessionSnapshot) int64 {
 	if repJitter < 0 {
 		repJitter = 0
 	}
-	effSleep, effJitter := s.override().Effective(uint32(repSleep), uint32(repJitter))
-	sleep := int64(effSleep)
-	if sleep <= 0 {
-		sleep = 1
-	}
-	jitter := int64(effJitter)
-	if jitter > 1000 {
-		jitter = 1000
-	}
-	base := sleep * 1000
-	return base + base*jitter/100
+	override := s.override()
+	effSleep, effJitter := override.Effective(uint32(repSleep), uint32(repJitter))
+	effTail := override.EffectiveLongTail()
+	return hbpolicy.MaxInterval(effSleep, effJitter, effTail).Milliseconds()
 }
 
 // activeIdleMS is the time since lastSeen that falls inside the work window.
@@ -245,7 +239,7 @@ func (r *Reconciler) activeIdleMS(s sessionSnapshot, now time.Time) int64 {
 func (r *Reconciler) loadSessions(ctx context.Context) ([]sessionSnapshot, error) {
 	rows, err := r.store.DB().QueryContext(ctx, `
 SELECT session_id, state, parent_session_id, last_seen_at, sleep_sec, jitter_pct, offline_since, lost_at,
-       hb_sleep_sec, hb_jitter_pct, hb_work_window, hb_generation
+       hb_sleep_sec, hb_jitter_pct, hb_work_window, hb_generation, hb_long_tail_pct
 FROM sessions WHERE state != 'CLOSED' ORDER BY session_id`)
 	if err != nil {
 		return nil, err
@@ -256,7 +250,7 @@ FROM sessions WHERE state != 'CLOSED' ORDER BY session_id`)
 		var s sessionSnapshot
 		if err := rows.Scan(&s.sessionID, &s.state, &s.parentID, &s.lastSeen, &s.sleepSec,
 			&s.jitterPct, &s.offlineSince, &s.lostAt,
-			&s.hbSleep, &s.hbJitter, &s.hbWindow, &s.hbGen); err != nil {
+			&s.hbSleep, &s.hbJitter, &s.hbWindow, &s.hbGen, &s.hbTail); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

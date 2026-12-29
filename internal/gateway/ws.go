@@ -36,6 +36,15 @@ const (
 //   - 0x00 + payload                 -> status 200 OK
 //   - 0x01 + uint16 BE status + msg  -> gateway rejection
 func (g *Gateway) handleWS(w http.ResponseWriter, r *http.Request) {
+	// Edge backhaul frames arrive as POST requests marked with
+	// X-CS-Backhaul-WS (plus X-CS-WS-Action when the edge already parsed the
+	// binary action prefix). They are decoded in-band rather than upgraded.
+	backhaul := strings.TrimSpace(r.Header.Get("X-CS-Backhaul-WS")) == "1" ||
+		strings.TrimSpace(r.Header.Get("X-CS-WS-Action")) != ""
+	if backhaul && r.Method == http.MethodPost {
+		g.serveBackhaulWSHTTP(w, r)
+		return
+	}
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return

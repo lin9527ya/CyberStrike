@@ -52,6 +52,7 @@ type Config struct {
 	WebMTLSAddr            string
 	WebMTLSHosts           []string
 	ImplantAddr            string
+	ImplantTCPAddr         string
 	EdgeAddr               string
 	EdgeAdvertiseAddr      string
 	OperatorToken          string
@@ -64,8 +65,12 @@ type Config struct {
 	SessionOfflineGrace    time.Duration
 	SessionLostGrace       time.Duration
 	// Transport rekey thresholds pushed into the gateway; zero disables a trigger.
-	TransportRekeyBytes     uint64
-	TransportRekeyAge       time.Duration
+	TransportRekeyBytes uint64
+	TransportRekeyAge   time.Duration
+	// OOBHandoffBytes is the result size above which blob transfers are
+	// offered an OOB upload path. 0 disables the size trigger (per-listener
+	// prefer_oob still applies); negative disables OOB handoff entirely.
+	OOBHandoffBytes int64
 	// ColdRootPubKeyFile is the cold-root Ed25519 verify key (PEM). It gates
 	// server static key rotation and is embedded into new payloads.
 	ColdRootPubKeyFile string
@@ -110,6 +115,7 @@ type App struct {
 	adminLn           net.Listener
 	adminMTLSLn       net.Listener
 	implantLn         net.Listener
+	implantTCPLn      net.Listener
 	edgeLn            net.Listener
 	edgeServer        *grpc.Server
 	edgeHub           *edgeHub
@@ -172,17 +178,18 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 	}
 
 	var (
-		env         *envelope.Envelope
-		vfsClose    func() error
-		db          *sql.DB
-		st          *store.Store
-		blobs       *blob.Store
-		adminLn     net.Listener
-		adminMTLSLn net.Listener
-		webLn       net.Listener
-		webMTLSLn   net.Listener
-		implantLn   net.Listener
-		edgeLn      net.Listener
+		env          *envelope.Envelope
+		vfsClose     func() error
+		db           *sql.DB
+		st           *store.Store
+		blobs        *blob.Store
+		adminLn      net.Listener
+		adminMTLSLn  net.Listener
+		webLn        net.Listener
+		webMTLSLn    net.Listener
+		implantLn    net.Listener
+		implantTCPLn net.Listener
+		edgeLn       net.Listener
 	)
 	defer func() {
 		if retErr == nil {
@@ -216,6 +223,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 		}
 		if implantLn != nil {
 			_ = implantLn.Close()
+		}
+		if implantTCPLn != nil {
+			_ = implantTCPLn.Close()
 		}
 		if edgeLn != nil {
 			_ = edgeLn.Close()
@@ -464,6 +474,12 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	if err != nil {
 		return nil, fmt.Errorf("server: listen implant: %w", err)
 	}
+	if tcpAddr := strings.TrimSpace(cfg.ImplantTCPAddr); tcpAddr != "" && tcpAddr != "-" {
+		implantTCPLn, err = net.Listen("tcp", tcpAddr)
+		if err != nil {
+			return nil, fmt.Errorf("server: listen implant tcp carrier: %w", err)
+		}
+	}
 	edgeLn, err = net.Listen("tcp", cfg.EdgeAddr)
 	if err != nil {
 		return nil, fmt.Errorf("server: listen edge backhaul: %w", err)
@@ -538,6 +554,9 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 
 	pivotManager := pivot.NewManager(logger)
 	oobHub := oob.NewHub()
+	if cfg.OOBHandoffBytes >= 0 {
+		blobTransfers.ConfigureOOB(oobHub, cfg.OOBHandoffBytes)
+	}
 	gw := gateway.New(st, world, tasks, serverKeys, pivotManager, blobTransfers, logger)
 	gw.SetOOBHub(oobHub)
 	gw.RekeyAfterBytes = cfg.TransportRekeyBytes
@@ -563,7 +582,7 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 		operatorTokenPath: tokenPath, tokens: newTokenStore(), gateway: gw,
 		implantListeners: implantListeners,
 		adminLn:          adminLn, adminMTLSLn: adminMTLSLn, webLn: webLn, webMTLSLn: webMTLSLn,
-		implantLn: implantLn, edgeLn: edgeLn,
+		implantLn: implantLn, implantTCPLn: implantTCPLn, edgeLn: edgeLn,
 		edgeAdvertiseAddr: edgeAdvertiseAddr, pkiMgr: pkiMgr, envelope: env,
 		envelopePath: envPath, vfsClose: vfsClose, envelopeEncrypted: envelopeEncrypted,
 		shredPubKey: shredPubKey, capabilityPubKey: capabilityPubKey, tokenAuthDisabled: legacyAdminDisabled,
@@ -672,6 +691,13 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 			logger.Error("implant http server stopped", "err", err)
 		}
 	}()
+	if app.implantTCPLn != nil {
+		go func() {
+			if err := gw.ServeTCP(appCtx, app.implantTCPLn); err != nil {
+				logger.Error("implant tcp carrier stopped", "err", err)
+			}
+		}()
+	}
 	if err := app.implantListeners.EnsureExisting(appCtx, st); err != nil {
 		logger.Warn("restore listener port bindings failed", "err", err)
 	}
@@ -680,8 +706,13 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 		go app.deadManLoop()
 	}
 
+	tcpCarrier := app.ImplantTCPAddr()
+	if tcpCarrier == "" {
+		tcpCarrier = "disabled"
+	}
 	logger.Info("teamserver started", "admin_addr", app.AdminAddr(), "admin_mtls_addr", app.AdminMTLSAddr(),
-		"web_addr", app.WebAddr(), "web_mtls_addr", app.WebMTLSAddr(), "implant_addr", app.ImplantAddr(), "edge_addr", app.EdgeAddr(), "envelope_encrypted", envelopeEncrypted,
+		"web_addr", app.WebAddr(), "web_mtls_addr", app.WebMTLSAddr(), "implant_addr", app.ImplantAddr(),
+		"implant_tcp_addr", tcpCarrier, "edge_addr", app.EdgeAddr(), "envelope_encrypted", envelopeEncrypted,
 		"operator_token_file", app.operatorTokenPath)
 	return app, nil
 }
@@ -736,10 +767,16 @@ func (a *App) WebMTLSAddr() string {
 	}
 	return a.webMTLSLn.Addr().String()
 }
-func (a *App) ImplantAddr() string                { return a.implantLn.Addr().String() }
-func (a *App) EdgeAddr() string                   { return a.edgeLn.Addr().String() }
-func (a *App) EdgeBackhaulAddr() string           { return a.edgeAdvertiseAddr }
-func (a *App) ServerID() string                   { return a.serverID }
+func (a *App) ImplantAddr() string { return a.implantLn.Addr().String() }
+func (a *App) ImplantTCPAddr() string {
+	if a.implantTCPLn == nil {
+		return ""
+	}
+	return a.implantTCPLn.Addr().String()
+}
+func (a *App) EdgeAddr() string         { return a.edgeLn.Addr().String() }
+func (a *App) EdgeBackhaulAddr() string { return a.edgeAdvertiseAddr }
+func (a *App) ServerID() string         { return a.serverID }
 func (a *App) ServerPublicKey() []byte {
 	if a.serverKeys == nil {
 		return nil
@@ -861,6 +898,9 @@ func (a *App) Close() error {
 		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
+		if a.implantTCPLn != nil {
+			_ = a.implantTCPLn.Close()
+		}
 		if a.httpServer != nil {
 			if err := a.httpServer.Shutdown(shutdownCtx); err != nil {
 				closeErr = err

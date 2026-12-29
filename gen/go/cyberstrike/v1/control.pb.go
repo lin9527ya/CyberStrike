@@ -792,11 +792,14 @@ func (x *RetireServerKeyResponse) GetSessionsOnRetired() uint32 {
 }
 
 type CreateListenerRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Url           string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
-	VrfId         string                 `protobuf:"bytes,3,opt,name=vrf_id,json=vrfId,proto3" json:"vrf_id,omitempty"`
-	AllowedCidrs  []string               `protobuf:"bytes,4,rep,name=allowed_cidrs,json=allowedCidrs,proto3" json:"allowed_cidrs,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Name         string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Url          string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	VrfId        string                 `protobuf:"bytes,3,opt,name=vrf_id,json=vrfId,proto3" json:"vrf_id,omitempty"`
+	AllowedCidrs []string               `protobuf:"bytes,4,rep,name=allowed_cidrs,json=allowedCidrs,proto3" json:"allowed_cidrs,omitempty"`
+	// Prefer OOB handoff for blob results on this listener regardless of the
+	// global size threshold (still requires the Teamserver OOB hub).
+	PreferOob     bool `protobuf:"varint,5,opt,name=prefer_oob,json=preferOob,proto3" json:"prefer_oob,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -859,6 +862,13 @@ func (x *CreateListenerRequest) GetAllowedCidrs() []string {
 	return nil
 }
 
+func (x *CreateListenerRequest) GetPreferOob() bool {
+	if x != nil {
+		return x.PreferOob
+	}
+	return false
+}
+
 type Listener struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ListenerId    string                 `protobuf:"bytes,1,opt,name=listener_id,json=listenerId,proto3" json:"listener_id,omitempty"`
@@ -869,6 +879,7 @@ type Listener struct {
 	AllowedCidrs  []string               `protobuf:"bytes,6,rep,name=allowed_cidrs,json=allowedCidrs,proto3" json:"allowed_cidrs,omitempty"`
 	Status        string                 `protobuf:"bytes,7,opt,name=status,proto3" json:"status,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	PreferOob     bool                   `protobuf:"varint,9,opt,name=prefer_oob,json=preferOob,proto3" json:"prefer_oob,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -959,6 +970,13 @@ func (x *Listener) GetCreatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Listener) GetPreferOob() bool {
+	if x != nil {
+		return x.PreferOob
+	}
+	return false
+}
+
 type CreateListenerResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Listener      *Listener              `protobuf:"bytes,1,opt,name=listener,proto3" json:"listener,omitempty"`
@@ -1013,6 +1031,7 @@ type UpdateListenerRequest struct {
 	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	Url           string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
 	AllowedCidrs  []string               `protobuf:"bytes,4,rep,name=allowed_cidrs,json=allowedCidrs,proto3" json:"allowed_cidrs,omitempty"`
+	PreferOob     bool                   `protobuf:"varint,5,opt,name=prefer_oob,json=preferOob,proto3" json:"prefer_oob,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1073,6 +1092,13 @@ func (x *UpdateListenerRequest) GetAllowedCidrs() []string {
 		return x.AllowedCidrs
 	}
 	return nil
+}
+
+func (x *UpdateListenerRequest) GetPreferOob() bool {
+	if x != nil {
+		return x.PreferOob
+	}
+	return false
 }
 
 type UpdateListenerResponse struct {
@@ -1894,7 +1920,10 @@ type SetSessionHeartbeatPolicyRequest struct {
 	JitterPct uint32                 `protobuf:"varint,3,opt,name=jitter_pct,json=jitterPct,proto3" json:"jitter_pct,omitempty"`
 	// Work window spec, e.g. "Mon-Fri 09:00-19:00 Asia/Shanghai" or
 	// "* 00:00-24:00 UTC"; empty means every day, all day.
-	WorkWindow    string `protobuf:"bytes,4,opt,name=work_window,json=workWindow,proto3" json:"work_window,omitempty"`
+	WorkWindow string `protobuf:"bytes,4,opt,name=work_window,json=workWindow,proto3" json:"work_window,omitempty"`
+	// Non-uniform bounded long-tail percentage (0..400) added to in-window
+	// idle sleeps; 0 disables the long tail.
+	LongTailPct   uint32 `protobuf:"varint,5,opt,name=long_tail_pct,json=longTailPct,proto3" json:"long_tail_pct,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1957,6 +1986,13 @@ func (x *SetSessionHeartbeatPolicyRequest) GetWorkWindow() string {
 	return ""
 }
 
+func (x *SetSessionHeartbeatPolicyRequest) GetLongTailPct() uint32 {
+	if x != nil {
+		return x.LongTailPct
+	}
+	return 0
+}
+
 type SetSessionHeartbeatPolicyResponse struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -1966,6 +2002,7 @@ type SetSessionHeartbeatPolicyResponse struct {
 	JitterPct     uint32 `protobuf:"varint,3,opt,name=jitter_pct,json=jitterPct,proto3" json:"jitter_pct,omitempty"`
 	WorkWindow    string `protobuf:"bytes,4,opt,name=work_window,json=workWindow,proto3" json:"work_window,omitempty"`
 	Generation    uint32 `protobuf:"varint,5,opt,name=generation,proto3" json:"generation,omitempty"`
+	LongTailPct   uint32 `protobuf:"varint,6,opt,name=long_tail_pct,json=longTailPct,proto3" json:"long_tail_pct,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2031,6 +2068,13 @@ func (x *SetSessionHeartbeatPolicyResponse) GetWorkWindow() string {
 func (x *SetSessionHeartbeatPolicyResponse) GetGeneration() uint32 {
 	if x != nil {
 		return x.Generation
+	}
+	return 0
+}
+
+func (x *SetSessionHeartbeatPolicyResponse) GetLongTailPct() uint32 {
+	if x != nil {
+		return x.LongTailPct
 	}
 	return 0
 }
@@ -8632,12 +8676,14 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\x17RetireServerKeyResponse\x12#\n" +
 	"\rretired_epoch\x18\x01 \x01(\rR\fretiredEpoch\x12#\n" +
 	"\rcurrent_epoch\x18\x02 \x01(\rR\fcurrentEpoch\x12.\n" +
-	"\x13sessions_on_retired\x18\x03 \x01(\rR\x11sessionsOnRetired\"y\n" +
+	"\x13sessions_on_retired\x18\x03 \x01(\rR\x11sessionsOnRetired\"\x98\x01\n" +
 	"\x15CreateListenerRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x15\n" +
 	"\x06vrf_id\x18\x03 \x01(\tR\x05vrfId\x12#\n" +
-	"\rallowed_cidrs\x18\x04 \x03(\tR\fallowedCidrs\"\xf4\x01\n" +
+	"\rallowed_cidrs\x18\x04 \x03(\tR\fallowedCidrs\x12\x1d\n" +
+	"\n" +
+	"prefer_oob\x18\x05 \x01(\bR\tpreferOob\"\x93\x02\n" +
 	"\bListener\x12\x1f\n" +
 	"\vlistener_id\x18\x01 \x01(\tR\n" +
 	"listenerId\x12\x12\n" +
@@ -8648,15 +8694,19 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\rallowed_cidrs\x18\x06 \x03(\tR\fallowedCidrs\x12\x16\n" +
 	"\x06status\x18\a \x01(\tR\x06status\x129\n" +
 	"\n" +
-	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"N\n" +
+	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x1d\n" +
+	"\n" +
+	"prefer_oob\x18\t \x01(\bR\tpreferOob\"N\n" +
 	"\x16CreateListenerResponse\x124\n" +
-	"\blistener\x18\x01 \x01(\v2\x18.cyberstrike.v1.ListenerR\blistener\"\x83\x01\n" +
+	"\blistener\x18\x01 \x01(\v2\x18.cyberstrike.v1.ListenerR\blistener\"\xa2\x01\n" +
 	"\x15UpdateListenerRequest\x12\x1f\n" +
 	"\vlistener_id\x18\x01 \x01(\tR\n" +
 	"listenerId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x10\n" +
 	"\x03url\x18\x03 \x01(\tR\x03url\x12#\n" +
-	"\rallowed_cidrs\x18\x04 \x03(\tR\fallowedCidrs\"N\n" +
+	"\rallowed_cidrs\x18\x04 \x03(\tR\fallowedCidrs\x12\x1d\n" +
+	"\n" +
+	"prefer_oob\x18\x05 \x01(\bR\tpreferOob\"N\n" +
 	"\x16UpdateListenerResponse\x124\n" +
 	"\blistener\x18\x01 \x01(\v2\x18.cyberstrike.v1.ListenerR\blistener\"8\n" +
 	"\x15DeleteListenerRequest\x12\x1f\n" +
@@ -8722,7 +8772,7 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\x1bheartbeat_policy_generation\x18\x12 \x01(\rR\x19heartbeatPolicyGeneration\x12\x1b\n" +
 	"\tkey_epoch\x18\x13 \x01(\rR\bkeyEpoch\"R\n" +
 	"\x14ListSessionsResponse\x12:\n" +
-	"\bsessions\x18\x01 \x03(\v2\x1e.cyberstrike.v1.SessionSummaryR\bsessions\"\x9e\x01\n" +
+	"\bsessions\x18\x01 \x03(\v2\x1e.cyberstrike.v1.SessionSummaryR\bsessions\"\xc2\x01\n" +
 	" SetSessionHeartbeatPolicyRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1b\n" +
@@ -8730,7 +8780,8 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\n" +
 	"jitter_pct\x18\x03 \x01(\rR\tjitterPct\x12\x1f\n" +
 	"\vwork_window\x18\x04 \x01(\tR\n" +
-	"workWindow\"\xbf\x01\n" +
+	"workWindow\x12\"\n" +
+	"\rlong_tail_pct\x18\x05 \x01(\rR\vlongTailPct\"\xe3\x01\n" +
 	"!SetSessionHeartbeatPolicyResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1b\n" +
@@ -8741,7 +8792,8 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"workWindow\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x05 \x01(\rR\n" +
-	"generation\"\x98\x02\n" +
+	"generation\x12\"\n" +
+	"\rlong_tail_pct\x18\x06 \x01(\rR\vlongTailPct\"\x98\x02\n" +
 	"\x11CreateTaskRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12#\n" +

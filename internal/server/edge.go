@@ -185,8 +185,8 @@ func (h *edgeHub) forward(ctx context.Context, req *pb.EdgeForwardRequest) *pb.E
 		return &pb.EdgeForwardResponse{RequestId: req.GetRequestId(), Error: msg}
 	}
 	path := req.GetPath()
-	if path != "/v1/handshake" && path != "/v1/poll" && path != "/v1/ws" && !strings.HasPrefix(path, "/oob/") {
-		return fail("backhaul only accepts L2 envelope or OOB paths")
+	if path != "/v1/handshake" && path != "/v1/poll" && path != "/v1/ws" && path != "/v1/doh" && !strings.HasPrefix(path, "/oob/") {
+		return fail("backhaul only accepts L2 envelope, DoH or OOB paths")
 	}
 	if len(req.GetBody()) > 4<<20 {
 		return fail("body too large")

@@ -20,6 +20,9 @@ const (
 	// MaxSleepSec and MaxJitterPct bound an operator heartbeat override.
 	MaxSleepSec  = 86400
 	MaxJitterPct = 90
+	// MaxLongTailPct bounds the non-uniform long-tail extension added on top
+	// of the jittered idle sleep (400 = at most 5x the base interval).
+	MaxLongTailPct = 400
 
 	dayMinutes    = 24 * 60
 	maxElapsedDay = 30
@@ -331,10 +334,11 @@ func (w *Window) weeklyFraction() float64 {
 // operator change was ever made; Generation > 0 with SleepSec == 0 means the
 // override was cleared (the implant was told to revert to its build config).
 type Override struct {
-	Generation uint32
-	SleepSec   uint32
-	JitterPct  uint32
-	WorkWindow string
+	Generation  uint32
+	SleepSec    uint32
+	JitterPct   uint32
+	WorkWindow  string
+	LongTailPct uint32
 }
 
 // Active reports whether the override currently replaces the reported values.
@@ -347,4 +351,57 @@ func (o Override) Effective(reportedSleep, reportedJitter uint32) (uint32, uint3
 		return o.SleepSec, o.JitterPct
 	}
 	return reportedSleep, reportedJitter
+}
+
+// EffectiveLongTail returns the bounded long-tail percentage that applies to
+// idle sleeps. Long tails are only carried by an active operator override.
+func (o Override) EffectiveLongTail() uint32 {
+	if o.Active() {
+		if o.LongTailPct > MaxLongTailPct {
+			return MaxLongTailPct
+		}
+		return o.LongTailPct
+	}
+	return 0
+}
+
+// MaxInterval returns the worst-case idle poll interval for the given
+// effective sleep/jitter/long-tail settings, including the bounded long tail:
+// base*(1 + jitter/100)*(1 + longTail/100). Lifecycle liveness and task
+// deadlines use it so a legitimately long-tailed implant is not marked
+// offline or timed out early.
+func MaxInterval(sleepSec, jitterPct, longTailPct uint32) time.Duration {
+	if sleepSec == 0 {
+		sleepSec = 1
+	}
+	if jitterPct > 1000 {
+		jitterPct = 1000
+	}
+	if longTailPct > MaxLongTailPct {
+		longTailPct = MaxLongTailPct
+	}
+	base := time.Duration(sleepSec) * time.Second
+	upper := base + base*time.Duration(jitterPct)/100
+	upper += upper * time.Duration(longTailPct) / 100
+	return upper
+}
+
+// LongTailDelay applies the bounded non-uniform long-tail extension to one
+// sampled base sleep. u is a uniform sample in [0,1); the cubic curve keeps
+// most sleeps close to base while producing occasional long waits up to
+// base*(1 + longTailPct/100).
+func LongTailDelay(base time.Duration, longTailPct uint32, u float64) time.Duration {
+	if base <= 0 || longTailPct == 0 {
+		return base
+	}
+	if longTailPct > MaxLongTailPct {
+		longTailPct = MaxLongTailPct
+	}
+	if u < 0 {
+		u = 0
+	} else if u > 1 {
+		u = 1
+	}
+	extra := float64(base) * float64(longTailPct) / 100 * u * u * u
+	return base + time.Duration(extra)
 }

@@ -54,9 +54,9 @@ type transport struct {
 	epoch          uint32
 	serverKeyEpoch uint32
 	createdAt      time.Time
-	bytesIn       uint64
-	bytesOut      uint64
-	rekeyNotified bool
+	bytesIn        uint64
+	bytesOut       uint64
+	rekeyNotified  bool
 
 	lastEndpointGen uint32
 	lastPolicyGen   uint32
@@ -256,8 +256,14 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.handlePoll(w, r)
 	case "/v1/ws":
 		g.handleWS(w, r)
+	case "/v1/doh", "/dns-query":
+		g.handleDoH(w, r)
 	default:
-		http.NotFound(w, r)
+		if isWebSocketUpgradeRequest(r) {
+			g.handleBeaconWS(w, r)
+			return
+		}
+		g.handleBeaconHTTP(w, r)
 	}
 }
 
@@ -437,7 +443,7 @@ SELECT sleep_sec, jitter_pct, hb_sleep_sec, hb_jitter_pct, hb_generation FROM se
 	g.transports[transportID] = &transport{
 		sessionID: sessionID, listenerID: listenerID, epoch: epoch, serverKeyEpoch: serverKeyEpoch,
 		createdAt: g.now(),
-		recv: recvCS, send: sendCS,
+		recv:      recvCS, send: sendCS,
 		lastRecvSeq: 0, nextSendSeq: 1, lastSeen: g.now(),
 	}
 	g.transportsMu.Unlock()

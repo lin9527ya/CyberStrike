@@ -419,7 +419,7 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     `executedRing` 增加 64 MiB 字节预算（溢出按最旧逐出并保留探测逐出窗口），
     传输完成/失败后释放 outbox 持有的 payload 引用；`c2ctl` gRPC 客户端将消息
     上限提升到 64 MiB 以便 `c2ctl artifact get` 取回大结果。仅算法侧为带内
-    上行 `task_result`（OOB 旁路、下行载荷、流式内存回调与每片独立压缩留待 M9）。
+    上行 `task_result`（M9 第四批已补 OOB 自动交接与失败回退；下行载荷、流式内存回调与每片独立压缩仍待后续）。
   - 前端重构为 npm 构建的 React 工作台并补齐编辑/删除闭环：
     - 工程：`web/` 使用 Vite 7 + React 19 + TypeScript + Tailwind v4 + Zustand，
       `npm run build` 产出 hashed 资源到 `web/dist`（已入库），由 `web/embed.go`
@@ -537,7 +537,7 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     `linux.cat` 多片流式上传 → `artifact get` 校验内容 → 同内容二次任务去重），
     并更新 `TestM4CancelAfterDispatchConverges` 为运行中取消收敛
     `CANCELLED_ON_TARGET`。
-- **M9（传输隐蔽：心跳工作窗口、会话密钥棘轮与服务端静态公钥双槽换代，进行中）**：
+- **M9（传输隐蔽：心跳工作窗口、会话密钥棘轮、服务端静态公钥双槽换代、多载体/塑形/长尾心跳/OOB 自动交接/睡眠内存保护，已完成）**：
   - 心跳策略与工作窗口：新共享包 `internal/hbpolicy`（语法
     `"<days> <HH:MM>-<HH:MM>[,<HH:MM>-<HH:MM>...] [<IANA TZ>]"`，支持 `*`、
     `Mon-Fri`、逗号多段、`24:00` 终点与 IANA 时区，拒绝跨午夜回绕；提供
@@ -642,11 +642,58 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
       CIDR 校验与当前策略版本强制；OOB/Relay 常量时间 token；边缘 JA3 异步 peek
       超时；SMB 管道 deadline；Windows COFF `CallBOF`；Workhorse 持久化已采纳
       服务端公钥（`<config>.peerkey`）并保留上一公钥回退。
+  - 第四批（M9 剩余项收口，2026-12-29）：
+    - 边缘 L1 WebSocket 动作帧闭环：`internal/edge/gateway.go` 识别植入体
+      `/v1/ws` 二进制动作帧（`0x01` 握手 / `0x02` 密封信封），以
+      `Path=/v1/ws` + `X-CS-WS-Action` 经回程转交网关，网关回程接受带
+      `X-CS-Backhaul-WS` 的 POST；Workhorse 边缘 WS 复用塑形编解码并按状态码
+      呈现网关错误；`c2ctl build --edge-transport ws`（或 `wss`/`edge-ws`）
+      生成边缘 WS 载荷。
+    - TCP / DoH 载体：Teamserver 新增 `--implant-tcp-addr` 可选监听（4 字节大端
+      长度前缀 + 与 WS 相同的动作帧，Workhorse `tcp://` 复用握手/轮询信封）；
+      新增 `internal/dohwire` 与 RFC 8484 `application/dns-message` 入口
+      `/dns-query`、`/v1/doh`（TXT `cs.doh` 问题 + EDNS0 选项 65001 分片承载，
+      单帧上限 2 MiB），Workhorse `doh://`/`dohs://`/`doh+http://`（后者仅实验
+      明文 HTTP）复用 `/v1/ws` 语义；边缘网关透传 DoH 请求。
+    - 信标级塑形：`provision.ImplantConfig` 新增可选 `beacon_shaping`
+      （`gate_key`/`version`/`spec`，与 `edge` 互斥），`c2ctl build` /
+      `implant enroll --beacon-shaping` 从监听器最新 ACTIVE 塑形 Profile 与
+      边缘 gate key 生成并嵌入；Workhorse 直连 HTTP/WS 按 Profile 改写
+      method/path/host/header/gate token 并解包响应；网关按活跃
+      `shaping_profiles` 匹配、校验 gate token 并按其路由（带
+      `X-CS-Transport` 为 poll，否则为 handshake）。
+    - 非均匀长尾心跳：`wire.proto` 增量 `HeartbeatPolicy.long_tail_pct=4`、
+      `SetSessionHeartbeatPolicyRequest.long_tail_pct=5`（响应 6）；迁移 0014
+      为 `sessions` 增加 `hb_long_tail_pct`；`internal/hbpolicy` 增加
+      `MaxLongTailPct=400`、`EffectiveLongTail`、`MaxInterval` 与
+      `LongTailDelay(base,tail,u)=base+base*(tail/100)*u^3`；Workhorse 在抖动后
+      追加长尾延迟，窗口外仍跳到下一开窗；`lifecycle` 期望间隔、任务 deadline
+      与超时探测均按 `MaxInterval` 计算；`c2ctl sessions heartbeat --long-tail`；
+      Web 会话概览、列表标记与 `HeartbeatPolicyDialog` 支持长尾。
+    - OOB 自动交接进任务引擎：`wire.proto` `BlobInitAck` 增量字段 10–14
+      （`oob_endpoint/oob_token/oob_chunk_size/oob_chunk_count/oob_transfer_id`）
+      与 `BlobFinalize.oob_key=3`；`control.proto` 监听器 `prefer_oob`，迁移
+      0015 为 `listeners` 增加 `oob_handoff`，`c2ctl listener create/update
+      --prefer-oob`。Teamserver `--oob-handoff-bytes`（默认 1 MiB，负数关闭）
+      配置 `blobxfer.ConfigureOOB`：结果超过阈值或监听器偏好时在
+      `BlobInitAck` 返回临时 OOB offer（默认 30 分钟 TTL）；Workhorse 用随机
+      32 字节 key 以 XChaCha20-Poly1305 密封每片并带 Bearer PUT 到
+      `/oob/<id>/<index>`，最终 `BlobFinalize{oob_key}`；`blobxfer` 从
+      `oob.Hub` 取回解密、校验大小/SHA-256 后经 `task.Engine.HandleResults`
+      提交并核销 offer；上传失败自动回退带内分片路径。Hub 增加
+      `HasTransfer`/`FetchChunks`。
+    - 睡眠内存保护与睡眠混淆：Windows `protectSensitiveBytes` 使用
+      `VirtualProtect(PAGE_READWRITE)` + `VirtualLock`，释放时清零后
+      `VirtualUnlock` 并恢复保护；`implant/workhorse/sleepmask.go` 在空闲睡眠前
+      把 Noise 收发 CipherState 密钥/nonce、静态密钥、对端/边缘公钥及待发
+      ring 载荷用 XChaCha20-Poly1305 密封到受保护临时内存并零化原字段，唤醒
+      解密重建；篡改检测失败或恢复失败时清零并重置 transport。
   - 操作面：`c2ctl sessions ls` 末尾追加 `EPOCH`/`WINDOW` 列（`SLEEP` 为生效值）；
     新增 `c2ctl sessions heartbeat <sid> [--sleep N] [--jitter P] [--work-window
-    SPEC] [--clear]`；Web 会话概览显示工作窗口、密钥代次与「策略覆盖」标记，并
-    新增「心跳策略」对话框（`components/HeartbeatPolicyDialog.tsx`）设置/清除
-    覆盖；Connect-JSON 桥 `web.go` 已映射该 RPC。
+    SPEC] [--long-tail PCT] [--clear]`；Web 会话概览显示工作窗口、密钥代次、
+    长尾比例与「策略覆盖」标记，并新增「心跳策略」对话框
+    （`components/HeartbeatPolicyDialog.tsx`）设置/清除覆盖；Connect-JSON 桥
+    `web.go` 已映射该 RPC。
   - 测试：`internal/hbpolicy`（语法/时区/窗口边界/跨日 `ActiveElapsed`/覆盖）；
     `internal/gateway/rekey_test.go`（epoch 解析全分支、阈值通知、策略帧 generation
     增量与清除/新 transport 重发）；`internal/lifecycle`（窗口外不 offline、开窗后
@@ -667,13 +714,16 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     `last_seen` 但保持 `ONLINE`、开窗恢复与 `--clear`；以及 prepare→离线 sign→
     activate 后既有会话自动采用新静态公钥并 rekey 到 epoch 2、新载荷配置嵌入
     epoch 2/新公钥/冷端公钥并正常上线、`retire 1` 后旧公钥配置握手 401。
-  - 边界：M9 在既有 HTTP(S)/边缘/管道/P2P 载体上完成心跳工作窗口、会话密钥棘轮
-    与服务端静态公钥双槽换代；冷端签发仍由离线 `c2ctl server-key sign` 完成
+  - 边界：M9 所辖传输隐蔽项（HTTP(S)/边缘/管道/P2P、WS、TCP、DoH、信标塑形、
+    心跳工作窗口与长尾、密钥棘轮、服务端静态公钥双槽换代、OOB 自动交接、睡眠
+    内存保护/混淆）均已落地；冷端签发仍由离线 `c2ctl server-key sign` 完成
     （Teamserver 只持公钥）；旧公钥退役后仍依赖它的离线植入体无法回连，宽限期
     需覆盖离线回连窗口；植入体把采纳的新静态公钥持久化到 `<config>.peerkey`
-    （并保留上一公钥回退）；WebSocket 已支持直连载体（边缘 L1 塑形 WS、DoH/TCP
-    载体、信标级塑形、非均匀长尾心跳、OOB 自动交接进任务引擎与睡眠混淆/内存保护
-    仍属 M9 后续批次）。
+    （并保留上一公钥回退）；Windows 睡眠保护基于进程内 VirtualLock + 临时
+    加密，不等同于全代码段 Ekko/Foliage 定时器加密，原生 C Stage-0 仍为实验
+    原型；`FRAME_TYPE_TELEMETRY` 仍无 Workhorse 生产端；`doh+http://` 仅用于
+    实验/测试（生产应使用 `doh://`/`dohs://` 经 HTTPS）；高噪声能力包（M8-4）
+    与 M10 治理化 Playbook/AI 属后续里程碑。
 
 ## 目录
 
@@ -685,7 +735,8 @@ internal/store/         嵌入式 SQLite 迁移、单写协程、Outbox、审计
 internal/wire/          L3 帧确定性编解码与校验
 internal/worldmodel/    世界模型 v1：观测、归并、规范节点/边、图投影
 internal/task/          任务状态机 v1、派发、结果归一化、footprint 生命周期
-internal/gateway/       植入体 HTTP/WebSocket/Noise_IK 网关（/v1/{handshake,poll,ws}、/oob/）
+internal/gateway/       植入体 HTTP/WebSocket/TCP/DoH/Noise_IK 网关（/v1/{handshake,poll,ws,doh}、/dns-query、/oob/、塑形路由）
+internal/dohwire/        RFC 8484 DNS 线格式编解码（TXT cs.doh + EDNS0 选项 65001 分片）
 internal/pivot/         服务端 L3 Pivot/SOCKS/RELAY 流管理、信用窗口流控
 internal/oob/           OOB 加密分片数据面（XChaCha20-Poly1305、Hub/客户端）
 internal/transfer/      分片 SACK 位图、缺失范围与编码
@@ -700,9 +751,9 @@ internal/policy/        CEL 五阶段策略引擎、默认规则包、回归与�
 internal/server/        Teamserver 启动、gRPC 控制面、鉴权与令牌
 internal/noisechan/     Noise_IK 配置与显式 nonce 封装
 internal/blob/          内容寻址 Blob 存储
-internal/blobxfer/      M8-3 带内流式 Blob 传输（暂存文件、SACK 位图、checkpoint、去重提交）
+internal/blobxfer/      M8-3 流式 Blob 传输（带内 SACK 位图 + OOB 自动交接、暂存文件、checkpoint、去重提交）
 internal/capability/    M1/M4 能力注册表、清单解析与三条硬门禁
-internal/provision/     植入体配置格式（c2ctl 写、植入体读；HTTP/WS/pipe 端点）
+internal/provision/     植入体配置格式（c2ctl 写、植入体读；HTTP/WS/TCP/DoH/pipe 端点、beacon_shaping、重协商与静态公钥字段）
 internal/playbook/      确定性 Playbook DAG（内置侦察/持久化/端口探测，供 Web 经任务引擎执行）
 internal/hbpolicy/      心跳与工作窗口共享模型（窗口语法、Effective 覆盖、ActiveElapsed）
 internal/serverkey/     M9 服务端静态公钥轮换规范化消息与冷端 Ed25519 验签
@@ -1168,6 +1219,26 @@ go build -o bin/c2ctl ./cmd/c2ctl
   --server-url ws://127.0.0.1:8080 --sleep 1 --jitter 10
 ./bin/workhorse -config ws.json   # 上线后 sessions ls 仍有 EPOCH，whoami 可用
 
+# TCP / DoH 载体（teamserver 需带 --implant-tcp-addr 127.0.0.1:7447）
+./bin/c2ctl implant enroll --listener <listener_id> --out tcp.json \
+  --server-url tcp://127.0.0.1:7447 --sleep 1 --jitter 10
+./bin/c2ctl implant enroll --listener <listener_id> --out doh.json \
+  --server-url doh+http://127.0.0.1:8080 --sleep 1 --jitter 10
+
+# 信标级塑形（先发布监听器活跃 L1 Profile；--beacon-shaping 读取最新 active 版本）
+./bin/c2ctl profile publish --listener <listener_id> --id direct-sync --version 1 --file profile.json
+./bin/c2ctl build --beacon-shaping --server-url http://127.0.0.1:8080
+# 边缘 WebSocket 载体
+./bin/c2ctl build --edge-url https://<edge> --edge-transport ws
+
+# 长尾心跳（百分比 0–400，密钥取模后的 u^3 长尾）
+./bin/c2ctl sessions heartbeat <session_id> --sleep 30 --jitter 20 --long-tail 150
+
+# OOB 自动交接：默认 >1 MiB 任务结果转 OOB；可调阈值/强制监听器偏好
+./bin/teamserver --data-dir ./var/teamserver --operator-token devtoken --oob-handoff-bytes 300000
+./bin/c2ctl listener create --name l1 --bind 127.0.0.1:8080 --prefer-oob
+# Workhorse 日志出现 "blob oob handoff offered"；blob_transfers.state=COMMITTED
+
 # 新能力（port_check 需先有本机监听端口）
 ./bin/c2ctl run <session_id> linux.port_check --params-json '{"target":"127.0.0.1:22","timeout_ms":1000}' --wait
 ./bin/c2ctl run <session_id> linux.cron --wait
@@ -1181,7 +1252,11 @@ go build -o bin/c2ctl ./cmd/c2ctl
 #   POST /api/web/oob/burn            -> {"transfer_id":"<id>"}
 #   POST /api/web/preflight           -> 真实临时构建的投递前预检计分卡
 
-go test ./tests/e2e -run 'M9|M10' -v   # Linux 验收环境（M9 含 WS 载体，M10 含 Playbook/能力/数据面/OOB）
+# Windows 睡眠保护/睡眠混淆单测（本机）
+go test ./implant/workhorse -run 'TestSleepMask|TestProtectSensitiveBytes' -count=1 -v
+go test ./implant/workhorse -run 'TestPostTCPCarrier|TestPostDoHCarrier|TestPostBeacon' -count=1 -v
+
+go test ./tests/e2e -run 'M9|M10' -v   # Linux 验收环境（M9 含 WS/TCP/DoH/边缘 WS/塑形/长尾/OOB，M10 含 Playbook/能力/数据面/OOB）
 ```
 
 窗口外植入体一次休眠到下一个开窗时刻；服务端对账、任务期限与超时探测按有效心跳与

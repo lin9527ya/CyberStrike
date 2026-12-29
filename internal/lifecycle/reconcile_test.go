@@ -434,3 +434,20 @@ func TestHeartbeatOverrideSleepReplacesReported(t *testing.T) {
 		t.Fatalf("cleared override still applied: %+v state=%s", rep, h.sessionState(t, sid2))
 	}
 }
+
+func TestExpectedIntervalMSIncludesLongTail(t *testing.T) {
+	r := &Reconciler{}
+	if got := r.expectedIntervalMS(sessionSnapshot{sleepSec: 10, jitterPct: 20}); got != 12000 {
+		t.Fatalf("reported interval = %d, want 12000", got)
+	}
+	s := sessionSnapshot{sleepSec: 5, jitterPct: 0, hbSleep: 10, hbJitter: 50, hbGen: 1, hbTail: 100}
+	if got := r.expectedIntervalMS(s); got != 30000 {
+		t.Fatalf("override tail interval = %d, want 30000", got)
+	}
+	if got := r.expectedIntervalMS(sessionSnapshot{sleepSec: 10, hbGen: 1, hbTail: 100}); got != 10000 {
+		t.Fatalf("inactive override must ignore tail: got %d, want 10000", got)
+	}
+	if got := r.expectedIntervalMS(sessionSnapshot{hbSleep: 10, hbGen: 1, hbTail: 9999}); got != 50000 {
+		t.Fatalf("clamped tail interval = %d, want 50000", got)
+	}
+}

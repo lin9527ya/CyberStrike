@@ -1,15 +1,21 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"hash/crc32"
+	"io"
+	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/oob"
 	"github.com/cyberstrike/cyberstrike/internal/wire"
 )
 
@@ -44,6 +50,20 @@ type outboundBlob struct {
 	failed    bool
 	lastError string
 	startedAt time.Time
+
+	// OOB auto handoff state (M9): when the server includes an OOB offer in
+	// BlobInitAck the payload is uploaded as sealed chunks via HTTP PUT and
+	// BlobFinalize carries oob_key. Any upload failure falls back to the
+	// in-band chunk path for the same transfer.
+	oobEndpoint   string
+	oobToken      string
+	oobTransferID string
+	oobChunkSize  int
+	oobChunkCount int
+	oobKey        []byte
+	oobActive     bool
+	oobUploaded   bool
+	oobDisabled   bool
 }
 
 // blobOutbox is owned by the poll loop (no locking) and decides how big task
@@ -192,6 +212,22 @@ func (o *blobOutbox) Collect() (controls []*pb.ControlMessage, frames []*pb.Fram
 			})
 			continue
 		}
+		if b.oobActive {
+			if !b.oobUploaded {
+				// Wait for UploadOOB to push the sealed chunks; do not send
+				// in-band chunk frames for a transfer using the OOB path.
+				continue
+			}
+			if !b.finalized {
+				b.finalized = true
+				controls = append(controls, &pb.ControlMessage{
+					Body: &pb.ControlMessage_BlobFinalize{BlobFinalize: &pb.BlobFinalize{
+						TransferId: b.id, Sha256: b.sha256, OobKey: append([]byte(nil), b.oobKey...),
+					}},
+				})
+			}
+			continue
+		}
 		if b.dedupHit || b.allAcked() {
 			if !b.finalized {
 				b.finalized = true
@@ -276,6 +312,73 @@ func (b *outboundBlob) chunkFrame(index int) *pb.Frame {
 	}
 }
 
+// UploadOOB pushes sealed chunks for every active OOB-handoff transfer. A
+// failed upload disables OOB for that transfer so Collect falls back to the
+// in-band blob chunk path with the same transfer id.
+func (o *blobOutbox) UploadOOB(ctx context.Context, client *http.Client) {
+	for _, b := range o.order {
+		if b.committed || b.failed || !b.oobActive || b.oobUploaded || b.oobDisabled {
+			continue
+		}
+		if err := b.uploadOOB(ctx, client); err != nil {
+			b.lastError = err.Error()
+			b.oobDisabled = true
+			b.oobActive = false
+			b.oobUploaded = false
+			b.oobEndpoint, b.oobToken, b.oobTransferID = "", "", ""
+			continue
+		}
+		b.oobUploaded = true
+	}
+}
+
+func (b *outboundBlob) uploadOOB(ctx context.Context, client *http.Client) error {
+	if len(b.oobKey) != 32 {
+		return fmt.Errorf("oob key missing")
+	}
+	chunkSize := b.oobChunkSize
+	if chunkSize <= 0 {
+		chunkSize = oob.ChunkSize
+	}
+	if b.oobChunkCount <= 0 {
+		return fmt.Errorf("oob chunk count missing")
+	}
+	if client == nil {
+		client = &http.Client{Timeout: 30 * time.Second}
+	}
+	for i := 0; i < b.oobChunkCount; i++ {
+		start := i * chunkSize
+		if start >= len(b.payload) {
+			return fmt.Errorf("oob chunk %d beyond payload", i)
+		}
+		end := start + chunkSize
+		if end > len(b.payload) {
+			end = len(b.payload)
+		}
+		sealed, err := oob.SealChunk(b.oobKey, b.oobTransferID, uint32(i), b.payload[start:end])
+		if err != nil {
+			return fmt.Errorf("oob seal chunk %d: %w", i, err)
+		}
+		url := strings.TrimRight(b.oobEndpoint, "/") + "/" + strconv.Itoa(i)
+		req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, bytes.NewReader(sealed))
+		if err != nil {
+			return fmt.Errorf("oob put request: %w", err)
+		}
+		req.Header.Set("Authorization", "Bearer "+b.oobToken)
+		req.Header.Set("Content-Type", "application/octet-stream")
+		resp, err := client.Do(req)
+		if err != nil {
+			return fmt.Errorf("oob PUT %d: %w", i, err)
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
+		_ = resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return fmt.Errorf("oob PUT %d status %d", i, resp.StatusCode)
+		}
+	}
+	return nil
+}
+
 func (o *blobOutbox) findByID(transferID string) *outboundBlob {
 	if transferID == "" {
 		return nil
@@ -320,6 +423,36 @@ func (o *blobOutbox) HandleControl(cm *pb.ControlMessage) {
 			b.totalChunks = int(ack.GetTotalChunks())
 		}
 		b.setBitmap(ack.GetSackBitmap())
+		if ack.GetOobEndpoint() != "" && ack.GetOobToken() != "" && ack.GetOobTransferId() != "" &&
+			ack.GetOobChunkCount() > 0 && !b.oobDisabled {
+			b.oobEndpoint = ack.GetOobEndpoint()
+			b.oobToken = ack.GetOobToken()
+			b.oobTransferID = ack.GetOobTransferId()
+			b.oobChunkSize = int(ack.GetOobChunkSize())
+			if b.oobChunkSize <= 0 {
+				b.oobChunkSize = oob.ChunkSize
+			}
+			b.oobChunkCount = int(ack.GetOobChunkCount())
+			if len(b.oobKey) == 0 {
+				key, err := oob.NewTransferKey()
+				if err != nil {
+					b.oobDisabled = true
+					b.oobEndpoint, b.oobToken, b.oobTransferID = "", "", ""
+					b.oobActive = false
+				} else {
+					b.oobKey = key
+					b.oobActive = true
+					b.oobUploaded = false
+				}
+			} else {
+				b.oobActive = true
+				b.oobUploaded = false
+			}
+		} else {
+			b.oobEndpoint, b.oobToken, b.oobTransferID = "", "", ""
+			b.oobActive = false
+			b.oobUploaded = false
+		}
 		return
 	}
 	if ack := cm.GetBlobAck(); ack != nil {

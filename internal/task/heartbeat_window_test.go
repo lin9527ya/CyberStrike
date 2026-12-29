@@ -155,3 +155,42 @@ func TestProbeOverdueCountsOnlyInWindowTime(t *testing.T) {
 		t.Fatalf("state after accumulated in-window timeout = %s, want UNCERTAIN_MANUAL_CHECK", got)
 	}
 }
+
+func TestTaskDeadlineWindowIncludesLongTail(t *testing.T) {
+	if got := taskDeadlineWindow(20, 0, 0); got != defaultTaskTimeout {
+		t.Fatalf("below-floor window = %v, want floor %v", got, defaultTaskTimeout)
+	}
+	if got := taskDeadlineWindow(60, 0, 0); got != 120*time.Second {
+		t.Fatalf("no tail window = %v, want 120s", got)
+	}
+	if got := taskDeadlineWindow(60, 0, 100); got != 240*time.Second {
+		t.Fatalf("long-tail window = %v, want 240s", got)
+	}
+	if got := taskDeadlineWindow(2, 0, 100); got != defaultTaskTimeout {
+		t.Fatalf("short long-tail window = %v, want floor %v", got, defaultTaskTimeout)
+	}
+}
+
+func TestTaskDeadlineUsesLongTailHeartbeat(t *testing.T) {
+	h := newHarness(t)
+	sid := h.checkin(t, "implant-tail", "machine-tail", []string{"127.0.0.1"})
+	now := time.Date(2026, 1, 5, 9, 0, 0, 0, time.UTC)
+	h.eng.now = func() time.Time { return now }
+	if _, err := h.store.DB().ExecContext(h.ctx, `
+UPDATE sessions SET hb_sleep_sec = 120, hb_jitter_pct = 0, hb_long_tail_pct = 100, hb_generation = hb_generation + 1
+WHERE session_id = ?`, sid); err != nil {
+		t.Fatalf("set long-tail override: %v", err)
+	}
+	created, err := h.eng.Create(h.ctx, CreateInput{
+		SessionID: sid, CapabilityID: "linux.whoami", ParamsJSON: []byte(`{}`),
+		IdempotencyKey: "hb-tail", TraceID: "trace-hb-tail", ActorID: "op-1",
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	want := now.Add(480 * time.Second) // MaxInterval(120,0,100)=240s, deadline is 2x.
+	got := time.UnixMilli(h.taskDeadlineMS(t, created.GetTaskId())).UTC()
+	if diff := got.Sub(want); diff < -time.Second || diff > time.Second {
+		t.Fatalf("deadline = %v, want ~%v", got, want)
+	}
+}

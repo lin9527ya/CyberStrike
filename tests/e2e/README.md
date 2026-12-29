@@ -505,13 +505,14 @@ binaries via `m9StartEnv` (which forwards extra teamserver flags and
 - `TestM9HeartbeatWorkWindow`: starts the teamserver with
   `--reconcile-interval 500ms --session-offline-grace 1s --session-lost-grace 2s`;
   asserts an invalid window is rejected, `c2ctl sessions heartbeat --sleep 1
-  --jitter 0 --work-window '<day> HH:MM-HH:MM UTC'` (same UTC day, starting
-  ~14s out, skipped near UTC midnight) prints generation 1 and the window
-  appears in `sessions ls`, the `hb_*` columns are stored, workhorse logs
-  `heartbeat policy applied`, `last_seen_at` stays frozen for 4s off-window
-  while the session remains `ONLINE` despite the 1s offline grace, then advances
-  once the window opens, and `--clear` resets `hb_sleep_sec=0` / empty window /
-  generation 2.
+  --jitter 0 --work-window '<day> HH:MM-HH:MM UTC' --long-tail 100` (same UTC
+  day, starting ~14s out, skipped near UTC midnight) prints generation 1 and
+  the window appears in `sessions ls` with `long_tail=100%`, the `hb_*`
+  columns (including `hb_long_tail_pct=100`) are stored, workhorse logs
+  `heartbeat policy applied` with `long_tail_pct=100`, `last_seen_at` stays
+  frozen for 4s off-window while the session remains `ONLINE` despite the 1s
+  offline grace, then advances once the window opens, and `--clear` resets
+  `hb_sleep_sec=0` / `hb_long_tail_pct=0` / empty window / generation 2.
 - `TestM9SessionRekeyServerTrigger`: teamserver runs with
   `--transport-rekey-age 4s`; within ~20s `key_epoch` reaches >= 2, the session
   stays `ONLINE` with the same id and a single row, `session.online` outbox
@@ -610,3 +611,56 @@ as the operator token.
   and goroutine shutdown.
 - `internal/provision/config_test.go`: `TestParseConfigAcceptsWebSocketAndMixedEndpoints`
   accepts `ws://`/`wss://` server URLs and trims mixed endpoint entries.
+
+## M9 carriers, shaping, OOB handoff and edge WebSocket
+
+Linux-only (`//go:build linux`). `tests/e2e/m9_carriers_test.go` adds:
+
+- `TestM9TCPCarrier`: starts the teamserver with
+  `--implant-tcp-addr 127.0.0.1:<free>` and `--transport-rekey-age 4s`,
+  enrolls `--server-url tcp://...`, asserts the config embeds the TCP URL,
+  waits for the session `ONLINE` at `key_epoch>=2` (server-triggered rekey over
+  the length-prefixed carrier), keeps a single session row and single
+  `session.online` event, and runs `linux.whoami` to `COMMITTED`.
+- `TestM9DoHCarrier`: enrolls `--server-url doh+http://<implant-addr>`, waits
+  for epoch >= 2 over the RFC 8484 `/dns-query` carrier, and checks
+  `linux.whoami` completion.
+- `TestM9BeaconShapingDirect`: publishes an active profile on the listener via
+  `c2ctl profile publish ...` (`POST /api/v2/telemetry` style), builds payloads
+  with `c2ctl build --beacon-shaping --server-url http://...` and `ws://...`,
+  starts both against the Teamserver gateway without any edge, waits for two
+  distinct new sessions (one per transport) and confirms shaped HTTP/WS
+  traffic works end-to-end (`linux.whoami` COMMITTED).
+- `TestM9OOBHandoffLargeResult`: starts the teamserver with
+  `--oob-handoff-bytes 300000`, creates a 600 KiB file on the implant host,
+  runs `linux.cat` on it, waits for `blob_transfers.state=COMMITTED` with
+  `chunks>=5` and `received==total`, asserts the Workhorse log contains
+  `blob oob handoff offered`, and downloads/compares the artifact bytes
+  through `c2ctl artifact get`.
+- `TestM9EdgeWebSocketCarrier` (`tests/e2e/m9_edge_ws_test.go`): starts
+  teamserver + edge with a published shaping profile and `--edge-transport ws`
+  payload, waits for the session `ONLINE` through the edge, and runs
+  `linux.whoami` to `COMMITTED`.
+
+Unit coverage: `internal/gateway/carrier_test.go` (TCP carrier handshake/poll,
+DoH handshake/poll, beacon HTTP and beacon WS shaping), `internal/edge`
+(`TestGatewayDoHPassthrough`, `TestGatewayWebSocketImplantActionFrames`),
+`internal/gateway` (`TestGatewayWebSocketImplantActionFrames`,
+`TestHandleWSBackhaulPOSTAcceptedWithoutUpgrade`), `internal/dohwire`
+(encode/decode roundtrip small/large and malformed frames),
+`implant/workhorse/carriers_test.go` (TCP action frames, DoH request/response,
+beacon HTTP/WS shaping, beacon config load), `implant/workhorse/ws_edge_test.go`
+(edge WS shaped action frames and error status), `implant/workhorse/sleepmask_test.go`
+(`protectSensitiveBytes` zero-on-release, seal/restore of client + ring, tamper
+rejection), `implant/workhorse/blobout_test.go` (OOB upload/finalize and
+fallback to in-band), `internal/blobxfer/service_test.go`
+(`TestOOBHandoffUploadFinalizeExpandAndFallback`: bad-token rejection, out-of-order
+upload, wrong-key finalize failure, correct-key commit + burn, expired-offer
+fallback), `internal/hbpolicy` (`TestMaxIntervalAndLongTailDelay`),
+`internal/lifecycle` (long-tail expected interval), `internal/task`
+(`TestTaskDeadlineWindowIncludesLongTail`, `TestTaskDeadlineUsesLongTailHeartbeat`),
+`internal/server/control_m9_test.go` (`TestSetSessionHeartbeatPolicyLongTail`),
+`internal/gateway/rekey_test.go` (policy frame echoes `LongTailPct`),
+`internal/provision/config_test.go` (beacon shaping validation, tcp/doh/ws
+endpoint scheme defaults), and `implant/workhorse/heartbeat_policy_test.go`
+(`TestJitteredSleepLongTailBounds`).

@@ -32,15 +32,8 @@ const (
 	maxTasksPerDispatch = 8
 )
 
-func taskDeadlineWindow(sleepSec, jitterPct uint32) time.Duration {
-	if sleepSec == 0 {
-		sleepSec = 1
-	}
-	if jitterPct > 1000 {
-		jitterPct = 1000
-	}
-	base := time.Duration(sleepSec) * time.Second
-	pollWindow := base + base*time.Duration(jitterPct)/100
+func taskDeadlineWindow(sleepSec, jitterPct, longTailPct uint32) time.Duration {
+	pollWindow := hbpolicy.MaxInterval(sleepSec, jitterPct, longTailPct)
 	window := 2 * pollWindow
 	if window < defaultTaskTimeout {
 		return defaultTaskTimeout
@@ -161,7 +154,7 @@ func (e *Engine) Create(ctx context.Context, in CreateInput) (*pb.Task, error) {
 		// window: shift the deadline by the off-window gap so the standard
 		// execution window still remains once the next window opens.
 		deadline := now.Add(hbpolicy.ParseAndGap(prep.Session.WorkWindow, now) +
-			taskDeadlineWindow(prep.Session.SleepSec, prep.Session.JitterPct))
+			taskDeadlineWindow(prep.Session.SleepSec, prep.Session.JitterPct, prep.Session.LongTailPct))
 		actorPriority := prep.Input.Actor.Priority
 		var approvalID string
 		if _, err := tx.ExecContext(ctx, `

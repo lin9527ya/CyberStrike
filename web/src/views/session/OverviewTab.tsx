@@ -77,6 +77,9 @@ export function OverviewTab({ session }: { session: SessionSummary }) {
                 ...(session.heartbeatPolicy
                   ? [['工作窗口', session.heartbeatPolicy.workWindow || '全天'] as [string, string]]
                   : []),
+                ...(session.heartbeatPolicy?.longTailPct
+                  ? [['长尾心跳', `+${session.heartbeatPolicy.longTailPct}%`] as [string, string]]
+                  : []),
                 ['密钥代次', <code className="font-mono">#{session.keyEpoch ?? 1}</code>],
                 ['最近在线', `${fmtTime(session.lastSeenAt)}（${fmtAgo(session.lastSeenAt)}）`],
                 [

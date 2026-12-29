@@ -166,10 +166,15 @@ message UpdateEndpoints {
 // reverts to the compiled-in sleep/jitter with no work window. The work
 // window syntax is "<days> <HH:MM>-<HH:MM>[,<HH:MM>-<HH:MM>...] [<IANA TZ>]",
 // e.g. "Mon-Fri 09:00-19:00 Asia/Shanghai"; empty means always active.
+// long_tail_pct (0..400) adds a non-uniform bounded long-tail extension to
+// each in-window idle sleep: base*(1 + (long_tail_pct/100) * u^3), so most
+// polls stay near the base interval while occasional sleeps stretch up to
+// base*(1 + long_tail_pct/100).
 message HeartbeatPolicy {
   uint32 sleep_sec = 1;
   uint32 jitter_pct = 2;
   string work_window = 3;
+  uint32 long_tail_pct = 4;
 }
 
 // KeyEpochNotice asks the implant to rekey its session transport by
@@ -236,6 +241,15 @@ message BlobInitAck {
   bytes sack_bitmap = 7;
   uint32 received_bytes = 8;
   string state = 9; // INIT | TRANSFERRING | COMMITTED | ABORTED
+  // M9 OOB auto handoff: when oob_endpoint is non-empty the sender may upload
+  // ciphertext chunks via HTTP PUT to <oob_endpoint>/<index> with
+  // Authorization: Bearer <oob_token>, then send BlobFinalize with oob_key.
+  // Empty fields mean the sender continues with the in-band BlobChunk path.
+  string oob_endpoint = 10;
+  string oob_token = 11;
+  uint32 oob_chunk_size = 12;
+  uint32 oob_chunk_count = 13;
+  string oob_transfer_id = 14;
 }
 
 // BlobFinalize asks the receiver to verify the staged payload (size + sha256)
@@ -243,6 +257,9 @@ message BlobInitAck {
 message BlobFinalize {
   string transfer_id = 1;
   string sha256 = 2;
+  // M9 OOB auto handoff: 32-byte XChaCha20-Poly1305 key for chunks uploaded
+  // to the OOB endpoint. Empty means the payload was sent in-band.
+  bytes oob_key = 3;
 }
 
 message BlobFinalizeAck {

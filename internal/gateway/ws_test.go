@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -238,5 +239,24 @@ VALUES ('imp-ws', 'key-ws', ?, 'lis-ws', 'ws-implant', 'ACTIVE', '{}', 1)`, clie
 	}
 	if pollEnv.GetSequence() < 1 || len(pollEnv.GetCiphertext()) == 0 {
 		t.Fatalf("invalid poll response envelope: %+v", &pollEnv)
+	}
+}
+
+func TestHandleWSBackhaulPOSTAcceptedWithoutUpgrade(t *testing.T) {
+	g := &Gateway{}
+	req := httptest.NewRequest(http.MethodPost, "/v1/ws", strings.NewReader("frame"))
+	req.Header.Set("X-CS-Backhaul-WS", "1")
+	req.Header.Set("X-CS-WS-Action", "bogus")
+	rec := httptest.NewRecorder()
+	g.handleWS(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "unknown ws action") {
+		t.Fatalf("backhaul POST status=%d body=%q, want 400 unknown ws action", rec.Code, rec.Body.String())
+	}
+
+	plain := httptest.NewRequest(http.MethodPost, "/v1/ws", strings.NewReader("frame"))
+	rec2 := httptest.NewRecorder()
+	g.handleWS(rec2, plain)
+	if rec2.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("plain POST status=%d, want 405", rec2.Code)
 	}
 }

@@ -38,11 +38,12 @@ func (c *ControlServer) SetSessionHeartbeatPolicy(ctx context.Context, req *pb.S
 	sleepSec := req.GetSleepSec()
 	jitterPct := req.GetJitterPct()
 	workWindow := strings.TrimSpace(req.GetWorkWindow())
+	longTailPct := req.GetLongTailPct()
 	clearing := sleepSec == 0
 	if clearing {
-		if jitterPct != 0 || workWindow != "" {
+		if jitterPct != 0 || workWindow != "" || longTailPct != 0 {
 			return nil, status.Error(codes.InvalidArgument,
-				"sleep_sec=0 clears the override; leave jitter_pct and work_window empty")
+				"sleep_sec=0 clears the override; leave jitter_pct, work_window and long_tail_pct empty")
 		}
 	} else {
 		if sleepSec > hbpolicy.MaxSleepSec {
@@ -51,6 +52,9 @@ func (c *ControlServer) SetSessionHeartbeatPolicy(ctx context.Context, req *pb.S
 		}
 		if jitterPct > hbpolicy.MaxJitterPct {
 			return nil, status.Errorf(codes.InvalidArgument, "jitter_pct must be between 0 and %d", hbpolicy.MaxJitterPct)
+		}
+		if longTailPct > hbpolicy.MaxLongTailPct {
+			return nil, status.Errorf(codes.InvalidArgument, "long_tail_pct must be between 0 and %d", hbpolicy.MaxLongTailPct)
 		}
 		win, err := hbpolicy.ParseWindow(workWindow)
 		if err != nil {
@@ -64,9 +68,9 @@ func (c *ControlServer) SetSessionHeartbeatPolicy(ctx context.Context, req *pb.S
 	now := c.now()
 	traceID := id.New()
 	var (
-		effSleep, effJitter uint32
-		generation          uint32
-		effWindow           string
+		effSleep, effJitter, effTail uint32
+		generation                   uint32
+		effWindow                    string
 	)
 	err = c.app.store.Write(ctx, func(tx *sql.Tx) error {
 		var state string
@@ -88,22 +92,22 @@ FROM sessions WHERE session_id = ?`, sessionID).
 		generation = hbGen + 1
 		if clearing {
 			if _, err := tx.ExecContext(ctx, `
-UPDATE sessions SET hb_sleep_sec = 0, hb_jitter_pct = 0, hb_work_window = '', hb_generation = ?
+UPDATE sessions SET hb_sleep_sec = 0, hb_jitter_pct = 0, hb_work_window = '', hb_long_tail_pct = 0, hb_generation = ?
 WHERE session_id = ?`, generation, sessionID); err != nil {
 				return err
 			}
-			effSleep, effJitter, effWindow = repSleep, repJitter, ""
+			effSleep, effJitter, effWindow, effTail = repSleep, repJitter, "", 0
 		} else {
 			if _, err := tx.ExecContext(ctx, `
-UPDATE sessions SET hb_sleep_sec = ?, hb_jitter_pct = ?, hb_work_window = ?, hb_generation = ?
-WHERE session_id = ?`, sleepSec, jitterPct, workWindow, generation, sessionID); err != nil {
+UPDATE sessions SET hb_sleep_sec = ?, hb_jitter_pct = ?, hb_work_window = ?, hb_long_tail_pct = ?, hb_generation = ?
+WHERE session_id = ?`, sleepSec, jitterPct, workWindow, longTailPct, generation, sessionID); err != nil {
 				return err
 			}
-			effSleep, effJitter, effWindow = sleepSec, jitterPct, workWindow
+			effSleep, effJitter, effWindow, effTail = sleepSec, jitterPct, workWindow, longTailPct
 		}
 		detail, _ := json.Marshal(map[string]any{
 			"session_id": sessionID, "sleep_sec": effSleep, "jitter_pct": effJitter,
-			"work_window": effWindow, "generation": generation, "cleared": clearing,
+			"work_window": effWindow, "long_tail_pct": effTail, "generation": generation, "cleared": clearing,
 		})
 		if err := store.AppendAudit(ctx, tx, traceID, "HUMAN", operator, "session.heartbeat_policy",
 			"session", sessionID, detail, now.UnixMilli()); err != nil {
@@ -123,6 +127,6 @@ WHERE session_id = ?`, sleepSec, jitterPct, workWindow, generation, sessionID); 
 	}
 	return &pb.SetSessionHeartbeatPolicyResponse{
 		SessionId: sessionID, SleepSec: effSleep, JitterPct: effJitter,
-		WorkWindow: effWindow, Generation: generation,
+		WorkWindow: effWindow, Generation: generation, LongTailPct: effTail,
 	}, nil
 }

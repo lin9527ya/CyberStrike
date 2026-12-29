@@ -71,6 +71,8 @@ type sessionPolicyData struct {
 	// active, implant-reported values otherwise).
 	SleepSec  uint32
 	JitterPct uint32
+	// LongTailPct is the active override's bounded long-tail percentage.
+	LongTailPct uint32
 	// WorkWindow is the active operator work window spec ("" when none).
 	WorkWindow   string
 	IPs          []string
@@ -207,24 +209,25 @@ func (e *Engine) loadSessionPolicyData(ctx context.Context, sessionID string) (s
 func loadSessionPolicyDataFrom(ctx context.Context, q sqlQueryer, sessionID string) (sessionPolicyData, error) {
 	var d sessionPolicyData
 	var metadataJSON, allowedJSON string
-	var repSleep, repJitter, hbSleep, hbJitter, hbGen uint32
+	var repSleep, repJitter, hbSleep, hbJitter, hbGen, hbTail uint32
 	var hbWindow string
 	err := q.QueryRowContext(ctx, `
 SELECT s.state, s.host_entity_id, s.vrf_id, s.listener_id, s.sleep_sec, s.jitter_pct, s.metadata_json,
        COALESCE(l.allowed_cidrs_json, '[]'),
-       s.hb_sleep_sec, s.hb_jitter_pct, s.hb_work_window, s.hb_generation
+       s.hb_sleep_sec, s.hb_jitter_pct, s.hb_work_window, s.hb_generation, s.hb_long_tail_pct
 FROM sessions s LEFT JOIN listeners l ON l.listener_id = s.listener_id
 WHERE s.session_id = ?`, sessionID).Scan(&d.State, &d.HostEntityID, &d.VRFID, &d.ListenerID,
 		&repSleep, &repJitter, &metadataJSON, &allowedJSON,
-		&hbSleep, &hbJitter, &hbWindow, &hbGen)
+		&hbSleep, &hbJitter, &hbWindow, &hbGen, &hbTail)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, fmt.Errorf("task: session %q not found", sessionID)
 	}
 	if err != nil {
 		return d, fmt.Errorf("task: load session: %w", err)
 	}
-	override := hbpolicy.Override{Generation: hbGen, SleepSec: hbSleep, JitterPct: hbJitter, WorkWindow: hbWindow}
+	override := hbpolicy.Override{Generation: hbGen, SleepSec: hbSleep, JitterPct: hbJitter, WorkWindow: hbWindow, LongTailPct: hbTail}
 	d.SleepSec, d.JitterPct = override.Effective(repSleep, repJitter)
+	d.LongTailPct = override.EffectiveLongTail()
 	if override.Active() {
 		d.WorkWindow = hbWindow
 	}
@@ -2266,12 +2269,12 @@ UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at 
 func (e *Engine) ProbeOverdue(ctx context.Context, sessionID string, now time.Time) error {
 	return e.store.Write(ctx, func(tx *sql.Tx) error {
 		var state string
-		var repSleep, repJitter, hbSleep, hbJitter, hbGen uint32
+		var repSleep, repJitter, hbSleep, hbJitter, hbGen, hbTail uint32
 		var hbWindow string
 		err := tx.QueryRowContext(ctx, `
-SELECT state, sleep_sec, jitter_pct, hb_sleep_sec, hb_jitter_pct, hb_work_window, hb_generation
+SELECT state, sleep_sec, jitter_pct, hb_sleep_sec, hb_jitter_pct, hb_work_window, hb_generation, hb_long_tail_pct
 FROM sessions WHERE session_id = ?`, sessionID).
-			Scan(&state, &repSleep, &repJitter, &hbSleep, &hbJitter, &hbWindow, &hbGen)
+			Scan(&state, &repSleep, &repJitter, &hbSleep, &hbJitter, &hbWindow, &hbGen, &hbTail)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -2281,7 +2284,7 @@ FROM sessions WHERE session_id = ?`, sessionID).
 		if state != "ONLINE" {
 			return nil
 		}
-		override := hbpolicy.Override{Generation: hbGen, SleepSec: hbSleep, JitterPct: hbJitter, WorkWindow: hbWindow}
+		override := hbpolicy.Override{Generation: hbGen, SleepSec: hbSleep, JitterPct: hbJitter, WorkWindow: hbWindow, LongTailPct: hbTail}
 		sleepSec, jitterPct := override.Effective(repSleep, repJitter)
 		windowSpec := ""
 		if override.Active() {
@@ -2294,7 +2297,7 @@ FROM sessions WHERE session_id = ?`, sessionID).
 		if jitterPct > 1000 {
 			jitterPct = 1000
 		}
-		expectedPollMS := int64(sleepSec)*1000 + int64(sleepSec)*1000*int64(jitterPct)/100
+		expectedPollMS := hbpolicy.MaxInterval(sleepSec, jitterPct, override.EffectiveLongTail()).Milliseconds()
 		// A background scan can enqueue a probe between polls. Allow two full
 		// worst-case poll intervals for delivery and the state reply before
 		// declaring the target unknown.

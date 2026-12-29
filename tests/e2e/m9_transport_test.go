@@ -96,6 +96,7 @@ type m9SessionRow struct {
 	hbJitter  int
 	hbWindow  string
 	hbGen     int
+	hbTail    int
 	sleepSec  int
 	jitterPct int
 }
@@ -110,9 +111,9 @@ func m9ReadSession(t *testing.T, e *e2eEnv, sessionID string) m9SessionRow {
 	defer db.Close()
 	var r m9SessionRow
 	if err := db.QueryRow(`
-SELECT state, key_epoch, last_seen_at, hb_sleep_sec, hb_jitter_pct, hb_work_window, hb_generation, sleep_sec, jitter_pct
+SELECT state, key_epoch, last_seen_at, hb_sleep_sec, hb_jitter_pct, hb_work_window, hb_generation, hb_long_tail_pct, sleep_sec, jitter_pct
 FROM sessions WHERE session_id = ?`, sessionID).Scan(&r.state, &r.keyEpoch, &r.lastSeen,
-		&r.hbSleep, &r.hbJitter, &r.hbWindow, &r.hbGen, &r.sleepSec, &r.jitterPct); err != nil {
+		&r.hbSleep, &r.hbJitter, &r.hbWindow, &r.hbGen, &r.hbTail, &r.sleepSec, &r.jitterPct); err != nil {
 		t.Fatalf("read session row: %v", err)
 	}
 	return r
@@ -184,15 +185,15 @@ func TestM9HeartbeatWorkWindow(t *testing.T) {
 		t.Fatalf("invalid work window accepted:\n%s", out)
 	}
 
-	setOut := e.mustCtl("sessions", "heartbeat", sessionID, "--sleep", "1", "--jitter", "0", "--work-window", window)
-	if !strings.Contains(setOut, "generation 1") || !strings.Contains(setOut, window) {
+	setOut := e.mustCtl("sessions", "heartbeat", sessionID, "--sleep", "1", "--jitter", "0", "--work-window", window, "--long-tail", "100")
+	if !strings.Contains(setOut, "generation 1") || !strings.Contains(setOut, window) || !strings.Contains(setOut, "long_tail=100%") {
 		t.Fatalf("unexpected heartbeat command output:\n%s", setOut)
 	}
 	if out := e.mustCtl("sessions", "ls"); !strings.Contains(out, window) {
 		t.Fatalf("sessions ls missing work window %q:\n%s", window, out)
 	}
 	row := m9ReadSession(t, e, sessionID)
-	if row.hbGen != 1 || row.hbSleep != 1 || row.hbJitter != 0 || row.hbWindow != window {
+	if row.hbGen != 1 || row.hbSleep != 1 || row.hbJitter != 0 || row.hbWindow != window || row.hbTail != 100 {
 		t.Fatalf("stored heartbeat override = %+v", row)
 	}
 
@@ -200,7 +201,7 @@ func TestM9HeartbeatWorkWindow(t *testing.T) {
 	deadline := time.Now().Add(6 * time.Second)
 	for {
 		logBytes, _ := os.ReadFile(e.whLog)
-		if strings.Contains(string(logBytes), "heartbeat policy applied") {
+		if strings.Contains(string(logBytes), "heartbeat policy applied") && strings.Contains(string(logBytes), "long_tail_pct=100") {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -245,7 +246,7 @@ func TestM9HeartbeatWorkWindow(t *testing.T) {
 		t.Fatalf("unexpected clear output:\n%s", clearOut)
 	}
 	row = m9ReadSession(t, e, sessionID)
-	if row.hbSleep != 0 || row.hbWindow != "" || row.hbGen != 2 {
+	if row.hbSleep != 0 || row.hbWindow != "" || row.hbGen != 2 || row.hbTail != 0 {
 		t.Fatalf("cleared override = %+v", row)
 	}
 	if out := e.mustCtl("sessions", "ls"); strings.Contains(out, window) {

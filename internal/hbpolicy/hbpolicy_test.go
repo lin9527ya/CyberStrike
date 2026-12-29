@@ -249,3 +249,49 @@ func TestOverrideEffective(t *testing.T) {
 		t.Fatalf("active override effective = (%d,%d), want (30,15)", s, j)
 	}
 }
+
+func TestMaxIntervalAndLongTailDelay(t *testing.T) {
+	if got := MaxInterval(10, 0, 0); got != 10*time.Second {
+		t.Fatalf("MaxInterval(10,0,0) = %v", got)
+	}
+	if got := MaxInterval(10, 50, 100); got != 30*time.Second {
+		t.Fatalf("MaxInterval(10,50,100) = %v, want 30s", got)
+	}
+	if got := MaxInterval(10, 0, 9999); got != 50*time.Second {
+		t.Fatalf("MaxInterval clamped tail = %v, want 50s", got)
+	}
+	if got := MaxInterval(0, 0, 0); got != time.Second {
+		t.Fatalf("MaxInterval zero sleep = %v, want 1s", got)
+	}
+	if got := LongTailDelay(10*time.Second, 0, 0.99); got != 10*time.Second {
+		t.Fatalf("LongTailDelay without tail = %v", got)
+	}
+	if got := LongTailDelay(10*time.Second, 100, 0); got != 10*time.Second {
+		t.Fatalf("LongTailDelay u=0 = %v", got)
+	}
+	if got := LongTailDelay(10*time.Second, 100, 1); got != 20*time.Second {
+		t.Fatalf("LongTailDelay u=1 = %v, want 20s", got)
+	}
+	if got := LongTailDelay(8*time.Second, 100, 0.5); got != 9*time.Second {
+		t.Fatalf("LongTailDelay cubic mid = %v, want 9s", got)
+	}
+	if got := LongTailDelay(10*time.Second, 9999, 1); got != 50*time.Second {
+		t.Fatalf("LongTailDelay clamped tail = %v, want 50s", got)
+	}
+	if got := LongTailDelay(10*time.Second, 50, 2); got != 15*time.Second {
+		t.Fatalf("LongTailDelay clamped u = %v, want 15s", got)
+	}
+	active := Override{Generation: 2, SleepSec: 30, LongTailPct: 100}
+	if got := active.EffectiveLongTail(); got != 100 {
+		t.Fatalf("active EffectiveLongTail = %d", got)
+	}
+	if got := (Override{Generation: 2, SleepSec: 30, LongTailPct: 9999}).EffectiveLongTail(); got != MaxLongTailPct {
+		t.Fatalf("clamped EffectiveLongTail = %d", got)
+	}
+	if got := (Override{Generation: 2, SleepSec: 30}).EffectiveLongTail(); got != 0 {
+		t.Fatalf("zero tail EffectiveLongTail = %d", got)
+	}
+	if got := (Override{LongTailPct: 50}).EffectiveLongTail(); got != 0 {
+		t.Fatalf("inactive EffectiveLongTail = %d", got)
+	}
+}

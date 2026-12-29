@@ -368,7 +368,7 @@ export interface AppState {
   revokeImplantForSession: (session: SessionSummary) => Promise<void>;
   setSessionHeartbeatPolicy: (
     sessionId: string,
-    policy: { sleepSec: number; jitterPct: number; workWindow: string },
+    policy: { sleepSec: number; jitterPct: number; workWindow: string; longTailPct?: number },
   ) => Promise<boolean>;
   acquireLease: (input: { sessionId: string; lockMode: string; ttlSeconds: number; phase: string }) => Promise<void>;
   renewLease: (sessionId: string, ttlSeconds?: number) => Promise<void>;
@@ -1752,11 +1752,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
         sleep_sec: policy.sleepSec,
         jitter_pct: policy.jitterPct,
         work_window: policy.workWindow,
+        long_tail_pct: policy.longTailPct ?? 0,
       });
       await get().loadSessions();
       get().toast(
         policy.sleepSec > 0
-          ? `心跳策略已下发：休眠 ${policy.sleepSec}s · 抖动 ${policy.jitterPct}%`
+          ? `心跳策略已下发：休眠 ${policy.sleepSec}s · 抖动 ${policy.jitterPct}%${
+              policy.longTailPct ? ` · 长尾 +${policy.longTailPct}%` : ''
+            }`
           : '心跳策略已清除，植入体将恢复编译期配置',
         'ok',
       );

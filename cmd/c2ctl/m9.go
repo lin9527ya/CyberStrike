@@ -18,6 +18,7 @@ var heartbeatFlags struct {
 	sleep      uint32
 	jitter     uint32
 	workWindow string
+	longTail   uint32
 	clear      bool
 }
 
@@ -28,6 +29,7 @@ var heartbeatCmd = &cobra.Command{
 sleep/jitter values and only polls inside the work window:
 
   c2ctl sessions heartbeat <id> --sleep 30 --jitter 20 --work-window "Mon-Fri 09:00-19:00 Asia/Shanghai"
+  c2ctl sessions heartbeat <id> --sleep 30 --long-tail 100   # bounded non-uniform long tail
   c2ctl sessions heartbeat <id> --clear   # revert to the compiled-in sleep/jitter
 
 Work window syntax: "<days> <HH:MM>-<HH:MM>[,<HH:MM>-<HH:MM>...] [<IANA timezone>]"
@@ -37,8 +39,8 @@ where days is "*", weekday names (Mon..Sun) or inclusive ranges like Mon-Fri.`,
 		sessionID := strings.TrimSpace(args[0])
 		req := &pb.SetSessionHeartbeatPolicyRequest{SessionId: sessionID}
 		if heartbeatFlags.clear {
-			if heartbeatFlags.sleep != 0 || heartbeatFlags.jitter != 0 || strings.TrimSpace(heartbeatFlags.workWindow) != "" {
-				return errors.New("--clear cannot be combined with --sleep/--jitter/--work-window")
+			if heartbeatFlags.sleep != 0 || heartbeatFlags.jitter != 0 || strings.TrimSpace(heartbeatFlags.workWindow) != "" || heartbeatFlags.longTail != 0 {
+				return errors.New("--clear cannot be combined with --sleep/--jitter/--work-window/--long-tail")
 			}
 		} else {
 			if heartbeatFlags.sleep == 0 {
@@ -50,6 +52,7 @@ where days is "*", weekday names (Mon..Sun) or inclusive ranges like Mon-Fri.`,
 			}
 			req.SleepSec = heartbeatFlags.sleep
 			req.JitterPct = heartbeatFlags.jitter
+			req.LongTailPct = heartbeatFlags.longTail
 			if win != nil {
 				req.WorkWindow = win.String()
 			}
@@ -69,8 +72,8 @@ where days is "*", weekday names (Mon..Sun) or inclusive ranges like Mon-Fri.`,
 		if window == "" {
 			window = "-"
 		}
-		fmt.Fprintf(os.Stdout, "session %s heartbeat policy updated (generation %d): sleep=%ds jitter=%d%% window=%s\n",
-			resp.GetSessionId(), resp.GetGeneration(), resp.GetSleepSec(), resp.GetJitterPct(), window)
+		fmt.Fprintf(os.Stdout, "session %s heartbeat policy updated (generation %d): sleep=%ds jitter=%d%% window=%s long_tail=%d%%\n",
+			resp.GetSessionId(), resp.GetGeneration(), resp.GetSleepSec(), resp.GetJitterPct(), window, resp.GetLongTailPct())
 		return nil
 	},
 }
@@ -81,6 +84,8 @@ func init() {
 	heartbeatCmd.Flags().Uint32Var(&heartbeatFlags.jitter, "jitter", 0, "override jitter percent (0-90)")
 	heartbeatCmd.Flags().StringVar(&heartbeatFlags.workWindow, "work-window", "",
 		`work window, e.g. "Mon-Fri 09:00-19:00 Asia/Shanghai" or "* 00:00-24:00 UTC"`)
+	heartbeatCmd.Flags().Uint32Var(&heartbeatFlags.longTail, "long-tail", 0,
+		"bounded non-uniform long-tail percentage added to idle sleeps (0-400)")
 	heartbeatCmd.Flags().BoolVar(&heartbeatFlags.clear, "clear", false,
 		"clear the override and revert to the compiled-in sleep/jitter")
 }

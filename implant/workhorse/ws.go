@@ -89,14 +89,23 @@ func wsDial(ctx context.Context, rawURL string, header map[string]string) (*wsCl
 	if path == "" {
 		path = "/"
 	}
+	requestHost := origHost
+	for k, v := range header {
+		if strings.EqualFold(k, "Host") && strings.TrimSpace(v) != "" {
+			requestHost = strings.TrimSpace(v)
+		}
+	}
 	var reqBuf strings.Builder
 	fmt.Fprintf(&reqBuf, "GET %s HTTP/1.1\r\n", path)
-	fmt.Fprintf(&reqBuf, "Host: %s\r\n", origHost)
+	fmt.Fprintf(&reqBuf, "Host: %s\r\n", requestHost)
 	reqBuf.WriteString("Upgrade: websocket\r\n")
 	reqBuf.WriteString("Connection: Upgrade\r\n")
 	fmt.Fprintf(&reqBuf, "Sec-WebSocket-Key: %s\r\n", wsKey)
 	reqBuf.WriteString("Sec-WebSocket-Version: 13\r\n")
 	for k, v := range header {
+		if strings.EqualFold(k, "Host") {
+			continue
+		}
 		fmt.Fprintf(&reqBuf, "%s: %s\r\n", k, v)
 	}
 	reqBuf.WriteString("\r\n")
@@ -228,34 +237,50 @@ func (c *wsClient) readMessage() (byte, []byte, error) {
 // exchange sends one binary WS frame and reads the matching binary reply,
 // decoding the 1-byte status prefix used by the gateway /v1/ws endpoint.
 func (c *wsClient) exchange(payload []byte) ([]byte, int, string, error) {
-	if err := c.writeFrame(0x2, payload); err != nil {
+	data, err := c.exchangeRaw(payload)
+	if err != nil {
 		return nil, 0, "", err
+	}
+	return decodeWSGatewayReply(data)
+}
+
+// exchangeRaw sends one binary WS frame and returns the raw reply payload
+// (still carrying the gateway status prefix). Edge-shaped carriers wrap the
+// same bytes in an L1 JSON envelope, so the caller decodes that first and
+// then calls decodeWSGatewayReply.
+func (c *wsClient) exchangeRaw(payload []byte) ([]byte, error) {
+	if err := c.writeFrame(0x2, payload); err != nil {
+		return nil, err
 	}
 	for {
 		opcode, data, err := c.readMessage()
 		if err != nil {
-			return nil, 0, "", err
+			return nil, err
 		}
 		switch opcode {
 		case 0x8:
-			return nil, 0, "", errWSClosed
+			return nil, errWSClosed
 		case 0x9:
 			_ = c.writeFrame(0xA, data)
 			continue
 		case 0xA:
 			continue
 		case 0x1, 0x2:
-			if len(data) == 0 {
-				return nil, http.StatusOK, "", nil
-			}
-			if data[0] == 0 {
-				return data[1:], http.StatusOK, "", nil
-			}
-			if data[0] == 1 && len(data) >= 3 {
-				st := int(binary.BigEndian.Uint16(data[1:3]))
-				return nil, st, string(data[3:]), nil
-			}
-			return nil, http.StatusInternalServerError, "bad ws response prefix", nil
+			return data, nil
 		}
 	}
+}
+
+func decodeWSGatewayReply(data []byte) ([]byte, int, string, error) {
+	if len(data) == 0 {
+		return nil, http.StatusOK, "", nil
+	}
+	if data[0] == 0 {
+		return data[1:], http.StatusOK, "", nil
+	}
+	if data[0] == 1 && len(data) >= 3 {
+		st := int(binary.BigEndian.Uint16(data[1:3]))
+		return nil, st, string(data[3:]), nil
+	}
+	return nil, http.StatusInternalServerError, "bad ws response prefix", nil
 }

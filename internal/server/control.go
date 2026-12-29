@@ -98,7 +98,7 @@ func (c *ControlServer) GetServerInfo(ctx context.Context, _ *pb.GetServerInfoRe
 		ServerId: c.app.serverID, ServerPublicKey: c.app.ServerPublicKey(),
 		Version: Version, ServerTime: timestamppb.New(c.now()),
 		EnvelopeEncrypted: c.app.EnvelopeEncrypted(), EdgeBackhaulAddr: c.app.EdgeBackhaulAddr(),
-		AdminMtlsAddr: c.app.AdminMTLSAddr(),
+		AdminMtlsAddr:     c.app.AdminMTLSAddr(),
 		ColdRootPublicKey: c.app.ColdRootPublicKey(), ServerKeyEpoch: c.app.ServerKeyEpoch(),
 	}, nil
 }
@@ -179,9 +179,9 @@ func (c *ControlServer) CreateListener(ctx context.Context, req *pb.CreateListen
 	traceID := id.New()
 	err = c.app.store.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO listeners (listener_id, name, kind, url, vrf_id, allowed_cidrs_json, status, created_at, updated_at, edge_gate_key)
-VALUES (?, ?, 'HTTP', ?, ?, ?, 'ACTIVE', ?, ?, ?)`,
-			listenerID, name, rawURL, vrf, string(cidrsJSON), now.UnixMilli(), now.UnixMilli(), gateKey)
+INSERT INTO listeners (listener_id, name, kind, url, vrf_id, allowed_cidrs_json, status, created_at, updated_at, edge_gate_key, oob_handoff)
+VALUES (?, ?, 'HTTP', ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`,
+			listenerID, name, rawURL, vrf, string(cidrsJSON), now.UnixMilli(), now.UnixMilli(), gateKey, boolToInt(req.GetPreferOob()))
 		if err != nil {
 			return fmt.Errorf("listener insert: %w", err)
 		}
@@ -202,6 +202,7 @@ VALUES (?, ?, 'HTTP', ?, ?, ?, 'ACTIVE', ?, ?, ?)`,
 	return &pb.CreateListenerResponse{Listener: &pb.Listener{
 		ListenerId: listenerID, Name: name, Kind: "HTTP", Url: rawURL, VrfId: vrf,
 		AllowedCidrs: cidrs, Status: "ACTIVE", CreatedAt: timestamppb.New(now),
+		PreferOob: req.GetPreferOob(),
 	}}, nil
 }
 
@@ -252,11 +253,12 @@ SELECT name, kind, url, vrf_id, status, created_at FROM listeners WHERE listener
 	traceID := id.New()
 	detail, _ := json.Marshal(map[string]any{
 		"name": name, "url": rawURL, "allowed_cidrs": cidrs, "previous_url": oldURL,
+		"prefer_oob": req.GetPreferOob(),
 	})
 	err = c.app.store.Write(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
-UPDATE listeners SET name = ?, url = ?, allowed_cidrs_json = ?, updated_at = ? WHERE listener_id = ?`,
-			name, rawURL, string(cidrsJSON), now.UnixMilli(), listenerID)
+UPDATE listeners SET name = ?, url = ?, allowed_cidrs_json = ?, oob_handoff = ?, updated_at = ? WHERE listener_id = ?`,
+			name, rawURL, string(cidrsJSON), boolToInt(req.GetPreferOob()), now.UnixMilli(), listenerID)
 		if err != nil {
 			return err
 		}
@@ -280,6 +282,7 @@ UPDATE listeners SET name = ?, url = ?, allowed_cidrs_json = ?, updated_at = ? W
 	return &pb.UpdateListenerResponse{Listener: &pb.Listener{
 		ListenerId: listenerID, Name: name, Kind: kind, Url: rawURL, VrfId: vrf,
 		AllowedCidrs: cidrs, Status: st, CreatedAt: timestamppb.New(time.UnixMilli(created).UTC()),
+		PreferOob: req.GetPreferOob(),
 	}}, nil
 }
 
@@ -354,12 +357,19 @@ SELECT COUNT(1) FROM implants WHERE listener_id = ? AND status = 'ACTIVE'`, list
 	return &pb.DeleteListenerResponse{ListenerId: listenerID, Deleted: true}, nil
 }
 
+func boolToInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
 func (c *ControlServer) ListListeners(ctx context.Context, _ *pb.ListListenersRequest) (*pb.ListListenersResponse, error) {
 	if _, err := c.auth(ctx); err != nil {
 		return nil, err
 	}
 	rows, err := c.app.store.DB().QueryContext(ctx, `
-SELECT listener_id, name, kind, url, vrf_id, allowed_cidrs_json, status, created_at
+SELECT listener_id, name, kind, url, vrf_id, allowed_cidrs_json, status, created_at, oob_handoff
 FROM listeners ORDER BY created_at`)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
@@ -369,7 +379,8 @@ FROM listeners ORDER BY created_at`)
 	for rows.Next() {
 		var idStr, name, kind, rawURL, vrf, allowedJSON, st string
 		var created int64
-		if err := rows.Scan(&idStr, &name, &kind, &rawURL, &vrf, &allowedJSON, &st, &created); err != nil {
+		var preferOOB int
+		if err := rows.Scan(&idStr, &name, &kind, &rawURL, &vrf, &allowedJSON, &st, &created, &preferOOB); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
 		var allowed []string
@@ -377,6 +388,7 @@ FROM listeners ORDER BY created_at`)
 		resp.Listeners = append(resp.Listeners, &pb.Listener{
 			ListenerId: idStr, Name: name, Kind: kind, Url: rawURL, VrfId: vrf,
 			AllowedCidrs: allowed, Status: st, CreatedAt: timestamppb.New(time.UnixMilli(created).UTC()),
+			PreferOob: preferOOB != 0,
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -472,7 +484,7 @@ func (c *ControlServer) ListSessions(ctx context.Context, req *pb.ListSessionsRe
 	}
 	query := `SELECT session_id, implant_uuid, listener_id, vrf_id, host_entity_id, state,
                      sleep_sec, jitter_pct, last_seen_at, created_at, metadata_json, parent_session_id,
-                     hb_sleep_sec, hb_jitter_pct, hb_work_window, hb_generation, key_epoch
+                     hb_sleep_sec, hb_jitter_pct, hb_work_window, hb_generation, hb_long_tail_pct, key_epoch
 FROM sessions`
 	if !req.GetIncludeClosed() {
 		query += ` WHERE state != 'CLOSED'`
@@ -486,21 +498,21 @@ FROM sessions`
 	resp := &pb.ListSessionsResponse{}
 	for rows.Next() {
 		var s pb.SessionSummary
-		var sleep, jitter, hbSleep, hbJitter, hbGen uint32
+		var sleep, jitter, hbSleep, hbJitter, hbGen, hbTail uint32
 		var lastSeen, created int64
 		var metaJSON, hbWindow string
 		if err := rows.Scan(&s.SessionId, &s.ImplantUuid, &s.ListenerId, &s.VrfId, &s.HostEntityId, &s.State,
 			&sleep, &jitter, &lastSeen, &created, &metaJSON, &s.ParentSessionId,
-			&hbSleep, &hbJitter, &hbWindow, &hbGen, &s.KeyEpoch); err != nil {
+			&hbSleep, &hbJitter, &hbWindow, &hbGen, &hbTail, &s.KeyEpoch); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
 		var meta sessionMetadata
 		_ = json.Unmarshal([]byte(metaJSON), &meta)
-		override := hbpolicy.Override{Generation: hbGen, SleepSec: hbSleep, JitterPct: hbJitter, WorkWindow: hbWindow}
+		override := hbpolicy.Override{Generation: hbGen, SleepSec: hbSleep, JitterPct: hbJitter, WorkWindow: hbWindow, LongTailPct: hbTail}
 		s.SleepSec, s.JitterPct = override.Effective(sleep, jitter)
 		s.HeartbeatPolicyGeneration = hbGen
 		if override.Active() {
-			s.HeartbeatPolicy = &pb.HeartbeatPolicy{SleepSec: hbSleep, JitterPct: hbJitter, WorkWindow: hbWindow}
+			s.HeartbeatPolicy = &pb.HeartbeatPolicy{SleepSec: hbSleep, JitterPct: hbJitter, WorkWindow: hbWindow, LongTailPct: hbTail}
 		}
 		s.Hostname, s.Username, s.OsBuild, s.Arch, s.Ips = meta.Hostname, meta.Username, meta.OSBuild, meta.Arch, meta.IPs
 		s.LastSeenAt = timestamppb.New(time.UnixMilli(lastSeen).UTC())

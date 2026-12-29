@@ -22,6 +22,7 @@ import (
 	"github.com/cyberstrike/cyberstrike/internal/id"
 	"github.com/cyberstrike/cyberstrike/internal/noisechan"
 	"github.com/cyberstrike/cyberstrike/internal/provision"
+	"github.com/cyberstrike/cyberstrike/internal/shaping"
 	"github.com/cyberstrike/cyberstrike/internal/task"
 )
 
@@ -126,6 +127,7 @@ var listenerCmd = &cobra.Command{Use: "listener", Short: "Manage listeners"}
 var createListenerFlags struct {
 	name, url, vrf string
 	scopes         []string
+	preferOOB      bool
 }
 
 var createListenerCmd = &cobra.Command{
@@ -141,7 +143,7 @@ var createListenerCmd = &cobra.Command{
 		defer cancel()
 		resp, err := client.CreateListener(ctx, &pb.CreateListenerRequest{
 			Name: createListenerFlags.name, Url: createListenerFlags.url, VrfId: createListenerFlags.vrf,
-			AllowedCidrs: createListenerFlags.scopes,
+			AllowedCidrs: createListenerFlags.scopes, PreferOob: createListenerFlags.preferOOB,
 		})
 		if err != nil {
 			return err
@@ -180,6 +182,7 @@ var listListenersCmd = &cobra.Command{
 var updateListenerFlags struct {
 	id, name, url string
 	scopes        []string
+	preferOOB     bool
 }
 
 var updateListenerCmd = &cobra.Command{
@@ -220,8 +223,13 @@ var updateListenerCmd = &cobra.Command{
 		if cmd.Flags().Changed("scope") {
 			scopes = updateListenerFlags.scopes
 		}
+		preferOOB := current.GetPreferOob()
+		if cmd.Flags().Changed("prefer-oob") {
+			preferOOB = updateListenerFlags.preferOOB
+		}
 		resp, err := client.UpdateListener(ctx, &pb.UpdateListenerRequest{
 			ListenerId: updateListenerFlags.id, Name: name, Url: rawURL, AllowedCidrs: scopes,
+			PreferOob: preferOOB,
 		})
 		if err != nil {
 			return err
@@ -264,6 +272,7 @@ var enrollFlags struct {
 	sleep, jitter, maxConcurrent   uint32
 	rekeyAfterSec                  uint32
 	rekeyAfterBytes                uint64
+	beaconShaping                  bool
 }
 
 var enrollImplantCmd = &cobra.Command{
@@ -317,6 +326,28 @@ var enrollImplantCmd = &cobra.Command{
 		}); err != nil {
 			return err
 		}
+		var beaconConfig *provision.BeaconShapingConfig
+		if enrollFlags.beaconShaping {
+			bundle, bundleErr := client.GetEdgeBundle(ctx, &pb.GetEdgeBundleRequest{ListenerId: enrollFlags.listener})
+			if bundleErr != nil {
+				return fmt.Errorf("get edge bundle: %w", bundleErr)
+			}
+			if len(bundle.GetListenerGateKey()) != 32 {
+				return errors.New("listener has no edge gate key")
+			}
+			if len(bundle.GetProfiles()) == 0 {
+				return errors.New("no active shaping profile for listener; publish one first")
+			}
+			p := bundle.GetProfiles()[0]
+			spec, parseErr := shaping.Parse([]byte(p.GetSpecJson()))
+			if parseErr != nil {
+				return fmt.Errorf("profile %s@%d invalid: %w", p.GetProfileId(), p.GetVersion(), parseErr)
+			}
+			beaconConfig = &provision.BeaconShapingConfig{
+				GateKey: base64.StdEncoding.EncodeToString(bundle.GetListenerGateKey()),
+				Version: p.GetVersion(), Spec: spec,
+			}
+		}
 		cfg := provision.ImplantConfig{
 			ListenerID: enrollFlags.listener, ServerURL: strings.TrimRight(targetURL, "/"),
 			ImplantUUID: implantUUID, KeyID: keyID,
@@ -328,6 +359,7 @@ var enrollImplantCmd = &cobra.Command{
 			MaxConcurrentTasks: enrollFlags.maxConcurrent,
 			RekeyAfterSec:      enrollFlags.rekeyAfterSec,
 			RekeyAfterBytes:    enrollFlags.rekeyAfterBytes,
+			Beacon:             beaconConfig,
 		}
 		if err := provision.SaveConfig(enrollFlags.out, cfg); err != nil {
 			return err
@@ -675,10 +707,12 @@ func init() {
 	createListenerCmd.Flags().StringVar(&createListenerFlags.url, "url", "http://127.0.0.1:8080", "public implant-facing base URL")
 	createListenerCmd.Flags().StringVar(&createListenerFlags.vrf, "vrf", "vrf-lab", "network namespace (VRF) id")
 	createListenerCmd.Flags().StringArrayVar(&createListenerFlags.scopes, "scope", nil, "allowed CIDR (repeatable, required)")
+	createListenerCmd.Flags().BoolVar(&createListenerFlags.preferOOB, "prefer-oob", false, "offer OOB upload handoff for this listener's blob results")
 	updateListenerCmd.Flags().StringVar(&updateListenerFlags.id, "id", "", "listener id (required)")
 	updateListenerCmd.Flags().StringVar(&updateListenerFlags.name, "name", "", "new listener name")
 	updateListenerCmd.Flags().StringVar(&updateListenerFlags.url, "url", "", "new public implant-facing base URL")
 	updateListenerCmd.Flags().StringArrayVar(&updateListenerFlags.scopes, "scope", nil, "replacement allowed CIDR set (repeatable; RoE default deny)")
+	updateListenerCmd.Flags().BoolVar(&updateListenerFlags.preferOOB, "prefer-oob", false, "offer OOB upload handoff for this listener's blob results")
 	deleteListenerCmd.Flags().StringVar(&deleteListenerFlags.id, "id", "", "listener id (required)")
 
 	implantCmd.AddCommand(enrollImplantCmd)
@@ -691,6 +725,7 @@ func init() {
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.maxConcurrent, "max-concurrent", 0, "maximum concurrent capability executions (0 = implant default 4, max 32)")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.rekeyAfterSec, "rekey-after-sec", 0, "implant-initiated transport rekey age in seconds (0 = default 21600)")
 	enrollImplantCmd.Flags().Uint64Var(&enrollFlags.rekeyAfterBytes, "rekey-after-bytes", 0, "implant-initiated transport rekey byte volume (0 = default 64 MiB)")
+	enrollImplantCmd.Flags().BoolVar(&enrollFlags.beaconShaping, "beacon-shaping", false, "embed the listener's active shaping profile for direct beacon-level shaping")
 
 	sessionsCmd.AddCommand(sessionsLsCmd)
 	sessionsLsCmd.Flags().BoolVar(&sessionsLsFlags.includeClosed, "all", false, "include closed sessions")

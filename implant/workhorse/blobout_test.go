@@ -2,16 +2,20 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"hash/crc32"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/oob"
 )
 
 func newTestBlobOutbox() *blobOutbox {
@@ -329,5 +333,93 @@ func TestBlobOutboxFailurePaths(t *testing.T) {
 		if len(o.order) > o.maxHeld {
 			t.Fatalf("held transfers = %d, want <= %d", len(o.order), o.maxHeld)
 		}
+	}
+}
+
+func TestBlobOutboxOOBUploadAndFinalize(t *testing.T) {
+	o := newTestBlobOutbox()
+	payload := blobTestPayload(2500)
+	res := blobTestResult("task-oob", payload)
+	b := o.Enqueue(res)
+	controls, _ := o.Collect()
+	if len(controls) != 1 || controls[0].GetBlobInit() == nil {
+		t.Fatalf("first collect = %+v", controls)
+	}
+	hub := oob.NewHub()
+	srv := httptest.NewServer(hub)
+	defer srv.Close()
+	offer, err := hub.Offer(srv.URL, 1, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.HandleControl(&pb.ControlMessage{Body: &pb.ControlMessage_BlobInitAck{BlobInitAck: &pb.BlobInitAck{
+		TransferId: b.id, ChunkSize: 1024, TotalChunks: 3, State: "INIT", SackBitmap: []byte{0},
+		OobEndpoint: offer.Endpoint, OobToken: offer.Token, OobChunkSize: uint32(offer.ChunkSize),
+		OobChunkCount: uint32(offer.ChunkCount), OobTransferId: offer.TransferID,
+	}}})
+	if !b.oobActive || len(b.oobKey) != 32 {
+		t.Fatalf("oob state active=%v key=%d", b.oobActive, len(b.oobKey))
+	}
+	// Waiting for UploadOOB: no in-band chunks or finalize yet.
+	if c, f := o.Collect(); len(c) != 0 || len(f) != 0 {
+		t.Fatalf("pre-upload collect = %d/%d, want 0/0", len(c), len(f))
+	}
+	o.UploadOOB(context.Background(), srv.Client())
+	if !b.oobUploaded || b.oobDisabled {
+		t.Fatalf("oob upload state uploaded=%v disabled=%v err=%s", b.oobUploaded, b.oobDisabled, b.lastError)
+	}
+	chunks, err := hub.FetchChunks(offer.TransferID, offer.Token)
+	if err != nil || len(chunks) != 1 {
+		t.Fatalf("fetch oob chunks = %d err=%v", len(chunks), err)
+	}
+	plain, err := oob.OpenChunk(b.oobKey, offer.TransferID, 0, chunks[0])
+	if err != nil || !bytes.Equal(plain, payload) {
+		t.Fatalf("oob chunk decrypt mismatch err=%v len=%d", err, len(plain))
+	}
+	controls, frames := o.Collect()
+	if len(frames) != 0 || len(controls) != 1 {
+		t.Fatalf("post-upload collect = %d/%d, want 1/0", len(controls), len(frames))
+	}
+	fin := controls[0].GetBlobFinalize()
+	if fin == nil || len(fin.GetOobKey()) != 32 || !bytes.Equal(fin.GetOobKey(), b.oobKey) {
+		t.Fatalf("finalize = %+v", fin)
+	}
+	o.HandleControl(&pb.ControlMessage{Body: &pb.ControlMessage_BlobFinalizeAck{BlobFinalizeAck: &pb.BlobFinalizeAck{
+		TransferId: b.id, Committed: true, State: "COMMITTED",
+	}}})
+	if !b.committed {
+		t.Fatal("oob transfer not committed")
+	}
+}
+
+func TestBlobOutboxOOBFailureFallsBackToInBand(t *testing.T) {
+	o := newTestBlobOutbox()
+	payload := blobTestPayload(2500)
+	b := o.Enqueue(blobTestResult("task-oob-fallback", payload))
+	o.Collect()
+	o.HandleControl(&pb.ControlMessage{Body: &pb.ControlMessage_BlobInitAck{BlobInitAck: &pb.BlobInitAck{
+		TransferId: b.id, ChunkSize: 1024, TotalChunks: 3, State: "INIT",
+		OobEndpoint: "http://127.0.0.1:1/oob/deadbeef", OobToken: "tok", OobChunkSize: 65536,
+		OobChunkCount: 1, OobTransferId: "deadbeef",
+	}}})
+	o.UploadOOB(context.Background(), &http.Client{Timeout: 200 * time.Millisecond})
+	if !b.oobDisabled || b.oobActive || b.oobUploaded {
+		t.Fatalf("failed upload state disabled=%v active=%v uploaded=%v", b.oobDisabled, b.oobActive, b.oobUploaded)
+	}
+	controls, frames := o.Collect()
+	if len(controls) != 0 || len(frames) != 2 {
+		t.Fatalf("fallback collect = %d/%d, want 0/2", len(controls), len(frames))
+	}
+	for _, f := range frames {
+		if c := decodeChunkFrame(t, f); c.GetTransferId() != b.id {
+			t.Fatalf("fallback chunk transfer = %q", c.GetTransferId())
+		}
+	}
+	o.HandleControl(&pb.ControlMessage{Body: &pb.ControlMessage_BlobAck{BlobAck: &pb.BlobAck{
+		TransferId: b.id, SackBitmap: []byte{0x07},
+	}}})
+	controls, _ = o.Collect()
+	if len(controls) != 1 || len(controls[0].GetBlobFinalize().GetOobKey()) != 0 {
+		t.Fatalf("fallback finalize = %+v, want no oob_key", controls)
 	}
 }
