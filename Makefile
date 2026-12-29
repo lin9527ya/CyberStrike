@@ -5,7 +5,7 @@ BUF_BASELINE ?= .git#branch=main
 
 export PATH := $(shell go env GOPATH)/bin:$(PATH)
 
-.PHONY: help proto lint breaking test web-build build typecheck check e2e stage0
+.PHONY: help proto lint breaking test web-build build typecheck check e2e stage0 soak
 
 help:
 	@echo "make proto      - regenerate Go + TypeScript contracts with buf"
@@ -18,6 +18,7 @@ help:
 	@echo "make check      - lint + test + build + typecheck"
 	@echo "make e2e        - build and run the real-binary e2e suite"
 	@echo "make stage0     - build the native Windows Ghost Stage-0 loader (mingw-w64)"
+	@echo "make soak       - run the 200-session/5000-task in-process scale baseline"
 
 proto:
 	$(BUF) generate
@@ -47,3 +48,6 @@ e2e:
 
 stage0:
 	./scripts/build-ghost-stage0.sh bin/stage0.exe
+
+soak:
+	$(GO) run ./cmd/soak --sessions 200 --tasks 5000
