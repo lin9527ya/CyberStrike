@@ -110,6 +110,7 @@ func RunPreflight(data []byte, sourceRoot string, spec Spec) []Check {
 			Detail: fmt.Sprintf("%d private rule(s) clean", len(spec.Hygiene.Rules))})
 	}
 	checks = append(checks, embeddedConfigChecks(data, spec)...)
+	checks = append(checks, yaraPreflightChecks(data, spec)...)
 	checks = append(checks, binaryStructureChecks(data)...)
 	return checks
 }
@@ -313,4 +314,39 @@ func sectionChecks(format string, rwx, suspicious []string, maxEnt float64, maxN
 			Detail: fmt.Sprintf("max section entropy %.2f in %s", maxEnt, maxName), Evidence: evidence})
 	}
 	return checks
+}
+
+// yaraPreflightChecks evaluates the configured private YARA-subset rules
+// against the raw artifact bytes.
+func yaraPreflightChecks(data []byte, spec Spec) []Check {
+	if len(spec.Hygiene.YaraRules) == 0 {
+		return []Check{{ID: "preflight.yara", Status: "PASS", Detail: "no private YARA rules configured"}}
+	}
+	rules, err := CompileYaraRules(spec.Hygiene.YaraRules)
+	if err != nil {
+		return []Check{{ID: "preflight.yara", Status: "FAIL", Detail: "YARA rules invalid: " + err.Error()}}
+	}
+	matches := EvalYaraRules(rules, data)
+	fails, warns := []map[string]any{}, []map[string]any{}
+	for _, m := range matches {
+		item := map[string]any{"rule": m.Rule, "severity": m.Severity, "matched_strings": m.Strings}
+		if m.Severity == "warn" {
+			warns = append(warns, item)
+		} else {
+			fails = append(fails, item)
+		}
+	}
+	switch {
+	case len(fails) > 0:
+		return []Check{{ID: "preflight.yara", Status: "FAIL",
+			Detail:   fmt.Sprintf("%d private YARA rule(s) matched", len(fails)),
+			Evidence: map[string]any{"matches": fails, "warnings": warns}}}
+	case len(warns) > 0:
+		return []Check{{ID: "preflight.yara", Status: "WARN",
+			Detail:   fmt.Sprintf("%d warning YARA rule(s) matched", len(warns)),
+			Evidence: map[string]any{"matches": warns}}}
+	default:
+		return []Check{{ID: "preflight.yara", Status: "PASS",
+			Detail: fmt.Sprintf("%d private YARA rule(s) clean", len(rules))}}
+	}
 }

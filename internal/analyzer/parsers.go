@@ -219,6 +219,9 @@ func (s *parserState) parseContent(data []byte, depth int, prefix string) (strin
 		}
 		return kind, s.parseLinuxPasswd(lines, prefix)
 	}
+	if kind, handled, err := s.parseADOrCloud(data, prefix); handled {
+		return kind, err
+	}
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) > 0 && trimmed[0] == '{' {
 		var obj map[string]any

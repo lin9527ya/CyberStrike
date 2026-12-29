@@ -1,0 +1,39 @@
+# Example M10 native-template BuildSpec. Requires x86_64-w64-mingw32-gcc on
+# PATH (or template.compiler / CYBERSTRIKE_TEMPLATE_CC) for windows targets.
+# The generated template embeds the enrollment config as base64 JSON, runs
+# through static preflight (including embedded-config + YARA checks), the
+# isolated self-test sandbox and behavior scorecard, and records payload
+# lineage just like the Go workhorse path.
+spec_version: "1"
+listener_id: "replace-with-listener-id"
+target:
+  goos: windows
+  goarch: amd64
+template:
+  name: c-stage0        # c-stage0 | asm-stub
+  # compiler: "x86_64-w64-mingw32-gcc"
+mutation:
+  seed: 12345
+verification:
+  timeout_sec: 15
+  max_attempts: 1
+  behavior:
+    expected_markers: ["self-test ok"]
+    forbidden_markers: ["panic:", "segmentation fault"]
+    max_duration_ms: 5000
+hygiene:
+  forbidden_strings: []
+  forbidden_domains: []
+  yara_rules:
+    - name: private_pe_marker
+      severity: fail
+      source: |
+        rule private_pe_marker {
+          strings:
+            $mz = { DE AD BE EF ?? 50 45 }
+          condition:
+            $mz
+        }
+sleep_sec: 1
+jitter_pct: 10
+kill_date_hours: 168

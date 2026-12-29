@@ -192,9 +192,16 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 	if err != nil {
 		return nil, err
 	}
-	sourceRoot, err := spec.SourceRoot()
-	if err != nil {
-		return nil, err
+	var sourceRoot string
+	if spec.Template.Name == "" {
+		sourceRoot, err = spec.SourceRoot()
+		if err != nil {
+			return nil, err
+		}
+	} else if raw := strings.TrimSpace(spec.Source); raw != "" {
+		if abs, absErr := filepath.Abs(raw); absErr == nil {
+			sourceRoot = abs
+		}
 	}
 	now := b.Now().UTC()
 	info, err := b.Client.GetServerInfo(ctx, &pb.GetServerInfoRequest{})
@@ -317,9 +324,14 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 			return result, err
 		}
 		seed := spec.Mutation.Seed + int64(attempt-1)
-		salt, overlayPath, summary, err := mutationSetup(attemptDir, sourceRoot, spec.Mutation.Level, seed)
-		if err != nil {
-			return result, err
+		var salt, overlayPath, summary string
+		if spec.Template.Name != "" {
+			summary = TemplateMutationSummary(spec.Template.Name, seed)
+		} else {
+			salt, overlayPath, summary, err = mutationSetup(attemptDir, sourceRoot, spec.Mutation.Level, seed)
+			if err != nil {
+				return result, err
+			}
 		}
 		scorecard := &Scorecard{
 			Target: spec.Target.GOOS + "/" + spec.Target.GOARCH,
@@ -329,43 +341,63 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 		result.Seed = seed
 		result.MutationSummary = summary
 		tempOut := filepath.Join(attemptDir, "payload")
-		ldflags := fmt.Sprintf("-s -w -buildid= -X main.embeddedConfigB64=%s -X main.mutationSalt=%s -X main.mutationLevel=%d",
-			embedded, salt, spec.Mutation.Level)
-		if spec.Mutation.LabFault != "" {
-			ldflags += " -X main.labFault=" + spec.Mutation.LabFault
-		}
-		args := []string{"build", "-trimpath", "-buildvcs=false", "-o", tempOut}
-		if overlayPath != "" {
-			args = append(args, "-overlay", overlayPath)
-		}
-		if tags != "" {
-			args = append(args, "-tags", tags)
-		}
-		args = append(args, "-ldflags", ldflags, "./implant/workhorse")
-		buildCmd := exec.CommandContext(ctx, b.GoBinary, args...)
-		buildCmd.Dir = sourceRoot
-		buildCmd.Env = append(os.Environ(),
-			"GOOS="+spec.Target.GOOS, "GOARCH="+spec.Target.GOARCH,
-			"CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS=")
-		var buildOut limitedBuffer
-		buildOut.limit = 512 << 10
-		buildCmd.Stdout = &buildOut
-		buildCmd.Stderr = &buildOut
-		buildErr := buildCmd.Run()
-		if buildErr != nil {
-			detail := "go build failed"
-			if ctx.Err() != nil {
-				detail = "build canceled: " + ctx.Err().Error()
+		if spec.Template.Name != "" {
+			compiler, outTail, cerr := compileTemplate(ctx, spec, attemptDir, tempOut, seed, summary, embedded)
+			if cerr != nil {
+				detail := "native template compile failed"
+				if ctx.Err() != nil {
+					detail = "build canceled: " + ctx.Err().Error()
+				}
+				scorecard.Add(Check{ID: "build.compile", Status: "FAIL", Detail: detail,
+					Evidence: map[string]any{"error": cerr.Error(), "compiler": compiler, "output_tail": outTail}})
+				scorecard.Diagnostics = append(scorecard.Diagnostics, "build.compile: "+tail(outTail, 1200))
+				scorecard.DurationMS = time.Since(attemptStart).Milliseconds()
+				lastScorecard, lastErr = scorecard, fmt.Errorf("compile failed: %s", tail(outTail, 600))
+				result.Scorecard = scorecard
+				continue
 			}
-			scorecard.Add(Check{ID: "build.compile", Status: "FAIL", Detail: detail,
-				Evidence: map[string]any{"error": buildErr.Error(), "output_tail": tail(buildOut.String(), 2000)}})
-			scorecard.Diagnostics = append(scorecard.Diagnostics, "build.compile: "+tail(buildOut.String(), 1200))
-			scorecard.DurationMS = time.Since(attemptStart).Milliseconds()
-			lastScorecard, lastErr = scorecard, fmt.Errorf("compile failed: %s", tail(buildOut.String(), 600))
-			result.Scorecard = scorecard
-			continue
+			scorecard.Add(Check{ID: "build.compile", Status: "PASS", Detail: "native " + spec.Template.Name + " template compiled"})
+			scorecard.Add(Check{ID: "build.template", Status: "PASS", Detail: spec.Template.Name,
+				Evidence: map[string]any{"compiler": compiler, "mutation": summary}})
+		} else {
+			ldflags := fmt.Sprintf("-s -w -buildid= -X main.embeddedConfigB64=%s -X main.mutationSalt=%s -X main.mutationLevel=%d",
+				embedded, salt, spec.Mutation.Level)
+			if spec.Mutation.LabFault != "" {
+				ldflags += " -X main.labFault=" + spec.Mutation.LabFault
+			}
+			args := []string{"build", "-trimpath", "-buildvcs=false", "-o", tempOut}
+			if overlayPath != "" {
+				args = append(args, "-overlay", overlayPath)
+			}
+			if tags != "" {
+				args = append(args, "-tags", tags)
+			}
+			args = append(args, "-ldflags", ldflags, "./implant/workhorse")
+			buildCmd := exec.CommandContext(ctx, b.GoBinary, args...)
+			buildCmd.Dir = sourceRoot
+			buildCmd.Env = append(os.Environ(),
+				"GOOS="+spec.Target.GOOS, "GOARCH="+spec.Target.GOARCH,
+				"CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS=")
+			var buildOut limitedBuffer
+			buildOut.limit = 512 << 10
+			buildCmd.Stdout = &buildOut
+			buildCmd.Stderr = &buildOut
+			buildErr := buildCmd.Run()
+			if buildErr != nil {
+				detail := "go build failed"
+				if ctx.Err() != nil {
+					detail = "build canceled: " + ctx.Err().Error()
+				}
+				scorecard.Add(Check{ID: "build.compile", Status: "FAIL", Detail: detail,
+					Evidence: map[string]any{"error": buildErr.Error(), "output_tail": tail(buildOut.String(), 2000)}})
+				scorecard.Diagnostics = append(scorecard.Diagnostics, "build.compile: "+tail(buildOut.String(), 1200))
+				scorecard.DurationMS = time.Since(attemptStart).Milliseconds()
+				lastScorecard, lastErr = scorecard, fmt.Errorf("compile failed: %s", tail(buildOut.String(), 600))
+				result.Scorecard = scorecard
+				continue
+			}
+			scorecard.Add(Check{ID: "build.compile", Status: "PASS", Detail: "go build succeeded"})
 		}
-		scorecard.Add(Check{ID: "build.compile", Status: "PASS", Detail: "go build succeeded"})
 
 		data, err := os.ReadFile(tempOut)
 		if err != nil {
@@ -425,6 +457,11 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 					"network_namespace": res.NetworkNS, "rlimits": res.RlimitsApplied,
 					"mutation": summary, "duration_ms": res.Duration.Milliseconds(),
 				}})
+			bcheck := RunBehaviorCheck(res, spec.Verification, summary, spec.Template.Name)
+			scorecard.Add(bcheck)
+			if bcheck.Status == "FAIL" {
+				scorecard.Diagnostics = append(scorecard.Diagnostics, "verification.behavior: "+bcheck.Detail)
+			}
 		} else {
 			scorecard.Add(Check{ID: "verification.sandbox", Status: "SKIPPED",
 				Detail: fmt.Sprintf("target %s/%s cannot execute on host %s/%s",

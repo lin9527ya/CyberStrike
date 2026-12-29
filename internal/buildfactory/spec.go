@@ -26,6 +26,7 @@ type Spec struct {
 	EdgeURLs      []string         `yaml:"edge_urls,omitempty" json:"edge_urls,omitempty"`
 	Target        TargetSpec       `yaml:"target" json:"target"`
 	Source        string           `yaml:"source,omitempty" json:"source,omitempty"`
+	Template      TemplateSpec     `yaml:"template,omitempty" json:"template,omitempty"`
 	Mutation      MutationSpec     `yaml:"mutation,omitempty" json:"mutation,omitempty"`
 	Verification  VerificationSpec `yaml:"verification,omitempty" json:"verification,omitempty"`
 	Hygiene       HygieneSpec      `yaml:"hygiene,omitempty" json:"hygiene,omitempty"`
@@ -55,14 +56,43 @@ type MutationSpec struct {
 }
 
 type VerificationSpec struct {
-	TimeoutSec  uint32 `yaml:"timeout_sec,omitempty" json:"timeout_sec,omitempty"`
-	MaxAttempts uint32 `yaml:"max_attempts,omitempty" json:"max_attempts,omitempty"`
+	TimeoutSec  uint32       `yaml:"timeout_sec,omitempty" json:"timeout_sec,omitempty"`
+	MaxAttempts uint32       `yaml:"max_attempts,omitempty" json:"max_attempts,omitempty"`
+	Behavior    BehaviorSpec `yaml:"behavior,omitempty" json:"behavior,omitempty"`
+}
+
+// BehaviorSpec configures the isolated behavior-verification scorecard entry.
+// ExpectedMarkers defaults to "self-test ok" when empty; ForbiddenMarkers are
+// rejected in both stdout and stderr; MaxDurationMS bounds wall-clock runtime.
+type BehaviorSpec struct {
+	ExpectedMarkers  []string `yaml:"expected_markers,omitempty" json:"expected_markers,omitempty"`
+	ForbiddenMarkers []string `yaml:"forbidden_markers,omitempty" json:"forbidden_markers,omitempty"`
+	MaxDurationMS    uint32   `yaml:"max_duration_ms,omitempty" json:"max_duration_ms,omitempty"`
+}
+
+// TemplateSpec selects a native C or ASM template instead of the Go workhorse
+// build. Empty Name keeps the default workhorse pipeline. Supported names:
+// "c-stage0" (or "c") and "asm-stub" (or "asm").
+type TemplateSpec struct {
+	Name     string `yaml:"name,omitempty" json:"name,omitempty"`
+	Compiler string `yaml:"compiler,omitempty" json:"compiler,omitempty"`
 }
 
 type HygieneSpec struct {
 	ForbiddenStrings []string      `yaml:"forbidden_strings,omitempty" json:"forbidden_strings,omitempty"`
 	ForbiddenDomains []string      `yaml:"forbidden_domains,omitempty" json:"forbidden_domains,omitempty"`
 	Rules            []HygieneRule `yaml:"rules,omitempty" json:"rules,omitempty"`
+	// YaraRules is the private YARA-subset signature suite evaluated during
+	// static preflight. Each rule may be inline source ("rule name { ... }").
+	YaraRules []YaraRule `yaml:"yara_rules,omitempty" json:"yara_rules,omitempty"`
+}
+
+// YaraRule is one private detection rule. Source uses the supported YARA
+// subset (text/hex strings, nocase/wide, any/all/N of them, and/or/not).
+type YaraRule struct {
+	Name     string `yaml:"name,omitempty" json:"name,omitempty"`
+	Source   string `yaml:"source" json:"source"`
+	Severity string `yaml:"severity,omitempty" json:"severity,omitempty"`
 }
 
 type HygieneRule struct {
@@ -217,6 +247,48 @@ func (s *Spec) Normalize() error {
 			return errors.New("buildfactory: empty edge_urls entry")
 		}
 		s.EdgeURLs[i] = raw
+	}
+	switch strings.ToLower(strings.TrimSpace(s.Template.Name)) {
+	case "":
+		s.Template.Name = ""
+	case "c", "c-stage0":
+		s.Template.Name = TemplateCStage0
+	case "asm", "asm-stub":
+		s.Template.Name = TemplateASMStub
+	default:
+		return fmt.Errorf("buildfactory: unsupported template %q (supported: c-stage0, asm-stub)", s.Template.Name)
+	}
+	s.Template.Compiler = strings.TrimSpace(s.Template.Compiler)
+	if len(s.Template.Compiler) > 512 || strings.ContainsAny(s.Template.Compiler, "\r\n\x00") {
+		return errors.New("buildfactory: template.compiler is invalid")
+	}
+	for i, marker := range s.Verification.Behavior.ExpectedMarkers {
+		s.Verification.Behavior.ExpectedMarkers[i] = strings.TrimSpace(marker)
+	}
+	for i, marker := range s.Verification.Behavior.ForbiddenMarkers {
+		s.Verification.Behavior.ForbiddenMarkers[i] = strings.TrimSpace(marker)
+	}
+	if s.Verification.Behavior.MaxDurationMS > s.Verification.TimeoutSec*1000 {
+		return errors.New("buildfactory: verification.behavior.max_duration_ms exceeds verification.timeout_sec")
+	}
+	for i := range s.Hygiene.YaraRules {
+		rule := &s.Hygiene.YaraRules[i]
+		rule.Name = strings.TrimSpace(rule.Name)
+		if strings.TrimSpace(rule.Source) == "" {
+			return fmt.Errorf("buildfactory: yara rule %d has empty source", i+1)
+		}
+		rule.Severity = strings.ToLower(strings.TrimSpace(rule.Severity))
+		if rule.Severity == "" {
+			rule.Severity = "fail"
+		}
+		if rule.Severity != "fail" && rule.Severity != "warn" {
+			return fmt.Errorf("buildfactory: yara rule %q severity must be fail|warn", rule.Name)
+		}
+	}
+	if len(s.Hygiene.YaraRules) > 0 {
+		if _, err := CompileYaraRules(s.Hygiene.YaraRules); err != nil {
+			return fmt.Errorf("buildfactory: yara rules invalid: %w", err)
+		}
 	}
 	for i := range s.Hygiene.Rules {
 		rule := &s.Hygiene.Rules[i]
