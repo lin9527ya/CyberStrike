@@ -110,6 +110,8 @@ func TestM3ControlMTLS(t *testing.T) {
 	opSerial := issueRole("operator", "alice", opPrefix)
 	aiPrefix := filepath.Join(dir, "ai-recon")
 	aiSerial := issueRole("ai", "recon", aiPrefix)
+	mcpPrefix := filepath.Join(dir, "mcp-recon")
+	mcpSerial := issueRole("mcp", "mcp-recon", mcpPrefix)
 	builderPrefix := filepath.Join(dir, "builder")
 	builderSerial := issueRole("builder", "builder", builderPrefix)
 	analyzerPrefix := filepath.Join(dir, "analyzer")
@@ -120,6 +122,7 @@ func TestM3ControlMTLS(t *testing.T) {
 	_ = aiSerial
 	_ = builderSerial
 	_ = analyzerSerial
+	_ = mcpSerial
 
 	// The mTLS port must not accept plaintext gRPC.
 	plainConn, err := grpc.NewClient(mtlsAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -168,10 +171,12 @@ func TestM3ControlMTLS(t *testing.T) {
 
 	opXDG := filepath.Join(dir, "xdg-op")
 	aiXDG := filepath.Join(dir, "xdg-ai")
+	mcpXDG := filepath.Join(dir, "xdg-mcp")
 	builderXDG := filepath.Join(dir, "xdg-builder")
 	analyzerXDG := filepath.Join(dir, "xdg-analyzer")
 	loginMTLS(opXDG, opPrefix, "alice")
 	loginMTLS(aiXDG, aiPrefix, "recon")
+	loginMTLS(mcpXDG, mcpPrefix, "mcp-recon")
 	loginMTLS(builderXDG, builderPrefix, "builder")
 	loginMTLS(analyzerXDG, analyzerPrefix, "parser")
 
@@ -187,16 +192,25 @@ func TestM3ControlMTLS(t *testing.T) {
 		t.Fatalf("operator mTLS listener list missing listener:\n%s", out)
 	}
 
-	// AI role may plan/read/execute tasks but cannot mutate infrastructure.
-	if out := mustMTLS(aiXDG, "capabilities"); !strings.Contains(out, "linux.whoami") {
-		t.Fatalf("ai capabilities missing expected capability:\n%s", out)
-	}
-	if out := mustMTLS(aiXDG, "listener", "list"); !strings.Contains(out, "mtls-listener") {
-		t.Fatalf("ai listener list missing listener:\n%s", out)
-	}
+	// Bare AI role cannot bypass MCP redaction: raw read/exec RPCs are denied.
+	mustDenied(aiXDG, "capabilities")
+	mustDenied(aiXDG, "listener", "list")
+	mustDenied(aiXDG, "sessions", "ls")
 	mustDenied(aiXDG, "listener", "create", "--name", "ai-nope",
 		"--url", "http://"+implantAddr, "--vrf", "vrf-mtls", "--scope", "127.0.0.0/8")
 	mustDenied(aiXDG, "pki", "list")
+
+	// MCP adapter role may read projections/submit governed tasks but cannot
+	// mutate infrastructure or policy.
+	if out := mustMTLS(mcpXDG, "capabilities"); !strings.Contains(out, "linux.whoami") {
+		t.Fatalf("mcp capabilities missing expected capability:\n%s", out)
+	}
+	if out := mustMTLS(mcpXDG, "listener", "list"); !strings.Contains(out, "mtls-listener") {
+		t.Fatalf("mcp listener list missing listener:\n%s", out)
+	}
+	mustDenied(mcpXDG, "listener", "create", "--name", "mcp-nope",
+		"--url", "http://"+implantAddr, "--vrf", "vrf-mtls", "--scope", "127.0.0.0/8")
+	mustDenied(mcpXDG, "pki", "list")
 
 	// Builder/analyzer roles are minimum-privilege: no session/world or
 	// infrastructure management access.

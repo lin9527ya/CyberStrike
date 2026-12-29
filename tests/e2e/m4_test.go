@@ -317,9 +317,9 @@ rules:
 		t.Fatal("cancelled task executed")
 	}
 
-	// AI lease + human preemption + stale fencing token rejection.
+	// MCP lease + human preemption + stale fencing token rejection.
 	aiPrefix := filepath.Join(dir, "ai-m4")
-	issueOut := e.mustCtl("pki", "issue-role", "--role", "ai", "--name", "executor", "--ttl", "1h", "--out-prefix", aiPrefix)
+	issueOut := e.mustCtl("pki", "issue-role", "--role", "mcp", "--name", "executor", "--ttl", "1h", "--out-prefix", aiPrefix)
 	_ = issueOut
 	aiXDG := filepath.Join(dir, "xdg-ai-m4")
 	loginOut, err := m3RunCtlXDG(e, aiXDG, "login", "--server", mtlsAddr,

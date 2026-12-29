@@ -249,18 +249,18 @@ func TestM6MCPAndAgentRuntime(t *testing.T) {
 	}
 	e.mustCtl("login", "--server", adminAddr, "--token", "m6-operator-token", "--name", "m6admin")
 
-	// Issue a short-lived AI-role mTLS certificate for both MCP and orchestrator.
+	// Issue a short-lived MCP-role mTLS certificate for both MCP and orchestrator.
 	aiPrefix := filepath.Join(dir, "ai-m6")
-	if out := e.mustCtl("pki", "issue-role", "--role", "ai", "--name", "m6-agent", "--ttl", "1h", "--out-prefix", aiPrefix); !strings.Contains(out, aiPrefix) {
-		t.Fatalf("issue AI cert: %s", out)
+	if out := e.mustCtl("pki", "issue-role", "--role", "mcp", "--name", "m6-agent", "--ttl", "1h", "--out-prefix", aiPrefix); !strings.Contains(out, aiPrefix) {
+		t.Fatalf("issue MCP cert: %s", out)
 	}
-	// Builder-role certificate must be rejected by agentd's AI-role guard.
+	// Builder-role certificate must be rejected by agentd's role guard.
 	builderPrefix := filepath.Join(dir, "builder-m6")
 	e.mustCtl("pki", "issue-role", "--role", "builder", "--name", "wrong-role", "--ttl", "1h", "--out-prefix", builderPrefix)
 	badCmd := exec.Command(agentd, "--server", mtlsAddr, "--cert", builderPrefix+".crt", "--key", builderPrefix+".key",
 		"--ca", builderPrefix+"-ca.crt", "--mcp-stdio", "--data-dir", filepath.Join(dir, "bad-agent"))
-	if out, err := badCmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "not \"ai\"") {
-		t.Fatalf("agentd accepted non-AI certificate: err=%v out=%s", err, out)
+	if out, err := badCmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "not \"mcp\"") {
+		t.Fatalf("agentd accepted non-MCP certificate: err=%v out=%s", err, out)
 	}
 
 	// Listener + worker with a 2s beacon sleep (used to prove tickets return

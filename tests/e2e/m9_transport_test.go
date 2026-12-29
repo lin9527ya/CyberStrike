@@ -18,6 +18,14 @@ import (
 // (e.g. --rekey-after-sec).
 func m9StartEnv(t *testing.T, name string, tsExtra []string, enrollExtra ...string) (*e2eEnv, string) {
 	t.Helper()
+	return m9StartEnvWith(t, name, tsExtra, nil, func(*e2eEnv) []string { return enrollExtra })
+}
+
+// m9StartEnvWith is m9StartEnv with optional extra environment variables for
+// the Workhorse process and a callback that appends extra flags to the enroll
+// command once the teamserver address is known.
+func m9StartEnvWith(t *testing.T, name string, tsExtra []string, whEnv []string, enrollExtra func(*e2eEnv) []string) (*e2eEnv, string) {
+	t.Helper()
 	root := repoRoot(t)
 	dir := t.TempDir()
 	binDir := filepath.Join(dir, "bin")
@@ -59,7 +67,9 @@ func m9StartEnv(t *testing.T, name string, tsExtra []string, enrollExtra ...stri
 	implantCfg := filepath.Join(dir, "implant.json")
 	enrollArgs := []string{"implant", "enroll", "--listener", listenerID, "--name", name + "-implant",
 		"--out", implantCfg, "--sleep", "1", "--jitter", "10"}
-	enrollArgs = append(enrollArgs, enrollExtra...)
+	if enrollExtra != nil {
+		enrollArgs = append(enrollArgs, enrollExtra(e)...)
+	}
 	e.mustCtl(enrollArgs...)
 	whLog, err := os.OpenFile(e.whLog, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -68,6 +78,9 @@ func m9StartEnv(t *testing.T, name string, tsExtra []string, enrollExtra ...stri
 	whCmd = exec.Command(e.workhorse, "-config", implantCfg)
 	whCmd.Stdout = whLog
 	whCmd.Stderr = whLog
+	if len(whEnv) > 0 {
+		whCmd.Env = append(os.Environ(), whEnv...)
+	}
 	if err := whCmd.Start(); err != nil {
 		t.Fatalf("start workhorse: %v", err)
 	}

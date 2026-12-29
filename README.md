@@ -180,21 +180,26 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
   - Web 操作工作台（Vite + React + TypeScript + Tailwind 构建，`web/dist` 内嵌单二进制）：
     Teamserver `--web-addr`（默认 `127.0.0.1:7446`）提供 `/ui/` SPA 工作台与
     Connect 兼容一元 JSON 入口 `/cyberstrike.v1.ControlService/<Method>`，并带
-    `script-src 'self'` 严格 CSP。界面全中文（`zh-CN`），采用低密度 CS/VShell 式
-    布局：48px 顶栏（连接状态、待审批/活动任务入口、VRF、`Ctrl+K` 命令面板、控制台
-    停靠开关、服务器信息、主题切换、退出）+ 64px 图标导航（会话/态势/任务/监听器/
-    载荷/基础设施/治理/事件/证据，带在线会话、活动任务与待审批角标）+ 主区（会话页
-    为可拖拽/可折叠会话树 200–420px + 会话多标签条（每会话独立记忆子页签，可左右
-    「并排」对照两个会话，分屏比例可拖拽）+ 工作区四页签；右侧全局检视抽屉展示任务
-    详情或实体检视，≥1280px 内联停靠、否则贴右覆盖）+ 底部停靠区（按会话的控制台标签，
-    以及「任务台账」「事件流」标签）；布局尺寸与折叠写入 `localStorage` 的
-    `cs_layout_v1`，主题写入 `cs_theme`。支持 hash 深链
-    （`#/sessions/<id>/<tab>[?split=<id2>]`、`#/world`、`#/tasks`、
-    `#/infra|governance|events|vault/<tab>`、`?inspect=task:<id>|entity:<id>`）与快捷键（`Alt+1..9` 切视图、`Alt+↑/↓` 切会话、
-    `Ctrl+B` 折叠会话树、`Ctrl+J` 检视抽屉、`Ctrl+反引号` 控制台停靠、`?` 快捷键帮助），
-    刷新与前进/后退可还原现场。“态势”为全屏世界模型图谱（力导向布局、搜索/类型过滤、
-    定位当前会话、适配/重置、节点→实体检视）；“任务”为跨会话全局任务台账（最多 200 条、
-    分类/会话/能力/搜索筛选、固定行高虚拟滚动、行内详情/取消）。
+    `script-src 'self'` 严格 CSP。界面全中文（`zh-CN`），2026-12-29 按
+    `Docs/33-前端布局全面分析.md` 重构为 VShell/CS 清爽布局：48px 水平顶栏
+    （品牌、事件流状态、操作员、居中 7 项主导航「会话/拓扑/监听/载荷/治理/资产/基建」、
+    VRF 选择、RoE 围栏、告警、`Ctrl+K` 命令面板、遮蔽模式 `Ctrl+Shift+M`、主题切换、
+    操作员菜单；在线会话/待审批/清理足迹/证书角标）；会话页默认全屏清爽会话表
+    （搜索、表格/P2P 树/拓扑三种展示、批量选择与批量侦察/取消、会话右键菜单），
+    点击具体会话才在下方展开上下可拖拽的 CS 式工作区（上方会话表可折叠为摘要条）：
+    36px 标签条（会话多标签 + 事件流/任务台账 + 并排/最大化/收起）+ 每会话独立记忆
+    的「控制台/文件/任务/概览」子页签，可左右并排对照两个会话（分屏比例可拖拽），
+    文件浏览与文件状态按会话隔离；右侧全局检视抽屉展示任务详情或实体检视（宽度
+    340–540 可拖拽）。布局尺寸与折叠写入 `localStorage` 的 `cs_layout_v1`，主题写入
+    `cs_theme`。支持 hash 深链（`#/sessions/<id>/<tab>[?split=<id2>&wb=tasks|events]`、
+    `#/world`、`#/listeners|infra|governance|vault/<tab>`、`?inspect=task:<id>|entity:<id>`，
+    旧 `#/tasks`、`#/events/*`、`#/infra/profiles` 自动重定向）与快捷键（`Alt+1..7`
+    切视图、`Alt+↑/↓` 切会话、`Ctrl+B` 折叠会话表、`Ctrl+J` 检视抽屉、`Ctrl+反引号`
+    最大化/还原工作区、`?` 快捷键帮助），刷新与前进/后退可还原现场。“拓扑”为全屏
+    世界模型图谱（力导向布局、搜索/类型过滤、定位当前会话、适配/重置、节点→实体检视）；
+    “资产”含产物检查、载荷血缘、能力武器库、凭据线索（Playbook 与批量侦察入口）与
+    清理足迹；“基建·流量与数据面”展示 Blob 传输、Pivot 流与 OOB offer 管理；
+    “载荷”提供投递前预检计分卡；“监听·流量塑形”提供 Dry-Run 样本/熵预览。
     “载荷锻造工厂”可在浏览器内创建监听器（RoE CIDR）、选择 Windows/Linux 与
     Ghost 档、配置休眠/抖动/失效时间、生成并下载 Workhorse 载荷，自动登记植入体
     与载荷血缘。创建 HTTP 监听器时 Teamserver 会立即在本机绑定 URL 对应的
@@ -585,6 +590,58 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     冷端私钥签名，可直接输出或写入 `--out`；`activate` 支持 `--signature-file`
     或 `--key` 本地签名）；Connect-JSON 桥已映射 4 个新 RPC，非 operator 角色矩阵
     保持拒绝。
+  - 第三批（平台更新收口，2026-12-29）：
+    - WebSocket 直连载体：网关 `internal/gateway/ws.go` 在植入体 HTTP 同端口提供
+      RFC6455 `/v1/ws`——二进制帧首字节动作前缀 `0x01`+`HandshakeMessage`、
+      `0x02`+uint16BE(`transportID` 长度)+`transportID`+`SealedEnvelope`，响应首字节
+      `0x00` 成功 / `0x01` 错误；`c2ctl build`/`implant enroll --server-url
+      ws://host:port`（或 `wss://`）即可直连，复用 Noise_IK、密钥棘轮、静态公钥
+      双槽、心跳策略、PIVOT/Blob 等全部语义；`provision.ParseConfig` 接受 ws/wss
+      端点；边缘回程服务端支持 `/v1/ws` 与 `/oob/` 路由（边缘 L1 的 WS 动作帧识别
+      与塑形打通留待下一批）。
+    - 能力包 v2（只读新增，Linux/Windows 双平台形状）：`linux.port_check`
+      （`target`/`timeout_ms` 受限 TCP dial，归一化为 ENDPOINT + `CAN_REACH` 边）、
+      `linux.cron`（cron/systemd/init.d/计划任务枚举，投影为 ARTIFACT
+      `persistence_item` 与 EDR SecurityControl）、`linux.cred_enum`（shadow 可读性、
+      SSH/历史/云凭证文件路径线索；输出脱敏、`ai_allowed:false`，投影为 SECRET
+      线索）、`linux.reg`（Windows 注册表值/子键枚举，Linux 返回
+      `supported:false`）；`internal/worldmodel/capability_projection.go` 对齐真实
+      Workhorse 输出形状（`entries` 字符串/对象、`subkeys`/`value`/`matches`、
+      `shadow_check`/`user_secret_files`/`ssh_files`）。
+    - 确定性 Playbook DAG：`internal/playbook` 内置 `recon-5`
+      （whoami→hostname→ps→netstat→sysinfo）、`persist-cred-audit`（users→cron→
+      cred_enum 可选）、`port-probe`（需 `target`）；拓扑排序、环拒绝、
+      continue/stop 策略、可选依赖等待与严格参数预检。Web `GET/POST
+      /api/web/playbook`（operator 鉴权，经 `ControlService.CreateTask`，仍受策略/
+      租约/审批/信封门禁，子任务共享同一 trace）。Web 会话页支持批量侦察 5 件套，
+      凭据线索页可运行 Playbook。
+    - 数据面与 OOB 生命周期：`GET /api/web/data-plane` 汇总 OOB offer（永不返回
+      token）、Blob 传输账本、Pivot 流与出站队列；`POST /api/web/oob/offers` 签发
+      带 TTL 的 offer（默认端点优先取最新 ACTIVE 监听器 URL 的 `/oob/<id>`，支持
+      `base_url` 覆盖）与 `POST /api/web/oob/burn` 销毁；网关在植入体监听端口挂载
+      OOB Hub（Bearer 常量时间鉴权，PUT/GET/DELETE `/oob/<transfer>/<index>`）；
+      `internal/server/app.go` 每分钟清理过期 offer 并随 App 关闭退出；Blob 孤儿
+      暂存清理与 `shredFile`；Pivot `Snapshot`/`CloseSession`。
+    - 预检计分卡：`POST /api/web/preflight`（operator-only、参数有界、构建信号量）
+      在真实临时目录跑 `go build` 并检查内嵌配置（禁止域名/字符串、私钥/高熵
+      可疑字节）输出分级检查项；Web 载荷页展示预检结果；监听器塑形 Profile 编辑
+      提供 Dry-Run 样本、香农熵与字段预览。
+    - Analyzer v2：shadow/passwd 弱配置检测、有界 SQLite 扫描与 Windows regf hive
+      解析，秘密事实脱敏后输出。
+    - 世界模型增强：`StateDirty` 清理、`RecordDeceptionSignal`、
+      `MergeEntities`/`SplitEntity`、`RecordTelemetry`（网关消费
+      `FRAME_TYPE_TELEMETRY` 存观测；Workhorse 生产端留待下一批）。
+    - 安全加固：mTLS 新增 `mcp` 角色证书，`agentd` 必须持 `role=mcp` 证书运行并
+      支持 `--mcp-tls-cert/--mcp-tls-key`（非回环 `--mcp-listen` 强制 TLS）、
+      `--mcp-auth-token`（HTTP/SSE Bearer）与 `--data-key-file`（静态加密
+      redaction 映射）；MCP 工具输出 512KiB 上限、事件投影脱敏；AI/MCP 证书不得
+      模拟 HUMAN 角色；信封风险预算/审批失效/安全控制解析纳入任务治理；redact
+      密封状态（`OpenWithKey`）、AI checkpoint 与轨迹密封
+      （`OpenTrajectoryWithKey`）、operator token 密封存储
+      （`operator.token.sealed`）并由 shred 清理；Relay 中继深度上限 4、握手
+      CIDR 校验与当前策略版本强制；OOB/Relay 常量时间 token；边缘 JA3 异步 peek
+      超时；SMB 管道 deadline；Windows COFF `CallBOF`；Workhorse 持久化已采纳
+      服务端公钥（`<config>.peerkey`）并保留上一公钥回退。
   - 操作面：`c2ctl sessions ls` 末尾追加 `EPOCH`/`WINDOW` 列（`SLEEP` 为生效值）；
     新增 `c2ctl sessions heartbeat <sid> [--sleep N] [--jitter P] [--work-window
     SPEC] [--clear]`；Web 会话概览显示工作窗口、密钥代次与「策略覆盖」标记，并
@@ -613,9 +670,10 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
   - 边界：M9 在既有 HTTP(S)/边缘/管道/P2P 载体上完成心跳工作窗口、会话密钥棘轮
     与服务端静态公钥双槽换代；冷端签发仍由离线 `c2ctl server-key sign` 完成
     （Teamserver 只持公钥）；旧公钥退役后仍依赖它的离线植入体无法回连，宽限期
-    需覆盖离线回连窗口；植入体只把采纳的新静态公钥保存在内存（进程重启且旧槽
-    未退役时会重新学习）；WebSocket/DoH/TCP 载体、信标级塑形、非均匀长尾心跳、
-    OOB 自动交接与睡眠混淆/内存保护仍属 M9 后续批次。
+    需覆盖离线回连窗口；植入体把采纳的新静态公钥持久化到 `<config>.peerkey`
+    （并保留上一公钥回退）；WebSocket 已支持直连载体（边缘 L1 塑形 WS、DoH/TCP
+    载体、信标级塑形、非均匀长尾心跳、OOB 自动交接进任务引擎与睡眠混淆/内存保护
+    仍属 M9 后续批次）。
 
 ## 目录
 
@@ -627,7 +685,7 @@ internal/store/         嵌入式 SQLite 迁移、单写协程、Outbox、审计
 internal/wire/          L3 帧确定性编解码与校验
 internal/worldmodel/    世界模型 v1：观测、归并、规范节点/边、图投影
 internal/task/          任务状态机 v1、派发、结果归一化、footprint 生命周期
-internal/gateway/       植入体 HTTP/Noise_IK 网关
+internal/gateway/       植入体 HTTP/WebSocket/Noise_IK 网关（/v1/{handshake,poll,ws}、/oob/）
 internal/pivot/         服务端 L3 Pivot/SOCKS/RELAY 流管理、信用窗口流控
 internal/oob/           OOB 加密分片数据面（XChaCha20-Poly1305、Hub/客户端）
 internal/transfer/      分片 SACK 位图、缺失范围与编码
@@ -644,8 +702,10 @@ internal/noisechan/     Noise_IK 配置与显式 nonce 封装
 internal/blob/          内容寻址 Blob 存储
 internal/blobxfer/      M8-3 带内流式 Blob 传输（暂存文件、SACK 位图、checkpoint、去重提交）
 internal/capability/    M1/M4 能力注册表、清单解析与三条硬门禁
-internal/provision/     植入体配置格式（c2ctl 写、植入体读）
+internal/provision/     植入体配置格式（c2ctl 写、植入体读；HTTP/WS/pipe 端点）
+internal/playbook/      确定性 Playbook DAG（内置侦察/持久化/端口探测，供 Web 经任务引擎执行）
 internal/hbpolicy/      心跳与工作窗口共享模型（窗口语法、Effective 覆盖、ActiveElapsed）
+internal/serverkey/     M9 服务端静态公钥轮换规范化消息与冷端 Ed25519 验签
 internal/buildfactory/  M5 BuildSpec、变异装配、静态预检、沙箱验证与血缘
 internal/sandbox/       unshare/prlimit 受限进程执行与诊断
 internal/analyzer/      M5 离线解析路由、解析器、worker 协调与幂等状态
@@ -668,7 +728,7 @@ scripts/wine-local.sh   本地用户态 Wine 启动器（Wine 不随仓库分发
 scripts/build-ghost-stage0.sh  mingw-w64 构建原生 Ghost Stage-0 加载器
 scripts/supply-chain-check.sh  依赖锁哈希/零出网/密钥卫生校验
 deps.lock               go.mod / go.sum 的 SHA-256 依赖锁清单
-tests/e2e/              端到端测试（Linux/Windows/M3/M4/M5/M6/M7）
+tests/e2e/              端到端测试（Linux/Windows/M3/M4/M5/M6/M7/M8/M9/M10）
 web/                    Vite+React+TS+Tailwind 工作台源码（web/src）、入库构建产物 web/dist 与生成 TS 契约
 policies/               示例策略包（YAML，CEL 表达式）
 capabilities/           示例能力清单（YAML）
@@ -691,7 +751,7 @@ make web-build   # cd web && npm run build（Vite 产物写入 web/dist 并内�
 make build       # web-build + go build ./...
 make typecheck   # web 下 tsc --noEmit
 make check       # lint + test + build + typecheck
-make e2e         # 真实二进制端到端测试（Linux/Windows/M3/M4/M5/M6/M7/M8/M9）
+make e2e         # 真实二进制端到端测试（Linux/Windows/M3/M4/M5/M6/M7/M8/M9/M10）
 ```
 
 首次使用前安装生成器：
@@ -1102,7 +1162,26 @@ go build -o bin/c2ctl ./cmd/c2ctl
 
 # 观察 workhorse 日志 "heartbeat policy applied" / "server requested transport rekey" /
 # "transport rekeyed"；sessions ls 的 EPOCH 随重协商递增且会话 ID 不变。
-go test ./tests/e2e -run M9 -v   # Linux 验收环境
+
+# WebSocket 直连载体（同一 HTTP 端口 /v1/ws；wss:// 同理）
+./bin/c2ctl implant enroll --listener <listener_id> --out ws.json \
+  --server-url ws://127.0.0.1:8080 --sleep 1 --jitter 10
+./bin/workhorse -config ws.json   # 上线后 sessions ls 仍有 EPOCH，whoami 可用
+
+# 新能力（port_check 需先有本机监听端口）
+./bin/c2ctl run <session_id> linux.port_check --params-json '{"target":"127.0.0.1:22","timeout_ms":1000}' --wait
+./bin/c2ctl run <session_id> linux.cron --wait
+./bin/c2ctl run <session_id> linux.cred_enum --wait
+
+# Web 登录后（token 取自 Login 响应 accessToken）：
+#   GET  /api/web/playbook            -> 内置 recon-5 / persist-cred-audit / port-probe
+#   POST /api/web/playbook            -> {"playbookId":"recon-5","sessionId":"<sid>"}
+#   GET  /api/web/data-plane          -> OOB offer / Blob 传输 / Pivot 流快照
+#   POST /api/web/oob/offers          -> {"chunk_count":2,"ttl_seconds":120}
+#   POST /api/web/oob/burn            -> {"transfer_id":"<id>"}
+#   POST /api/web/preflight           -> 真实临时构建的投递前预检计分卡
+
+go test ./tests/e2e -run 'M9|M10' -v   # Linux 验收环境（M9 含 WS 载体，M10 含 Playbook/能力/数据面/OOB）
 ```
 
 窗口外植入体一次休眠到下一个开窗时刻；服务端对账、任务期限与超时探测按有效心跳与

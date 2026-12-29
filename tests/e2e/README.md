@@ -549,3 +549,64 @@ key wipe, RPC audit/outbox/role checks), `internal/gateway/rekey_test.go`
 `internal/provision` (server key epoch/cold-root fields and validation), and
 `implant/workhorse/server_key_update_test.go` (verified adoption, duplicate /
 older / bad-epoch / tampered / missing cold-root handling).
+
+## M9 WebSocket carrier (`TestM9WebSocketCarrier`)
+
+Linux-only (`//go:build linux`). Uses `m9StartEnvWith` to pass
+`--server-url ws://<implant-addr>` to `c2ctl implant enroll` while the
+teamserver runs with `--transport-rekey-age 4s`. It asserts the enrolled
+`implant.json` embeds the `ws://` URL, the session comes online over `/v1/ws`
+with `key_epoch=1`, a server-triggered rekey advances the same session to
+epoch >= 2 while keeping the session `ONLINE`, the session row count and
+`session.online` outbox count stay 1, the Workhorse log contains
+`transport rekeyed`, and `linux.whoami` still reaches `COMMITTED` over the
+rekeyed WebSocket transport.
+
+## M10 platform (`TestM10PlatformPlaybookCapsDataPlaneOOB`)
+
+Linux-only (`//go:build linux`). Starts a real Teamserver + Workhorse session
+with an isolated `HOME` containing `.ssh/id_rsa` and `.aws/credentials`, then
+discovers the Web address from the teamserver log (`web_addr=...`) and logs in
+as the operator token.
+
+- Playbook: `POST /api/web/playbook` with `{"playbookId":"recon-5"}` returns
+  five submitted steps sharing one non-empty `traceId`; every step task
+  reaches `TASK_STATE_COMMITTED` and SQLite shows 5 committed tasks for that
+  trace.
+- Capabilities v2: `linux.port_check` against a real local TCP listener
+  commits and projects an `endpoint_port` anchor plus an
+  `EDGE_TYPE_CAN_REACH` canonical edge; `linux.cron` and `linux.cred_enum`
+  commit with `task.result.linux.*` observations and at least two
+  `secret_ref` anchors (`clue:*`) from the seeded credential files.
+- Data plane / OOB: `GET /api/web/data-plane` exposes `oobEnabled`,
+  `oobOffers`, `blobTransfers`, `pivotStreams` and `pivotQueues`;
+  `POST /api/web/oob/offers` issues an offer whose endpoint points at the
+  listener's `/oob/<transfer>` URL; chunk PUT/GET on that endpoint succeeds
+  with the bearer token and returns 403 without/with a wrong token; the
+  data-plane snapshot lists the transfer without leaking the bearer token;
+  `POST /api/web/oob/burn` removes the offer and the chunk endpoint returns
+  404.
+
+## Platform unit coverage added with the update
+
+- `internal/worldmodel/capability_projection_test.go`:
+  `TestNormalizeResultProjectsCronRegistryAndCredShapes` covers cron string
+  and object entries, registry value/subkey/matches shapes, and `cred_enum`
+  SSH file clues (artifact/security-control/secret anchors and edge counts
+  match the projection tables).
+- `implant/workhorse/caps_v2_test.go`: `TestCapsV2PortCheck` (reachable local
+  listener, closed port, missing target), `TestCapsV2PersistenceAndCredEnumShapes`
+  (cron entries/count shape, cred_enum shape without secret leakage) and
+  `TestCapsV2RegistryQuery` (non-Windows `supported:false`, Windows invalid
+  hive rejection).
+- `internal/buildfactory/preflight_embedded_test.go`: `TestBlockedBytes` and
+  `TestEmbeddedConfigChecksDetectsDomainAndPrivateKey` (embedded-config domain,
+  forbidden string and private-key evidence; clean binary passes).
+- `internal/server/webdataplane_test.go`: `TestWebOOBBaseURLSelection`
+  (default endpoint uses the latest active listener URL, explicit `base_url`
+  override, invalid scheme rejected) on top of the existing OOB offer/burn
+  API test; `internal/server/oob_cleanup_test.go`
+  (`TestRunOOBCleanupRemovesExpiredOffers`) verifies periodic expiry cleanup
+  and goroutine shutdown.
+- `internal/provision/config_test.go`: `TestParseConfigAcceptsWebSocketAndMixedEndpoints`
+  accepts `ws://`/`wss://` server URLs and trims mixed endpoint entries.

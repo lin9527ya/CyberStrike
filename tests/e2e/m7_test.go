@@ -226,7 +226,7 @@ func TestM7HardeningDiagnosticsChaosAndRunbooks(t *testing.T) {
 	}
 
 	aiPrefix := filepath.Join(dir, "m7-ai")
-	issueOut := e.mustCtl("pki", "issue-role", "--role", "ai", "--name", "m7-ai", "--ttl", "1h", "--out-prefix", aiPrefix)
+	issueOut := e.mustCtl("pki", "issue-role", "--role", "mcp", "--name", "m7-ai", "--ttl", "1h", "--out-prefix", aiPrefix)
 	issueFields := strings.Fields(strings.Split(issueOut, "\n")[0])
 	if len(issueFields) < 2 || issueFields[0] != "certificate" {
 		t.Fatalf("issue-role output unexpected: %q", issueOut)
