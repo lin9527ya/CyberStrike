@@ -852,11 +852,15 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     `CloseSession`/`GetTask`/`DecideApproval`/`AcquireLease`/`RenewLease`/`ReleaseLease`/
     `UpdateListener`/`DeleteListener`/`SetListenerEndpoints` 对越界项目返回
     `PermissionDenied`；禁用/改角色/改项目/改名/轮换/删除操作员会立即吊销其在线会话。
-    数据面 SSE `WatchEvents`/`/api/web/events/stream` 仍为全局事件流（项目敏感事件
-    过滤留待后续）。
-  - M11 后续仍待：真实多团队隔离（当前项目范围覆盖控制面列表/写入门禁与 Web 会话，
-    SSE 事件与 Blob/产物读取仍为全局可见）、72h 长稳浸泡与更大规模压测、进程内解冻
-    与 FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 配额/托管。
+    数据面 SSE/事件与产物隔离（M11 第三批）：`projectEventFilter` 按当前账户项目
+    范围过滤 Outbox：`ListEvents`、gRPC `WatchEvents` 与 Web SSE
+    `/api/web/events/stream` 的补发/实时事件只送出会话、任务、监听器、包络、足迹、
+    Playbook 运行、世界实体/边/观测、产物与项目事件属于授权项目的记录（全局
+    操作员/服务端/保险库/Playbook 定义事件对受限账户隐藏，游标仍前进避免重复补发）；
+    `GetArtifact` 按 `blobs.created_by_task_id → tasks → sessions.vrf_id` 校验项目
+    归属，越界返回 `PermissionDenied`；Web 任务结果接口复用 `GetTask` 范围校验。
+  - M11 后续仍待：独立团队实体/成员邀请与多团队运营、72h 长稳浸泡与更大规模压测、
+    进程内解冻与 FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 配额/托管。
 
 ## 目录
 

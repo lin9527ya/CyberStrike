@@ -776,3 +776,11 @@ verify the Web Playbook flow on a real Teamserver + Workhorse. The full
   GET success and POST/Connect mutation 403s, and disable/revoke/rotate/delete
   session invalidation. Audit rows (`operator.create/update/token_rotate/delete`)
   are asserted and ListOperators never returns token material.
+
+## M11 project-scoped events and artifacts
+
+`TestM11OperatorAccountsRBACAndProjectScope` additionally verifies a vrf-1
+scoped operator cannot see vrf-2 `session.online`/task events via
+`ListEvents`, that `projectEventFilter` rejects vrf-2 session/task/artifact/
+global operator aggregates while allowing vrf-1 and admin/unrestricted views,
+and that `GetArtifact` rejects a vrf-2 blob artifact with `PermissionDenied`.
