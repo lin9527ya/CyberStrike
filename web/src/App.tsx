@@ -148,13 +148,33 @@ function TopBar({ onOpenHelp }: { onOpenHelp: () => void }) {
     };
   }, [openMenu]);
 
-  const vrfs = useMemo(
-    () =>
-      Array.from(
-        new Set([...sessions.map((s) => s.vrfId), ...listeners.map((l) => l.vrfId)].filter(Boolean) as string[]),
-      ).sort(),
-    [sessions, listeners],
-  );
+  const projects = useAppStore((s) => s.projects);
+  const projectOptions = useMemo(() => {
+    const map = new Map<string, { projectId: string; name: string; color: string; status: string; implicit?: boolean }>();
+    for (const s of sessions) {
+      if (s.vrfId && !map.has(s.vrfId)) {
+        map.set(s.vrfId, { projectId: s.vrfId, name: s.vrfId, color: '#4f8cff', status: 'ACTIVE', implicit: true });
+      }
+    }
+    for (const l of listeners) {
+      if (l.vrfId && !map.has(l.vrfId)) {
+        map.set(l.vrfId, { projectId: l.vrfId, name: l.vrfId, color: '#4f8cff', status: 'ACTIVE', implicit: true });
+      }
+    }
+    for (const p of projects) {
+      if (p.projectId) {
+        map.set(p.projectId, {
+          projectId: p.projectId,
+          name: p.name || p.projectId,
+          color: p.color || '#4f8cff',
+          status: p.status || 'ACTIVE',
+          implicit: p.implicit,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.projectId.localeCompare(b.projectId));
+  }, [projects, sessions, listeners]);
+  const activeProject = vrfFilter ? projectOptions.find((p) => p.projectId === vrfFilter) : undefined;
 
   const roeCidrs = useMemo(
     () => Array.from(new Set(listeners.flatMap((l) => l.allowedCidrs || []).filter(Boolean))),
@@ -253,21 +273,29 @@ function TopBar({ onOpenHelp }: { onOpenHelp: () => void }) {
 
       {/* Right: VRF, RoE, Alerts, Command Palette, Mask Mode, Theme, Operator menu */}
       <div className="flex flex-none items-center gap-1.5">
-        {vrfs.length > 0 ? (
-          <select
-            className="input !h-7 !w-auto !py-0 !pl-2 !pr-5 !text-[11.5px]"
-            value={vrfFilter}
-            onChange={(e) => void setVrfFilter(e.target.value)}
-            aria-label="VRF 命名空间"
-            title="切换 VRF 命名空间视图"
-          >
-            <option value="">VRF: 全部</option>
-            {vrfs.map((v) => (
-              <option key={v} value={v}>
-                VRF: {v}
-              </option>
-            ))}
-          </select>
+        {projectOptions.length > 0 ? (
+          <div className="flex items-center gap-1.5" title="项目工作区（VRF 隔离范围）">
+            <span
+              aria-hidden="true"
+              className="h-5 w-[3px] flex-none rounded-full"
+              style={{ background: activeProject?.color || 'var(--line-strong, #94a3b8)' }}
+            />
+            <select
+              className="input !h-7 !w-auto !py-0 !pl-2 !pr-5 !text-[11.5px]"
+              value={vrfFilter}
+              onChange={(e) => void setVrfFilter(e.target.value)}
+              aria-label="项目工作区"
+              title="切换项目工作区（按 VRF 隔离视图）"
+            >
+              <option value="">项目: 全部</option>
+              {projectOptions.map((p) => (
+                <option key={p.projectId} value={p.projectId}>
+                  项目: {p.name}
+                  {p.status === 'ARCHIVED' ? '（已归档）' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
         ) : null}
 
         <div className="relative">

@@ -2,6 +2,18 @@
 // operator Web API. Field names follow protojson (lowerCamelCase); 64-bit
 // integers arrive as strings and timestamps as RFC 3339 strings.
 
+export interface Project {
+  projectId: string;
+  name?: string;
+  description?: string;
+  color?: string;
+  status?: string;
+  implicit?: boolean;
+  createdBy?: string;
+  createdAt?: string | number;
+  updatedAt?: string | number;
+}
+
 export interface Listener {
   listenerId: string;
   name: string;

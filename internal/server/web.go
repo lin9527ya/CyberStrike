@@ -129,6 +129,8 @@ func (w *connectWeb) handler() http.Handler {
 	mux.HandleFunc("/api/web/playbook", w.handleWebPlaybook)
 	mux.HandleFunc("/api/web/playbook/runs", w.handleWebPlaybookRuns)
 	mux.HandleFunc("/api/web/ai-runtime", w.handleWebAIRuntime)
+	mux.HandleFunc("/api/web/projects", w.handleWebProjects)
+	mux.HandleFunc("/api/web/projects/", w.handleWebProjectItem)
 	mux.HandleFunc("/api/web/vault/", w.handleWebVault)
 	mux.HandleFunc("/api/web/data-plane", w.handleWebDataPlane)
 	mux.HandleFunc("/api/web/oob/", w.handleWebOOB)
@@ -338,6 +340,12 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.RunPlaybookRequest { return &pb.RunPlaybookRequest{} }, w.control.RunPlaybook)
 	case "ListPlaybookRuns":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListPlaybookRunsRequest { return &pb.ListPlaybookRunsRequest{} }, w.control.ListPlaybookRuns)
+	case "ListProjects":
+		handleJSONUnary(rw, r, ctx, func() *pb.ListProjectsRequest { return &pb.ListProjectsRequest{} }, w.control.ListProjects)
+	case "UpsertProject":
+		handleJSONUnary(rw, r, ctx, func() *pb.UpsertProjectRequest { return &pb.UpsertProjectRequest{} }, w.control.UpsertProject)
+	case "ArchiveProject":
+		handleJSONUnary(rw, r, ctx, func() *pb.ArchiveProjectRequest { return &pb.ArchiveProjectRequest{} }, w.control.ArchiveProject)
 	default:
 		writeConnectError(rw, status.Errorf(codes.Unimplemented, "method %s is not exposed over web JSON", method))
 	}

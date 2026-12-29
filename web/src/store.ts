@@ -20,6 +20,7 @@ import type {
   Listener,
   PayloadRecord,
   PolicyRulesResponse,
+  Project,
   ServerInfo,
   ServerKeyStatusResponse,
   SessionLease,
@@ -231,6 +232,7 @@ export interface AppState {
 
   // data
   sessions: SessionSummary[];
+  projects: Project[];
   listeners: Listener[];
   leases: SessionLease[];
   capabilities: CapabilityInfo[];
@@ -312,6 +314,7 @@ export interface AppState {
   refreshAll: () => Promise<void>;
   refreshLive: () => Promise<void>;
   loadListeners: () => Promise<void>;
+  loadProjects: () => Promise<void>;
   loadSessions: () => Promise<void>;
   loadLeases: () => Promise<void>;
   loadCapabilities: () => Promise<void>;
@@ -633,6 +636,9 @@ async function flushDirtyTopics(): Promise<void> {
       case 'policy':
         run(state.loadPolicy);
         break;
+      case 'project':
+        run(state.loadProjects);
+        break;
       case 'edge':
         run(state.loadEdges);
         break;
@@ -834,6 +840,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   profileListenerFilter: '',
 
   sessions: [],
+  projects: [],
   listeners: [],
   leases: [],
   capabilities: [],
@@ -953,6 +960,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       serverInfo: null,
       serverKeyStatus: null,
       sessions: [],
+      projects: [],
       listeners: [],
       leases: [],
       capabilities: [],
@@ -1246,6 +1254,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   refreshAll: async () => {
     const loaders: (() => Promise<void>)[] = [
       get().loadListeners,
+      get().loadProjects,
       get().loadSessions,
       get().loadLeases,
       get().loadCapabilities,
@@ -1292,6 +1301,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
     } finally {
       pollBusy = false;
     }
+  },
+
+  loadProjects: async () => {
+    const resp = await rpc<{ projects?: Project[] }>('ListProjects', {});
+    if (!get().sessionActive) return;
+    set({ projects: resp.projects || [] });
   },
 
   loadListeners: async () => {

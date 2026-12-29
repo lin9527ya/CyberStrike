@@ -86,6 +86,9 @@ const (
 	ControlService_DeletePlaybook_FullMethodName            = "/cyberstrike.v1.ControlService/DeletePlaybook"
 	ControlService_RunPlaybook_FullMethodName               = "/cyberstrike.v1.ControlService/RunPlaybook"
 	ControlService_ListPlaybookRuns_FullMethodName          = "/cyberstrike.v1.ControlService/ListPlaybookRuns"
+	ControlService_ListProjects_FullMethodName              = "/cyberstrike.v1.ControlService/ListProjects"
+	ControlService_UpsertProject_FullMethodName             = "/cyberstrike.v1.ControlService/UpsertProject"
+	ControlService_ArchiveProject_FullMethodName            = "/cyberstrike.v1.ControlService/ArchiveProject"
 )
 
 // ControlServiceClient is the client API for ControlService service.
@@ -179,6 +182,10 @@ type ControlServiceClient interface {
 	DeletePlaybook(ctx context.Context, in *DeletePlaybookRequest, opts ...grpc.CallOption) (*DeletePlaybookResponse, error)
 	RunPlaybook(ctx context.Context, in *RunPlaybookRequest, opts ...grpc.CallOption) (*RunPlaybookResponse, error)
 	ListPlaybookRuns(ctx context.Context, in *ListPlaybookRunsRequest, opts ...grpc.CallOption) (*ListPlaybookRunsResponse, error)
+	// M11 multi-project workspaces (VRF-scoped metadata + archive gate).
+	ListProjects(ctx context.Context, in *ListProjectsRequest, opts ...grpc.CallOption) (*ListProjectsResponse, error)
+	UpsertProject(ctx context.Context, in *UpsertProjectRequest, opts ...grpc.CallOption) (*UpsertProjectResponse, error)
+	ArchiveProject(ctx context.Context, in *ArchiveProjectRequest, opts ...grpc.CallOption) (*ArchiveProjectResponse, error)
 }
 
 type controlServiceClient struct {
@@ -871,6 +878,36 @@ func (c *controlServiceClient) ListPlaybookRuns(ctx context.Context, in *ListPla
 	return out, nil
 }
 
+func (c *controlServiceClient) ListProjects(ctx context.Context, in *ListProjectsRequest, opts ...grpc.CallOption) (*ListProjectsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListProjectsResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListProjects_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) UpsertProject(ctx context.Context, in *UpsertProjectRequest, opts ...grpc.CallOption) (*UpsertProjectResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpsertProjectResponse)
+	err := c.cc.Invoke(ctx, ControlService_UpsertProject_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ArchiveProject(ctx context.Context, in *ArchiveProjectRequest, opts ...grpc.CallOption) (*ArchiveProjectResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ArchiveProjectResponse)
+	err := c.cc.Invoke(ctx, ControlService_ArchiveProject_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ControlServiceServer is the server API for ControlService service.
 // All implementations must embed UnimplementedControlServiceServer
 // for forward compatibility.
@@ -962,6 +999,10 @@ type ControlServiceServer interface {
 	DeletePlaybook(context.Context, *DeletePlaybookRequest) (*DeletePlaybookResponse, error)
 	RunPlaybook(context.Context, *RunPlaybookRequest) (*RunPlaybookResponse, error)
 	ListPlaybookRuns(context.Context, *ListPlaybookRunsRequest) (*ListPlaybookRunsResponse, error)
+	// M11 multi-project workspaces (VRF-scoped metadata + archive gate).
+	ListProjects(context.Context, *ListProjectsRequest) (*ListProjectsResponse, error)
+	UpsertProject(context.Context, *UpsertProjectRequest) (*UpsertProjectResponse, error)
+	ArchiveProject(context.Context, *ArchiveProjectRequest) (*ArchiveProjectResponse, error)
 	mustEmbedUnimplementedControlServiceServer()
 }
 
@@ -1172,6 +1213,15 @@ func (UnimplementedControlServiceServer) RunPlaybook(context.Context, *RunPlaybo
 }
 func (UnimplementedControlServiceServer) ListPlaybookRuns(context.Context, *ListPlaybookRunsRequest) (*ListPlaybookRunsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListPlaybookRuns not implemented")
+}
+func (UnimplementedControlServiceServer) ListProjects(context.Context, *ListProjectsRequest) (*ListProjectsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListProjects not implemented")
+}
+func (UnimplementedControlServiceServer) UpsertProject(context.Context, *UpsertProjectRequest) (*UpsertProjectResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpsertProject not implemented")
+}
+func (UnimplementedControlServiceServer) ArchiveProject(context.Context, *ArchiveProjectRequest) (*ArchiveProjectResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ArchiveProject not implemented")
 }
 func (UnimplementedControlServiceServer) mustEmbedUnimplementedControlServiceServer() {}
 func (UnimplementedControlServiceServer) testEmbeddedByValue()                        {}
@@ -2382,6 +2432,60 @@ func _ControlService_ListPlaybookRuns_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_ListProjects_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListProjectsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListProjects(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListProjects_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListProjects(ctx, req.(*ListProjectsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_UpsertProject_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpsertProjectRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).UpsertProject(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_UpsertProject_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).UpsertProject(ctx, req.(*UpsertProjectRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ArchiveProject_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ArchiveProjectRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ArchiveProject(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ArchiveProject_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ArchiveProject(ctx, req.(*ArchiveProjectRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ControlService_ServiceDesc is the grpc.ServiceDesc for ControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -2648,6 +2752,18 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListPlaybookRuns",
 			Handler:    _ControlService_ListPlaybookRuns_Handler,
+		},
+		{
+			MethodName: "ListProjects",
+			Handler:    _ControlService_ListProjects_Handler,
+		},
+		{
+			MethodName: "UpsertProject",
+			Handler:    _ControlService_UpsertProject_Handler,
+		},
+		{
+			MethodName: "ArchiveProject",
+			Handler:    _ControlService_ArchiveProject_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

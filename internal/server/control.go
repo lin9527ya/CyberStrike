@@ -165,6 +165,9 @@ func (c *ControlServer) CreateListener(ctx context.Context, req *pb.CreateListen
 	if vrf == "" {
 		return nil, status.Error(codes.InvalidArgument, "vrf_id required")
 	}
+	if err := c.app.requireActiveProject(ctx, vrf); err != nil {
+		return nil, err
+	}
 	cidrs, err := normalizeListenerCIDRs(req.GetAllowedCidrs())
 	if err != nil {
 		return nil, err
@@ -417,13 +420,16 @@ func (c *ControlServer) EnrollImplant(ctx context.Context, req *pb.EnrollImplant
 	if !json.Valid([]byte(profile)) {
 		return nil, status.Error(codes.InvalidArgument, "profile_json is not valid JSON")
 	}
-	var listenerStatus string
-	err := c.app.store.DB().QueryRowContext(ctx, `SELECT status FROM listeners WHERE listener_id = ?`, listenerID).Scan(&listenerStatus)
+	var listenerStatus, listenerVRF string
+	err := c.app.store.DB().QueryRowContext(ctx, `SELECT status, vrf_id FROM listeners WHERE listener_id = ?`, listenerID).Scan(&listenerStatus, &listenerVRF)
 	if errors.Is(err, sql.ErrNoRows) || listenerStatus != "ACTIVE" {
 		return nil, status.Error(codes.FailedPrecondition, "listener not found or not active")
 	}
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := c.app.requireActiveProject(ctx, listenerVRF); err != nil {
+		return nil, err
 	}
 	var existing int
 	if err := c.app.store.DB().QueryRowContext(ctx, `
@@ -538,6 +544,16 @@ func (c *ControlServer) CreateTask(ctx context.Context, req *pb.CreateTaskReques
 	traceID := strings.TrimSpace(req.GetTraceId())
 	if traceID == "" {
 		traceID = id.New()
+	}
+	if sessionID := strings.TrimSpace(req.GetSessionId()); sessionID != "" {
+		var vrfID string
+		if qerr := c.app.store.DB().QueryRowContext(ctx, `SELECT vrf_id FROM sessions WHERE session_id = ?`, sessionID).Scan(&vrfID); qerr == nil {
+			if perr := c.app.requireActiveProject(ctx, vrfID); perr != nil {
+				return nil, perr
+			}
+		} else if !errors.Is(qerr, sql.ErrNoRows) {
+			return nil, status.Error(codes.Internal, qerr.Error())
+		}
 	}
 	actorID, actorKind, actorPriority := actorFromContext(ctx, operator)
 	tk, err := c.app.tasks.Create(ctx, task.CreateInput{

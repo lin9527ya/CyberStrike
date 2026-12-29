@@ -191,6 +191,9 @@ func (c *ControlServer) CreateEnvelope(ctx context.Context, req *pb.CreateEnvelo
 	if vrf == "" {
 		return nil, status.Error(codes.InvalidArgument, "vrf_id required")
 	}
+	if err := c.app.requireActiveProject(ctx, vrf); err != nil {
+		return nil, err
+	}
 	for _, raw := range req.GetTargetCidrs() {
 		if _, _, err := net.ParseCIDR(strings.TrimSpace(raw)); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "invalid target CIDR %q", raw)
