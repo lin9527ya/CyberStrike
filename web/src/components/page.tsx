@@ -2,9 +2,9 @@ import type { ReactNode } from 'react';
 import { IconSearch } from './Icon';
 import { cx } from './ui';
 
-/** Standard page shell used by the top-level list views. */
+/** Clean VShell / Vben page shell: white header + soft light-gray canvas body. */
 export function Page({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx('flex h-full min-h-0 flex-col overflow-hidden', className)}>{children}</div>;
+  return <div className={cx('flex h-full min-h-0 flex-col overflow-hidden bg-bg', className)}>{children}</div>;
 }
 
 export function PageHeader({
@@ -19,15 +19,15 @@ export function PageHeader({
   tabs?: ReactNode;
 }) {
   return (
-    <header className="flex-none px-6 pt-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-[17px] font-semibold tracking-tight">{title}</h1>
-          {subtitle ? <p className="mt-0.5 text-[12.5px] text-muted">{subtitle}</p> : null}
+    <header className="flex-none border-b border-line bg-panel px-5 pt-3">
+      <div className={cx('flex flex-wrap items-center justify-between gap-2', tabs ? 'pb-2' : 'pb-3')}>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-2.5">
+          <h1 className="text-[15px] font-semibold tracking-tight text-text">{title}</h1>
+          {subtitle ? <span className="truncate text-[12px] text-muted">{subtitle}</span> : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
-      {tabs ? <div className="mt-3">{tabs}</div> : null}
+      {tabs ? <div className="-mb-px">{tabs}</div> : null}
     </header>
   );
 }
@@ -41,7 +41,7 @@ export function PageBody({
   className?: string;
   padded?: boolean;
 }) {
-  return <div className={cx('min-h-0 flex-1 overflow-auto', padded && 'px-6 pb-6 pt-4', className)}>{children}</div>;
+  return <div className={cx('min-h-0 flex-1 overflow-auto', padded && 'px-4 py-3.5', className)}>{children}</div>;
 }
 
 export function Toolbar({ children, className }: { children: ReactNode; className?: string }) {
@@ -54,18 +54,24 @@ export function SearchInput({
   placeholder,
   className,
   ariaLabel,
+  id,
+  testId,
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
   className?: string;
   ariaLabel?: string;
+  id?: string;
+  testId?: string;
 }) {
   return (
     <div className={cx('relative', className)}>
-      <IconSearch size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
+      <IconSearch size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
       <input
-        className="input !h-8 !pl-8 !text-[12.5px]"
+        id={id}
+        data-testid={testId}
+        className="input !h-7.5 !pl-7.5 !text-[12px]"
         placeholder={placeholder}
         aria-label={ariaLabel || placeholder}
         value={value}

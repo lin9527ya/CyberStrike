@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { rpc } from '../api/client';
-import type { Listener } from '../api/types';
-import { IconPencil, IconPlus, IconRefresh, IconTrash } from '../components/Icon';
+import type { Listener, ShapingProfile } from '../api/types';
+import { IconPencil, IconPlus, IconRefresh, IconSwap, IconTrash } from '../components/Icon';
 import { Page, PageBody, PageHeader, SearchInput } from '../components/page';
-import { CopyButton, DataTable, EmptyState, Field, Modal, StateBadge } from '../components/ui';
+import { Badge, CopyButton, DataTable, EmptyState, Field, Modal, StateBadge, Tabs } from '../components/ui';
 import { fmtTime, shortId } from '../lib/format';
 import { useAppStore } from '../store';
 
@@ -62,7 +62,7 @@ function ListenerDialog({ listener, onClose }: { listener?: Listener; onClose: (
   return (
     <Modal
       title={editing ? '编辑监听器' : '新建监听器'}
-      subtitle={editing ? `修改名称、上线地址与 RoE 范围；VRF 创建后不可修改` : '监听器 URL 指向 Teamserver 或边缘网关的上线地址'}
+      subtitle={editing ? '修改名称、上线地址与 RoE 范围；VRF 创建后不可修改' : '监听器 URL 指向 Teamserver 或边缘网关的上线地址'}
       onClose={onClose}
       footer={
         <>
@@ -76,7 +76,7 @@ function ListenerDialog({ listener, onClose }: { listener?: Listener; onClose: (
       }
     >
       <form
-        className="space-y-3.5"
+        className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
@@ -90,7 +90,7 @@ function ListenerDialog({ listener, onClose }: { listener?: Listener; onClose: (
           hint={editing ? '修改为新的 http(s) 地址会先绑定新端口，成功后释放不再被引用的旧端口。' : '仅支持 http(s)。Teamserver 会尝试在本地绑定对应的 HTTP 端口。'}
         >
           <input
-            className="input font-mono text-[12.5px]"
+            className="input font-mono text-[12px]"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="http://127.0.0.1:8080"
@@ -114,16 +114,426 @@ function ListenerDialog({ listener, onClose }: { listener?: Listener; onClose: (
             placeholder={'10.0.0.0/8\n192.168.1.0/24'}
           />
         </Field>
-        {error ? <div className="whitespace-pre-wrap text-[12.5px] text-bad">{error}</div> : null}
+        {error ? <div className="whitespace-pre-wrap text-[12px] text-bad">{error}</div> : null}
       </form>
     </Modal>
   );
 }
 
-export function ListenersView() {
+function EndpointsMigrationDialog({ listener, onClose }: { listener: Listener; onClose: () => void }) {
+  const [rows, setRows] = useState<{ uri: string; transport: string; priority: string }[]>([
+    { uri: listener.url || '', transport: 'http', priority: '1' },
+  ]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const addRow = () => {
+    setRows((prev) => [...prev, { uri: '', transport: 'http', priority: String(prev.length + 1) }]);
+  };
+
+  const updateRow = (idx: number, patch: Partial<{ uri: string; transport: string; priority: string }>) => {
+    setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+  };
+
+  const removeRow = (idx: number) => {
+    setRows((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const submit = async () => {
+    const clean = rows
+      .map((r) => ({
+        uri: r.uri.trim(),
+        transport: r.transport.trim() || 'http',
+        priority: Number(r.priority) || 1,
+      }))
+      .filter((r) => r.uri);
+    if (clean.length === 0) {
+      setError('请至少填写一个有效端点 URI');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const resp = await rpc<{ generation?: number }>('SetListenerEndpoints', {
+        listener_id: listener.listenerId,
+        endpoints: clean,
+      });
+      useAppStore
+        .getState()
+        .toast(
+          `已向监听器「${listener.name}」发布端点迁移（代次 #${resp.generation ?? 1}），存量会话将在下次心跳同步切换`,
+          'ok',
+        );
+      onClose();
+    } catch (err) {
+      setError((err as Error).message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="端点热迁移（SetListenerEndpoints）"
+      subtitle={`${listener.name} · ${listener.listenerId} · 用于 L2 边缘失陷后将存量会话无感切换至备用边缘地址`}
+      onClose={onClose}
+      size="lg"
+      footer={
+        <>
+          <button type="button" className="btn btn-sm" onClick={addRow}>
+            <IconPlus size={12} />
+            添加备用端点
+          </button>
+          <div className="flex-1" />
+          <button type="button" className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void submit()}>
+            {busy ? '发布中…' : '发布端点迁移'}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-2.5">
+        <p className="text-[12px] text-muted">
+          优先级数字越小越优先（1 为主端点，2/3 为备用回退端点）。发布后会向归属该监听器的在线植入体下发 UpdateEndpoints 帧。
+        </p>
+        {rows.map((r, i) => (
+          <div key={i} className="grid grid-cols-[1fr_92px_72px_auto] items-center gap-2">
+            <input
+              className="input font-mono text-[12px]"
+              placeholder="https://edge-backup.example.test:443"
+              value={r.uri}
+              onChange={(e) => updateRow(i, { uri: e.target.value })}
+            />
+            <select
+              className="select !text-[12px]"
+              value={r.transport}
+              onChange={(e) => updateRow(i, { transport: e.target.value })}
+            >
+              <option value="http">http(s)</option>
+              <option value="ws">ws</option>
+              <option value="doh">doh</option>
+            </select>
+            <input
+              className="input text-center font-mono text-[12px]"
+              type="number"
+              min={1}
+              value={r.priority}
+              onChange={(e) => updateRow(i, { priority: e.target.value })}
+              title="优先级（数字越小越优先）"
+            />
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              disabled={rows.length <= 1}
+              onClick={() => removeRow(i)}
+            >
+              移除
+            </button>
+          </div>
+        ))}
+        {error ? <div className="whitespace-pre-wrap text-[12px] text-bad">{error}</div> : null}
+      </div>
+    </Modal>
+  );
+}
+
+// --- shaping profiles (unified under Listeners) -----------------------------
+
+function ProfileDialog({ profile, onClose }: { profile?: ShapingProfile; onClose: () => void }) {
   const listeners = useAppStore((s) => s.listeners);
+  const editing = !!profile;
+  const [listenerId, setListenerId] = useState(
+    profile?.listenerId || useAppStore.getState().listeners[0]?.listenerId || '',
+  );
+  const [profileId, setProfileId] = useState(profile?.profileId || '');
+  const [version, setVersion] = useState(String(profile?.version ?? 1));
+  const [specJson, setSpecJson] = useState(profile?.specJson || '');
+  const [active, setActive] = useState(profile?.active ?? true);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const fillExample = () => {
+    setSpecJson(JSON.stringify({ hosts: ['cdn.example.test'], paths: ['/api/v1/telemetry'] }, null, 2));
+  };
+
+  const submit = async () => {
+    if (!listenerId || !profileId.trim() || !specJson.trim()) {
+      setError('请填写监听器、Profile ID 与 Spec JSON');
+      return;
+    }
+    try {
+      JSON.parse(specJson);
+    } catch (err) {
+      setError(`Spec JSON 无效：${(err as Error).message}`);
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const store = useAppStore.getState();
+      await rpc('PublishShapingProfile', {
+        listener_id: listenerId,
+        profile_id: profileId.trim(),
+        version: Number(version) || 1,
+        spec_json: specJson.trim(),
+        active,
+      });
+      store.toast(`Profile ${profileId.trim()}@${Number(version) || 1} 已发布`, 'ok');
+      await store.loadProfiles();
+      onClose();
+    } catch (err) {
+      setError((err as Error).message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={editing ? '编辑塑形 Profile' : '发布塑形 Profile'}
+      subtitle="按 (profile_id, version) 覆盖写入；同版本的 active 可切换启用/停用"
+      onClose={onClose}
+      size="lg"
+      footer={
+        <>
+          <button type="button" className="btn btn-sm" onClick={fillExample}>
+            填充示例
+          </button>
+          <div className="flex-1" />
+          <button type="button" className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void submit()}>
+            {busy ? '发布中…' : '发布 Profile'}
+          </button>
+        </>
+      }
+    >
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <Field label="监听器">
+          <select className="select" value={listenerId} onChange={(e) => setListenerId(e.target.value)}>
+            {listeners.length === 0 ? <option value="">请先创建监听器</option> : null}
+            {listeners.map((l) => (
+              <option key={l.listenerId} value={l.listenerId}>
+                {l.name} · {l.url}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-[1fr_110px]">
+          <Field label="Profile ID">
+            <input className="input" value={profileId} onChange={(e) => setProfileId(e.target.value)} placeholder="例如：p1" />
+          </Field>
+          <Field label="版本">
+            <input className="input" type="number" min={1} value={version} onChange={(e) => setVersion(e.target.value)} />
+          </Field>
+        </div>
+        <Field label="Spec（JSON）" hint="必须通过 shaping 契约校验：至少包含 hosts 与 paths；其余字段留空会填充默认值。">
+          <textarea
+            className="textarea"
+            rows={9}
+            spellCheck={false}
+            value={specJson}
+            onChange={(e) => setSpecJson(e.target.value)}
+            placeholder={'{\n  "hosts": ["cdn.example.test"],\n  "paths": ["/api/v1/telemetry"]\n}'}
+          />
+        </Field>
+        <label className="flex items-center gap-2 text-[12.5px]">
+          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
+          发布后立即启用（active）
+        </label>
+        {error ? <div className="whitespace-pre-wrap text-[12px] text-bad">{error}</div> : null}
+      </form>
+    </Modal>
+  );
+}
+
+function ProfilesPanel() {
+  const profiles = useAppStore((s) => s.profiles);
+  const listeners = useAppStore((s) => s.listeners);
+  const filter = useAppStore((s) => s.profileListenerFilter);
+  const setFilter = useAppStore((s) => s.setProfileListenerFilter);
+  const [dialog, setDialog] = useState<{ profile?: ShapingProfile } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    void useAppStore.getState().loadProfiles().catch(() => {});
+  }, []);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await useAppStore.getState().loadProfiles();
+    } catch (err) {
+      useAppStore.getState().toast(`刷新 Profile 失败：${(err as Error).message}`, 'error');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const listenerName = (id: string | undefined) => {
+    if (!id) return '-';
+    const l = listeners.find((x) => x.listenerId === id);
+    return l ? l.name : shortId(id, 12);
+  };
+
+  const toggleActive = async (p: ShapingProfile) => {
+    const store = useAppStore.getState();
+    try {
+      await rpc('PublishShapingProfile', {
+        listener_id: p.listenerId,
+        profile_id: p.profileId,
+        version: p.version,
+        spec_json: p.specJson,
+        active: !p.active,
+      });
+      store.toast(p.active ? 'Profile 已停用' : 'Profile 已启用', 'ok');
+      await store.loadProfiles();
+    } catch (err) {
+      store.toast(`切换失败：${(err as Error).message}`, 'error');
+    }
+  };
+
+  const remove = async (p: ShapingProfile) => {
+    const store = useAppStore.getState();
+    const ok = await store.confirm({
+      title: '删除塑形 Profile',
+      message: `确认删除 Profile ${p.profileId}@${p.version}（监听器 ${listenerName(p.listenerId)}）？删除后边缘节点会立即失去该塑形配置。`,
+      confirmLabel: '删除',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await rpc('DeleteShapingProfile', {
+        listener_id: p.listenerId,
+        profile_id: p.profileId,
+        version: p.version,
+      });
+      store.toast('Profile 已删除', 'ok');
+      await store.loadProfiles();
+    } catch (err) {
+      store.toast(`删除失败：${(err as Error).message}`, 'error');
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="flex items-center gap-2 text-[12px] text-muted">
+          <span>按监听器筛选</span>
+          <select
+            className="input !h-7 !w-64 !py-0.5 !text-[12px]"
+            value={filter}
+            onChange={(e) => void setFilter(e.target.value)}
+          >
+            <option value="">全部监听器</option>
+            {listeners.map((l) => (
+              <option key={l.listenerId} value={l.listenerId}>
+                {l.name} · {l.url}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="flex items-center gap-1.5">
+          <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
+            <IconRefresh size={15} className={refreshing ? 'animate-spin' : ''} />
+          </button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setDialog({})}>
+            <IconPlus size={13} />
+            发布 Profile
+          </button>
+        </div>
+      </div>
+
+      <div className="card overflow-hidden">
+        <DataTable<ShapingProfile>
+          columns={[
+            {
+              label: 'Profile',
+              render: (p) => (
+                <div>
+                  <code className="font-mono text-[12px] font-medium">{p.profileId}</code>
+                  <span className="ml-1.5 text-[11px] text-muted">v{p.version}</span>
+                  <div className="text-[11px] text-muted">监听器 {listenerName(p.listenerId)}</div>
+                </div>
+              ),
+            },
+            {
+              label: '状态',
+              render: (p) => (p.active ? <Badge tone="ok">生效中</Badge> : <Badge>已停用</Badge>),
+            },
+            { label: '更新时间', render: (p) => <span className="text-[11.5px] text-muted">{fmtTime(p.updatedAt)}</span> },
+            {
+              label: 'Spec',
+              render: (p) => (
+                <div className="flex max-w-[340px] items-center gap-1">
+                  <code className="maskable truncate font-mono text-[11px] text-muted" title={p.specJson || ''}>
+                    {String(p.specJson || '').slice(0, 72)}
+                    {String(p.specJson || '').length > 72 ? '…' : ''}
+                  </code>
+                  <CopyButton text={p.specJson || ''} title="复制 Spec JSON" />
+                </div>
+              ),
+            },
+            {
+              label: '操作',
+              headerClassName: 'text-right',
+              className: 'text-right',
+              render: (p) => (
+                <div className="flex justify-end gap-1">
+                  <button type="button" className="btn btn-xs" onClick={() => void toggleActive(p)}>
+                    {p.active ? '停用' : '启用'}
+                  </button>
+                  <button type="button" className="btn btn-xs" onClick={() => setDialog({ profile: p })}>
+                    <IconPencil size={12} />
+                    编辑
+                  </button>
+                  <button type="button" className="btn btn-xs btn-danger" onClick={() => void remove(p)}>
+                    <IconTrash size={12} />
+                    删除
+                  </button>
+                </div>
+              ),
+            },
+          ]}
+          rows={profiles}
+          rowKey={(p) => `${p.profileId}:${p.version}`}
+          empty={
+            <EmptyState
+              title="暂无塑形 Profile"
+              hint="塑形 Profile 控制边缘网关 L1 的 Host/路径门控与上下行编码；发布后通过回源连接推送到边缘节点。"
+              action={
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setDialog({})}>
+                  <IconPlus size={13} />
+                  发布 Profile
+                </button>
+              }
+            />
+          }
+        />
+      </div>
+
+      {dialog ? <ProfileDialog profile={dialog.profile} onClose={() => setDialog(null)} /> : null}
+    </div>
+  );
+}
+
+export function ListenersView() {
+  const tab = useAppStore((s) => s.listenerTab);
+  const setTab = useAppStore((s) => s.setListenerTab);
+  const listeners = useAppStore((s) => s.listeners);
+  const profiles = useAppStore((s) => s.profiles);
   const [query, setQuery] = useState('');
   const [dialog, setDialog] = useState<{ listener?: Listener } | null>(null);
+  const [migrateTarget, setMigrateTarget] = useState<Listener | null>(null);
   const [loading, setLoading] = useState(false);
 
   const filtered = useMemo(() => {
@@ -137,15 +547,12 @@ export function ListenersView() {
     );
   }, [listeners, query]);
 
-  const roeCidrs = useMemo(
-    () => new Set(listeners.flatMap((l) => l.allowedCidrs || [])),
-    [listeners],
-  );
+  const roeCidrs = useMemo(() => new Set(listeners.flatMap((l) => l.allowedCidrs || [])), [listeners]);
 
   const refresh = async () => {
     setLoading(true);
     try {
-      await useAppStore.getState().loadListeners();
+      await Promise.all([useAppStore.getState().loadListeners(), useAppStore.getState().loadProfiles()]);
     } catch (err) {
       useAppStore.getState().toast(`刷新失败：${(err as Error).message}`, 'error');
     } finally {
@@ -179,108 +586,134 @@ export function ListenersView() {
     <Page>
       <PageHeader
         title="监听器"
-        subtitle={`RoE 默认拒绝：每个监听器必须显式声明允许的 CIDR 范围 · ${listeners.length} 个监听器 · ${roeCidrs.size} 个允许范围`}
+        subtitle={`${listeners.length} 个监听器 · ${roeCidrs.size} 个 RoE 允许范围 · 接入与流量塑形`}
         actions={
-          <>
-            <SearchInput className="w-52" value={query} onChange={setQuery} placeholder="搜索名称 / URL / VRF" />
-            <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
-              <IconRefresh size={16} className={loading ? 'animate-spin' : ''} />
-            </button>
-            <button type="button" className="btn btn-primary" onClick={() => setDialog({})}>
-              <IconPlus size={14} />
-              新建监听器
-            </button>
-          </>
+          tab === 'listeners' ? (
+            <>
+              <SearchInput className="w-48" value={query} onChange={setQuery} placeholder="搜索名称 / URL / VRF" />
+              <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
+                <IconRefresh size={15} className={loading ? 'animate-spin' : ''} />
+              </button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setDialog({})}>
+                <IconPlus size={13} />
+                新建监听器
+              </button>
+            </>
+          ) : undefined
+        }
+        tabs={
+          <Tabs
+            tabs={[
+              { key: 'listeners' as const, label: '监听器', badge: listeners.length || undefined },
+              { key: 'profiles' as const, label: '流量塑形 Profile', badge: profiles.length || undefined },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
         }
       />
 
       <PageBody>
-        <div className="card overflow-hidden">
-          <DataTable<Listener>
-            columns={[
-              {
-                label: '名称',
-                render: (l) => (
-                  <div className="min-w-0">
-                    <div className="font-medium">{l.name}</div>
-                    <div className="mt-0.5 flex items-center gap-1 font-mono text-[11.5px] text-muted">
-                      {shortId(l.listenerId, 12)}
-                      <CopyButton text={l.listenerId} title="复制监听器 ID" />
+        {tab === 'listeners' ? (
+          <div className="card overflow-hidden">
+            <DataTable<Listener>
+              columns={[
+                {
+                  label: '名称',
+                  render: (l) => (
+                    <div className="min-w-0">
+                      <div className="font-medium">{l.name}</div>
+                      <div className="flex items-center gap-1 font-mono text-[11px] text-muted">
+                        {shortId(l.listenerId, 12)}
+                        <CopyButton text={l.listenerId} title="复制监听器 ID" />
+                      </div>
                     </div>
-                  </div>
-                ),
-              },
-              {
-                label: '上线地址',
-                render: (l) => <code className="font-mono text-[12.5px]">{l.url}</code>,
-              },
-              { label: 'VRF', render: (l) => l.vrfId || '-' },
-              {
-                label: 'RoE 范围',
-                render: (l) => (
-                  <div className="flex max-w-[320px] flex-wrap gap-1">
-                    {(l.allowedCidrs || []).map((cidr) => (
-                      <code key={cidr} className="rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[11.5px] text-muted">
-                        {cidr}
-                      </code>
-                    ))}
-                  </div>
-                ),
-              },
-              { label: '状态', render: (l) => <StateBadge value={l.status || 'ACTIVE'} /> },
-              { label: '创建时间', render: (l) => <span className="text-[12px] text-muted">{fmtTime(l.createdAt)}</span> },
-              {
-                label: '操作',
-                headerClassName: 'text-right',
-                className: 'text-right',
-                render: (l) => (
-                  <div className="flex justify-end gap-1">
-                    <button type="button" className="btn btn-sm" onClick={() => setDialog({ listener: l })}>
-                      <IconPencil size={13} />
-                      编辑
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => {
-                        const store = useAppStore.getState();
-                        store.setView('payloads');
-                        store.setBuildListenerId(l.listenerId);
-                      }}
-                    >
-                      用于载荷
-                    </button>
-                    <button type="button" className="btn btn-sm btn-danger" onClick={() => void remove(l)}>
-                      <IconTrash size={13} />
-                      删除
-                    </button>
-                  </div>
-                ),
-              },
-            ]}
-            rows={filtered}
-            rowKey={(l) => l.listenerId}
-            empty={
-              listeners.length === 0 ? (
-                <EmptyState
-                  title="尚未创建监听器"
-                  hint="监听器定义植入体的上线地址与 RoE 允许范围；创建后即可在「载荷」页生成植入体。"
-                  action={
-                    <button type="button" className="btn btn-primary" onClick={() => setDialog({})}>
-                      <IconPlus size={14} />
-                      新建监听器
-                    </button>
-                  }
-                />
-              ) : (
-                '当前搜索条件下没有监听器'
-              )
-            }
-          />
-        </div>
+                  ),
+                },
+                {
+                  label: '上线地址',
+                  render: (l) => <code className="maskable font-mono text-[12px]">{l.url}</code>,
+                },
+                { label: 'VRF', render: (l) => l.vrfId || '-' },
+                {
+                  label: 'RoE 范围',
+                  render: (l) => (
+                    <div className="maskable flex max-w-[300px] flex-wrap gap-1">
+                      {(l.allowedCidrs || []).map((cidr) => (
+                        <code key={cidr} className="rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[11px] text-muted">
+                          {cidr}
+                        </code>
+                      ))}
+                    </div>
+                  ),
+                },
+                { label: '状态', render: (l) => <StateBadge value={l.status || 'ACTIVE'} /> },
+                { label: '创建时间', render: (l) => <span className="text-[11.5px] text-muted">{fmtTime(l.createdAt)}</span> },
+                {
+                  label: '操作',
+                  headerClassName: 'text-right',
+                  className: 'text-right',
+                  render: (l) => (
+                    <div className="flex justify-end gap-1">
+                      <button type="button" className="btn btn-xs" onClick={() => setDialog({ listener: l })}>
+                        <IconPencil size={12} />
+                        编辑
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        title="发布主备端点切换（SetListenerEndpoints）"
+                        onClick={() => setMigrateTarget(l)}
+                      >
+                        <IconSwap size={12} />
+                        端点迁移
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => {
+                          const store = useAppStore.getState();
+                          store.setView('payloads');
+                          store.setBuildListenerId(l.listenerId);
+                        }}
+                      >
+                        用于载荷
+                      </button>
+                      <button type="button" className="btn btn-xs btn-danger" onClick={() => void remove(l)}>
+                        <IconTrash size={12} />
+                        删除
+                      </button>
+                    </div>
+                  ),
+                },
+              ]}
+              rows={filtered}
+              rowKey={(l) => l.listenerId}
+              empty={
+                listeners.length === 0 ? (
+                  <EmptyState
+                    title="尚未创建监听器"
+                    hint="监听器定义植入体的上线地址与 RoE 允许范围；创建后即可在「载荷」页生成植入体。"
+                    action={
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => setDialog({})}>
+                        <IconPlus size={13} />
+                        新建监听器
+                      </button>
+                    }
+                  />
+                ) : (
+                  '当前搜索条件下没有监听器'
+                )
+              }
+            />
+          </div>
+        ) : (
+          <ProfilesPanel />
+        )}
       </PageBody>
 
       {dialog ? <ListenerDialog listener={dialog.listener} onClose={() => setDialog(null)} /> : null}
+      {migrateTarget ? <EndpointsMigrationDialog listener={migrateTarget} onClose={() => setMigrateTarget(null)} /> : null}
     </Page>
   );
 }

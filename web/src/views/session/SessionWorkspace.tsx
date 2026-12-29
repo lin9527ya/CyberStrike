@@ -1,6 +1,6 @@
 import type { SessionSummary } from '../../api/types';
-import { IconChevronRight, IconLock, IconMore, IconPlay, IconSwap, IconX } from '../../components/Icon';
-import { Badge, CopyButton, StateBadge, Tabs } from '../../components/ui';
+import { IconLock, IconMore, IconPlay, IconSwap, IconX } from '../../components/Icon';
+import { Badge, CopyButton, StateBadge, cx } from '../../components/ui';
 import { findActiveLease, leaseTokenForActor } from '../../lib/format';
 import { labelFor } from '../../lib/labels';
 import { useAppStore, type WorkspaceTab } from '../../store';
@@ -9,24 +9,26 @@ import { FilesTab } from './FilesTab';
 import { OverviewTab } from './OverviewTab';
 import { TasksTab } from './TasksTab';
 
+const SUB_TABS: { key: WorkspaceTab; label: string }[] = [
+  { key: 'console', label: '控制台' },
+  { key: 'files', label: '文件' },
+  { key: 'tasks', label: '任务' },
+  { key: 'overview', label: '概览' },
+];
+
 /**
- * One session workspace pane (header + 控制台/文件/任务/概览 sub-tabs). Used as
- * the single pane, or twice side by side in the split ("并排") view; the
- * `active` pane is the selected session, the other one is the split partner.
+ * Single-line micro-toolbar (36px) + session sub-view (控制台/文件/任务/概览).
+ * Used as the primary bottom workbench tab or side-by-side in split mode.
  */
 export function SessionWorkspace({
   session,
   active,
-  showSidebarExpand = false,
-  onExpandSidebar,
   onMore,
   onFocus,
   onCloseSplit,
 }: {
   session: SessionSummary;
   active: boolean;
-  showSidebarExpand?: boolean;
-  onExpandSidebar?: () => void;
   onMore?: (x: number, y: number) => void;
   onFocus?: () => void;
   onCloseSplit?: () => void;
@@ -38,87 +40,102 @@ export function SessionWorkspace({
   const mine = lease ? leaseTokenForActor(lease, operator) : '';
   const host = session.hostname || session.sessionId.slice(-8);
 
-  const leaseBadge = lease ? (
-    <Badge tone={mine ? 'accent' : 'warn'}>
-      <IconLock size={11} />
-      {labelFor(lease.lockMode)}
-      {mine ? ' · 本人' : lease.holderId ? ` · ${lease.holderId}` : ''}
-    </Badge>
-  ) : null;
-
   return (
     <section
-      className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-bg"
       data-session-pane={active ? 'primary' : 'secondary'}
       data-session-id={session.sessionId}
       aria-label={`会话工作区 ${host}`}
     >
-      {active ? (
-        <header className="flex flex-none flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate text-[16px] font-semibold tracking-tight">{host}</h2>
-              <StateBadge value={session.state} />
-              {leaseBadge}
-              {session.parentSessionId ? <Badge>P2P 子会话</Badge> : null}
-            </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-muted">
-              <span>{session.username || '-'}</span>
-              <span>·</span>
-              <span>
-                {session.osBuild || '-'} {session.arch || ''}
-              </span>
-              <span>·</span>
-              <span className="font-mono">{(session.ips || []).join(', ') || '-'}</span>
-              <span>·</span>
-              <span className="font-mono text-[11.5px]">{session.sessionId}</span>
-              <CopyButton text={session.sessionId} title="复制会话 ID" />
-            </div>
-          </div>
-          <div className="flex flex-none items-center gap-1.5">
-            {showSidebarExpand ? (
+      {/* Ultra-compact single-line 36px micro-toolbar */}
+      <header
+        className={cx(
+          'flex h-9 flex-none items-center justify-between gap-2 border-b border-line px-3',
+          active ? 'bg-panel-2/60' : 'bg-panel-2/35',
+        )}
+      >
+        {/* Left: inline sub-tabs */}
+        <div className="flex flex-none items-center gap-1" role="tablist" aria-label="会话子视图">
+          {SUB_TABS.map((t) => {
+            const isTab = workspaceTab === t.key;
+            return (
               <button
+                key={t.key}
                 type="button"
-                className="icon-btn"
-                title="展开会话列表 (Ctrl+B)"
-                aria-label="展开会话列表"
-                onClick={onExpandSidebar}
+                role="tab"
+                aria-selected={isTab}
+                className={cx(
+                  'rounded-[4px] px-2 py-1 text-[12px] font-medium transition-colors',
+                  isTab ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-hover hover:text-text',
+                )}
+                onClick={() => useAppStore.getState().setWorkspaceTab(t.key, session.sessionId)}
               >
-                <IconChevronRight size={15} />
+                {t.label}
               </button>
-            ) : null}
+            );
+          })}
+        </div>
+
+        {/* Middle: single-line compact telemetry strip */}
+        <div className="hidden min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-[11.5px] text-muted md:flex">
+          <StateBadge value={session.state} />
+          <span className="maskable truncate font-medium text-text">
+            {session.username ? `${session.username}@${host}` : host}
+          </span>
+          <span className="opacity-50">·</span>
+          <span className="truncate">
+            {session.osBuild || '-'} {session.arch || ''}
+          </span>
+          <span className="opacity-50">·</span>
+          <span className="maskable truncate font-mono tabular-nums">{(session.ips || [])[0] || '-'}</span>
+          <span className="opacity-50">·</span>
+          <span className="flex-none font-mono tabular-nums">
+            {session.sleepSec ?? '-'}s · #{session.keyEpoch ?? 1}
+          </span>
+          {lease ? (
+            <Badge tone={mine ? 'accent' : 'warn'}>
+              <IconLock size={10} />
+              {mine ? '本人' : lease.holderId || labelFor(lease.lockMode)}
+            </Badge>
+          ) : null}
+          <CopyButton text={session.sessionId} title={`复制会话 ID (${session.sessionId})`} />
+        </div>
+
+        {/* Right: 3 compact actions */}
+        {active ? (
+          <div className="flex flex-none items-center gap-1">
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary btn-xs"
               onClick={() => useAppStore.getState().openRunCapability('', null, session.sessionId)}
             >
-              <IconPlay size={13} />
+              <IconPlay size={11} />
               运行能力
             </button>
             {lease && mine ? (
               <button
                 type="button"
-                className="btn btn-sm"
+                className="btn btn-xs"
                 onClick={() => useAppStore.getState().openLeaseDialog('renew', session.sessionId)}
               >
-                <IconLock size={13} />
-                续期租约
+                <IconLock size={11} />
+                续期
               </button>
             ) : (
               <button
                 type="button"
-                className="btn btn-sm"
+                className="btn btn-xs"
                 onClick={() =>
                   useAppStore.getState().openLeaseDialog('acquire', session.sessionId, 'LEASE_MODE_EXCLUSIVE_MUTATE')
                 }
               >
-                <IconLock size={13} />
-                {lease ? '接管租约' : '独占接管'}
+                <IconLock size={11} />
+                {lease ? '接管' : '独占'}
               </button>
             )}
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn !h-6 !w-6"
               title="更多操作"
               aria-label="更多操作"
               onClick={(e) => {
@@ -126,67 +143,32 @@ export function SessionWorkspace({
                 onMore?.(rect.right - 4, rect.bottom + 4);
               }}
             >
-              <IconMore size={16} />
+              <IconMore size={14} />
             </button>
           </div>
-        </header>
-      ) : (
-        <header className="flex flex-none flex-wrap items-center justify-between gap-2 border-b border-line bg-panel-2/50 px-4 py-2.5">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate text-[14.5px] font-semibold tracking-tight">{host}</h2>
-              <StateBadge value={session.state} />
-              {leaseBadge}
-              {session.parentSessionId ? <Badge>P2P 子会话</Badge> : null}
-            </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-muted">
-              <span>{session.username || '-'}</span>
-              <span>·</span>
-              <span>
-                {session.osBuild || '-'} {session.arch || ''}
-              </span>
-              <span>·</span>
-              <span className="font-mono">{(session.ips || []).join(', ') || '-'}</span>
-              <span>·</span>
-              <span className="font-mono">{session.sessionId}</span>
-            </div>
-          </div>
-          <div className="flex flex-none items-center gap-1.5">
+        ) : (
+          <div className="flex flex-none items-center gap-1">
             <button
               type="button"
-              className="btn btn-sm"
+              className="btn btn-xs"
               title="与左侧互换并作为当前会话"
               onClick={onFocus}
             >
-              <IconSwap size={13} />
-              切为主视图
+              <IconSwap size={11} />
+              主视图
             </button>
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn !h-6 !w-6"
               title="关闭并排"
               aria-label="关闭并排"
               onClick={onCloseSplit}
             >
-              <IconX size={15} />
+              <IconX size={13} />
             </button>
           </div>
-        </header>
-      )}
-
-      <div className="flex-none px-4">
-        <Tabs<WorkspaceTab>
-          tabs={[
-            { key: 'console', label: '控制台' },
-            { key: 'files', label: '文件' },
-            { key: 'tasks', label: '任务' },
-            { key: 'overview', label: '概览' },
-          ]}
-          value={workspaceTab}
-          onChange={(tab) => useAppStore.getState().setWorkspaceTab(tab, session.sessionId)}
-          className="!px-0"
-        />
-      </div>
+        )}
+      </header>
 
       <div className="min-h-0 flex-1 overflow-hidden">
         {workspaceTab === 'console' ? <ConsoleTab key={session.sessionId} session={session} /> : null}

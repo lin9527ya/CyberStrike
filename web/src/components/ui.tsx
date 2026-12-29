@@ -169,7 +169,7 @@ export function Tabs<K extends string>({
   className?: string;
 }) {
   return (
-    <div className={cx('flex items-center gap-5 border-b border-line px-1', className)} role="tablist">
+    <div className={cx('flex items-center gap-4 border-b border-line px-0.5', className)} role="tablist">
       {tabs.map((tab) => {
         const active = tab.key === value;
         return (
@@ -180,7 +180,7 @@ export function Tabs<K extends string>({
             aria-selected={active}
             onClick={() => onChange(tab.key)}
             className={cx(
-              '-mb-px inline-flex items-center gap-1.5 border-b-2 pb-2.5 pt-2 text-[13px] font-medium transition-colors',
+              '-mb-px inline-flex items-center gap-1.5 border-b-2 pb-1.5 pt-1 text-[12.5px] font-medium transition-colors',
               active ? 'border-accent text-text' : 'border-transparent text-muted hover:text-text',
             )}
           >
@@ -188,7 +188,7 @@ export function Tabs<K extends string>({
             {tab.badge !== undefined && tab.badge !== null ? (
               <span
                 className={cx(
-                  'rounded-full px-1.5 py-px text-[10.5px] leading-4',
+                  'rounded-full px-1.5 py-px text-[10px] leading-3.5 tabular-nums',
                   active ? 'bg-accent-soft text-accent' : 'bg-panel-2 text-muted',
                 )}
               >
@@ -324,9 +324,9 @@ export function SectionCard({
   return (
     <section className={cx('card overflow-hidden', className)}>
       {title || actions ? (
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-          <h3 className="text-[13px] font-semibold tracking-wide text-text">{title}</h3>
-          {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-panel-2/60 px-3 py-2">
+          <h3 className="text-[12.5px] font-semibold tracking-wide text-text">{title}</h3>
+          {actions ? <div className="flex flex-wrap items-center gap-1.5">{actions}</div> : null}
         </header>
       ) : null}
       <div className={bodyClassName}>{children}</div>

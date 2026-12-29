@@ -64,7 +64,7 @@ export function TasksTab({ session }: { session: SessionSummary }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-none flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
+      <div className="flex flex-none flex-wrap items-center gap-1.5 border-b border-line px-3 py-1.5">
         <div className="seg">
           <button type="button" className={scope === 'session' ? 'active' : ''} onClick={() => setScope('session')}>
             当前会话
@@ -81,7 +81,7 @@ export function TasksTab({ session }: { session: SessionSummary }) {
           ))}
         </div>
         <select
-          className="select !h-8 !w-auto !py-1 !text-[12px]"
+          className="select !h-7 !w-auto !py-0.5 !text-[11.5px]"
           value={capabilityFilter}
           onChange={(e) => setCapabilityFilter(e.target.value)}
         >
@@ -93,9 +93,9 @@ export function TasksTab({ session }: { session: SessionSummary }) {
           ))}
         </select>
         <div className="relative">
-          <IconSearch size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
+          <IconSearch size={12} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-muted" />
           <input
-            className="input !h-8 !w-44 !pl-7 !text-[12px]"
+            className="input !h-7 !w-44 !pl-6.5 !text-[11.5px]"
             placeholder="搜索任务 / 能力 / 追踪"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -104,23 +104,23 @@ export function TasksTab({ session }: { session: SessionSummary }) {
         <div className="flex-1" />
         <button
           type="button"
-          className="btn btn-ghost btn-sm"
-          title="打开跨会话的全局任务台账"
-          onClick={() => useAppStore.getState().setView('tasks')}
+          className="btn btn-ghost btn-xs"
+          title="切至下半区全局任务队列"
+          onClick={() => useAppStore.getState().openWorkbenchPage('tasks')}
         >
-          全局台账
+          全局队列
         </button>
-        <span className="text-[11.5px] text-muted">
-          {filtered.length} / {tasks.length} 个任务
+        <span className="text-[11px] tabular-nums text-muted">
+          {filtered.length}/{tasks.length}
         </span>
-        <button type="button" className="icon-btn !h-7 !w-7" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
-          <IconRefresh size={14} className={refreshing ? 'animate-spin' : ''} />
+        <button type="button" className="icon-btn !h-6 !w-6" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
+          <IconRefresh size={13} className={refreshing ? 'animate-spin' : ''} />
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
-        <div className="card overflow-hidden">
-          <DataTable<Task>
+      <div className="min-h-0 flex-1 overflow-auto">
+        <DataTable<Task>
+          className="data-table-compact"
             columns={[
               {
                 label: '时间',
@@ -195,18 +195,17 @@ export function TasksTab({ session }: { session: SessionSummary }) {
             rows={filtered}
             rowKey={(t) => t.taskId}
             onRowClick={(t) => useAppStore.getState().openTaskDetail(t.taskId, !isTerminalTask(t.state))}
-            empty={
-              tasks.length === 0 ? (
-                <EmptyState
-                  title="暂无任务"
-                  hint="在控制台或「运行能力」中提交任务后，任务状态与结构化结果会出现在这里。"
-                />
-              ) : (
-                '当前过滤条件下没有任务'
-              )
-            }
-          />
-        </div>
+          empty={
+            tasks.length === 0 ? (
+              <EmptyState
+                title="暂无任务"
+                hint="在控制台或「运行能力」中提交任务后，任务状态与结构化结果会出现在这里。"
+              />
+            ) : (
+              '当前过滤条件下没有任务'
+            )
+          }
+        />
       </div>
     </div>
   );

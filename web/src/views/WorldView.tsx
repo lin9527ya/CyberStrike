@@ -92,8 +92,8 @@ export function WorldView() {
   return (
     <Page>
       <PageHeader
-        title="态势"
-        subtitle={`世界模型图谱 · 实体与关系 · ${allNodes.length} 节点 / ${allEdges.length} 边`}
+        title="拓扑"
+        subtitle={`世界模型图谱 · ${allNodes.length} 节点 / ${allEdges.length} 边`}
         actions={
           <button
             type="button"
@@ -102,11 +102,11 @@ export function WorldView() {
             aria-label="刷新图谱"
             onClick={() => void refresh()}
           >
-            <IconRefresh size={16} className={refreshing ? 'animate-spin' : ''} />
+            <IconRefresh size={15} className={refreshing ? 'animate-spin' : ''} />
           </button>
         }
       />
-      <PageBody className="!flex !min-h-0 !flex-col !overflow-hidden !pb-6 !pt-3">
+      <PageBody className="!flex !min-h-0 !flex-col !overflow-hidden !p-3">
         <Toolbar className="!flex-none">
           <SearchInput className="w-56" value={query} onChange={setQuery} placeholder="搜索节点 ID / 属性 / 名称" />
           <select

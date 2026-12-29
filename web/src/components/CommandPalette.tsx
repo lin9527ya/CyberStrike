@@ -35,28 +35,27 @@ export function CommandPalette() {
     if (!open) return [];
     const store = useAppStore.getState();
     const list: PaletteItem[] = [
-      { group: '导航', label: '会话工作台', sub: '会话列表、控制台、文件、任务与概览', run: () => store.setView('sessions') },
-      { group: '导航', label: '态势', sub: '世界模型图谱、实体检视与节点定位', run: () => store.setView('world') },
-      { group: '导航', label: '任务台账', sub: '跨会话任务、审批与需核查项', run: () => store.setView('tasks') },
-      { group: '导航', label: '监听器', sub: '新建、编辑、删除与 RoE 范围', run: () => store.setView('listeners') },
+      { group: '导航', label: '会话工作台', sub: '上下分栏会话矩阵、多标签控制台/文件/任务/事件', run: () => store.setView('sessions') },
+      { group: '导航', label: '拓扑', sub: '世界模型图谱、实体检视与节点定位', run: () => store.setView('world') },
+      { group: '导航', label: '监听器与流量塑形', sub: '监听器 CRUD、端点迁移与塑形 Profile', run: () => store.setView('listeners') },
       { group: '导航', label: '载荷', sub: '生成载荷并管理构建记录', run: () => store.setView('payloads') },
-      { group: '导航', label: '基础设施', sub: '边缘节点、塑形 Profile、证书与诊断', run: () => store.setView('infra') },
-      { group: '导航', label: '治理', sub: '审批、战术包络、租约与策略', run: () => store.setView('governance') },
-      { group: '导航', label: '事件', sub: '事件流与清理足迹', run: () => store.setView('events') },
-      { group: '导航', label: '证据', sub: '产物检查、载荷血缘与能力契约', run: () => store.setView('vault') },
+      { group: '导航', label: '治理', sub: '审批、战术包络、租约与策略模拟', run: () => store.setView('governance') },
+      { group: '导航', label: '资产与清理', sub: '产物检查、载荷血缘、能力武器库与清理足迹', run: () => store.setView('vault') },
+      { group: '导航', label: '基础设施', sub: '边缘节点、PKI/密钥轮换、诊断中心与就绪自检', run: () => store.setView('infra') },
       {
         group: '操作',
         label: '运行能力…',
         sub: '为当前会话选择能力并填写参数',
         run: () => store.openRunCapability(''),
       },
-      { group: '操作', label: '打开 / 收起底部停靠区', sub: 'Ctrl+` · 控制台 / 任务台账 / 事件流', run: () => store.toggleDock() },
-      { group: '操作', label: '在停靠区打开 · 任务台账', sub: '底部标签页显示全局任务台账', run: () => store.openDockPage('tasks') },
-      { group: '操作', label: '在停靠区打开 · 事件流', sub: '底部标签页显示实时事件流', run: () => store.openDockPage('events') },
-      { group: '操作', label: '折叠 / 展开会话列表', sub: 'Ctrl+B', run: () => store.toggleSidebar() },
-      { group: '操作', label: '打开 / 收起检视抽屉', sub: 'Ctrl+J · 任务详情与实体检视', run: () => store.toggleInspector() },
-      { group: '操作', label: '快捷键帮助', sub: '按 ? 打开', run: () => store.toast('按 ? 打开快捷键帮助', 'info') },
-      { group: '操作', label: '诊断中心', sub: '按 trace / task / session 聚合诊断', run: () => store.openDiagnostics({}) },
+      { group: '操作', label: '打开 · 全局任务队列', sub: '需先打开具体会话后在底部工作区展示', run: () => store.openWorkbenchPage('tasks') },
+      { group: '操作', label: '打开 · 实时事件流', sub: '需先打开具体会话后在底部工作区展示', run: () => store.openWorkbenchPage('events') },
+      { group: '操作', label: '最大化 / 还原下半区工作台', sub: 'Ctrl+`', run: () => store.toggleWorkbenchMaximized() },
+      { group: '操作', label: '打开 / 收起右侧检视抽屉', sub: 'Ctrl+J · 任务详情与实体检视', run: () => store.toggleInspector() },
+      { group: '操作', label: '开关屏幕脱敏（Mask Mode）', sub: 'Ctrl+Shift+M · 模糊主机/IP/用户', run: () => store.toggleMaskMode() },
+      { group: '操作', label: '诊断中心', sub: '按 trace / task / session 聚合诊断', run: () => { store.setView('infra'); store.setInfraTab('diagnostics'); } },
+      { group: '操作', label: '就绪自检与 L1–L5 应急', sub: '基础设施 · 应急与就绪自检', run: () => { store.setView('infra'); store.setInfraTab('ops'); } },
+      { group: '操作', label: '清理足迹', sub: '资产与清理 · 清理足迹', run: () => { store.setView('vault'); store.setVaultTab('footprints'); } },
       { group: '操作', label: '服务器信息', sub: '版本、Server ID、信封加密、mTLS 地址', run: () => store.setServerInfoOpen(true) },
       {
         group: '操作',
@@ -67,16 +66,27 @@ export function CommandPalette() {
           store.setWorkspaceTab('files');
         },
       },
-      { group: '操作', label: '切换明亮 / 黑暗主题', sub: '界面偏好', run: () => store.toggleTheme() },
+      { group: '操作', label: '切换明亮 / 暗色主题', sub: '界面偏好', run: () => store.toggleTheme() },
     ];
     for (const s of sessions) {
       list.push({
         group: '会话',
-        label: `会话 · ${s.hostname || s.sessionId.slice(-8)}`,
+        label: `交互 · ${s.hostname || s.sessionId.slice(-8)}`,
         sub: `${labelFor(s.state)} · ${s.username || '-'} · ${s.vrfId || '-'}`,
         run: () => {
           store.setView('sessions');
-          store.selectSession(s.sessionId);
+          store.openSessionTab(s.sessionId, 'console');
+        },
+      });
+    }
+    for (const s of sessions) {
+      list.push({
+        group: '会话',
+        label: `并排对照 · ${s.hostname || s.sessionId.slice(-8)}`,
+        sub: `在下半区并排显示 ${s.hostname || s.sessionId.slice(-8)}`,
+        run: () => {
+          store.setView('sessions');
+          store.openSessionSplit(s.sessionId);
         },
       });
     }
@@ -86,25 +96,6 @@ export function CommandPalette() {
         label: `能力 · ${c.id}`,
         sub: `L${c.noiseTier ?? 0} · ${c.summary || ''}`,
         run: () => store.openRunCapability(c.id),
-      });
-    }
-    for (const s of sessions) {
-      list.push({
-        group: '控制台',
-        label: `在底部控制台打开 · ${s.hostname || s.sessionId.slice(-8)}`,
-        sub: `${labelFor(s.state)} · ${s.username || '-'} · ${s.vrfId || '-'}`,
-        run: () => store.openConsoleDock(s.sessionId),
-      });
-    }
-    for (const s of sessions) {
-      list.push({
-        group: '会话',
-        label: `并排对照 · ${s.hostname || s.sessionId.slice(-8)}`,
-        sub: `在右侧并排显示 ${s.hostname || s.sessionId.slice(-8)}`,
-        run: () => {
-          store.setView('sessions');
-          store.openSessionSplit(s.sessionId);
-        },
       });
     }
     for (const l of listeners) {
@@ -123,7 +114,13 @@ export function CommandPalette() {
         group: '任务',
         label: `任务 · ${shortId(t.taskId, 12)} · ${t.capabilityId}`,
         sub: `${labelFor(t.state)} · ${t.sessionId || ''}`,
-        run: () => store.openTaskDetail(t.taskId, !/TASK_STATE_(COMMITTED|REJECTED|CANCELLED|INVALIDATED|EXPIRED|FAILED|UNCERTAIN|COMPLETED_AFTER_CANCEL)/.test(t.state || '')),
+        run: () =>
+          store.openTaskDetail(
+            t.taskId,
+            !/TASK_STATE_(COMMITTED|REJECTED|CANCELLED|INVALIDATED|EXPIRED|FAILED|UNCERTAIN|COMPLETED_AFTER_CANCEL)/.test(
+              t.state || '',
+            ),
+          ),
       });
     }
     return list;
@@ -175,14 +172,14 @@ export function CommandPalette() {
       }}
     >
       <div
-        className="card flex h-fit max-h-[68vh] w-full max-w-[640px] flex-col overflow-hidden"
+        className="card flex h-fit max-h-[68vh] w-full max-w-[600px] flex-col overflow-hidden"
         style={{ boxShadow: 'var(--shadow)' }}
       >
-        <div className="flex items-center gap-2 border-b border-line px-3.5">
-          <IconSearch size={16} className="text-muted" />
+        <div className="flex items-center gap-2 border-b border-line px-3">
+          <IconSearch size={15} className="text-muted" />
           <input
             ref={inputRef}
-            className="h-11 flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
+            className="h-10 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted"
             placeholder="搜索页面、会话、能力、监听器或任务…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -190,9 +187,9 @@ export function CommandPalette() {
           />
           <span className="kbd">Esc</span>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto py-1.5">
+        <div className="min-h-0 flex-1 overflow-auto py-1">
           {filtered.length === 0 ? (
-            <div className="px-4 py-10 text-center text-[13px] text-muted">没有匹配的命令或对象</div>
+            <div className="px-4 py-8 text-center text-[12.5px] text-muted">没有匹配的命令或对象</div>
           ) : (
             filtered.map((item, i) => {
               const showGroup = item.group !== lastGroup;
@@ -200,20 +197,20 @@ export function CommandPalette() {
               return (
                 <div key={`${item.group}-${item.label}-${i}`}>
                   {showGroup ? (
-                    <div className="px-4 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">
+                    <div className="px-3.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-muted">
                       {item.group}
                     </div>
                   ) : null}
                   <button
                     type="button"
-                    className={`flex w-full items-center justify-between gap-3 px-4 py-2 text-left text-[13px] ${
+                    className={`flex w-full items-center justify-between gap-3 px-3.5 py-1.5 text-left text-[12.5px] ${
                       i === index ? 'bg-accent-soft text-text' : 'text-text hover:bg-hover'
                     }`}
                     onMouseEnter={() => setIndex(i)}
                     onClick={() => runItem(item)}
                   >
                     <span className="truncate">{item.label}</span>
-                    <span className="truncate text-[11.5px] text-muted">{item.sub || ''}</span>
+                    <span className="truncate text-[11px] text-muted">{item.sub || ''}</span>
                   </button>
                 </div>
               );

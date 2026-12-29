@@ -17,26 +17,29 @@ const QUICK_COMMANDS: { label: string; line: string }[] = [
 
 function EntryView({ entry }: { entry: ConsoleEntry }) {
   if (entry.kind === 'cmd') {
-    return <div className="whitespace-pre-wrap break-words font-semibold text-accent">› {entry.text}</div>;
+    return <div className="whitespace-pre-wrap break-words font-semibold text-[#60a5fa]">› {entry.text}</div>;
   }
   if (entry.kind === 'muted') {
-    return <div className="whitespace-pre-wrap break-words text-muted">{entry.text}</div>;
+    return <div className="whitespace-pre-wrap break-words text-[var(--term-muted)]">{entry.text}</div>;
   }
   if (entry.kind === 'error') {
-    return <div className="whitespace-pre-wrap break-words text-bad">{entry.text}</div>;
+    return <div className="whitespace-pre-wrap break-words text-[#f87171]">{entry.text}</div>;
   }
   if (entry.kind === 'result') {
     return (
-      <div className="my-1.5 rounded-md border border-line-soft bg-panel p-2.5 font-sans text-[13px]">
+      <div className="my-1.5 rounded-[5px] border border-line bg-panel p-2.5 font-sans text-[12.5px] text-text">
         <ResultView result={entry.result} type={entry.resultType} />
       </div>
     );
   }
-  return <div className="whitespace-pre-wrap break-words text-text">{entry.text}</div>;
+  return <div className="whitespace-pre-wrap break-words text-[var(--term-text)]">{entry.text}</div>;
 }
 
 const EMPTY_ENTRIES: ConsoleEntry[] = [];
 
+/**
+ * VShell-style dark contrast console (#2A2C34) inside the clean light workspace.
+ */
 export function ConsolePane({ session }: { session: SessionSummary }) {
   const consoleBySession = useAppStore((s) => s.consoleBySession);
   const entries = consoleBySession[session.sessionId] || EMPTY_ENTRIES;
@@ -109,24 +112,22 @@ export function ConsolePane({ session }: { session: SessionSummary }) {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto px-4 py-3 font-mono text-[12.5px] leading-5">
+    <div className="term-surface flex h-full min-h-0 flex-col">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto px-3.5 py-2.5 font-mono text-[12.5px] leading-[19px]">
         {entries.length === 0 ? (
-          <div className="max-w-2xl space-y-2 font-sans text-[12.5px] leading-6 text-muted">
-            <div className="text-text">CyberStrike 控制台已就绪。</div>
+          <div className="max-w-2xl space-y-1 font-sans text-[12px] leading-5 text-[var(--term-muted)]">
+            <div className="text-[var(--term-text)]">CyberStrike 控制台已就绪。</div>
             <div>
-              输入 <code className="rounded bg-panel-2 px-1 font-mono">help</code> 查看命令；先选择会话，再用{' '}
-              <code className="rounded bg-panel-2 px-1 font-mono">whoami</code>、
-              <code className="rounded bg-panel-2 px-1 font-mono">ls</code>、
-              <code className="rounded bg-panel-2 px-1 font-mono">run</code> 等命令操作。
-            </div>
-            <div>
-              Workhorse 是结构化能力植入体，不提供任意 shell；<code className="rounded bg-panel-2 px-1 font-mono">exec</code>{' '}
-              只接受显式 argv。
+              输入 <code className="rounded bg-white/10 px-1 font-mono text-[var(--term-text)]">help</code> 查看命令，支持{' '}
+              <code className="rounded bg-white/10 px-1 font-mono text-[var(--term-text)]">whoami</code>、
+              <code className="rounded bg-white/10 px-1 font-mono text-[var(--term-text)]">ps</code>、
+              <code className="rounded bg-white/10 px-1 font-mono text-[var(--term-text)]">ls</code>、
+              <code className="rounded bg-white/10 px-1 font-mono text-[var(--term-text)]">run</code> 等结构化能力；
+              <code className="rounded bg-white/10 px-1 font-mono text-[var(--term-text)]">exec</code> 仅接受显式 argv。
             </div>
           </div>
         ) : (
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             {entries.map((entry) => (
               <EntryView key={entry.id} entry={entry} />
             ))}
@@ -134,53 +135,53 @@ export function ConsolePane({ session }: { session: SessionSummary }) {
         )}
       </div>
 
-      <div className="flex-none border-t border-line">
-        <div className="flex flex-wrap items-center gap-1.5 px-4 pt-2">
+      <div className="term-bar flex-none border-t">
+        <div className="flex flex-wrap items-center gap-1 px-3 pt-1.5">
           {QUICK_COMMANDS.map((q) => (
             <button
               key={q.label}
               type="button"
-              className="rounded border border-line bg-panel-2 px-2 py-0.5 font-mono text-[11.5px] text-muted transition-colors hover:border-accent hover:text-text"
+              className="rounded border border-white/15 bg-white/5 px-1.5 py-px font-mono text-[11px] text-[var(--term-muted)] transition-colors hover:border-[#60a5fa] hover:text-white"
               onClick={() => void runLine(q.line)}
             >
               {q.label}
             </button>
           ))}
-          <span className="mx-0.5 h-4 w-px bg-line" />
+          <span className="mx-0.5 h-3.5 w-px bg-white/15" />
           <button
             type="button"
-            className="rounded border border-line bg-panel-2 px-2 py-0.5 text-[11.5px] text-muted transition-colors hover:border-accent hover:text-text"
+            className="rounded border border-white/15 bg-white/5 px-1.5 py-px text-[11px] text-[var(--term-muted)] transition-colors hover:border-[#60a5fa] hover:text-white"
             onClick={() => openDialog('linux.hash')}
           >
             哈希…
           </button>
           <button
             type="button"
-            className="rounded border border-line bg-panel-2 px-2 py-0.5 text-[11.5px] text-muted transition-colors hover:border-accent hover:text-text"
+            className="rounded border border-white/15 bg-white/5 px-1.5 py-px text-[11px] text-[var(--term-muted)] transition-colors hover:border-[#60a5fa] hover:text-white"
             onClick={() => openDialog('linux.exec')}
           >
             exec…
           </button>
           <button
             type="button"
-            className="rounded border border-line bg-panel-2 px-2 py-0.5 text-[11.5px] text-muted transition-colors hover:border-accent hover:text-text"
+            className="rounded border border-white/15 bg-white/5 px-1.5 py-px text-[11px] text-[var(--term-muted)] transition-colors hover:border-[#60a5fa] hover:text-white"
             onClick={() => openDialog('')}
           >
             运行能力…
           </button>
         </div>
         <form
-          className="flex items-center gap-2 px-4 py-2.5"
+          className="flex items-center gap-2 px-3 py-1.5"
           onSubmit={(e) => {
             e.preventDefault();
             void runLine(input);
           }}
         >
-          <span className="select-none font-mono text-[13px] text-accent">❯</span>
+          <span className="select-none font-mono text-[13px] font-bold text-[#1ab394]">❯</span>
           <input
             ref={inputRef}
             data-testid="console-input"
-            className="min-w-0 flex-1 bg-transparent font-mono text-[13px] text-text outline-none placeholder:text-muted"
+            className="min-w-0 flex-1 bg-transparent font-mono text-[12.5px] text-white outline-none placeholder:text-[var(--term-muted)]"
             placeholder="输入命令，help 查看帮助；↑/↓ 历史，Tab 补全，Ctrl+L 清屏"
             autoComplete="off"
             spellCheck={false}
@@ -188,8 +189,8 @@ export function ConsolePane({ session }: { session: SessionSummary }) {
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}
           />
-          <button type="submit" className="btn btn-primary btn-sm" disabled={!input.trim()}>
-            <IconPlay size={12} />
+          <button type="submit" className="btn btn-primary btn-xs" disabled={!input.trim()}>
+            <IconPlay size={11} />
             发送
           </button>
         </form>

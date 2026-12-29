@@ -256,6 +256,17 @@ export const IconColumns = (p: IconProps) => (
     <path d="M12 4v16" />
   </Svg>
 );
+export const IconEyeOff = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9.9 4.2A10.7 10.7 0 0 1 12 4c6.5 0 10 8 10 8a18.4 18.4 0 0 1-3.2 4.4M6.6 6.6A18.2 18.2 0 0 0 2 12s3.5 8 10 8a10 10 0 0 0 5.4-1.6M2 2l20 20" />
+    <path d="M14.1 14.1a3 3 0 0 1-4.2-4.2" />
+  </Svg>
+);
+export const IconChevronUp = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="m18 15-6-6-6 6" />
+  </Svg>
+);
 export const IconSwap = (p: IconProps) => (
   <Svg {...p}>
     <path d="M7 4 3 8l4 4M3 8h14" />

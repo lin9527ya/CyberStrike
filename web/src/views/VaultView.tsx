@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import type { CapabilityInfo, PayloadRecord } from '../api/types';
+import type { CapabilityInfo, FootprintRecord, PayloadRecord } from '../api/types';
 import { IconDownload, IconPlay, IconRefresh } from '../components/Icon';
 import { Page, PageBody, PageHeader } from '../components/page';
-import { Badge, CopyButton, DataTable, EmptyState, Tabs } from '../components/ui';
+import { Badge, CopyButton, DataTable, EmptyState, StateBadge, Tabs } from '../components/ui';
 import { bytesToHexDump, fmtTime, shortId } from '../lib/format';
 import { labelFor } from '../lib/labels';
-import { useAppStore } from '../store';
+import { sessionHostOf, useAppStore } from '../store';
 
 function ArtifactTab() {
   const vaultArtifactId = useAppStore((s) => s.vaultArtifactId);
@@ -52,16 +52,16 @@ function ArtifactTab() {
           }}
         >
           <input
-            className="input !w-[420px] max-w-full font-mono text-[12.5px]"
+            className="input !h-7 !w-[400px] max-w-full font-mono text-[12px]"
             placeholder="输入产物 ID（可从任务详情或事件中复制）"
             value={input}
             onChange={(e) => setInput(e.target.value)}
           />
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary btn-sm">
             获取产物
           </button>
         </form>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             className="btn btn-sm"
@@ -76,30 +76,30 @@ function ArtifactTab() {
             disabled={!artifact}
             onClick={() => useAppStore.getState().downloadArtifact()}
           >
-            <IconDownload size={13} />
+            <IconDownload size={12} />
             下载
           </button>
         </div>
       </div>
 
-      {error ? <div className="text-[12.5px] text-bad">{error}</div> : null}
+      {error ? <div className="text-[12px] text-bad">{error}</div> : null}
 
       <div className="card overflow-hidden">
         {artifact ? (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3.5 py-2.5 text-[12px] text-muted">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-panel-2/60 px-3 py-2 text-[11.5px] text-muted">
               <span className="break-all font-mono">
                 产物 {artifact.id} · MIME {artifact.mime || '-'} · 大小 {formatSize(artifact.size || artifact.raw.length)} · 视图：
                 {artifact.mode === 'hex' ? '十六进制' : '文本'}
               </span>
               <CopyButton text={artifact.id} label="复制 ID" />
             </div>
-            <pre className="code-pre max-h-[62vh] !rounded-none !border-0">{body}</pre>
+            <pre className="code-pre max-h-[64vh] !rounded-none !border-0">{body}</pre>
           </>
         ) : (
           <EmptyState
             title="产物检查器"
-            hint="任务的大结果、BOF 输出或内存转储会存入内容寻址 Blob 存储；粘贴产物 ID 即可预览文本/十六进制并下载。"
+            hint="任务的大结果、BOF 输出或内存转储会存入内容寻址 Blob 存储；粘贴产物 ID 即可安全预览文本/十六进制并下载。"
           />
         )}
       </div>
@@ -130,11 +130,11 @@ function LineageTab() {
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[12.5px] text-muted">载荷血缘由 c2ctl build 与 Web 构建共同登记，不可编辑，仅用于审计追溯。</p>
+        <p className="text-[12px] text-muted">载荷血缘由 c2ctl build 与 Web 构建共同登记，只读审计追溯。</p>
         <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
-          <IconRefresh size={16} className={refreshing ? 'animate-spin' : ''} />
+          <IconRefresh size={15} className={refreshing ? 'animate-spin' : ''} />
         </button>
       </div>
       <div className="card overflow-hidden">
@@ -145,7 +145,7 @@ function LineageTab() {
               render: (p) => (
                 <div className="min-w-0">
                   <div className="font-medium">{p.name || '（未命名）'}</div>
-                  <div className="flex items-center gap-1 font-mono text-[11.5px] text-muted">
+                  <div className="flex items-center gap-1 font-mono text-[11px] text-muted">
                     {shortId(p.payloadId, 16)}
                     <CopyButton text={p.payloadId} title="复制 payloadId" />
                   </div>
@@ -160,14 +160,14 @@ function LineageTab() {
             {
               label: 'SHA-256',
               render: (p) => (
-                <span className="inline-flex items-center gap-1 font-mono text-[11.5px] text-muted">
+                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-muted">
                   {String(p.sha256 || '').slice(0, 12)}…
                   <CopyButton text={p.sha256 || ''} title="复制 SHA-256" />
                 </span>
               ),
             },
-            { label: '失效时间', render: (p) => <span className="text-[12px] text-muted">{fmtTime(p.killDate)}</span> },
-            { label: '创建时间', render: (p) => <span className="text-[12px] text-muted">{fmtTime(p.createdAt)}</span> },
+            { label: '失效时间', render: (p) => <span className="text-[11.5px] text-muted">{fmtTime(p.killDate)}</span> },
+            { label: '创建时间', render: (p) => <span className="text-[11.5px] text-muted">{fmtTime(p.createdAt)}</span> },
           ]}
           rows={payloads}
           rowKey={(p) => p.payloadId}
@@ -195,18 +195,18 @@ function CapabilitiesTab() {
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[12.5px] text-muted">能力契约来自 Teamserver 注册表；「运行」会在当前会话上提交任务并预填参数模板。</p>
+        <p className="text-[12px] text-muted">能力契约来自 Teamserver 注册表；「运行」会在当前会话提交任务并预填参数模板。</p>
         <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
-          <IconRefresh size={16} className={refreshing ? 'animate-spin' : ''} />
+          <IconRefresh size={15} className={refreshing ? 'animate-spin' : ''} />
         </button>
       </div>
       <div className="card overflow-hidden">
         <DataTable<CapabilityInfo>
           columns={[
-            { label: '能力 ID', render: (c) => <code className="font-mono text-[12.5px]">{c.id}</code> },
-            { label: '版本', render: (c) => <span className="font-mono text-[12px] text-muted">{c.version || '-'}</span> },
+            { label: '能力 ID', render: (c) => <code className="font-mono text-[12px]">{c.id}</code> },
+            { label: '版本', render: (c) => <span className="font-mono text-[11.5px] text-muted">{c.version || '-'}</span> },
             {
               label: '噪声',
               render: (c) => (
@@ -214,15 +214,15 @@ function CapabilitiesTab() {
               ),
             },
             { label: '投递语义', render: (c) => labelFor(c.delivery || 'UNSPECIFIED') },
-            { label: '说明', render: (c) => <span className="text-[12.5px]">{c.summary || '-'}</span> },
+            { label: '说明', render: (c) => <span className="text-[12px]">{c.summary || '-'}</span> },
             {
               label: '操作',
               headerClassName: 'text-right',
               className: 'text-right',
               render: (c) => (
                 <div className="flex justify-end">
-                  <button type="button" className="btn btn-sm" onClick={() => openRunCapability(c.id)}>
-                    <IconPlay size={12} />
+                  <button type="button" className="btn btn-xs" onClick={() => openRunCapability(c.id)}>
+                    <IconPlay size={11} />
                     运行
                   </button>
                 </div>
@@ -232,6 +232,117 @@ function CapabilitiesTab() {
           rows={capabilities}
           rowKey={(c) => c.id}
           empty={<EmptyState title="暂无能力" hint="确认 Teamserver 已加载能力清单（内置能力或 --capability-dir）。" />}
+        />
+      </div>
+    </div>
+  );
+}
+
+function FootprintsTab() {
+  const footprints = useAppStore((s) => s.footprints);
+  const sessions = useAppStore((s) => s.sessions);
+  const runCleanup = useAppStore((s) => s.runFootprintCleanup);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    void useAppStore.getState().loadFootprints().catch(() => {});
+  }, []);
+
+  const pending = footprints.filter((f) => f.status !== 'CLEANED' && f.status !== 'VERIFIED_CLEANED');
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await useAppStore.getState().loadFootprints();
+    } catch (err) {
+      useAppStore.getState().toast(`刷新足迹失败：${(err as Error).message}`, 'error');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const cleanupAll = async () => {
+    if (!pending.length) return;
+    const store = useAppStore.getState();
+    const ok = await store.confirm({
+      title: '批量提交全部待清理足迹',
+      message: `将按登记顺序反向依次提交 ${pending.length} 条待清理足迹对应的逆向清理任务（人工 --force）。`,
+      confirmLabel: '全部加入清理队列',
+      danger: true,
+    });
+    if (!ok) return;
+    for (const f of pending.slice().reverse()) {
+      await runCleanup(f);
+    }
+  };
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[12px] text-muted">
+          待清理足迹 {pending.length} / {footprints.length}；按逆序执行可优先清理最深内网节点，减少收尾遗漏。
+        </p>
+        <div className="flex items-center gap-1.5">
+          {pending.length > 1 ? (
+            <button type="button" className="btn btn-sm btn-danger" onClick={() => void cleanupAll()}>
+              批量倒序清理（{pending.length}）
+            </button>
+          ) : null}
+          <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
+            <IconRefresh size={15} className={refreshing ? 'animate-spin' : ''} />
+          </button>
+        </div>
+      </div>
+      <div className="card overflow-hidden">
+        <DataTable<FootprintRecord>
+          columns={[
+            {
+              label: '目标',
+              render: (f) => (
+                <div>
+                  <div className="maskable break-all font-mono text-[12px]">{f.target || '-'}</div>
+                  <div className="text-[11px] text-muted">{labelFor(f.kind || '')}</div>
+                </div>
+              ),
+            },
+            {
+              label: '会话',
+              render: (f) => (
+                <div>
+                  <div className="maskable text-[12px]">{sessionHostOf(sessions, f.sessionId)}</div>
+                  <div className="font-mono text-[11px] text-muted">{shortId(f.sessionId, 14)}</div>
+                </div>
+              ),
+            },
+            {
+              label: '清理能力',
+              render: (f) => (
+                <div className="max-w-[280px]">
+                  <code className="font-mono text-[12px]">{f.cleanupCapabilityId}</code>
+                  <div className="truncate font-mono text-[11px] text-muted" title={f.cleanupParamsJson || ''}>
+                    {f.cleanupParamsJson || ''}
+                  </div>
+                </div>
+              ),
+            },
+            { label: '状态', render: (f) => <StateBadge value={f.status || 'PENDING_CLEANUP'} /> },
+            { label: '创建时间', render: (f) => <span className="text-[11.5px] text-muted">{fmtTime(f.createdAt)}</span> },
+            {
+              label: '操作',
+              headerClassName: 'text-right',
+              className: 'text-right',
+              render: (f) => (
+                <div className="flex justify-end">
+                  <button type="button" className="btn btn-xs" onClick={() => void runCleanup(f)}>
+                    加入清理队列
+                  </button>
+                </div>
+              ),
+            },
+          ]}
+          rows={footprints}
+          rowKey={(f) => f.footprintId}
+          empty={<EmptyState title="暂无待清理足迹" hint="当任务产生落盘文件或上传等有痕操作时，清理计划会自动登记在这里。" />}
         />
       </div>
     </div>
@@ -249,18 +360,22 @@ export function VaultView() {
   const setTab = useAppStore((s) => s.setVaultTab);
   const payloadCount = useAppStore((s) => s.payloads.length);
   const capabilityCount = useAppStore((s) => s.capabilities.length);
+  const pendingFootprints = useAppStore(
+    (s) => s.footprints.filter((f) => f.status !== 'CLEANED' && f.status !== 'VERIFIED_CLEANED').length,
+  );
 
   return (
     <Page>
       <PageHeader
-        title="证据"
-        subtitle="产物检查器、载荷血缘与能力契约"
+        title="资产与清理"
+        subtitle="内容寻址产物、载荷血缘、能力武器库与收尾清理足迹"
         tabs={
           <Tabs
             tabs={[
               { key: 'artifact' as const, label: '产物检查' },
               { key: 'lineage' as const, label: '载荷血缘', badge: payloadCount || undefined },
-              { key: 'capabilities' as const, label: '能力契约', badge: capabilityCount || undefined },
+              { key: 'capabilities' as const, label: '能力武器库', badge: capabilityCount || undefined },
+              { key: 'footprints' as const, label: '清理足迹', badge: pendingFootprints || undefined },
             ]}
             value={tab}
             onChange={setTab}
@@ -271,6 +386,7 @@ export function VaultView() {
         {tab === 'artifact' ? <ArtifactTab /> : null}
         {tab === 'lineage' ? <LineageTab /> : null}
         {tab === 'capabilities' ? <CapabilitiesTab /> : null}
+        {tab === 'footprints' ? <FootprintsTab /> : null}
       </PageBody>
     </Page>
   );

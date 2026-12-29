@@ -43,7 +43,7 @@ export function InspectorPanel() {
       className={
         wide
           ? 'flex min-h-0 flex-none flex-col border-l border-line bg-panel'
-          : 'fixed bottom-0 right-0 top-12 z-40 flex w-[min(420px,100vw)] flex-col border-l border-line bg-panel'
+          : 'fixed bottom-0 right-0 top-12 z-40 flex w-[min(440px,100vw)] flex-col border-l border-line bg-panel'
       }
       style={wide ? { width: inspectorWidth } : { boxShadow: 'var(--shadow)' }}
     >
@@ -88,7 +88,7 @@ export function InspectorPanel() {
         value={inspectorWidth}
         min={LAYOUT_LIMITS.inspectorWidth.min}
         max={LAYOUT_LIMITS.inspectorWidth.max}
-        defaultValue={380}
+        defaultValue={420}
         onChange={(v) => setLayout({ inspectorWidth: v })}
         label="检视抽屉宽度"
       />

@@ -165,7 +165,7 @@ export function PayloadsView() {
       />
 
       <PageBody>
-        <div className="grid items-start gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
+        <div className="grid items-start gap-3.5 lg:grid-cols-[360px_minmax(0,1fr)]">
           <SectionCard title="生成载荷">
             <form
               className="space-y-3.5 p-4"

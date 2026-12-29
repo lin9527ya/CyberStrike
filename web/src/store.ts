@@ -21,6 +21,7 @@ import type {
   PayloadRecord,
   PolicyRulesResponse,
   ServerInfo,
+  ServerKeyStatusResponse,
   SessionLease,
   SessionSummary,
   ShapingProfile,
@@ -46,20 +47,24 @@ import {
 } from './lib/format';
 import { isTerminalTask, labelFor } from './lib/labels';
 
-export type ViewKey = 'sessions' | 'world' | 'tasks' | 'listeners' | 'payloads' | 'infra' | 'governance' | 'events' | 'vault';
+export type ViewKey = 'sessions' | 'world' | 'listeners' | 'payloads' | 'governance' | 'vault' | 'infra';
 export type WorkspaceTab = 'console' | 'files' | 'tasks' | 'overview';
-export type InfraTab = 'edges' | 'profiles' | 'certs' | 'diagnostics';
+export type ListenerTab = 'listeners' | 'profiles';
+export type InfraTab = 'edges' | 'certs' | 'diagnostics' | 'ops';
 export type GovernanceTab = 'approvals' | 'envelopes' | 'leases' | 'policy';
-export type EventsTab = 'stream' | 'footprints';
-export type VaultTab = 'artifact' | 'lineage' | 'capabilities';
+export type VaultTab = 'artifact' | 'lineage' | 'capabilities' | 'footprints';
+export type SessionViewMode = 'table' | 'tree' | 'graph';
+export type WorkbenchTab = 'events' | 'tasks' | string;
 export type Theme = 'dark' | 'light';
 export type ToastKind = 'info' | 'ok' | 'error';
 
 export interface LayoutPrefs {
-  sidebarCollapsed: boolean;
-  sidebarWidth: number;
-  dockOpen: boolean;
-  dockHeight: number;
+  /** Top session matrix height share in the CS/vshell vertical split (0.20–0.75). */
+  sessionSplitRatio: number;
+  /** When true, the top session matrix collapses to a 32px summary strip. */
+  workbenchMaximized: boolean;
+  /** Top pane presentation: compact table, P2P tree table, or inline mini graph. */
+  sessionViewMode: SessionViewMode;
   inspectorWidth: number;
   /** Left-pane share of the side-by-side session split (0.25–0.75). */
   splitRatio: number;
@@ -68,15 +73,6 @@ export interface LayoutPrefs {
 export type InspectorTarget =
   | { kind: 'task'; taskId: string; watch: boolean }
   | { kind: 'entity'; entityId: string };
-
-export type DockTab = { kind: 'console'; sessionId: string } | { kind: 'tasks' } | { kind: 'events' };
-
-/** At most this many session consoles are kept in the dock; page tabs are pinned. */
-export const DOCK_CONSOLE_LIMIT = 8;
-
-export function dockTabKey(tab: DockTab): string {
-  return tab.kind === 'console' ? `console:${tab.sessionId}` : tab.kind;
-}
 
 export interface ToastItem {
   id: number;
@@ -204,17 +200,20 @@ export interface AppState {
   streamOpen: boolean;
   streamFailures: number;
   theme: Theme;
+  maskMode: boolean;
   serverInfoOpen: boolean;
   paletteOpen: boolean;
   layout: LayoutPrefs;
-  dockTabs: DockTab[];
-  dockActive: string;
+  /** Whether the CS-style bottom workbench is visible (opens when a concrete session is clicked). */
+  workbenchOpen: boolean;
+  /** Active tab in the bottom workbench (sessionId | 'events' | 'tasks'). */
+  workbenchTab: WorkbenchTab;
 
   // navigation
   view: ViewKey;
+  listenerTab: ListenerTab;
   infraTab: InfraTab;
   governanceTab: GovernanceTab;
-  eventsTab: EventsTab;
   vaultTab: VaultTab;
   vrfFilter: string;
   selectedSessionId: string;
@@ -250,6 +249,7 @@ export interface AppState {
   profiles: ShapingProfile[];
   policy: PolicyRulesResponse;
   serverInfo: ServerInfo | null;
+  serverKeyStatus: ServerKeyStatusResponse | null;
   lastEventSeq: number;
 
   // UI overlays
@@ -278,18 +278,23 @@ export interface AppState {
   logout: () => void;
   enterApp: () => Promise<void>;
   toggleTheme: () => void;
+  toggleMaskMode: () => void;
 
   // navigation actions
   setView: (view: ViewKey) => void;
+  setListenerTab: (tab: ListenerTab) => void;
   setInfraTab: (tab: InfraTab) => void;
   setGovernanceTab: (tab: GovernanceTab) => void;
-  setEventsTab: (tab: EventsTab) => void;
   setVaultTab: (tab: VaultTab) => void;
   setWorkspaceTab: (tab: WorkspaceTab, sessionId?: string) => void;
+  setWorkbenchTab: (tab: WorkbenchTab) => void;
+  openWorkbenchPage: (kind: 'events' | 'tasks') => void;
+  closeWorkbench: () => void;
   setVrfFilter: (vrf: string) => Promise<void>;
   selectSession: (sessionId: string) => void;
   openSessionTab: (sessionId: string, tab?: WorkspaceTab) => void;
   closeSessionTab: (sessionId: string) => void;
+  closeOtherSessionTabs: (sessionId: string) => void;
   openSessionSplit: (sessionId: string) => void;
   toggleSplit: () => void;
   setSplitSession: (sessionId: string) => void;
@@ -301,12 +306,7 @@ export interface AppState {
   setPaletteOpen: (open: boolean) => void;
   setServerInfoOpen: (open: boolean) => void;
   setLayout: (patch: Partial<LayoutPrefs>) => void;
-  toggleSidebar: () => void;
-  toggleDock: () => void;
-  openConsoleDock: (sessionId?: string) => void;
-  openDockPage: (kind: 'tasks' | 'events') => void;
-  closeDockTab: (key: string) => void;
-  setDockActive: (key: string) => void;
+  toggleWorkbenchMaximized: () => void;
 
   // loaders
   refreshAll: () => Promise<void>;
@@ -329,6 +329,7 @@ export interface AppState {
   loadCerts: () => Promise<void>;
   loadProfiles: (listenerId?: string) => Promise<void>;
   loadServerInfo: () => Promise<void>;
+  loadServerKeyStatus: () => Promise<void>;
 
   // UI feedback
   toast: (message: string, kind?: ToastKind) => void;
@@ -395,51 +396,52 @@ export interface AppState {
 }
 
 const THEME_KEY = 'cs_theme';
-const LAYOUT_KEY = 'cs_layout_v1';
+const LAYOUT_KEY = 'cs_layout_v2';
 const EVENT_BUFFER_LIMIT = 500;
 
 export const DEFAULT_LAYOUT: LayoutPrefs = {
-  sidebarCollapsed: false,
-  sidebarWidth: 272,
-  dockOpen: false,
-  dockHeight: 240,
-  inspectorWidth: 380,
+  sessionSplitRatio: 0.45,
+  workbenchMaximized: false,
+  sessionViewMode: 'table',
+  inspectorWidth: 420,
   splitRatio: 0.5,
 };
 export const LAYOUT_LIMITS = {
-  sidebarWidth: { min: 200, max: 420 },
-  dockHeight: { min: 140, max: 0 },
-  inspectorWidth: { min: 320, max: 560 },
+  sessionSplitRatio: { min: 0.2, max: 0.75 },
+  inspectorWidth: { min: 340, max: 540 },
   splitRatio: { min: 0.25, max: 0.75 },
 } as const;
-
-export function dockMaxHeight(): number {
-  const vh = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 900;
-  return Math.max(LAYOUT_LIMITS.dockHeight.min + 60, Math.round(vh * 0.6));
-}
 
 export function clampLayout(input: Partial<LayoutPrefs>): LayoutPrefs {
   const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
   const clamp = (v: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, v)));
+  const clampRatio = (v: unknown, fallback: number, lo: number, hi: number) => {
+    const raw = num(v, fallback);
+    const bounded = Math.min(hi, Math.max(lo, raw));
+    return Math.round(bounded * 10000) / 10000;
+  };
+  const mode: SessionViewMode =
+    input.sessionViewMode === 'tree' || input.sessionViewMode === 'graph' ? input.sessionViewMode : 'table';
   return {
-    sidebarCollapsed: !!input.sidebarCollapsed,
-    sidebarWidth: clamp(
-      num(input.sidebarWidth, DEFAULT_LAYOUT.sidebarWidth),
-      LAYOUT_LIMITS.sidebarWidth.min,
-      LAYOUT_LIMITS.sidebarWidth.max,
+    sessionSplitRatio: clampRatio(
+      input.sessionSplitRatio,
+      DEFAULT_LAYOUT.sessionSplitRatio,
+      LAYOUT_LIMITS.sessionSplitRatio.min,
+      LAYOUT_LIMITS.sessionSplitRatio.max,
     ),
-    dockOpen: !!input.dockOpen,
-    dockHeight: clamp(num(input.dockHeight, DEFAULT_LAYOUT.dockHeight), LAYOUT_LIMITS.dockHeight.min, dockMaxHeight()),
+    workbenchMaximized: !!input.workbenchMaximized,
+    sessionViewMode: mode,
     inspectorWidth: clamp(
       num(input.inspectorWidth, DEFAULT_LAYOUT.inspectorWidth),
       LAYOUT_LIMITS.inspectorWidth.min,
       LAYOUT_LIMITS.inspectorWidth.max,
     ),
-    splitRatio: (() => {
-      const raw = num(input.splitRatio, DEFAULT_LAYOUT.splitRatio);
-      const bounded = Math.min(LAYOUT_LIMITS.splitRatio.max, Math.max(LAYOUT_LIMITS.splitRatio.min, raw));
-      return Math.round(bounded * 10000) / 10000;
-    })(),
+    splitRatio: clampRatio(
+      input.splitRatio,
+      DEFAULT_LAYOUT.splitRatio,
+      LAYOUT_LIMITS.splitRatio.min,
+      LAYOUT_LIMITS.splitRatio.max,
+    ),
   };
 }
 
@@ -480,7 +482,7 @@ export function readStoredTheme(): Theme {
   } catch {
     // ignore
   }
-  return 'dark';
+  return 'light';
 }
 
 function applyThemeToDOM(theme: Theme): void {
@@ -808,16 +810,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
   streamOpen: false,
   streamFailures: 0,
   theme: readStoredTheme(),
+  maskMode: false,
   serverInfoOpen: false,
   paletteOpen: false,
   layout: readStoredLayout(),
-  dockTabs: [],
-  dockActive: '',
+  workbenchOpen: false,
+  workbenchTab: '',
 
   view: 'sessions',
+  listenerTab: 'listeners',
   infraTab: 'edges',
   governanceTab: 'approvals',
-  eventsTab: 'stream',
   vaultTab: 'artifact',
   vrfFilter: '',
   selectedSessionId: '',
@@ -849,6 +852,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   profiles: [],
   policy: {},
   serverInfo: null,
+  serverKeyStatus: null,
   lastEventSeq: 0,
 
   toasts: [],
@@ -946,6 +950,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       streamOpen: false,
       streamFailures: 0,
       serverInfo: null,
+      serverKeyStatus: null,
       sessions: [],
       listeners: [],
       leases: [],
@@ -975,9 +980,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
       promptState: null,
       inspector: null,
       lastInspector: null,
-      dockTabs: [],
-      dockActive: '',
-      layout: { ...get().layout, dockOpen: false },
+      workbenchOpen: false,
+      workbenchTab: '',
+      maskMode: false,
+      layout: { ...get().layout, workbenchMaximized: false },
       runCapability: null,
       diagnosticsDialog: null,
       leaseDialog: null,
@@ -1021,12 +1027,19 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ theme: next });
   },
 
+  toggleMaskMode: () => {
+    const next = !get().maskMode;
+    document.documentElement.dataset.mask = next ? 'on' : '';
+    set({ maskMode: next });
+    get().toast(next ? '屏幕脱敏已开启（Ctrl+Shift+M 关闭）' : '屏幕脱敏已关闭', 'info');
+  },
+
   // --- navigation -----------------------------------------------------------
 
   setView: (view) => set({ view }),
+  setListenerTab: (listenerTab) => set({ listenerTab }),
   setInfraTab: (infraTab) => set({ infraTab }),
   setGovernanceTab: (governanceTab) => set({ governanceTab }),
-  setEventsTab: (eventsTab) => set({ eventsTab }),
   setVaultTab: (vaultTab) => set({ vaultTab }),
   setWorkspaceTab: (workspaceTab, sessionId) => {
     const s = get();
@@ -1034,6 +1047,35 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const workspaceTabBySession = sid ? { ...s.workspaceTabBySession, [sid]: workspaceTab } : s.workspaceTabBySession;
     if (!sid || sid === s.selectedSessionId) set({ workspaceTab, workspaceTabBySession });
     else set({ workspaceTabBySession });
+  },
+  setWorkbenchTab: (workbenchTab) => {
+    if (workbenchTab !== 'events' && workbenchTab !== 'tasks') {
+      get().openSessionTab(workbenchTab);
+      return;
+    }
+    if (get().sessionTabs.length === 0) {
+      get().toast('请先点击一个具体会话后再查看任务队列或事件流', 'info');
+      return;
+    }
+    set({ workbenchOpen: true, workbenchTab });
+  },
+  openWorkbenchPage: (kind) => {
+    const s = get();
+    if (s.sessionTabs.length > 0) {
+      set({ view: 'sessions', workbenchOpen: true, workbenchTab: kind });
+      return;
+    }
+    const first = s.sessions.find((x) => x.state === 'ONLINE') || s.sessions[0];
+    if (first) {
+      s.openSessionTab(first.sessionId);
+      set({ view: 'sessions', workbenchOpen: true, workbenchTab: kind });
+      return;
+    }
+    set({ view: 'sessions' });
+    s.toast('当前暂无会话；上线后点击具体会话即可展开任务队列与事件流', 'info');
+  },
+  closeWorkbench: () => {
+    set({ workbenchOpen: false, layout: { ...get().layout, workbenchMaximized: false } });
   },
   setVrfFilter: async (vrf) => {
     set({ vrfFilter: vrf });
@@ -1066,6 +1108,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       workspaceTabBySession,
       splitSessionId,
       selectedSessionId: sid,
+      workbenchOpen: true,
+      workbenchTab: sid,
       workspaceTab: workspaceTabBySession[sid] || 'console',
     });
   },
@@ -1079,13 +1123,42 @@ export const useAppStore = create<AppState>()((set, get) => ({
     let selectedSessionId = s.selectedSessionId;
     let workspaceTab = s.workspaceTab;
     let splitSessionId = s.splitSessionId;
+    let workbenchTab = s.workbenchTab;
     if (splitSessionId === sessionId) splitSessionId = '';
     if (selectedSessionId === sessionId) {
       selectedSessionId = sessionTabs[Math.min(idx, sessionTabs.length - 1)] || '';
       workspaceTab = selectedSessionId ? workspaceTabBySession[selectedSessionId] || 'console' : 'console';
       if (selectedSessionId && selectedSessionId === splitSessionId) splitSessionId = '';
     }
-    set({ sessionTabs, workspaceTabBySession, selectedSessionId, workspaceTab, splitSessionId });
+    const stillOpen = sessionTabs.length > 0;
+    if (!stillOpen) {
+      workbenchTab = '';
+    } else if (workbenchTab === sessionId) {
+      workbenchTab = selectedSessionId;
+    }
+    set({
+      sessionTabs,
+      workspaceTabBySession,
+      selectedSessionId,
+      workspaceTab,
+      splitSessionId,
+      workbenchTab,
+      workbenchOpen: stillOpen ? s.workbenchOpen : false,
+      layout: stillOpen ? s.layout : { ...s.layout, workbenchMaximized: false },
+    });
+  },
+  closeOtherSessionTabs: (sessionId) => {
+    const s = get();
+    if (!s.sessionTabs.includes(sessionId)) return;
+    const tab = s.workspaceTabBySession[sessionId] || 'console';
+    set({
+      sessionTabs: [sessionId],
+      workspaceTabBySession: { [sessionId]: tab },
+      selectedSessionId: sessionId,
+      workbenchTab: sessionId,
+      workspaceTab: tab,
+      splitSessionId: '',
+    });
   },
   openSessionSplit: (sessionId) => {
     const sid = String(sessionId || '').trim();
@@ -1093,7 +1166,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     if (!get().sessionTabs.includes(sid)) get().openSessionTab(sid);
     const s = get();
     if (s.selectedSessionId && s.selectedSessionId !== sid) {
-      set({ splitSessionId: sid });
+      set({ splitSessionId: sid, workbenchTab: s.selectedSessionId });
       return;
     }
     const partner = s.sessionTabs.find((id) => id !== sid) || '';
@@ -1101,7 +1174,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       s.toast('打开至少两个会话标签后可并排显示', 'info');
       return;
     }
-    set({ splitSessionId: partner });
+    set({ splitSessionId: partner, workbenchTab: s.selectedSessionId });
   },
   toggleSplit: () => {
     const s = get();
@@ -1114,7 +1187,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       s.toast('打开至少两个会话标签后可并排显示', 'info');
       return;
     }
-    set({ splitSessionId: partner });
+    set({ splitSessionId: partner, workbenchTab: s.selectedSessionId || partner });
   },
   setSplitSession: (sessionId) => {
     const s = get();
@@ -1152,67 +1225,20 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ layout: next });
     persistLayout(next);
   },
-  toggleSidebar: () => {
-    get().setLayout({ sidebarCollapsed: !get().layout.sidebarCollapsed });
-  },
-  toggleDock: () => {
+  toggleWorkbenchMaximized: () => {
     const s = get();
-    if (s.layout.dockOpen) {
-      s.setLayout({ dockOpen: false });
+    if (s.view !== 'sessions') {
+      set({ view: 'sessions' });
       return;
     }
-    if (s.dockTabs.length > 0) {
-      // Re-open with the tabs that were left in place.
-      s.setLayout({ dockOpen: true });
-      return;
-    }
-    if (s.selectedSessionId) {
-      s.openConsoleDock(s.selectedSessionId);
-      return;
-    }
-    s.openDockPage('tasks');
-  },
-  openConsoleDock: (sessionId) => {
-    const s = get();
-    const sid = String(sessionId || s.selectedSessionId || '').trim();
-    if (!sid) {
-      s.setLayout({ dockOpen: true });
-      return;
-    }
-    const key = `console:${sid}`;
-    let dockTabs = s.dockTabs;
-    if (!dockTabs.some((t) => dockTabKey(t) === key)) {
-      const consoles = dockTabs.filter((t) => t.kind === 'console');
-      if (consoles.length >= DOCK_CONSOLE_LIMIT) {
-        const drop = dockTabKey(consoles[0]);
-        dockTabs = dockTabs.filter((t) => dockTabKey(t) !== drop);
+    if (!s.workbenchOpen) {
+      if (s.sessionTabs.length > 0) {
+        set({ workbenchOpen: true, workbenchTab: s.selectedSessionId || s.sessionTabs[0] });
       }
-      dockTabs = [...dockTabs, { kind: 'console', sessionId: sid }];
+      return;
     }
-    set({ dockTabs, dockActive: key });
-    s.setLayout({ dockOpen: true });
+    s.setLayout({ workbenchMaximized: !s.layout.workbenchMaximized });
   },
-  openDockPage: (kind) => {
-    const s = get();
-    const tab: DockTab = kind === 'tasks' ? { kind: 'tasks' } : { kind: 'events' };
-    const key = dockTabKey(tab);
-    const dockTabs = s.dockTabs.some((t) => dockTabKey(t) === key) ? s.dockTabs : [...s.dockTabs, tab];
-    set({ dockTabs, dockActive: key });
-    s.setLayout({ dockOpen: true });
-  },
-  closeDockTab: (key) => {
-    const s = get();
-    const idx = s.dockTabs.findIndex((t) => dockTabKey(t) === key);
-    if (idx < 0) return;
-    const dockTabs = s.dockTabs.filter((_, i) => i !== idx);
-    let dockActive = s.dockActive;
-    if (dockActive === key) {
-      const next = dockTabs[Math.min(idx, dockTabs.length - 1)];
-      dockActive = next ? dockTabKey(next) : '';
-    }
-    set({ dockTabs, dockActive });
-  },
-  setDockActive: (dockActive) => set({ dockActive }),
 
   // --- loaders --------------------------------------------------------------
 
@@ -1236,6 +1262,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       get().loadCerts,
       () => get().loadProfiles(),
       get().loadServerInfo,
+      get().loadServerKeyStatus,
     ];
     const results = await Promise.allSettled(loaders.map((fn) => fn()));
     const errors = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected').map((r) => r.reason);
@@ -1284,18 +1311,31 @@ export const useAppStore = create<AppState>()((set, get) => ({
       workspaceTabBySession = Object.fromEntries(Object.entries(workspaceTabBySession).filter(([k]) => ids.has(k)));
     }
     let selected = cur.selectedSessionId;
-    if (!selected || !ids.has(selected)) {
-      const preferred = sessions.find((s) => s.state === 'ONLINE') || sessions[0];
-      selected = preferred ? preferred.sessionId : '';
-    }
-    if (selected && !sessionTabs.includes(selected)) sessionTabs.push(selected);
-    if (selected && !workspaceTabBySession[selected]) {
-      workspaceTabBySession = { ...workspaceTabBySession, [selected]: cur.workspaceTab || 'console' };
+    if (selected && !ids.has(selected)) {
+      selected = sessionTabs[0] || '';
     }
     let split = cur.splitSessionId;
     if (split && (!ids.has(split) || split === selected || !sessionTabs.includes(split))) split = '';
+    const workbenchOpen = sessionTabs.length > 0 ? cur.workbenchOpen : false;
+    const workbenchTab =
+      sessionTabs.length === 0
+        ? ''
+        : cur.workbenchTab === 'events' || cur.workbenchTab === 'tasks'
+          ? cur.workbenchTab
+          : ids.has(cur.workbenchTab)
+            ? cur.workbenchTab
+            : selected || sessionTabs[0];
     const workspaceTab = selected ? workspaceTabBySession[selected] || 'console' : cur.workspaceTab;
-    set({ sessions, sessionTabs, workspaceTabBySession, selectedSessionId: selected, splitSessionId: split, workspaceTab });
+    set({
+      sessions,
+      sessionTabs,
+      workspaceTabBySession,
+      selectedSessionId: selected,
+      splitSessionId: split,
+      workspaceTab,
+      workbenchOpen,
+      workbenchTab,
+    });
   },
 
   loadLeases: async () => {
@@ -1420,6 +1460,16 @@ export const useAppStore = create<AppState>()((set, get) => ({
       set({ serverInfo: resp || null });
     } catch {
       // server info is optional; do not surface as a load failure
+    }
+  },
+
+  loadServerKeyStatus: async () => {
+    try {
+      const resp = await rpc<ServerKeyStatusResponse>('GetServerKeyStatus', {});
+      if (!get().sessionActive) return;
+      set({ serverKeyStatus: resp || null });
+    } catch {
+      // optional on older builds without key ring
     }
   },
 

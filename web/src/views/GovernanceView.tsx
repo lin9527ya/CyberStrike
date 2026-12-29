@@ -446,6 +446,7 @@ function LeasesTab() {
 
 function PolicyTab() {
   const policy = useAppStore((s) => s.policy);
+  const listeners = useAppStore((s) => s.listeners);
   const capabilities = useAppStore((s) => s.capabilities);
   const sessions = useAppStore((s) => s.sessions);
   const envelopes = useAppStore((s) => s.envelopes);
@@ -458,6 +459,33 @@ function PolicyTab() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [reloadOpen, setReloadOpen] = useState(false);
+  const [bundleYaml, setBundleYaml] = useState('');
+  const [reloading, setReloading] = useState(false);
+
+  const roeCidrs = useMemo(
+    () => Array.from(new Set(listeners.flatMap((l) => l.allowedCidrs || []).filter(Boolean))),
+    [listeners],
+  );
+
+  const reloadPolicy = async () => {
+    setReloading(true);
+    try {
+      const resp = await rpc<{ policyVersion?: string; ruleCount?: number }>('ReloadPolicy', {
+        bundle_yaml: bundleYaml.trim(),
+      });
+      useAppStore
+        .getState()
+        .toast(`策略已热重载（${resp.policyVersion || '最新'} · ${resp.ruleCount ?? 0} 条规则）`, 'ok');
+      setReloadOpen(false);
+      setBundleYaml('');
+      await useAppStore.getState().loadPolicy();
+    } catch (err) {
+      useAppStore.getState().toast(`策略热重载失败：${(err as Error).message}`, 'error');
+    } finally {
+      setReloading(false);
+    }
+  };
 
   useEffect(() => {
     if (!sessionId || !sessions.some((s) => s.sessionId === sessionId)) {
@@ -505,16 +533,39 @@ function PolicyTab() {
   const activeEnvelopes = envelopes.filter((e) => e.status === 'ACTIVE');
 
   return (
-    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+    <div className="space-y-3">
+      <div className="card flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[12px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone={roeCidrs.length > 0 ? 'ok' : 'warn'}>RoE 硬围栏 · {policy.roeVersion || 'default'}</Badge>
+          <span className="text-muted">不可被 AI 或人工 --force 越过：</span>
+          <div className="maskable flex flex-wrap gap-1">
+            {roeCidrs.length === 0 ? (
+              <span className="text-warn">尚未配置任何允许 CIDR</span>
+            ) : (
+              roeCidrs.slice(0, 8).map((c) => (
+                <code key={c} className="rounded bg-panel-2 px-1.5 py-px font-mono text-[11px] text-text">
+                  {c}
+                </code>
+              ))
+            )}
+            {roeCidrs.length > 8 ? <span className="text-[11px] text-muted">+{roeCidrs.length - 8}</span> : null}
+          </div>
+        </div>
+        <button type="button" className="btn btn-xs" onClick={() => setReloadOpen(true)}>
+          热重载策略 (ReloadPolicy)
+        </button>
+      </div>
+
+      <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_360px]">
       <SectionCard
         title={`策略规则（${rules.length}）`}
         actions={
           <>
-            <span className="text-[11.5px] text-muted">
+            <span className="text-[11px] text-muted">
               {policy.policyVersion || '-'} · RoE {policy.roeVersion || '-'}
             </span>
-            <button type="button" className="icon-btn !h-7 !w-7" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
-              <IconRefresh size={14} className={refreshing ? 'animate-spin' : ''} />
+            <button type="button" className="icon-btn !h-6 !w-6" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
+              <IconRefresh size={13} className={refreshing ? 'animate-spin' : ''} />
             </button>
           </>
         }
@@ -611,6 +662,37 @@ function PolicyTab() {
           ) : null}
         </form>
       </SectionCard>
+      </div>
+
+      {reloadOpen ? (
+        <Modal
+          title="热重载策略包（ReloadPolicy）"
+          subtitle="留空将从 Teamserver 磁盘配置重新加载；也可粘贴完整策略 YAML 在线热更新"
+          onClose={() => setReloadOpen(false)}
+          size="lg"
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setReloadOpen(false)}>
+                取消
+              </button>
+              <button type="button" className="btn btn-primary" disabled={reloading} onClick={() => void reloadPolicy()}>
+                {reloading ? '重载中…' : '执行热重载'}
+              </button>
+            </>
+          }
+        >
+          <Field label="策略 YAML（可选，留空重载当前文件）">
+            <textarea
+              className="textarea"
+              rows={10}
+              spellCheck={false}
+              value={bundleYaml}
+              onChange={(e) => setBundleYaml(e.target.value)}
+              placeholder="# 留空则直接热重载 Teamserver 磁盘策略文件"
+            />
+          </Field>
+        </Modal>
+      ) : null}
     </div>
   );
 }

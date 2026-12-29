@@ -397,3 +397,24 @@ export interface WebSessionResponse {
   role?: string;
   serial?: string;
 }
+
+export interface ServerKeySlotInfo {
+  epoch?: number;
+  publicKey?: string;
+  status?: string;
+  announcedAt?: string;
+  retireAfter?: string;
+}
+
+export interface ServerKeyStatusResponse {
+  slots?: ServerKeySlotInfo[];
+  sessionsCurrent?: number;
+  sessionsPrevious?: number;
+  coldRootConfigured?: boolean;
+}
+
+export interface EndpointCandidate {
+  uri: string;
+  transport?: string;
+  priority: number;
+}

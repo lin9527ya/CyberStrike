@@ -90,21 +90,25 @@ export function EntityInspector({ entityId }: { entityId: string }) {
         <div className="flex flex-wrap gap-1.5">
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn btn-primary btn-sm"
             onClick={() => {
               const store = useAppStore.getState();
               store.setView('sessions');
-              store.selectSession(session.sessionId);
+              store.openSessionTab(session.sessionId, 'console');
             }}
           >
-            打开会话
+            打开会话控制台
           </button>
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => useAppStore.getState().openConsoleDock(session.sessionId)}
+            onClick={() => {
+              const store = useAppStore.getState();
+              store.setView('sessions');
+              store.openSessionTab(session.sessionId, 'files');
+            }}
           >
-            在底部控制台打开
+            文件浏览
           </button>
         </div>
       ) : null}

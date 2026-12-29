@@ -1,35 +1,41 @@
 import { setSessionReadyHook, useAppStore } from './store';
 import type {
   AppState,
-  EventsTab,
   GovernanceTab,
   InfraTab,
   InspectorTarget,
+  ListenerTab,
   VaultTab,
   ViewKey,
+  WorkbenchTab,
   WorkspaceTab,
 } from './store';
 
 /**
- * Hash-based routing for the workbench: view, sub-tab, selected session and
- * the inspector target are mirrored into `location.hash` so reloads, deep
- * links and browser back/forward work without any server-side routing.
+ * Hash-based routing for the 7-view CS/vshell workbench.
  *
- *   #/sessions/<sessionId>/<console|files|tasks|overview>
- *   #/world            #/tasks
- *   #/infra/<tab>      #/governance/<tab>   #/events/<tab>   #/vault/<tab>
+ *   #/sessions/<sessionId>/<console|files|tasks|overview>?split=<id2>&wb=events|tasks
+ *   #/world
+ *   #/listeners/<listeners|profiles>
+ *   #/payloads
+ *   #/governance/<approvals|envelopes|leases|policy>
+ *   #/vault/<artifact|lineage|capabilities|footprints>
+ *   #/infra/<edges|certs|diagnostics|ops>
  *   ?inspect=task:<id> | ?inspect=entity:<id>
+ *
+ * Legacy routes (#/tasks, #/events, #/events/footprints, #/infra/profiles) are
+ * transparently redirected to their new canonical homes.
  */
 
 export interface Route {
   view: ViewKey;
+  listenerTab: ListenerTab;
   infraTab: InfraTab;
   governanceTab: GovernanceTab;
-  eventsTab: EventsTab;
   vaultTab: VaultTab;
   workspaceTab: WorkspaceTab;
+  workbenchTab: WorkbenchTab;
   sessionId: string;
-  /** Secondary session shown side by side with `sessionId` ('' = single pane). */
   splitSessionId: string;
   inspector: InspectorTarget | null;
 }
@@ -39,37 +45,29 @@ export interface RouteSource {
   selectedSessionId: string;
   splitSessionId: string;
   workspaceTab: WorkspaceTab;
+  workbenchTab: WorkbenchTab;
+  listenerTab: ListenerTab;
   infraTab: InfraTab;
   governanceTab: GovernanceTab;
-  eventsTab: EventsTab;
   vaultTab: VaultTab;
   inspector: InspectorTarget | null;
 }
 
-const VIEWS: readonly ViewKey[] = [
-  'sessions',
-  'world',
-  'tasks',
-  'listeners',
-  'payloads',
-  'infra',
-  'governance',
-  'events',
-  'vault',
-];
+const VIEWS: readonly ViewKey[] = ['sessions', 'world', 'listeners', 'payloads', 'governance', 'vault', 'infra'];
 const WORKSPACE_TABS: readonly WorkspaceTab[] = ['console', 'files', 'tasks', 'overview'];
-const INFRA_TABS: readonly InfraTab[] = ['edges', 'profiles', 'certs', 'diagnostics'];
+const LISTENER_TABS: readonly ListenerTab[] = ['listeners', 'profiles'];
+const INFRA_TABS: readonly InfraTab[] = ['edges', 'certs', 'diagnostics', 'ops'];
 const GOVERNANCE_TABS: readonly GovernanceTab[] = ['approvals', 'envelopes', 'leases', 'policy'];
-const EVENTS_TABS: readonly EventsTab[] = ['stream', 'footprints'];
-const VAULT_TABS: readonly VaultTab[] = ['artifact', 'lineage', 'capabilities'];
+const VAULT_TABS: readonly VaultTab[] = ['artifact', 'lineage', 'capabilities', 'footprints'];
 
 const DEFAULT_ROUTE: Route = {
   view: 'sessions',
+  listenerTab: 'listeners',
   infraTab: 'edges',
   governanceTab: 'approvals',
-  eventsTab: 'stream',
   vaultTab: 'artifact',
   workspaceTab: 'console',
+  workbenchTab: '',
   sessionId: '',
   splitSessionId: '',
   inspector: null,
@@ -94,29 +92,54 @@ export function parseHash(hash: string): Route {
     .replace(/^\//, '');
   const [pathPart, queryPart = ''] = raw.split('?');
   const segments = pathPart.split('/').filter(Boolean).map(safeDecode);
-  route.view = pick(segments[0], VIEWS, 'sessions');
-  switch (route.view) {
-    case 'sessions':
-      route.sessionId = segments[1] || '';
-      route.workspaceTab = pick(segments[2], WORKSPACE_TABS, 'console');
-      break;
-    case 'infra':
-      route.infraTab = pick(segments[1], INFRA_TABS, 'edges');
-      break;
-    case 'governance':
-      route.governanceTab = pick(segments[1], GOVERNANCE_TABS, 'approvals');
-      break;
-    case 'events':
-      route.eventsTab = pick(segments[1], EVENTS_TABS, 'stream');
-      break;
-    case 'vault':
-      route.vaultTab = pick(segments[1], VAULT_TABS, 'artifact');
-      break;
-    default:
-      break;
+  const head = segments[0];
+
+  // Legacy route compatibility
+  if (head === 'tasks') {
+    route.view = 'sessions';
+    route.workbenchTab = 'tasks';
+  } else if (head === 'events') {
+    if (segments[1] === 'footprints') {
+      route.view = 'vault';
+      route.vaultTab = 'footprints';
+    } else {
+      route.view = 'sessions';
+      route.workbenchTab = 'events';
+    }
+  } else if (head === 'infra' && segments[1] === 'profiles') {
+    route.view = 'listeners';
+    route.listenerTab = 'profiles';
+  } else {
+    route.view = pick(head, VIEWS, 'sessions');
+    switch (route.view) {
+      case 'sessions':
+        route.sessionId = segments[1] || '';
+        route.workspaceTab = pick(segments[2], WORKSPACE_TABS, 'console');
+        if (route.sessionId) route.workbenchTab = route.sessionId;
+        break;
+      case 'listeners':
+        route.listenerTab = pick(segments[1], LISTENER_TABS, 'listeners');
+        break;
+      case 'infra':
+        route.infraTab = pick(segments[1], INFRA_TABS, 'edges');
+        break;
+      case 'governance':
+        route.governanceTab = pick(segments[1], GOVERNANCE_TABS, 'approvals');
+        break;
+      case 'vault':
+        route.vaultTab = pick(segments[1], VAULT_TABS, 'artifact');
+        break;
+      default:
+        break;
+    }
   }
+
   const params = new URLSearchParams(queryPart);
-  if (route.view === 'sessions') route.splitSessionId = params.get('split') || '';
+  if (route.view === 'sessions') {
+    route.splitSessionId = params.get('split') || '';
+    const wb = params.get('wb');
+    if (wb === 'events' || wb === 'tasks') route.workbenchTab = wb;
+  }
   const inspect = params.get('inspect') || '';
   if (inspect) {
     const colon = inspect.indexOf(':');
@@ -136,14 +159,14 @@ export function formatRoute(s: RouteSource): string {
         ? `/sessions/${encodeURIComponent(s.selectedSessionId)}/${s.workspaceTab}`
         : '/sessions';
       break;
+    case 'listeners':
+      path = `/listeners/${s.listenerTab}`;
+      break;
     case 'infra':
       path = `/infra/${s.infraTab}`;
       break;
     case 'governance':
       path = `/governance/${s.governanceTab}`;
-      break;
-    case 'events':
-      path = `/events/${s.eventsTab}`;
       break;
     case 'vault':
       path = `/vault/${s.vaultTab}`;
@@ -152,8 +175,13 @@ export function formatRoute(s: RouteSource): string {
       path = `/${s.view}`;
   }
   const params: string[] = [];
-  if (s.view === 'sessions' && s.selectedSessionId && s.splitSessionId && s.splitSessionId !== s.selectedSessionId) {
-    params.push(`split=${encodeURIComponent(s.splitSessionId)}`);
+  if (s.view === 'sessions') {
+    if (s.selectedSessionId && s.splitSessionId && s.splitSessionId !== s.selectedSessionId) {
+      params.push(`split=${encodeURIComponent(s.splitSessionId)}`);
+    }
+    if (s.workbenchTab === 'events' || s.workbenchTab === 'tasks') {
+      params.push(`wb=${s.workbenchTab}`);
+    }
   }
   if (s.inspector) {
     const id = s.inspector.kind === 'task' ? s.inspector.taskId : s.inspector.entityId;
@@ -172,9 +200,9 @@ function applyRoute(route: Route): void {
   try {
     const patch: Partial<AppState> = {
       view: route.view,
+      listenerTab: route.listenerTab,
       infraTab: route.infraTab,
       governanceTab: route.governanceTab,
-      eventsTab: route.eventsTab,
       vaultTab: route.vaultTab,
     };
     if (route.view === 'sessions') {
@@ -194,8 +222,12 @@ function applyRoute(route: Route): void {
             : '';
         if (split && !tabs.includes(split)) tabs = [...tabs, split];
         patch.splitSessionId = split;
+        patch.workbenchOpen = true;
+        patch.workbenchTab = route.workbenchTab === 'events' || route.workbenchTab === 'tasks' ? route.workbenchTab : sid;
       } else {
         patch.splitSessionId = '';
+        patch.workbenchOpen = false;
+        patch.workbenchTab = '';
       }
       patch.sessionTabs = tabs;
     }
@@ -235,11 +267,12 @@ export function startRouter(): void {
     if (!ready || applying || !state.sessionActive) return;
     if (
       state.view === prev.view &&
+      state.listenerTab === prev.listenerTab &&
       state.infraTab === prev.infraTab &&
       state.governanceTab === prev.governanceTab &&
-      state.eventsTab === prev.eventsTab &&
       state.vaultTab === prev.vaultTab &&
       state.workspaceTab === prev.workspaceTab &&
+      state.workbenchTab === prev.workbenchTab &&
       state.selectedSessionId === prev.selectedSessionId &&
       state.splitSessionId === prev.splitSessionId &&
       state.inspector === prev.inspector
