@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -74,18 +73,15 @@ func (c *ControlServer) auth(ctx context.Context) (string, error) {
 	return operator, nil
 }
 
-func (c *ControlServer) Login(_ context.Context, req *pb.LoginRequest) (*pb.LoginResponse, error) {
+func (c *ControlServer) Login(ctx context.Context, req *pb.LoginRequest) (*pb.LoginResponse, error) {
 	if c.app.tokenAuthDisabled {
 		return nil, status.Error(codes.FailedPrecondition, "legacy token login disabled; use an mTLS role certificate")
 	}
-	if subtle.ConstantTimeCompare([]byte(req.GetToken()), []byte(c.app.operatorToken)) != 1 {
+	principal, ok := c.authenticateAccountToken(ctx, req.GetToken(), req.GetClientName())
+	if !ok {
 		return nil, status.Error(codes.Unauthenticated, "invalid operator token")
 	}
-	operator := strings.TrimSpace(req.GetClientName())
-	if operator == "" {
-		operator = "operator"
-	}
-	token, expires := c.tokens.Issue(operator, 24*time.Hour)
+	token, expires := c.tokens.IssuePrincipal(principal, 24*time.Hour)
 	c.app.TouchActivity()
 	return &pb.LoginResponse{AccessToken: token, ExpiresAt: timestamppb.New(expires)}, nil
 }
@@ -168,6 +164,9 @@ func (c *ControlServer) CreateListener(ctx context.Context, req *pb.CreateListen
 	if err := c.app.requireActiveProject(ctx, vrf); err != nil {
 		return nil, err
 	}
+	if err := c.requireProjectAccess(ctx, vrf); err != nil {
+		return nil, err
+	}
 	cidrs, err := normalizeListenerCIDRs(req.GetAllowedCidrs())
 	if err != nil {
 		return nil, err
@@ -216,6 +215,9 @@ VALUES (?, ?, 'HTTP', ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`,
 func (c *ControlServer) UpdateListener(ctx context.Context, req *pb.UpdateListenerRequest) (*pb.UpdateListenerResponse, error) {
 	operator, err := c.auth(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := c.requireListenerAccess(ctx, req.GetListenerId()); err != nil {
 		return nil, err
 	}
 	listenerID := strings.TrimSpace(req.GetListenerId())
@@ -297,6 +299,9 @@ UPDATE listeners SET name = ?, url = ?, allowed_cidrs_json = ?, oob_handoff = ?,
 func (c *ControlServer) DeleteListener(ctx context.Context, req *pb.DeleteListenerRequest) (*pb.DeleteListenerResponse, error) {
 	operator, err := c.auth(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := c.requireListenerAccess(ctx, req.GetListenerId()); err != nil {
 		return nil, err
 	}
 	listenerID := strings.TrimSpace(req.GetListenerId())
@@ -397,6 +402,13 @@ FROM listeners ORDER BY created_at`)
 	if err := rows.Err(); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	filtered := resp.Listeners[:0]
+	for _, l := range resp.Listeners {
+		if c.projectAllowed(ctx, l.GetVrfId()) {
+			filtered = append(filtered, l)
+		}
+	}
+	resp.Listeners = filtered
 	return resp, nil
 }
 
@@ -429,6 +441,9 @@ func (c *ControlServer) EnrollImplant(ctx context.Context, req *pb.EnrollImplant
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	if err := c.app.requireActiveProject(ctx, listenerVRF); err != nil {
+		return nil, err
+	}
+	if err := c.requireProjectAccess(ctx, listenerVRF); err != nil {
 		return nil, err
 	}
 	var existing int
@@ -525,7 +540,17 @@ FROM sessions`
 		s.CreatedAt = timestamppb.New(time.UnixMilli(created).UTC())
 		resp.Sessions = append(resp.Sessions, &s)
 	}
-	return resp, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	filtered := resp.Sessions[:0]
+	for _, sess := range resp.Sessions {
+		if c.projectAllowed(ctx, sess.GetVrfId()) {
+			filtered = append(filtered, sess)
+		}
+	}
+	resp.Sessions = filtered
+	return resp, nil
 }
 
 func (c *ControlServer) CreateTask(ctx context.Context, req *pb.CreateTaskRequest) (*pb.CreateTaskResponse, error) {
@@ -550,6 +575,9 @@ func (c *ControlServer) CreateTask(ctx context.Context, req *pb.CreateTaskReques
 		if qerr := c.app.store.DB().QueryRowContext(ctx, `SELECT vrf_id FROM sessions WHERE session_id = ?`, sessionID).Scan(&vrfID); qerr == nil {
 			if perr := c.app.requireActiveProject(ctx, vrfID); perr != nil {
 				return nil, perr
+			}
+			if serr := c.requireProjectAccess(ctx, vrfID); serr != nil {
+				return nil, serr
 			}
 		} else if !errors.Is(qerr, sql.ErrNoRows) {
 			return nil, status.Error(codes.Internal, qerr.Error())
@@ -603,6 +631,9 @@ func (c *ControlServer) GetTask(ctx context.Context, req *pb.GetTaskRequest) (*p
 	if _, err := c.auth(ctx); err != nil {
 		return nil, err
 	}
+	if err := c.requireTaskAccess(ctx, req.GetTaskId()); err != nil {
+		return nil, err
+	}
 	tk, err := c.app.tasks.GetTask(ctx, req.GetTaskId())
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Error(codes.NotFound, "task not found")
@@ -617,11 +648,26 @@ func (c *ControlServer) ListTasks(ctx context.Context, req *pb.ListTasksRequest)
 	if _, err := c.auth(ctx); err != nil {
 		return nil, err
 	}
+	if sid := strings.TrimSpace(req.GetSessionId()); sid != "" {
+		if err := c.requireSessionAccess(ctx, sid); err != nil {
+			return nil, err
+		}
+	}
 	tasks, err := c.app.tasks.ListTasks(ctx, req.GetSessionId(), int(req.GetLimit()))
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	return &pb.ListTasksResponse{Tasks: tasks}, nil
+	vrfs, err := c.sessionVRFMap(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	filtered := tasks[:0]
+	for _, t := range tasks {
+		if c.projectAllowed(ctx, vrfs[t.GetSessionId()]) {
+			filtered = append(filtered, t)
+		}
+	}
+	return &pb.ListTasksResponse{Tasks: filtered}, nil
 }
 
 func (c *ControlServer) ListCapabilities(ctx context.Context, _ *pb.ListCapabilitiesRequest) (*pb.ListCapabilitiesResponse, error) {
@@ -977,6 +1023,10 @@ FROM footprints f LEFT JOIN sessions s ON s.session_id = f.session_id WHERE 1 = 
 		args = append(args, req.GetSessionId())
 	}
 	query += ` ORDER BY COALESCE(s.created_at, 0) DESC, f.created_at DESC, f.footprint_id DESC`
+	vrfs, err := c.sessionVRFMap(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
 	rows, err := c.app.store.DB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
@@ -990,6 +1040,9 @@ FROM footprints f LEFT JOIN sessions s ON s.session_id = f.session_id WHERE 1 = 
 			&rec.Kind, &rec.Target, &rec.CleanupCapabilityId, &rec.CleanupParamsJson,
 			&rec.Status, &created, &cleaned); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
+		}
+		if !c.projectAllowed(ctx, vrfs[rec.SessionId]) {
+			continue
 		}
 		rec.CreatedAt = timestamppb.New(time.UnixMilli(created).UTC())
 		if cleaned > 0 {
@@ -1058,6 +1111,9 @@ FROM implants WHERE implant_uuid = ?`, implantUUID).
 
 func (c *ControlServer) CloseSession(ctx context.Context, req *pb.CloseSessionRequest) (*pb.CloseSessionResponse, error) {
 	if _, err := c.auth(ctx); err != nil {
+		return nil, err
+	}
+	if err := c.requireSessionAccess(ctx, req.GetSessionId()); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(req.GetSessionId()) == "" {

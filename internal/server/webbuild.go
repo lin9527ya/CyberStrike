@@ -83,14 +83,49 @@ func (w *connectWeb) authorizeAPI(r *http.Request) (context.Context, string, err
 // authorizeOperatorAPI guards the browser-only operator workbench endpoints
 // (payload builds, decoded task results). Token callers are always operators;
 // certificate callers must present an operator role certificate.
+func requestBearerToken(r *http.Request) string {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(auth) >= 7 && strings.EqualFold(auth[:7], "Bearer ") {
+		return strings.TrimSpace(auth[7:])
+	}
+	return strings.TrimSpace(auth)
+}
+
+func (w *connectWeb) tokenPrincipalFromRequest(r *http.Request) (tokenPrincipal, bool) {
+	if w.app == nil || w.app.tokens == nil {
+		return tokenPrincipal{}, false
+	}
+	token := requestBearerToken(r)
+	if token == "" {
+		return tokenPrincipal{}, false
+	}
+	return w.app.tokens.ValidatePrincipal(token)
+}
+
 func (w *connectWeb) authorizeOperatorAPI(r *http.Request) (context.Context, string, error) {
 	ctx, who, err := w.authorizeAPI(r)
 	if err != nil {
 		return ctx, who, err
 	}
-	if p, ok := controlPrincipalFromContext(ctx); ok && p.Role != pki.RoleOperator {
-		return ctx, who, status.Errorf(codes.PermissionDenied,
-			"role %q is not permitted to use operator Web endpoints", p.Role)
+	if p, ok := controlPrincipalFromContext(ctx); ok {
+		if p.Role != pki.RoleOperator {
+			return ctx, who, status.Errorf(codes.PermissionDenied,
+				"role %q is not permitted to use operator Web endpoints", p.Role)
+		}
+		return ctx, who, nil
+	}
+	if tp, ok := w.tokenPrincipalFromRequest(r); ok {
+		switch tp.Role {
+		case roleAdmin, roleOperator:
+			return ctx, who, nil
+		case roleAuditor:
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				return ctx, who, status.Error(codes.PermissionDenied, "auditor role is read-only on Web endpoints")
+			}
+			return ctx, who, nil
+		default:
+			return ctx, who, status.Errorf(codes.PermissionDenied, "account role %q is not permitted to use Web endpoints", tp.Role)
+		}
 	}
 	return ctx, who, nil
 }

@@ -111,6 +111,13 @@ service ControlService {
   rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
   rpc UpsertProject(UpsertProjectRequest) returns (UpsertProjectResponse);
   rpc ArchiveProject(ArchiveProjectRequest) returns (ArchiveProjectResponse);
+
+  // M11 named operator accounts (admin-only management; tokens returned once).
+  rpc CreateOperator(CreateOperatorRequest) returns (CreateOperatorResponse);
+  rpc ListOperators(ListOperatorsRequest) returns (ListOperatorsResponse);
+  rpc UpdateOperator(UpdateOperatorRequest) returns (UpdateOperatorResponse);
+  rpc RotateOperatorToken(RotateOperatorTokenRequest) returns (RotateOperatorTokenResponse);
+  rpc DeleteOperator(DeleteOperatorRequest) returns (DeleteOperatorResponse);
 }
 
 message LoginRequest {
@@ -1150,3 +1157,64 @@ message ArchiveProjectRequest {
 message ArchiveProjectResponse {
   Project project = 1;
 }
+
+
+// M11 operator accounts -----------------------------------------------------
+
+message OperatorAccount {
+  string operator_id = 1;
+  string name = 2;
+  // admin | operator | auditor
+  string role = 3;
+  repeated string projects = 4;
+  string status = 5;
+  string created_by = 6;
+  int64 created_at = 7;
+  int64 updated_at = 8;
+}
+
+message CreateOperatorRequest {
+  string name = 1;
+  string role = 2;
+  repeated string projects = 3;
+}
+
+message CreateOperatorResponse {
+  OperatorAccount operator = 1;
+  // One-time plaintext account token; only its SHA-256 hash is persisted.
+  string token = 2;
+}
+
+message ListOperatorsRequest {}
+
+message ListOperatorsResponse {
+  repeated OperatorAccount operators = 1;
+}
+
+message UpdateOperatorRequest {
+  string operator_id = 1;
+  string name = 2;
+  string role = 3;
+  repeated string projects = 4;
+  bool projects_set = 5;
+  string status = 6;
+}
+
+message UpdateOperatorResponse {
+  OperatorAccount operator = 1;
+}
+
+message RotateOperatorTokenRequest {
+  string operator_id = 1;
+}
+
+message RotateOperatorTokenResponse {
+  OperatorAccount operator = 1;
+  string token = 2;
+}
+
+message DeleteOperatorRequest {
+  string operator_id = 1;
+}
+
+message DeleteOperatorResponse {}

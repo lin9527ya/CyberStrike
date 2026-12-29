@@ -194,6 +194,9 @@ func (c *ControlServer) CreateEnvelope(ctx context.Context, req *pb.CreateEnvelo
 	if err := c.app.requireActiveProject(ctx, vrf); err != nil {
 		return nil, err
 	}
+	if err := c.requireProjectAccess(ctx, vrf); err != nil {
+		return nil, err
+	}
 	for _, raw := range req.GetTargetCidrs() {
 		if _, _, err := net.ParseCIDR(strings.TrimSpace(raw)); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "invalid target CIDR %q", raw)
@@ -290,6 +293,13 @@ func (c *ControlServer) ListEnvelopes(ctx context.Context, req *pb.ListEnvelopes
 	if err := rows.Err(); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	filtered := resp.Envelopes[:0]
+	for _, env := range resp.Envelopes {
+		if c.projectAllowed(ctx, env.GetVrfId()) {
+			filtered = append(filtered, env)
+		}
+	}
+	resp.Envelopes = filtered
 	return resp, nil
 }
 
@@ -344,12 +354,25 @@ func (c *ControlServer) ListApprovals(ctx context.Context, req *pb.ListApprovals
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	return &pb.ListApprovalsResponse{Approvals: items}, nil
+	vrfs, err := c.sessionVRFMap(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	filtered := items[:0]
+	for _, a := range items {
+		if c.projectAllowed(ctx, vrfs[a.GetSessionId()]) {
+			filtered = append(filtered, a)
+		}
+	}
+	return &pb.ListApprovalsResponse{Approvals: filtered}, nil
 }
 
 func (c *ControlServer) DecideApproval(ctx context.Context, req *pb.DecideApprovalRequest) (*pb.DecideApprovalResponse, error) {
 	operator, err := c.auth(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := c.requireTaskAccess(ctx, req.GetTaskId()); err != nil {
 		return nil, err
 	}
 	tk, err := c.app.tasks.DecideApproval(ctx, req.GetTaskId(), req.GetApprove(), operator, req.GetReason())
@@ -366,6 +389,9 @@ func (c *ControlServer) DecideApproval(ctx context.Context, req *pb.DecideApprov
 func (c *ControlServer) AcquireLease(ctx context.Context, req *pb.AcquireLeaseRequest) (*pb.AcquireLeaseResponse, error) {
 	operator, err := c.auth(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := c.requireSessionAccess(ctx, req.GetSessionId()); err != nil {
 		return nil, err
 	}
 	actorID, kind, priority := actorFromContext(ctx, operator)
@@ -391,6 +417,9 @@ func (c *ControlServer) RenewLease(ctx context.Context, req *pb.RenewLeaseReques
 	if err != nil {
 		return nil, err
 	}
+	if err := c.requireSessionAccess(ctx, req.GetSessionId()); err != nil {
+		return nil, err
+	}
 	actorID, _, _ := actorFromContext(ctx, operator)
 	ttl := time.Duration(req.GetTtlSeconds()) * time.Second
 	lease, err := c.app.tasks.RenewLease(ctx, req.GetSessionId(), req.GetFencingToken(), ttl, actorID)
@@ -403,6 +432,9 @@ func (c *ControlServer) RenewLease(ctx context.Context, req *pb.RenewLeaseReques
 func (c *ControlServer) ReleaseLease(ctx context.Context, req *pb.ReleaseLeaseRequest) (*pb.ReleaseLeaseResponse, error) {
 	operator, err := c.auth(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := c.requireSessionAccess(ctx, req.GetSessionId()); err != nil {
 		return nil, err
 	}
 	actorID, _, _ := actorFromContext(ctx, operator)
@@ -421,12 +453,25 @@ func (c *ControlServer) ListLeases(ctx context.Context, _ *pb.ListLeasesRequest)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	return &pb.ListLeasesResponse{Leases: leases}, nil
+	vrfs, err := c.sessionVRFMap(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	filtered := leases[:0]
+	for _, l := range leases {
+		if c.projectAllowed(ctx, vrfs[l.GetSessionId()]) {
+			filtered = append(filtered, l)
+		}
+	}
+	return &pb.ListLeasesResponse{Leases: filtered}, nil
 }
 
 func (c *ControlServer) CancelTask(ctx context.Context, req *pb.CancelTaskRequest) (*pb.CancelTaskResponse, error) {
 	operator, err := c.auth(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := c.requireTaskAccess(ctx, req.GetTaskId()); err != nil {
 		return nil, err
 	}
 	tk, err := c.app.tasks.CancelTask(ctx, req.GetTaskId(), req.GetReason(), operator)
@@ -446,6 +491,9 @@ func (c *ControlServer) CancelSessionTasks(ctx context.Context, req *pb.CancelSe
 	root := strings.TrimSpace(req.GetSessionId())
 	if root == "" {
 		return nil, status.Error(codes.InvalidArgument, "session_id required")
+	}
+	if err := c.requireSessionAccess(ctx, root); err != nil {
+		return nil, err
 	}
 	var exists int
 	if err := c.app.store.DB().QueryRowContext(ctx, `SELECT 1 FROM sessions WHERE session_id = ?`, root).Scan(&exists); err != nil {
@@ -570,9 +618,34 @@ func (c *ControlServer) GetWorldGraph(ctx context.Context, req *pb.GetWorldGraph
 	query := `SELECT entity_id, entity_type, vrf_id, epoch, status, roe_scope, deception_score,
                      state_dirty, props_json, version_seq FROM canonical_nodes`
 	var args []any
+	restricted := false
+	allProjects, allowedProjects := c.effectiveAccountPrincipal(ctx).projectScope()
+	if !allProjects {
+		restricted = true
+	}
+	where := []string{}
 	if vrf := strings.TrimSpace(req.GetVrfId()); vrf != "" {
-		query += ` WHERE vrf_id = ?`
+		if !c.projectAllowed(ctx, vrf) {
+			return nil, status.Errorf(codes.PermissionDenied, "project %q is outside this account's scope", vrf)
+		}
+		where = append(where, `vrf_id = ?`)
 		args = append(args, vrf)
+	} else if restricted {
+		if len(allowedProjects) == 0 {
+			return &pb.GetWorldGraphResponse{}, nil
+		}
+		ids := make([]string, 0, len(allowedProjects))
+		for id := range allowedProjects {
+			ids = append(ids, id)
+		}
+		placeholders := strings.TrimRight(strings.Repeat("?,", len(ids)), ",")
+		where = append(where, `vrf_id IN (`+placeholders+`)`)
+		for _, id := range ids {
+			args = append(args, id)
+		}
+	}
+	if len(where) > 0 {
+		query += ` WHERE ` + strings.Join(where, ` AND `)
 	}
 	query += ` ORDER BY updated_at DESC`
 	rows, err := c.app.store.DB().QueryContext(ctx, query, args...)
@@ -614,7 +687,7 @@ FROM canonical_edges ORDER BY version_seq DESC`)
 			&verification, &e.PropsJson, &e.VersionSeq); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
-		if req.GetVrfId() != "" && (!nodeIDs[e.SrcEntityId] || !nodeIDs[e.DstEntityId]) {
+		if (req.GetVrfId() != "" || restricted) && (!nodeIDs[e.SrcEntityId] || !nodeIDs[e.DstEntityId]) {
 			continue
 		}
 		e.Verification = pb.Verification(verification).String()

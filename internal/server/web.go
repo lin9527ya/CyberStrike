@@ -191,6 +191,10 @@ func (w *connectWeb) handleWebSession(rw http.ResponseWriter, r *http.Request) {
 	out := map[string]any{
 		"authenticated": true, "mode": "token", "name": who, "role": pki.RoleOperator,
 	}
+	if tp, ok := w.tokenPrincipalFromRequest(r); ok {
+		out["role"] = tp.Role
+		out["projects"] = append([]string(nil), tp.Projects...)
+	}
 	if p, ok := controlPrincipalFromContext(ctx); ok {
 		out["mode"] = "mtls"
 		out["role"] = p.Role
@@ -215,6 +219,14 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else if auth := r.Header.Get("Authorization"); auth != "" {
+		if method != "Login" {
+			token := requestBearerToken(r)
+			if p, ok := w.app.tokens.ValidatePrincipal(token); ok && !controlAccountMethodAllowed(p.Role, method) {
+				writeConnectError(rw, status.Errorf(codes.PermissionDenied,
+					"account role %q is not permitted to call %s", p.Role, method))
+				return
+			}
+		}
 		ctx = metadata.NewIncomingContext(ctx, metadata.Pairs("authorization", auth))
 	}
 	switch method {
@@ -346,6 +358,16 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.UpsertProjectRequest { return &pb.UpsertProjectRequest{} }, w.control.UpsertProject)
 	case "ArchiveProject":
 		handleJSONUnary(rw, r, ctx, func() *pb.ArchiveProjectRequest { return &pb.ArchiveProjectRequest{} }, w.control.ArchiveProject)
+	case "CreateOperator":
+		handleJSONUnary(rw, r, ctx, func() *pb.CreateOperatorRequest { return &pb.CreateOperatorRequest{} }, w.control.CreateOperator)
+	case "ListOperators":
+		handleJSONUnary(rw, r, ctx, func() *pb.ListOperatorsRequest { return &pb.ListOperatorsRequest{} }, w.control.ListOperators)
+	case "UpdateOperator":
+		handleJSONUnary(rw, r, ctx, func() *pb.UpdateOperatorRequest { return &pb.UpdateOperatorRequest{} }, w.control.UpdateOperator)
+	case "RotateOperatorToken":
+		handleJSONUnary(rw, r, ctx, func() *pb.RotateOperatorTokenRequest { return &pb.RotateOperatorTokenRequest{} }, w.control.RotateOperatorToken)
+	case "DeleteOperator":
+		handleJSONUnary(rw, r, ctx, func() *pb.DeleteOperatorRequest { return &pb.DeleteOperatorRequest{} }, w.control.DeleteOperator)
 	default:
 		writeConnectError(rw, status.Errorf(codes.Unimplemented, "method %s is not exposed over web JSON", method))
 	}

@@ -352,8 +352,15 @@ func (c *ControlServer) ListPlaybookRuns(ctx context.Context, req *pb.ListPlaybo
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	vrfs, vrfErr := c.sessionVRFMap(ctx)
+	if vrfErr != nil {
+		return nil, status.Error(codes.Internal, vrfErr.Error())
+	}
 	resp := &pb.ListPlaybookRunsResponse{}
 	for _, run := range runs {
+		if !c.projectAllowed(ctx, vrfs[run.SessionID]) {
+			continue
+		}
 		resp.Runs = append(resp.Runs, runResultToPB(run))
 	}
 	return resp, nil

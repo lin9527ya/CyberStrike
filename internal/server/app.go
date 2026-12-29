@@ -597,7 +597,10 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	app.edgeServer = grpc.NewServer(grpc.Creds(credentials.NewTLS(edgeTLS)))
 	pb.RegisterEdgeBackhaulServiceServer(app.edgeServer, hub)
 	if adminLn != nil {
-		app.grpcServer = grpc.NewServer()
+		app.grpcServer = grpc.NewServer(
+			grpc.UnaryInterceptor(tokenRBACUnaryInterceptor(app)),
+			grpc.StreamInterceptor(tokenRBACStreamInterceptor(app)),
+		)
 		pb.RegisterControlServiceServer(app.grpcServer, NewControlServer(app))
 	}
 	var ctrlMTLS *controlMTLS

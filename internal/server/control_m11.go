@@ -151,7 +151,9 @@ ORDER BY vrf_id`)
 	}
 	resp := &pb.ListProjectsResponse{Projects: make([]*pb.Project, 0, len(ids))}
 	for _, id := range ids {
-		resp.Projects = append(resp.Projects, projectToPB(projects[id]))
+		if c.projectAllowed(ctx, id) {
+			resp.Projects = append(resp.Projects, projectToPB(projects[id]))
+		}
 	}
 	return resp, nil
 }

@@ -35,6 +35,9 @@ func (c *ControlServer) SetSessionHeartbeatPolicy(ctx context.Context, req *pb.S
 	if sessionID == "" {
 		return nil, status.Error(codes.InvalidArgument, "session_id required")
 	}
+	if err := c.requireSessionAccess(ctx, sessionID); err != nil {
+		return nil, err
+	}
 	sleepSec := req.GetSleepSec()
 	jitterPct := req.GetJitterPct()
 	workWindow := strings.TrimSpace(req.GetWorkWindow())

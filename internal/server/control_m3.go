@@ -456,6 +456,9 @@ func (c *ControlServer) SetListenerEndpoints(ctx context.Context, req *pb.SetLis
 	if err != nil {
 		return nil, err
 	}
+	if err := c.requireListenerAccess(ctx, req.GetListenerId()); err != nil {
+		return nil, err
+	}
 	listenerID := strings.TrimSpace(req.GetListenerId())
 	if listenerID == "" {
 		return nil, status.Error(codes.InvalidArgument, "listener_id required")
