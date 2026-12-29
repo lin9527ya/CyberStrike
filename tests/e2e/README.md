@@ -699,3 +699,47 @@ fallback), `internal/hbpolicy` (`TestMaxIntervalAndLongTailDelay`),
 `internal/provision/config_test.go` (beacon shaping validation, tcp/doh/ws
 endpoint scheme defaults), and `implant/workhorse/heartbeat_policy_test.go`
 (`TestJitteredSleepLongTailBounds`).
+
+## M10 governance, vault, AI runtime, factory and analyzer unit coverage
+
+M10 additions are covered by fast unit/integration tests (no new Linux e2e
+binary is required for these slices):
+
+- `internal/playbook`: strict template whitelist (`{{params.X}}`,
+  `{{steps.UPSTREAM.task_id|state}}`; downstream/self/unknown namespaces
+  rejected, caller values never re-expanded, helper params consumed) and
+  persistent repository tests (custom Upsert/reload/Delete, builtin
+  immutability, `playbook_runs`, `playbook.run`/`playbook.step.*` audit +
+  outbox + shared trace).
+- `internal/server`: `TestM10PlaybookGovernanceCRUDAndRunLedger` (RPC CRUD,
+  template run, trace tasks, ledger rows, audit/outbox, immutable builtin),
+  `TestM10PlaybookMCPRoleGatesAndAIActor` (RoleMCP may only List/Run; AI
+  Playbook run records `AI_AGENT`, AI-disallowed high-noise step reaches
+  `REJECTED_POLICY`; same playbook as human reaches `PENDING_APPROVAL`),
+  `TestWebCredentialVaultEncryptedUnlockRevealAndAudit` (sealed DB blob,
+  metadata-only list, second unlock via bootstrap token, reveal requires
+  `X-Vault-Unlock`, no plaintext in audit/outbox, lock invalidation, delete),
+  `TestWebCredentialVaultMTLSSecondUnlockConfirmation`, and
+  `TestWebAIRuntimeSnapshotReadOnlyAndMutedWithoutAI` (muted with no AI
+  activity; traces/tasks/runs/audits/catalog after an MCP-role playbook run).
+- `internal/mcp`: `TestMCPPlaybookListProposeAndRoleFiltering` (executor vs
+  recon vs planner tool exposure, AI-disallowed playbook filtered/rejected,
+  synthetic session token restored before `RunPlaybook`, result redacted).
+- `internal/buildfactory/m10_factory_test.go`: deterministic C/ASM template
+  rendering, real `x86_64-w64-mingw32-gcc` compile + execution of both
+  `c-stage0` and `asm-stub` PE outputs (self-test marker + mutation summary),
+  embedded forbidden-domain detection through `preflight.embedded_config`,
+  YARA subset engine conditions/preflight FAIL/WARN/PASS and ParseSpec
+  validation, behavior scorecard markers/forbidden/duration/evidence.
+- `internal/analyzer/parsers_ad_cloud_test.go`: AD JSON (users/groups/
+  computers + redacted password/ntlm), cloud IAM JSON (users/roles/bindings/
+  policies + redacted keys), AWS credential CSV, AD LDIF (base64 password,
+  ordered group/user membership), strict `validateDiff`, and applying both
+  AD/cloud diffs through `worldmodel.ApplyGraphDiffTx` with canonical graph
+  counts and no plaintext secret leakage.
+
+The existing Linux-only `TestM10PlatformPlaybookCapsDataPlaneOOB` continues to
+verify the Web Playbook flow on a real Teamserver + Workhorse. The full
+`tests/e2e` package remains Linux-only at compile time because of the existing
+`syscall.SIGSTOP`/`SIGCONT` process-control tests; on Windows it was checked via
+`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c ./tests/e2e`.

@@ -197,7 +197,7 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     切视图、`Alt+↑/↓` 切会话、`Ctrl+B` 折叠会话表、`Ctrl+J` 检视抽屉、`Ctrl+反引号`
     最大化/还原工作区、`?` 快捷键帮助），刷新与前进/后退可还原现场。“拓扑”为全屏
     世界模型图谱（力导向布局、搜索/类型过滤、定位当前会话、适配/重置、节点→实体检视）；
-    “资产”含产物检查、载荷血缘、能力武器库、凭据线索（Playbook 与批量侦察入口）与
+    “资产”含产物检查、载荷血缘、能力武器库、凭据金库/线索（DEK 密封凭据、二次解锁、密文遮罩与 30 秒剪贴板覆写、Playbook 与批量侦察入口）与
     清理足迹；“基建·流量与数据面”展示 Blob 传输、Pivot 流与 OOB offer 管理；
     “载荷”提供投递前预检计分卡；“监听·流量塑形”提供 Dry-Run 样本/熵预览。
     “载荷锻造工厂”可在浏览器内创建监听器（RoE CIDR）、选择 Windows/Linux 与
@@ -237,9 +237,9 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
   Workhorse 已应答 `CANCEL_TASK`/`PROBE_TASK_STATE`（`TaskCancelled`/
   `TaskStateReply`，含环表缓存回执找回），Web 接入 `/api/web/events/stream`
   SSE 实时事件流（`since`/`Last-Event-ID` 续传、证书吊销断流）替代 5 秒轮询；
-  仍待 Docs/33 的 V2/V3 能力（WebGL 拓扑、透明代理流控表、凭据金库、AI 脱敏
-  抽屉、载荷计分卡/YARA/KVM 回归、流量 DSL 工坊、PTY 等）以及 React/Connect
-  迁移、Web 严格 CSP（当前仍有内联事件处理器）、CEL 强类型 Protobuf 变量声明。
+  仍待 Docs/33 的 V2/V3 能力（WebGL 拓扑、透明代理流控表、KVM 回归、流量 DSL
+  工坊、PTY 等）以及 React/Connect 迁移、多操作员与 CEL 强类型 Protobuf 变量声明；
+  凭据金库、AI 运行态抽屉、载荷预检/YARA 已在 M10 落地。
 
 - **M5（构建验证工厂与离线解析闭环完成；更多语言/解析器与行为靶机待补）**：
   - 构建工厂 `internal/buildfactory`：声明式 `BuildSpec`（目标 OS/架构/Ghost/
@@ -250,9 +250,18 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     不同种子产物字节与变异指纹不同。Workhorse `--self-test` 无网校验内嵌
     配置/密钥并运行本地能力，心跳与自检携带变异指纹；新增只读 `linux.stat`。
   - 静态预检与诊断：源码绝对路径泄露、禁用字符串、明文域名（大小写不敏感）、
-    私有正则规则（fail/warn）、ELF/PE RWX 节、可疑节名与节区熵告警；产出结构化
+    私有正则规则（fail/warn）、私有 YARA 子集规则（`hygiene.yara_rules`：text/hex
+    含 `??`/半字节通配、`nocase`/`wide`、`any/all/N of them` 与 and/or/not，命中
+    fail 阻断、warn 告警）、ELF/PE RWX 节、可疑节名与节区熵告警；产出结构化
     `Scorecard`；失败不签发输出、不登记血缘，成功记录 payload lineage
     （BuildSpec 快照 + Scorecard + kill-date + sha256）。
+  - 原生模板与行为闭环：`BuildSpec.template.name` 可选 `c-stage0` / `asm-stub`
+    生成确定性 C/x86-64 ASM 模板源码（内嵌 enrollment config 与 seed pad）并调用
+    本机 `x86_64-w64-mingw32-gcc`（Windows）或 `gcc/cc/clang`（Linux，可用
+    `template.compiler` 或 `CYBERSTRIKE_TEMPLATE_CC` 覆盖）编译，产出同样经过
+    preflight、沙箱自检、谱系与失败回滚；`Verification.behavior` 支持
+    `expected_markers`/`forbidden_markers`/`max_duration_ms`，每次隔离执行追加
+    `verification.behavior` 评分卡（含 stdout sha256 与耗时）。
   - 执行沙箱 `internal/sandbox`：`unshare -Urn` 用户+网络命名空间、`prlimit`
     CPU/文件大小/句柄/core=0、超时与进程组强杀、输出截断、结构化诊断；请求的
     `unshare`/`prlimit` 缺失时 fail-closed 拒绝执行；`cmd/builder` 仅用 builder
@@ -305,7 +314,10 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     `resources/subscribe` / `resources/unsubscribe`。工具集按角色裁剪：
     recon 仅低噪只读能力；planner 零执行；executor 可提交 AI 允许能力与租约/
     取消；evasion 只读+载荷血缘；offline_analyst 只读。绝不暴露 revoke/shred/
-    issue/publish/decide_approval 等管理接口，`force` 参数被硬拒绝。
+    issue/publish/decide_approval 等管理接口，`force` 参数被硬拒绝。M10 新增
+    `list_playbooks`/`propose_playbook`（仅 executor 与低噪 recon 角色可见，后者
+    仅能看到全部步骤均 `roleCallable` 的 Playbook；提议以 `AI_AGENT` 身份调用
+    `RunPlaybook`，逐步仍走策略/RoE/HITL/租约闸口，不等待依赖完成）。
   - 异步票据：能力工具只提交任务并立即返回强类型 `TaskTicket`（ticket_id、
     status、session_ref、fencing_token、timing、governance、approval_card_id、
     matched_rule、suggested_alternatives、runtime_directive），不等待目标回执；
@@ -749,9 +761,51 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     （并保留上一公钥回退）；Windows 睡眠保护基于进程内 VirtualLock + 临时
     加密，不等同于全代码段 Ekko/Foliage 定时器加密，原生 C Stage-0 仍为实验
     原型；`FRAME_TYPE_TELEMETRY` 仍无 Workhorse 生产端；`doh+http://` 仅用于
-    实验/测试（生产应使用 `doh://`/`dohs://` 经 HTTPS）；M8-4 高噪声能力包已落地；
-    M10 治理化 Playbook/AI（持久化 Playbook、Web 凭据金库、AI 运行态抽屉、C/ASM
-    模板/行为沙箱/YARA、AD/云实体）属后续里程碑。
+    实验/测试（生产应使用 `doh://`/`dohs://` 经 HTTPS）。
+- **M10 治理化 Playbook、AI 运行态、凭据金库与工厂/解析深化（2026-12-29，部分完成）**：
+  - Playbook 持久化与治理：`internal/playbook` 新增持久化仓库（迁移 0016
+    `playbooks`/`playbook_runs`，内置不可变、自定义可 Upsert/Delete，启动加载校验）；
+    `control.proto` 增量 RPC `ListPlaybooks/GetPlaybook/UpsertPlaybook/DeletePlaybook/
+    RunPlaybook/ListPlaybookRuns`（管理接口 operator-only；MCP 角色仅允许
+    `ListPlaybooks`/`RunPlaybook`），Connect-JSON 桥与 `c2ctl playbook
+    list/get/put/delete/run/runs` 对等。步骤参数支持严格白名单模板
+    `{{params.NAME}}`、`{{steps.NODE.task_id}}`、`{{steps.NODE.state}}`（NODE 必须为
+    上游节点，调用方传入值永不二次展开，模板辅助参数不回传给能力）；执行统一经
+    `executePlaybook → CreateTask`，每步保持 trace 关联，运行落库并在同一事务写
+    `playbook.run` 审计/outbox 与每步 `playbook.step.*` 审计/outbox；Web
+    `GET/POST /api/web/playbook` 保留并改为共享同一执行路径，新增
+    `GET /api/web/playbook/runs`。
+  - MCP/AI 治理：`internal/mcp` 新增 `list_playbooks`/`propose_playbook`（角色过滤、
+    参数 Schema 校验/脱敏还原、AI_AGENT 归属、无 force）、`mcp.StaticToolCatalog`
+    与 `/api/web/ai-runtime` 只读运行态快照（AI 任务、按 trace 聚合轨迹、AI
+    Playbook 运行、AI 审计、MCP 静态/能力工具面、脱敏契约）；GovernanceView 仅在
+    检测到 AI 活动时显示「AI 运行态」抽屉（无 LLM/agentd 时不显示噪音），纯手工
+    路径与零 LLM 约束不变。
+  - Web 凭据金库：迁移 0017 `credential_vault`；`/api/web/vault/*` 提供二次解锁
+    （token 模式复核操作员令牌，mTLS 模式显式 `confirm=UNLOCK`）、5 分钟解锁令牌、
+    凭据列表/新建/查看密文（`X-Vault-Unlock` 必需）/删除/上锁；密文经信封 vault
+    DEK（无信封时 token 派生密钥）密封，仅在 reveal 时解密，审计/outbox/响应不
+    含明文；VaultView「凭据线索」升级为加密凭据金库 UI（默认遮罩、30 秒自动隐藏、
+    复制后 30 秒覆写剪贴板、二次解锁与立即上锁）。
+  - BuildFactory 深化：`template.name: c-stage0|asm-stub` 原生 C/ASM 模板构建
+    （嵌入配置、seed pad、本机交叉编译器、preflight/沙箱/谱系/回滚），
+    `hygiene.yara_rules` 私有 YARA 子集引擎与 `preflight.yara` 评分卡，
+    `verification.behavior` 行为标记/禁词/时长预算与 `verification.behavior`
+    评分卡。
+  - Analyzer 深化：新增 AD JSON / LDIF、云 IAM JSON、AWS 凭据 CSV 解析器
+    （`ad-json`/`ad-ldif`/`cloud-iam`/`cloud-credentials-csv`），映射为
+    `ad_user`/`ad_group`/`cloud_principal`/`cloud_role`/`cloud_policy` 锚点与
+    `MEMBER_OF`/`VALID_ACCESS` 边；凭据字段仅以 `secret_sha256` 脱敏事实输出，
+    明文不落 GraphDiff；经现有 `ApplyGraphDiffTx` 原子入世界模型并可被
+    `internal/report` 读取。
+  - 测试与边界：`internal/playbook`（模板白名单/辅助参数消费/持久化/审计
+    outbox/内置不可变）、`internal/server/control_m10_test.go`（RPC/角色矩阵/AI
+    硬拒/人工审批/模板落库）、`webplaybook_test.go`、`webvault_test.go`、
+    `webairuntime_test.go`、`internal/mcp`（Playbook 角色过滤与提议）、
+    `internal/buildfactory/m10_factory_test.go`（C/ASM 真机编译与运行、YARA、
+    行为评分卡）、`internal/analyzer/parsers_ad_cloud_test.go`。M10 其余项
+    （WebGL 拓扑、PTY、多操作员、真实云 API 采集、武器库/0-day 指纹、KVM 回归
+    等）仍待后续。
 
 ## 目录
 
@@ -782,7 +836,7 @@ internal/blob/          内容寻址 Blob 存储
 internal/blobxfer/      M8-3 流式 Blob 传输（带内 SACK 位图 + OOB 自动交接、暂存文件、checkpoint、去重提交）
 internal/capability/    M1/M4 能力注册表、清单解析与三条硬门禁
 internal/provision/     植入体配置格式（c2ctl 写、植入体读；HTTP/WS/TCP/DoH/pipe 端点、beacon_shaping、重协商与静态公钥字段）
-internal/playbook/      确定性 Playbook DAG（内置侦察/持久化/端口探测，供 Web 经任务引擎执行）
+internal/playbook/      确定性 Playbook DAG、持久化自定义 Playbook/运行账本与参数模板（RPC/CLI/Web/MCP 经任务引擎执行）
 internal/hbpolicy/      心跳与工作窗口共享模型（窗口语法、Effective 覆盖、ActiveElapsed）
 internal/serverkey/     M9 服务端静态公钥轮换规范化消息与冷端 Ed25519 验签
 internal/buildfactory/  M5 BuildSpec、变异装配、静态预检、沙箱验证与血缘
@@ -792,7 +846,7 @@ internal/report/        M5 Markdown/JSON 评估报告渲染
 internal/redact/        M6 可逆语义脱敏映射、Schema 还原与随机边界污点围栏
 internal/roles/         M6 五类 AI Agent 角色常量与解析
 internal/board/         M6 确定性世界模型投影与不可信文本拆分
-internal/mcp/           M6 原生 MCP 服务（stdio/HTTP+SSE、工具/资源/通知/票据）
+internal/mcp/           M6 原生 MCP 服务（stdio/HTTP+SSE、工具/资源/通知/票据、Playbook 提议、静态工具目录）
 internal/ai/            M6 编排运行时（检查点、调度、意图编译、模型路由、轨迹）
 internal/harden/        进程硬化（Linux RLIMIT_CORE=0）
 internal/runbook/       M7 五级失陷处置 Runbook 定义
@@ -1299,6 +1353,73 @@ go test ./tests/e2e -run 'M9|M10' -v   # Linux 验收环境（M9 含 WS/TCP/DoH/
 
 窗口外植入体一次休眠到下一个开窗时刻；服务端对账、任务期限与超时探测按有效心跳与
 窗口内活跃时长计算，因此窗口外不会误判离线或误转人工核查。
+
+## M10 治理化 Playbook、凭据金库与 AI 运行态快速验证
+
+```bash
+# Playbook 列表/自定义/执行/运行账本（内置不可改；模板仅允许 params / steps 上游字段）
+./bin/c2ctl playbook list
+cat > /tmp/custom-read.json <<'JSON'
+{"id":"custom-read","name":"读取指定文件","errorPolicy":"stop_on_error",
+ "nodes":[{"id":"read","capabilityId":"linux.cat","params":{"path":"{{params.target_path}}"},"requiresParams":["target_path"]}]}
+JSON
+./bin/c2ctl playbook put --file /tmp/custom-read.json
+./bin/c2ctl playbook get custom-read
+./bin/c2ctl playbook run custom-read --session <session_id> --param read.target_path=/etc/hosts
+./bin/c2ctl playbook runs --playbook custom-read
+./bin/c2ctl playbook delete custom-read
+./bin/c2ctl playbook run recon-5 --session <session_id> --wait-dependencies
+
+# MCP Playbook 建议（recon/executor 角色；逐步仍走策略/审批/租约，AI 禁用能力硬拒）
+#   list_playbooks / propose_playbook {"playbook_id":"recon-5","session":"SESS_..."}
+
+# Web 凭据金库（需 operator 登录令牌；密文不回显于列表）
+#   POST /api/web/vault/credentials  {"name":"db","kind":"password","secret":"..."}
+#   POST /api/web/vault/unlock       {"token":"<operator bootstrap token>"}   # mTLS: {"confirm":"UNLOCK"}
+#   POST /api/web/vault/credentials/<id>/reveal   Header: X-Vault-Unlock: <unlockToken>
+#   POST /api/web/vault/lock
+#   GET  /api/web/ai-runtime         # 仅检测到 AI_AGENT 活动时前端显示运行态抽屉
+
+# 原生 C/ASM 模板 + YARA + 行为评分卡（需 x86_64-w64-mingw32-gcc 或 gcc）
+cat > /tmp/native.yaml <<'YAML'
+listener_id: "<listener_id>"
+source: "."
+target: {goos: windows, goarch: amd64}
+template: {name: c-stage0}
+verification:
+  timeout_sec: 10
+  behavior:
+    expected_markers: ["self-test ok"]
+    forbidden_markers: ["panic:"]
+    max_duration_ms: 5000
+hygiene:
+  forbidden_domains: ["forbidden.example.com"]
+  yara_rules:
+    - name: private_marker
+      source: |
+        rule private_marker {
+          strings:
+            $a = { 4D 5A ?? ?? 50 45 }
+          condition:
+            $a
+        }
+YAML
+./bin/builder --server 127.0.0.1:7445 --token devtoken \
+  --spec /tmp/native.yaml --out ./native.exe
+# 评分卡应含 build.template / preflight.yara / verification.behavior
+
+# Analyzer AD/云解析（产物经 linux.cred_collect/linux.cat 上传后由 analyzer 处理）
+go test ./internal/analyzer -run 'TestParseAD|TestParseCloud' -count=1 -v
+go test ./internal/buildfactory -run 'TestYara|TestTemplate|TestBehavior' -count=1 -v
+go test ./internal/server -run 'TestM10Playbook|TestWebCredentialVault|TestWebAIRuntime' -count=1 -v
+go test ./internal/mcp -run TestMCPPlaybook -count=1 -v
+```
+
+```bash
+./bin/teamserver --data-dir ./var/teamserver --operator-token devtoken &
+./bin/c2ctl login --server 127.0.0.1:7443 --token devtoken
+```
+(mTLS 严格模式下以 operator 证书登录后重复上述 CLI；凭据金库解锁提交 `{"confirm":"UNLOCK"}`。)
 
 ## 本地 Wine 运行环境
 
