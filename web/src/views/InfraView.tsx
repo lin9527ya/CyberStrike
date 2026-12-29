@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { rpc } from '../api/client';
+import { rpc, webApi } from '../api/client';
 import type {
   CertificateRecord,
   EdgeCreateResponse,
@@ -8,12 +8,12 @@ import type {
   ServerKeySlotInfo,
 } from '../api/types';
 import { DiagnosticsPanel } from '../components/DiagnosticsPanel';
-import { IconAlert, IconCheck, IconDownload, IconKey, IconPencil, IconPlus, IconRefresh, IconShield, IconSwap } from '../components/Icon';
+import { IconAlert, IconCheck, IconDownload, IconKey, IconPencil, IconPlus, IconRefresh, IconShield, IconSwap, IconUpload } from '../components/Icon';
 import { Page, PageBody, PageHeader, SearchInput } from '../components/page';
 import { Badge, CopyButton, DataTable, EmptyState, Field, Modal, SectionCard, StateBadge, Tabs } from '../components/ui';
-import { fmtTime, fromBase64Utf8, saveBlob, shortId } from '../lib/format';
+import { fmtBytes, fmtTime, fromBase64Utf8, saveBlob, shortId } from '../lib/format';
 import { labelFor } from '../lib/labels';
-import { useAppStore } from '../store';
+import { sessionHostOf, useAppStore } from '../store';
 
 // --- shared helpers ---------------------------------------------------------
 
@@ -791,6 +791,413 @@ function CertsTab() {
   );
 }
 
+// --- Data Plane: In-Band Blob Transfers, OOB Offers & L3 Pivot Streams ------
+
+interface BlobTransferRow {
+  transferId: string;
+  sessionId?: string;
+  taskId?: string;
+  kind?: string;
+  direction?: string;
+  state?: string;
+  totalBytes?: number;
+  receivedBytes?: number;
+  chunkSize?: number;
+  totalChunks?: number;
+  payloadType?: string;
+  detail?: string;
+  expectedSha256?: string;
+  artifactId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+interface OOBOfferRow {
+  transfer_id: string;
+  chunk_count: number;
+  expires_at: string;
+}
+
+interface OOBOfferFull {
+  transfer_id: string;
+  endpoint: string;
+  token: string;
+  chunk_size: number;
+  chunk_count: number;
+  expires_at: string;
+}
+
+interface PivotStreamRow {
+  sessionId: string;
+  streamId: number;
+  queuedInbound: number;
+  sendCredit: number;
+}
+
+interface DataPlaneResponse {
+  oobEnabled?: boolean;
+  oobOffers?: OOBOfferRow[];
+  blobTransfers?: BlobTransferRow[];
+  pivotStreams?: PivotStreamRow[];
+}
+
+function DataPlaneTab() {
+  const sessions = useAppStore((s) => s.sessions);
+  const [data, setData] = useState<DataPlaneResponse>({
+    oobEnabled: false,
+    oobOffers: [],
+    blobTransfers: [],
+    pivotStreams: [],
+  });
+  const [loading, setLoading] = useState(false);
+  const [chunkCount, setChunkCount] = useState('8');
+  const [ttlSec, setTtlSec] = useState('1800');
+  const [offer, setOffer] = useState<OOBOfferFull | null>(null);
+  const [busyOffer, setBusyOffer] = useState(false);
+
+  const refresh = async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      const resp = await webApi<DataPlaneResponse>('/api/web/data-plane');
+      setData(resp);
+    } catch (err) {
+      if (!silent) useAppStore.getState().toast(`刷新数据面失败：${(err as Error).message}`, 'error');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void refresh();
+    const timer = setInterval(() => void refresh(true), 8000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const createOffer = async () => {
+    const chunks = Number(chunkCount);
+    const ttl = Number(ttlSec);
+    if (!Number.isFinite(chunks) || chunks < 1 || chunks > 8192) {
+      useAppStore.getState().toast('分片数量必须在 1..8192 之间', 'error');
+      return;
+    }
+    setBusyOffer(true);
+    try {
+      const resp = await webApi<{ offer?: OOBOfferFull }>('/api/web/oob/offers', {
+        method: 'POST',
+        body: { chunk_count: chunks, ttl_seconds: Number.isFinite(ttl) ? ttl : 1800 },
+      });
+      if (resp.offer) {
+        setOffer(resp.offer);
+        useAppStore.getState().toast(`已生成一次性 OOB Offer ${shortId(resp.offer.transfer_id, 12)}`, 'ok');
+      }
+      await refresh(true);
+    } catch (err) {
+      useAppStore.getState().toast(`创建 OOB Offer 失败：${(err as Error).message}`, 'error');
+    } finally {
+      setBusyOffer(false);
+    }
+  };
+
+  const burnOffer = async (transferId: string) => {
+    const store = useAppStore.getState();
+    const ok = await store.confirm({
+      title: '远端焚毁 OOB Offer',
+      message: `确认立即销毁 OOB Offer ${transferId}？所有未拉取密文分片将不可恢复。`,
+      confirmLabel: '远端焚毁',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await webApi('/api/web/oob/burn', { method: 'POST', body: { transfer_id: transferId } });
+      store.toast('OOB Offer 已远端焚毁', 'ok');
+      if (offer?.transfer_id === transferId) setOffer(null);
+      await refresh(true);
+    } catch (err) {
+      store.toast(`焚毁失败：${(err as Error).message}`, 'error');
+    }
+  };
+
+  const openArtifact = (artifactId: string) => {
+    void useAppStore.getState().openArtifact(artifactId);
+  };
+
+  const transfers = data.blobTransfers || [];
+  const offers = data.oobOffers || [];
+  const streams = data.pivotStreams || [];
+  const activeTransfers = transfers.filter((t) => t.state === 'INIT' || t.state === 'TRANSFERRING').length;
+
+  return (
+    <div className="space-y-3.5">
+      <div className="grid gap-2.5 sm:grid-cols-3">
+        <div className="card flex items-center justify-between p-3">
+          <div>
+            <div className="text-[11.5px] text-muted">带内 Blob 分片传输</div>
+            <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-text">
+              {activeTransfers} <span className="text-[12px] font-normal text-muted">活跃 / 共 {transfers.length}</span>
+            </div>
+          </div>
+          <Badge tone={activeTransfers > 0 ? 'accent' : 'neutral'}>P3 In-Band</Badge>
+        </div>
+        <div className="card flex items-center justify-between p-3">
+          <div>
+            <div className="text-[11.5px] text-muted">OOB 零知识旁路 Offer</div>
+            <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-text">
+              {offers.length} <span className="text-[12px] font-normal text-muted">生效中</span>
+            </div>
+          </div>
+          <Badge tone={data.oobEnabled ? 'ok' : 'warn'}>{data.oobEnabled ? 'Hub 就绪' : '未启用'}</Badge>
+        </div>
+        <div className="card flex items-center justify-between p-3">
+          <div>
+            <div className="text-[11.5px] text-muted">L3 Pivot 多路复用流</div>
+            <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-text">
+              {streams.length} <span className="text-[12px] font-normal text-muted">活动流</span>
+            </div>
+          </div>
+          <Badge tone={streams.length > 0 ? 'accent' : 'neutral'}>信用窗口 64 KiB</Badge>
+        </div>
+      </div>
+
+      <SectionCard
+        title="OOB 零知识大流量渗出面（XChaCha20-Poly1305 + Bearer Token 一次性命名空间）"
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              className="input !h-7 !w-20 text-[12px]"
+              type="number"
+              min={1}
+              max={8192}
+              value={chunkCount}
+              onChange={(e) => setChunkCount(e.target.value)}
+              aria-label="OOB 分片数"
+              title="分片数 (chunk_count)"
+            />
+            <input
+              className="input !h-7 !w-24 text-[12px]"
+              type="number"
+              min={30}
+              max={86400}
+              value={ttlSec}
+              onChange={(e) => setTtlSec(e.target.value)}
+              aria-label="OOB TTL 秒数"
+              title="有效期秒数 (ttl_seconds)"
+            />
+            <button
+              type="button"
+              className="btn btn-primary btn-xs"
+              disabled={busyOffer || !data.oobEnabled}
+              onClick={() => void createOffer()}
+            >
+              <IconPlus size={11} />
+              签发 Offer
+            </button>
+            <button
+              type="button"
+              className="icon-btn !h-7 !w-7"
+              title="刷新数据面"
+              aria-label="刷新数据面"
+              onClick={() => void refresh()}
+            >
+              <IconRefresh size={14} className={loading ? 'animate-spin' : ''} />
+            </button>
+          </div>
+        }
+      >
+        <DataTable<OOBOfferRow>
+          className="data-table-compact"
+          columns={[
+            {
+              label: 'Transfer ID',
+              render: (o) => (
+                <span className="inline-flex items-center gap-1 font-mono text-[12px]">
+                  {shortId(o.transfer_id, 16)}
+                  <CopyButton text={o.transfer_id} title="复制 Transfer ID" />
+                </span>
+              ),
+            },
+            { label: '分片数', render: (o) => <span className="tabular-nums">{o.chunk_count}</span> },
+            { label: '到期时间', render: (o) => <span className="text-[11.5px] text-muted">{fmtTime(o.expires_at)}</span> },
+            {
+              label: '操作',
+              headerClassName: 'text-right',
+              className: 'text-right',
+              render: (o) => (
+                <div className="flex justify-end">
+                  <button type="button" className="btn btn-xs btn-danger" onClick={() => void burnOffer(o.transfer_id)}>
+                    远端焚毁
+                  </button>
+                </div>
+              ),
+            },
+          ]}
+          rows={offers}
+          rowKey={(o) => o.transfer_id}
+          empty={
+            <div className="py-3 text-center text-[12px] text-muted">
+              当前没有生效中的 OOB Offer。点击右上角「签发 Offer」可生成一次性零知识旁路命名空间（Hub 仅持密文，密钥需走加密控制通道交付）。
+            </div>
+          }
+        />
+      </SectionCard>
+
+      <SectionCard title="带内 Blob 流式分片账本（M8-3 · 断点续传 SACK）">
+        <DataTable<BlobTransferRow>
+          className="data-table-compact"
+          columns={[
+            {
+              label: 'Transfer / 任务',
+              render: (t) => (
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1 font-mono text-[11.5px]">
+                    <span>{shortId(t.transferId, 14)}</span>
+                    <CopyButton text={t.transferId} title="复制 Transfer ID" />
+                  </div>
+                  <div className="font-mono text-[10.5px] text-muted">
+                    {t.taskId ? shortId(t.taskId, 12) : '-'} · {t.kind || 'task_result'}
+                  </div>
+                </div>
+              ),
+            },
+            {
+              label: '会话',
+              render: (t) => (
+                <span className="text-[12px]">{sessionHostOf(sessions, t.sessionId || '')}</span>
+              ),
+            },
+            { label: '方向', render: (t) => <Badge>{t.direction || 'UPLINK'}</Badge> },
+            { label: '状态', render: (t) => <StateBadge value={t.state || 'INIT'} /> },
+            {
+              label: '进度',
+              render: (t) => {
+                const total = Math.max(1, Number(t.totalBytes || 0));
+                const recv = Math.min(total, Number(t.receivedBytes || 0));
+                const pct = Math.min(100, Math.round((recv / total) * 100));
+                return (
+                  <div className="min-w-[120px]">
+                    <div className="font-mono text-[11px] tabular-nums text-muted">
+                      {fmtBytes(recv)} / {fmtBytes(Number(t.totalBytes || 0))} ({pct}%)
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-panel-2">
+                      <div
+                        className={t.state === 'COMMITTED' ? 'h-full bg-good' : t.state === 'ABORTED' ? 'h-full bg-bad' : 'h-full bg-accent'}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              },
+            },
+            {
+              label: '产物',
+              render: (t) =>
+                t.artifactId ? (
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    onClick={() => openArtifact(t.artifactId || '')}
+                  >
+                    检查产物
+                  </button>
+                ) : (
+                  <span className="text-[11px] text-muted">-</span>
+                ),
+            },
+            {
+              label: '更新时间',
+              render: (t) => <span className="text-[11px] text-muted">{fmtTime(t.updatedAt || t.createdAt)}</span>,
+            },
+          ]}
+          rows={transfers}
+          rowKey={(t) => t.transferId}
+          empty={
+            <EmptyState
+              className="!py-6"
+              title="暂无 Blob 分片传输记录"
+              hint="当植入体回传超过 256 KiB 的任务结果时，会自动经带内 Blob SACK 分片流式上传并在提交后转入产物检查器。"
+            />
+          }
+        />
+      </SectionCard>
+
+      <SectionCard title="L3 Pivot 多路复用代理流（流控信用窗口）">
+        <DataTable<PivotStreamRow>
+          className="data-table-compact"
+          columns={[
+            {
+              label: '会话',
+              render: (s) => (
+                <div>
+                  <div className="text-[12px]">{sessionHostOf(sessions, s.sessionId)}</div>
+                  <div className="font-mono text-[10.5px] text-muted">{shortId(s.sessionId, 14)}</div>
+                </div>
+              ),
+            },
+            { label: 'Stream ID', render: (s) => <code className="font-mono text-[12px]">#{s.streamId}</code> },
+            { label: '待消费入队事件', render: (s) => <span className="tabular-nums">{s.queuedInbound}</span> },
+            {
+              label: '剩余发送信用',
+              render: (s) => (
+                <span className="font-mono text-[12px] tabular-nums">{fmtBytes(Math.max(0, Number(s.sendCredit || 0)))}</span>
+              ),
+            },
+          ]}
+          rows={streams}
+          rowKey={(s) => `${s.sessionId}:${s.streamId}`}
+          empty={
+            <div className="py-4 text-center text-[12px] text-muted">
+              当前没有活动的 L3 代理流；通过 c2ctl tunnel 或透明代理发起连接后，实时流控信用水位将显示在这里。
+            </div>
+          }
+        />
+      </SectionCard>
+
+      {offer ? (
+        <Modal
+          title="一次性 OOB Offer 已签发"
+          subtitle={`${offer.transfer_id} · ${offer.chunk_count} 分片 · 到期 ${fmtTime(offer.expires_at)}`}
+          onClose={() => setOffer(null)}
+          size="lg"
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => saveBlob(new Blob([JSON.stringify(offer, null, 2)], { type: 'application/json' }), `oob-offer-${offer.transfer_id.slice(0, 8)}.json`)}
+              >
+                <IconDownload size={12} />
+                下载 Offer JSON
+              </button>
+              <div className="flex-1" />
+              <button type="button" className="btn btn-primary" onClick={() => setOffer(null)}>
+                完成
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-3 text-[12.5px]">
+            <div className="rounded border border-warn/40 bg-warn-soft/40 px-3 py-2 text-[11.5px] text-warn">
+              零知识边界：Hub 与本页仅保存密文分片与 Bearer Token，<b>不保存传输对称密钥</b>。请将 offer JSON 与通过 <code className="font-mono">c2ctl oob offer</code> 或控制通道生成/分发的 32 字节十六进制密钥配对使用。
+            </div>
+            <Field label="Endpoint（PUT/GET/{index}）">
+              <div className="flex items-center gap-1.5">
+                <code className="break-all rounded bg-panel-2 px-2 py-1 font-mono text-[11.5px]">{offer.endpoint}</code>
+                <CopyButton text={offer.endpoint} title="复制 Endpoint" />
+              </div>
+            </Field>
+            <Field label="Bearer Token（一次性）">
+              <div className="flex items-center gap-1.5">
+                <code className="break-all rounded bg-panel-2 px-2 py-1 font-mono text-[11.5px]">{offer.token}</code>
+                <CopyButton text={offer.token} title="复制 Token" />
+              </div>
+            </Field>
+            <pre className="code-pre max-h-56 !text-[11px]">{JSON.stringify(offer, null, 2)}</pre>
+          </div>
+        </Modal>
+      ) : null}
+    </div>
+  );
+}
+
 // --- M7 Pre-flight Readiness & L1–L5 Incident Runbook Ops -------------------
 
 function OpsReadinessTab() {
@@ -1061,7 +1468,7 @@ export function InfraView() {
     <Page>
       <PageHeader
         title="基础设施"
-        subtitle="边缘节点、PKI 与静态密钥双槽轮换、TraceID 诊断中心、就绪自检与 L1–L5 应急"
+        subtitle="边缘节点、PKI 与静态密钥双槽轮换、TraceID 诊断中心、数据面与代理流、就绪自检与 L1–L5 应急"
         actions={
           tab === 'diagnostics' && lastDiag ? (
             <button
@@ -1085,6 +1492,7 @@ export function InfraView() {
               { key: 'edges' as const, label: '边缘节点', badge: edgeCount || undefined },
               { key: 'certs' as const, label: 'PKI 与密钥', badge: certCount || undefined },
               { key: 'diagnostics' as const, label: '诊断中心' },
+              { key: 'flows' as const, label: '数据面与代理流' },
               { key: 'ops' as const, label: '应急与就绪自检' },
             ]}
             value={tab}
@@ -1096,6 +1504,7 @@ export function InfraView() {
         {tab === 'edges' ? <EdgesTab /> : null}
         {tab === 'certs' ? <CertsTab /> : null}
         {tab === 'diagnostics' ? <DiagnosticsPanel /> : null}
+        {tab === 'flows' ? <DataPlaneTab /> : null}
         {tab === 'ops' ? <OpsReadinessTab /> : null}
       </PageBody>
     </Page>

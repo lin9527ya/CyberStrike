@@ -270,5 +270,60 @@ export function ResultView({ result, type }: { result: unknown; type?: string })
       />
     );
   }
+  if (t === 'google.protobuf.Struct' || t === 'google.protobuf.Value') {
+    if (Array.isArray(r.entries)) {
+      return (
+        <MiniTable
+          columns={[
+            { label: '名称', render: (e) => <span className="font-mono text-[12px]">{str(e.name)}</span> },
+            { label: '类型', render: (e) => str(e.kind) || '-' },
+            {
+              label: '路径/目标',
+              render: (e) => (
+                <span className="break-all font-mono text-[11.5px]">{str(e.path || e.target || e.value)}</span>
+              ),
+            },
+            {
+              label: '摘要',
+              render: (e) => <span className="text-[11.5px] text-muted">{str(e.note || e.detail || e.source || '')}</span>,
+            },
+          ]}
+          rows={r.entries}
+        />
+      );
+    }
+    if (Array.isArray(r.matches) || Array.isArray(r.findings)) {
+      const rows = (r.matches || r.findings || []) as Record<string, any>[];
+      return (
+        <div className="space-y-2">
+          {r.summary ? <div className="text-[12px] text-muted">{str(r.summary)}</div> : null}
+          <MiniTable
+            columns={[
+              { label: '类别', render: (m) => <Badge tone="warn">{str(m.kind || m.category || 'finding')}</Badge> },
+              { label: '来源', render: (m) => <span className="break-all font-mono text-[11.5px]">{str(m.source || m.path || '-')}</span> },
+              { label: '摘要（已脱敏）', render: (m) => <span className="font-mono text-[11.5px]">{str(m.redacted || m.preview || m.sha256 || '-')}</span> },
+            ]}
+            rows={rows}
+          />
+        </div>
+      );
+    }
+    if (r.target !== undefined && r.reachable !== undefined) {
+      return (
+        <KeyValue
+          items={[
+            ['目标', <code key="t" className="font-mono">{str(r.target)}</code>],
+            ['可达', r.reachable ? '是 (TCP 已连接)' : '否'],
+            ['耗时', `${str(r.latencyMs ?? 0)} ms`],
+            ['错误', str(r.error || '-')],
+          ]}
+        />
+      );
+    }
+    const entries = Object.entries(r);
+    if (entries.length > 0) {
+      return <KeyValue items={entries.map(([k, v]) => [k, str(v) || '-'])} />;
+    }
+  }
   return <pre className="code-pre max-h-96">{JSON.stringify(result, null, 2)}</pre>;
 }

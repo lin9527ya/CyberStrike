@@ -19,8 +19,8 @@ import type {
  *   #/listeners/<listeners|profiles>
  *   #/payloads
  *   #/governance/<approvals|envelopes|leases|policy>
- *   #/vault/<artifact|lineage|capabilities|footprints>
- *   #/infra/<edges|certs|diagnostics|ops>
+ *   #/vault/<artifact|lineage|capabilities|credentials|footprints>
+ *   #/infra/<edges|certs|diagnostics|flows|ops>
  *   ?inspect=task:<id> | ?inspect=entity:<id>
  *
  * Legacy routes (#/tasks, #/events, #/events/footprints, #/infra/profiles) are
@@ -56,9 +56,9 @@ export interface RouteSource {
 const VIEWS: readonly ViewKey[] = ['sessions', 'world', 'listeners', 'payloads', 'governance', 'vault', 'infra'];
 const WORKSPACE_TABS: readonly WorkspaceTab[] = ['console', 'files', 'tasks', 'overview'];
 const LISTENER_TABS: readonly ListenerTab[] = ['listeners', 'profiles'];
-const INFRA_TABS: readonly InfraTab[] = ['edges', 'certs', 'diagnostics', 'ops'];
+const INFRA_TABS: readonly InfraTab[] = ['edges', 'certs', 'diagnostics', 'flows', 'ops'];
 const GOVERNANCE_TABS: readonly GovernanceTab[] = ['approvals', 'envelopes', 'leases', 'policy'];
-const VAULT_TABS: readonly VaultTab[] = ['artifact', 'lineage', 'capabilities', 'footprints'];
+const VAULT_TABS: readonly VaultTab[] = ['artifact', 'lineage', 'capabilities', 'credentials', 'footprints'];
 
 const DEFAULT_ROUTE: Route = {
   view: 'sessions',

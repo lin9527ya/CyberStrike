@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { webApi } from '../api/client';
 import type { CapabilityInfo, FootprintRecord, PayloadRecord } from '../api/types';
 import { IconDownload, IconPlay, IconRefresh } from '../components/Icon';
 import { Page, PageBody, PageHeader } from '../components/page';
@@ -178,15 +179,47 @@ function LineageTab() {
   );
 }
 
+interface PlaybookInfo {
+  id: string;
+  name: string;
+  description?: string;
+  errorPolicy?: string;
+  maxNoiseTier?: number;
+  nodes?: { id: string; capabilityId: string; label?: string }[];
+}
+
 function CapabilitiesTab() {
   const capabilities = useAppStore((s) => s.capabilities);
+  const sessions = useAppStore((s) => s.sessions);
+  const selectedSessionId = useAppStore((s) => s.selectedSessionId);
   const openRunCapability = useAppStore((s) => s.openRunCapability);
   const [refreshing, setRefreshing] = useState(false);
+  const [playbooks, setPlaybooks] = useState<PlaybookInfo[]>([]);
+  const [targetSessionId, setTargetSessionId] = useState(selectedSessionId);
+  const [portTarget, setPortTarget] = useState('');
+  const [runningBook, setRunningBook] = useState('');
+
+  useEffect(() => {
+    if (!targetSessionId && selectedSessionId) setTargetSessionId(selectedSessionId);
+  }, [selectedSessionId, targetSessionId]);
+
+  const loadPlaybooks = async () => {
+    try {
+      const resp = await webApi<{ playbooks?: PlaybookInfo[] }>('/api/web/playbook');
+      setPlaybooks(resp.playbooks || []);
+    } catch {
+      // silently keep previous list
+    }
+  };
+
+  useEffect(() => {
+    void loadPlaybooks();
+  }, []);
 
   const refresh = async () => {
     setRefreshing(true);
     try {
-      await useAppStore.getState().loadCapabilities();
+      await Promise.all([useAppStore.getState().loadCapabilities(), loadPlaybooks()]);
     } catch (err) {
       useAppStore.getState().toast(`刷新能力失败：${(err as Error).message}`, 'error');
     } finally {
@@ -194,14 +227,111 @@ function CapabilitiesTab() {
     }
   };
 
+  const runPlaybook = async (pb: PlaybookInfo) => {
+    const sid = targetSessionId || selectedSessionId || sessions[0]?.sessionId || '';
+    if (!sid) {
+      useAppStore.getState().toast('请先选择或上线一个目标会话', 'error');
+      return;
+    }
+    const body: Record<string, unknown> = { playbookId: pb.id, sessionId: sid };
+    if (pb.id === 'port-probe') {
+      let target = portTarget.trim();
+      if (!target) {
+        const ans = await useAppStore.getState().prompt({
+          title: '定向端口探测',
+          message: '请输入目标 host:port（如 127.0.0.1:22）',
+          fields: [{ name: 'target', label: '目标 host:port', placeholder: '127.0.0.1:22', value: '127.0.0.1:22' }],
+          confirmLabel: '执行探测',
+        });
+        target = String(ans?.target || '').trim();
+        if (!target) return;
+      }
+      body.params = { port_check: { target, timeout_ms: 1000 } };
+    }
+    const ok = await useAppStore.getState().confirm({
+      title: `执行 Playbook：${pb.name}`,
+      message: `将在会话 ${sessionHostOf(sessions, sid)} 上按确定性拓扑顺序提交 ${pb.nodes?.length || 0} 步能力（仍受 RoE/OPSEC 与任务账本约束）。`,
+      confirmLabel: '提交执行',
+    });
+    if (!ok) return;
+    setRunningBook(pb.id);
+    try {
+      const resp = await webApi<{
+        run?: { submitted?: number; failed?: number; order?: string[]; traceId?: string };
+      }>('/api/web/playbook', { method: 'POST', body });
+      const r = resp.run || {};
+      useAppStore.getState().toast(
+        `Playbook ${pb.id} 已提交 ${r.submitted ?? 0} 步（失败 ${r.failed ?? 0}）`,
+        (r.failed ?? 0) > 0 ? 'info' : 'ok',
+      );
+      void useAppStore.getState().loadTasks().catch(() => {});
+    } catch (err) {
+      useAppStore.getState().toast(`Playbook 执行失败：${(err as Error).message}`, 'error');
+    } finally {
+      setRunningBook('');
+    }
+  };
+
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[12px] text-muted">能力契约来自 Teamserver 注册表；「运行」会在当前会话提交任务并预填参数模板。</p>
         <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
           <IconRefresh size={15} className={refreshing ? 'animate-spin' : ''} />
         </button>
       </div>
+      {playbooks.length > 0 ? (
+        <div className="card p-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[12.5px] font-medium text-text">确定性 Playbook DAG（零 LLM 编排）</div>
+            <div className="flex items-center gap-2">
+              <select
+                className="input !h-7 !w-[240px] text-[12px]"
+                value={targetSessionId}
+                onChange={(e) => setTargetSessionId(e.target.value)}
+                aria-label="Playbook 目标会话"
+              >
+                <option value="">选择目标会话…</option>
+                {sessions.map((s) => (
+                  <option key={s.sessionId} value={s.sessionId}>
+                    {s.hostname || s.sessionId.slice(-8)} · {s.username || '-'}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="input !h-7 !w-[150px] font-mono text-[12px]"
+                placeholder="port-probe 目标"
+                value={portTarget}
+                onChange={(e) => setPortTarget(e.target.value)}
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+            {playbooks.map((pb) => (
+              <button
+                key={pb.id}
+                type="button"
+                disabled={!!runningBook}
+                className="rounded-md border border-line bg-panel-2/50 p-2.5 text-left transition-colors hover:border-accent hover:bg-accent-soft/30 disabled:opacity-50"
+                onClick={() => void runPlaybook(pb)}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12.5px] font-medium text-text">{pb.name}</span>
+                  <code className="font-mono text-[11px] text-accent">{pb.id}</code>
+                </div>
+                <div className="mt-1 text-[11.5px] text-muted">{pb.description || '-'}</div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1 font-mono text-[10.5px] text-muted">
+                  {(pb.nodes || []).map((n, idx) => (
+                    <span key={n.id} className="rounded bg-panel px-1.5 py-px border border-line-soft">
+                      {idx + 1}.{n.capabilityId}
+                    </span>
+                  ))}
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <div className="card overflow-hidden">
         <DataTable<CapabilityInfo>
           columns={[
@@ -232,6 +362,157 @@ function CapabilitiesTab() {
           rows={capabilities}
           rowKey={(c) => c.id}
           empty={<EmptyState title="暂无能力" hint="确认 Teamserver 已加载能力清单（内置能力或 --capability-dir）。" />}
+        />
+      </div>
+    </div>
+  );
+}
+
+function CredentialsTab() {
+  const sessions = useAppStore((s) => s.sessions);
+  const tasks = useAppStore((s) => s.tasks);
+  const selectedSessionId = useAppStore((s) => s.selectedSessionId);
+  const [targetId, setTargetId] = useState(selectedSessionId);
+  const [busyCap, setBusyCap] = useState('');
+
+  useEffect(() => {
+    if (!targetId && selectedSessionId) setTargetId(selectedSessionId);
+  }, [selectedSessionId, targetId]);
+
+  const session = sessions.find((s) => s.sessionId === targetId) || null;
+  const related = tasks
+    .filter(
+      (t) =>
+        (!targetId || t.sessionId === targetId) &&
+        ['linux.cred_enum', 'linux.reg', 'linux.cron', 'linux.users'].includes(t.capabilityId || ''),
+    )
+    .slice(0, 20);
+
+  const runCred = async (capabilityId: string) => {
+    if (!targetId) {
+      useAppStore.getState().toast('请先选择目标会话', 'error');
+      return;
+    }
+    setBusyCap(capabilityId);
+    try {
+      await useAppStore.getState().runQuickCapability(targetId, capabilityId);
+    } finally {
+      setBusyCap('');
+    }
+  };
+
+  const actions: { id: string; label: string; hint: string; danger?: boolean }[] = [
+    { id: 'linux.cred_enum', label: '凭据线索枚举', hint: 'L2 · 只读本地配置与历史文件（结果脱敏、禁 AI）', danger: true },
+    { id: 'linux.cron', label: '持久化项枚举', hint: 'L1 · cron / systemd / init.d / 计划任务' },
+    { id: 'linux.reg', label: '注册表/启动项枚举', hint: 'L1 · Windows 注册表 Run/服务键或 Linux 启动项' },
+    { id: 'linux.users', label: '本地账户枚举', hint: 'L1 · /etc/passwd 或本机用户列表' },
+  ];
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="text-[12px] text-muted" htmlFor="cred-session-select">
+            目标会话
+          </label>
+          <select
+            id="cred-session-select"
+            className="input !h-7 !w-[280px] text-[12px]"
+            value={targetId}
+            onChange={(e) => setTargetId(e.target.value)}
+          >
+            <option value="">选择在线会话…</option>
+            {sessions.map((s) => (
+              <option key={s.sessionId} value={s.sessionId}>
+                {s.hostname || s.sessionId.slice(-8)} · {s.username || '-'} · {s.state}
+              </option>
+            ))}
+          </select>
+          {session ? (
+            <span className="font-mono text-[11px] text-muted">
+              {shortId(session.sessionId, 14)} · {session.osBuild || '-'}
+            </span>
+          ) : null}
+        </div>
+        <span className="text-[11.5px] text-muted">
+          输出仅保留路径/来源与摘要，不回显明文密钥；详情可在任务抽屉与产物检查中查看。
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-4">
+        {actions.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            className={`card flex flex-col items-start gap-1 p-3 text-left transition-colors hover:border-accent ${a.danger ? 'border-bad/40' : ''}`}
+            disabled={!targetId || !!busyCap}
+            onClick={() => void runCred(a.id)}
+          >
+            <div className="flex w-full items-center justify-between gap-2">
+              <span className="text-[13px] font-medium text-text">{a.label}</span>
+              <IconPlay size={12} className={busyCap === a.id ? 'animate-pulse text-accent' : 'text-accent'} />
+            </div>
+            <code className="font-mono text-[11px] text-accent">{a.id}</code>
+            <span className="text-[11.5px] text-muted">{a.hint}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="card overflow-hidden">
+        <div className="flex items-center justify-between border-b border-line bg-panel-2/60 px-3 py-2 text-[12px] text-muted">
+          <span>最近凭据 / 持久化枚举任务{targetId ? `（${related.length}）` : '（全部会话）'}</span>
+          <button type="button" className="btn btn-xs" onClick={() => void useAppStore.getState().loadTasks()}>
+            <IconRefresh size={12} />
+            刷新任务
+          </button>
+        </div>
+        <DataTable
+          columns={[
+            {
+              label: '能力',
+              render: (t) => (
+                <div>
+                  <code className="font-mono text-[12px]">{t.capabilityId}</code>
+                  <div className="font-mono text-[11px] text-muted">{shortId(t.taskId, 14)}</div>
+                </div>
+              ),
+            },
+            {
+              label: '会话',
+              render: (t) => (
+                <span className="text-[12px]">{sessionHostOf(sessions, t.sessionId)}</span>
+              ),
+            },
+            { label: '状态', render: (t) => <StateBadge value={t.state || ''} /> },
+            {
+              label: '时间',
+              render: (t) => <span className="text-[11.5px] text-muted">{fmtTime(t.createdAt)}</span>,
+            },
+            {
+              label: '操作',
+              headerClassName: 'text-right',
+              className: 'text-right',
+              render: (t) => (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    onClick={() => useAppStore.getState().openTaskDetail(t.taskId, false)}
+                  >
+                    查看详情
+                  </button>
+                </div>
+              ),
+            },
+          ]}
+          rows={related}
+          rowKey={(t) => t.taskId}
+          empty={
+            <EmptyState
+              title="暂无凭据或持久化枚举记录"
+              hint="选择目标会话后点击上方卡片即可提交结构化枚举任务；所有操作均受任务账本与审计策略约束。"
+            />
+          }
         />
       </div>
     </div>
@@ -375,6 +656,7 @@ export function VaultView() {
               { key: 'artifact' as const, label: '产物检查' },
               { key: 'lineage' as const, label: '载荷血缘', badge: payloadCount || undefined },
               { key: 'capabilities' as const, label: '能力武器库', badge: capabilityCount || undefined },
+              { key: 'credentials' as const, label: '凭据线索' },
               { key: 'footprints' as const, label: '清理足迹', badge: pendingFootprints || undefined },
             ]}
             value={tab}
@@ -386,6 +668,7 @@ export function VaultView() {
         {tab === 'artifact' ? <ArtifactTab /> : null}
         {tab === 'lineage' ? <LineageTab /> : null}
         {tab === 'capabilities' ? <CapabilitiesTab /> : null}
+        {tab === 'credentials' ? <CredentialsTab /> : null}
         {tab === 'footprints' ? <FootprintsTab /> : null}
       </PageBody>
     </Page>

@@ -50,9 +50,9 @@ import { isTerminalTask, labelFor } from './lib/labels';
 export type ViewKey = 'sessions' | 'world' | 'listeners' | 'payloads' | 'governance' | 'vault' | 'infra';
 export type WorkspaceTab = 'console' | 'files' | 'tasks' | 'overview';
 export type ListenerTab = 'listeners' | 'profiles';
-export type InfraTab = 'edges' | 'certs' | 'diagnostics' | 'ops';
+export type InfraTab = 'edges' | 'certs' | 'diagnostics' | 'flows' | 'ops';
 export type GovernanceTab = 'approvals' | 'envelopes' | 'leases' | 'policy';
-export type VaultTab = 'artifact' | 'lineage' | 'capabilities' | 'footprints';
+export type VaultTab = 'artifact' | 'lineage' | 'capabilities' | 'credentials' | 'footprints';
 export type SessionViewMode = 'table' | 'tree' | 'graph';
 export type WorkbenchTab = 'events' | 'tasks' | string;
 export type Theme = 'dark' | 'light';
@@ -942,6 +942,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     stopStream();
     setAuthToken('');
     clearSessionStorage();
+    document.documentElement.dataset.mask = '';
     set({
       token: '',
       operator: '',

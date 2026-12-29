@@ -7,6 +7,22 @@ import { Badge, CopyButton, DataTable, EmptyState, Field, SectionCard } from '..
 import { fmtBytes, fmtTime, localDateTimeValue, shortId } from '../lib/format';
 import { useAppStore } from '../store';
 
+interface PreflightCheck {
+  id: string;
+  status: string;
+  detail?: string;
+  evidence?: Record<string, unknown>;
+}
+
+interface PreflightResp {
+  passed: boolean;
+  goos: string;
+  goarch: string;
+  ghost: boolean;
+  sizeBytes: number;
+  checks: PreflightCheck[];
+}
+
 export function PayloadsView() {
   const listeners = useAppStore((s) => s.listeners);
   const builds = useAppStore((s) => s.builds);
@@ -28,6 +44,9 @@ export function PayloadsView() {
   const [messageError, setMessageError] = useState(false);
   const [lastBuild, setLastBuild] = useState<WebBuild | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [preflight, setPreflight] = useState<PreflightResp | null>(null);
+  const [preflightBusy, setPreflightBusy] = useState(false);
+  const [preflightError, setPreflightError] = useState('');
 
   useEffect(() => {
     if (activeListeners.length === 0) {
@@ -62,6 +81,25 @@ export function PayloadsView() {
       useAppStore.getState().toast(`刷新失败：${(err as Error).message}`, 'error');
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  const runPreflight = async () => {
+    if (preflightBusy) return;
+    setPreflightBusy(true);
+    setPreflightError('');
+    setPreflight(null);
+    try {
+      const resp = await webApi<PreflightResp>('/api/web/preflight', {
+        method: 'POST',
+        body: { goos, goarch, ghost, sleep_sec: Number(sleepSec || 5), jitter_pct: Number(jitterPct || 0) },
+      });
+      setPreflight(resp);
+      useAppStore.getState().toast(resp.passed ? '投递前预检通过' : '投递前预检发现告警/失败项', resp.passed ? 'ok' : 'info');
+    } catch (err) {
+      setPreflightError((err as Error).message || String(err));
+    } finally {
+      setPreflightBusy(false);
     }
   };
 
@@ -265,13 +303,53 @@ export function PayloadsView() {
                     : `Web 载荷构建已启用（Go 工具链可用，单次构建超时 ${buildInfo.timeoutSeconds || 180} 秒）。`}
               </div>
 
-              <button
-                type="submit"
-                className="btn btn-primary w-full"
-                disabled={busy || !buildInfo.enabled || activeListeners.length === 0}
-              >
-                {busy ? '构建中…' : '构建并下载'}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="btn flex-1"
+                  disabled={preflightBusy || !buildInfo.enabled}
+                  onClick={() => void runPreflight()}
+                >
+                  {preflightBusy ? '预检中…' : '投递前预检'}
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary flex-1"
+                  disabled={busy || !buildInfo.enabled || activeListeners.length === 0}
+                >
+                  {busy ? '构建中…' : '构建并下载'}
+                </button>
+              </div>
+
+              {preflightError ? (
+                <div className="rounded-md border border-bad/40 bg-bad-soft px-3 py-2 text-[12px] text-bad">
+                  预检失败：{preflightError}
+                </div>
+              ) : null}
+
+              {preflight ? (
+                <div className="space-y-2 rounded-md border border-line bg-panel-2/60 p-3 text-[12px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-text">投递前预检计分卡</span>
+                    <Badge tone={preflight.passed ? 'ok' : 'warn'}>
+                      {preflight.passed ? '通过' : '需关注'} · {fmtBytes(preflight.sizeBytes)}
+                    </Badge>
+                  </div>
+                  <div className="space-y-1">
+                    {preflight.checks.map((c) => (
+                      <div key={c.id} className="flex items-start justify-between gap-2 rounded bg-panel px-2 py-1">
+                        <div className="min-w-0">
+                          <code className="font-mono text-[11.5px] text-text">{c.id}</code>
+                          {c.detail ? <div className="text-[11px] text-muted">{c.detail}</div> : null}
+                        </div>
+                        <Badge tone={c.status === 'PASS' ? 'ok' : c.status === 'FAIL' ? 'bad' : c.status === 'WARN' ? 'warn' : 'neutral'}>
+                          {c.status}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
 
               {message ? (
                 <div

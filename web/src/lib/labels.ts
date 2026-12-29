@@ -84,6 +84,20 @@ const ZH_LABELS: Record<string, string> = {
   NETWORK_NAMESPACE: '网络命名空间',
   BUSINESS_ASSET: '业务资产',
   SECURITY_CONTROL: '安全控制',
+  DECEPTION_SIGNAL: '诱捕信号',
+  // graph edges
+  EXPOSES: '暴露端点',
+  CONTROLS: '控制',
+  RUNS_ON: '运行于',
+  MEMBER_OF: '归属',
+  HOSTS_APP: '承载应用',
+  P2P_CHILD_OF: 'P2P 父子',
+  EVIDENCED_BY: '证据支撑',
+  CAN_REACH: '可达',
+  VALID_ACCESS: '有效凭据',
+  PRIV_ESCALATION_EDGE: '提权路径',
+  NOT_SAME_AS: '非同一实体',
+  MAY_BE_SAME_AS: '疑似同位',
   // diagnostics
   OK: '正常',
   WARN: '警告',
@@ -104,7 +118,8 @@ export function labelFor(value: unknown): string {
     .replace(/^POLICY_TRACK_/, '')
     .replace(/^DELIVERY_SEMANTICS_/, '')
     .replace(/^ACTOR_KIND_/, '')
-    .replace(/^ENTITY_TYPE_/, '');
+    .replace(/^ENTITY_TYPE_/, '')
+    .replace(/^EDGE_TYPE_/, '');
   return ZH_LABELS[short] || raw;
 }
 
@@ -183,6 +198,7 @@ const resultTypeLabels: Record<string, string> = {
   'cyberstrike.v1.SysInfoResult': '系统信息',
   'cyberstrike.v1.FileHashResult': '文件哈希',
   'cyberstrike.v1.ExecResult': '进程执行',
+  'google.protobuf.Struct': '结构化结果',
 };
 
 export function resultTypeLabel(type: string | undefined): string {

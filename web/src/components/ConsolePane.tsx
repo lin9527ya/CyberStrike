@@ -10,6 +10,9 @@ const QUICK_COMMANDS: { label: string; line: string }[] = [
   { label: 'ps', line: 'ps' },
   { label: 'netstat', line: 'netstat' },
   { label: 'sysinfo', line: 'sysinfo' },
+  { label: 'cron', line: 'cron' },
+  { label: 'reg', line: 'reg' },
+  { label: 'credenum', line: 'credenum' },
   { label: 'ls', line: 'ls .' },
   { label: 'users', line: 'users' },
   { label: 'env', line: 'env' },
@@ -161,6 +164,13 @@ export function ConsolePane({ session }: { session: SessionSummary }) {
             onClick={() => openDialog('linux.exec')}
           >
             exec…
+          </button>
+          <button
+            type="button"
+            className="rounded border border-white/15 bg-white/5 px-1.5 py-px text-[11px] text-[var(--term-muted)] transition-colors hover:border-[#60a5fa] hover:text-white"
+            onClick={() => void runLine('playbook recon-5')}
+          >
+            侦察链
           </button>
           <button
             type="button"

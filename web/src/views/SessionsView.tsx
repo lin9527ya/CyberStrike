@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { webApi } from '../api/client';
 import type { SessionSummary } from '../api/types';
 import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu';
 import { EventStream } from '../components/EventStream';
@@ -401,6 +402,35 @@ export function SessionsView() {
     store.toast(`已向 ${okCount}/${ids.length} 个会话提交 ${capabilityId}`, okCount === ids.length ? 'ok' : 'info');
   };
 
+  const batchRecon = async () => {
+    const ids = Array.from(checkedIds);
+    if (!ids.length) return;
+    const store = useAppStore.getState();
+    const ok = await store.confirm({
+      title: '批量执行：侦察 5 件套 (Playbook DAG)',
+      message: `将通过确定性 Playbook recon-5 依次向已选中的 ${ids.length} 个会话提交 whoami → hostname → ps → netstat → sysinfo（仍经策略与审批门禁）。`,
+      confirmLabel: '批量侦察',
+    });
+    if (!ok) return;
+    let submitted = 0;
+    let failed = 0;
+    for (const id of ids) {
+      try {
+        const resp = await webApi<{ run?: { submitted?: number; failed?: number } }>('/api/web/playbook', {
+          method: 'POST',
+          body: { playbookId: 'recon-5', sessionId: id },
+        });
+        submitted += resp.run?.submitted ?? 0;
+        failed += resp.run?.failed ?? 0;
+      } catch {
+        failed += 5;
+      }
+    }
+    void store.loadTasks().catch(() => {});
+    const total = ids.length * 5;
+    store.toast(`Playbook recon-5 已提交 ${submitted}/${total} 步${failed ? `（${failed} 步失败）` : ''}`, failed === 0 ? 'ok' : 'info');
+  };
+
   const batchCancel = async () => {
     const ids = Array.from(checkedIds);
     if (!ids.length) return;
@@ -477,6 +507,13 @@ export function SessionsView() {
               onClick={() => void batchRunCap('linux.ps', 'ps')}
             >
               ps
+            </button>
+            <button
+              type="button"
+              className="btn btn-xs !border-transparent !bg-transparent hover:!bg-hover"
+              onClick={() => void batchRecon()}
+            >
+              侦察 5 件套
             </button>
             <button
               type="button"

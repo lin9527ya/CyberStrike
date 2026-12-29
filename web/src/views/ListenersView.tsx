@@ -258,6 +258,33 @@ function ProfileDialog({ profile, onClose }: { profile?: ShapingProfile; onClose
     setSpecJson(JSON.stringify({ hosts: ['cdn.example.test'], paths: ['/api/v1/telemetry'] }, null, 2));
   };
 
+  const dryRun = (() => {
+    const raw = specJson.trim();
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const host = Array.isArray(parsed.hosts) && typeof parsed.hosts[0] === 'string' ? parsed.hosts[0] : 'cdn.example.test';
+      const path = Array.isArray(parsed.paths) && typeof parsed.paths[0] === 'string' ? parsed.paths[0] : '/api/v1/telemetry';
+      // Deterministic synthetic payload preview + Shannon entropy gauge.
+      const sample = `POST ${path} HTTP/1.1\r\nHost: ${host}\r\nContent-Type: application/json\r\nX-Client-Trace: ${'a1b2c3d4e5f6'.repeat(3)}\r\nContent-Length: 96\r\n\r\n{"v":1,"seq":1024,"ts":1735440000,"pad":"${'x9k2m7q1p4w8'.repeat(4)}"}`;
+      const counts = new Map<string, number>();
+      for (const ch of sample) counts.set(ch, (counts.get(ch) || 0) + 1);
+      let ent = 0;
+      for (const c of counts.values()) {
+        const p = c / sample.length;
+        ent -= p * Math.log2(p);
+      }
+      const keys = Object.keys(parsed);
+      const issues: string[] = [];
+      if (Array.isArray(parsed.hosts) && (parsed.hosts as unknown[]).length === 0) issues.push('hosts 为空');
+      if (Array.isArray(parsed.paths) && (parsed.paths as unknown[]).length === 0) issues.push('paths 为空');
+      if (path.length > 1024) issues.push('路径超过代理常见 1KB 限制');
+      return { host, path, sample, entropy: ent, keys, issues };
+    } catch {
+      return null;
+    }
+  })();
+
   const submit = async () => {
     if (!listenerId || !profileId.trim() || !specJson.trim()) {
       setError('请填写监听器、Profile ID 与 Spec JSON');
@@ -350,6 +377,21 @@ function ProfileDialog({ profile, onClose }: { profile?: ShapingProfile; onClose
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
           发布后立即启用（active）
         </label>
+        {dryRun ? (
+          <div className="space-y-2 rounded border border-line bg-panel-2/60 p-3 text-[12px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-text">Dry-Run 模拟报文预览</span>
+              <Badge tone={dryRun.entropy < 5.8 ? 'ok' : dryRun.entropy < 6.8 ? 'warn' : 'bad'}>
+                香农熵 {dryRun.entropy.toFixed(2)} bits/byte
+              </Badge>
+            </div>
+            <pre className="code-pre max-h-36 !text-[11px]">{dryRun.sample}</pre>
+            <div className="text-[11.5px] text-muted">
+              字段：{dryRun.keys.join(', ') || '（无）'}
+              {dryRun.issues.length ? ` · 告警：${dryRun.issues.join('；')}` : ' · 静态门禁预检无异常'}
+            </div>
+          </div>
+        ) : null}
         {error ? <div className="whitespace-pre-wrap text-[12px] text-bad">{error}</div> : null}
       </form>
     </Modal>
