@@ -763,3 +763,16 @@ verify the Web Playbook flow on a real Teamserver + Workhorse. The full
   unarchive recovery, and the Web `/api/web/projects` list/upsert/archive API.
 - `cmd/soak` (`make soak`) exposes the same 200-session/5000-task baseline as
   JSON metrics for CI/ops baselines.
+
+## M11 named operator accounts / RBAC unit coverage
+
+- `internal/server/control_m11_operators_test.go`:
+  `TestM11OperatorAccountsRBACAndProjectScope` creates a vrf-1 scoped operator
+  via the admin session, verifies the one-time `csop_` token is stored only as
+  SHA-256, logs in as the account, checks the admin/operator/auditor method
+  matrix (gRPC token validator helper), project-scoped ListSessions/ListProjects/
+  GetWorldGraph and ProjectDenied CreateTask/CreateListener/SetSessionHeartbeatPolicy
+  boundaries, operator direct CreateOperator denial, auditor read-only Web
+  GET success and POST/Connect mutation 403s, and disable/revoke/rotate/delete
+  session invalidation. Audit rows (`operator.create/update/token_rotate/delete`)
+  are asserted and ListOperators never returns token material.

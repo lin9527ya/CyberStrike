@@ -834,8 +834,29 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     Web `GET/POST /api/web/projects`、`POST /api/web/projects/<id>/archive|unarchive`
     与顶栏「项目隔离色条 + 项目工作区选择器」（按项目设置 `vrfFilter`，显示
     `（已归档）`）；审计/outbox 写 `project.upsert`/`project.archive`/
-    `project.unarchive`。M11 后续仍待：真实多团队/RBAC、72h 长稳浸泡与更大规模压测、
-    进程内解冻与 FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 配额/托管。
+    `project.unarchive`。
+  - 命名操作员账户与 RBAC（M11 第二批）：迁移 0019 新增 `operators` 表（仅存
+    SHA-256 令牌哈希，令牌明文只在创建/轮换时返回一次）；新增 admin-only RPC
+    `CreateOperator`/`ListOperators`/`UpdateOperator`/`RotateOperatorToken`/
+    `DeleteOperator`（Connect-JSON 映射、`c2ctl operator create/list/update/rotate/delete`
+    对等）。`Login` 接受每账户 `csop_...` 令牌并签发携带角色与项目范围的内存会话；
+    角色矩阵：`admin` 全部权限，`operator` 禁止操作员管理/策略热重载/能力发布/服务端
+    密钥轮换/证书签发吊销/边缘节点与塑形发布/信封粉碎/冻结，`auditor` 仅允许只读
+    RPC 与只读 Web GET（POST/PATCH/DELETE 一律 403）。旧版 gRPC 注册器挂载 token
+    RBAC 一元/流拦截器，Web Connect JSON 对 token 请求执行同一方法矩阵；
+    `authorizeOperatorAPI` 对 auditor 限制为 GET/HEAD。项目范围（project/VRF 列表，
+    支持 `*`）在核心路径强制：`ListProjects`/`ListListeners`/`ListSessions`/`ListTasks`/
+    `ListEnvelopes`/`ListApprovals`/`ListLeases`/`ListFootprints`/`ListPlaybookRuns`/
+    `GetWorldGraph` 过滤到授权项目，`CreateListener`/`EnrollImplant`/`CreateTask`/
+    `CreateEnvelope`/`SetSessionHeartbeatPolicy`/`CancelTask`/`CancelSessionTasks`/
+    `CloseSession`/`GetTask`/`DecideApproval`/`AcquireLease`/`RenewLease`/`ReleaseLease`/
+    `UpdateListener`/`DeleteListener`/`SetListenerEndpoints` 对越界项目返回
+    `PermissionDenied`；禁用/改角色/改项目/改名/轮换/删除操作员会立即吊销其在线会话。
+    数据面 SSE `WatchEvents`/`/api/web/events/stream` 仍为全局事件流（项目敏感事件
+    过滤留待后续）。
+  - M11 后续仍待：真实多团队隔离（当前项目范围覆盖控制面列表/写入门禁与 Web 会话，
+    SSE 事件与 Blob/产物读取仍为全局可见）、72h 长稳浸泡与更大规模压测、进程内解冻
+    与 FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 配额/托管。
 
 ## 目录
 
@@ -1456,6 +1477,15 @@ go test ./internal/mcp -run TestMCPPlaybook -count=1 -v
 ## M11 规模与运维快速验证
 
 ```bash
+# 命名操作员与 RBAC（需用 admin/bootstrap 会话执行管理命令；令牌只显示一次）
+./bin/c2ctl operator create --name alice --role operator --project vrf-lab
+./bin/c2ctl operator list
+./bin/c2ctl operator rotate <operator_id>
+./bin/c2ctl operator update <operator_id> --role auditor --project vrf-lab
+./bin/c2ctl operator update <operator_id> --status DISABLED
+./bin/c2ctl operator delete <operator_id>
+# alice 可用一次性 csop_ 令牌登录 c2ctl 或 Web；仅能访问被分配的项目，auditor 只读
+
 # 项目工作区（project id 即 VRF id；归档会阻断新监听器/植入体/包络/任务）
 ./bin/c2ctl project list
 ./bin/c2ctl project upsert --id vrf-lab --name "HVAC 演练" --color "#16a34a"
