@@ -289,7 +289,7 @@ export async function executeConsoleCommand(sessionId: string, line: string): Pr
   if (cmd === 'events') {
     await store.loadEvents().catch(() => {});
     const events = useAppStore.getState().events;
-    for (const ev of events.slice(-8)) {
+    for (const ev of events.slice(0, 8)) {
       out(sessionId, `#${ev.seq} ${ev.topic} ${ev.aggregateId || ''}`, 'muted');
     }
     return;

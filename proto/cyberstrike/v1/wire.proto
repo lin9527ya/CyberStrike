@@ -22,10 +22,16 @@ message EdgeEnvelope {
 }
 
 // L2 ---------------------------------------------------------------
-// A Noise_IK handshake message is opaque to the framing layer.
+// A Noise_IK handshake message is opaque to the framing layer. key_epoch on a
+// handshake request is 0 to adopt the server's current epoch, the current
+// epoch for a reconnect, or current+1 to rekey; the response carries the
+// epoch the new transport uses.
 message HandshakeMessage {
   bytes noise_message = 1;
   uint32 key_epoch = 2;
+  // server_key_epoch is set by the responder to the server static Noise key
+  // epoch it used to complete the handshake (requests leave it zero).
+  uint32 server_key_epoch = 3;
 }
 
 // SealedEnvelope carries an AEAD ciphertext whose nonce is derived from the
@@ -155,14 +161,32 @@ message UpdateEndpoints {
   uint32 rollout_generation = 2;
 }
 
+// HeartbeatPolicy overrides the implant's sleep/jitter and, optionally,
+// constrains polling to a work window. sleep_sec == 0 clears the override and
+// reverts to the compiled-in sleep/jitter with no work window. The work
+// window syntax is "<days> <HH:MM>-<HH:MM>[,<HH:MM>-<HH:MM>...] [<IANA TZ>]",
+// e.g. "Mon-Fri 09:00-19:00 Asia/Shanghai"; empty means always active.
 message HeartbeatPolicy {
   uint32 sleep_sec = 1;
   uint32 jitter_pct = 2;
   string work_window = 3;
 }
 
+// KeyEpochNotice asks the implant to rekey its session transport by
+// re-handshaking at key_epoch (normally the current epoch + 1).
 message KeyEpochNotice {
   uint32 key_epoch = 1;
+}
+
+// ServerKeyUpdate announces the server's new static X25519 Noise key for
+// dual-slot rotation. The implant verifies signature (Ed25519 by the offline
+// cold-root key over the canonical rotation message), adopts public_key for
+// subsequent handshakes and ratchets its transport key epoch. Re-delivery is
+// idempotent; unknown or older epochs are ignored.
+message ServerKeyUpdate {
+  uint32 epoch = 1;
+  bytes public_key = 2;
+  bytes signature = 3;
 }
 
 // SelfDestruct is only valid when accompanied by an order signed by the
@@ -247,6 +271,7 @@ message ControlMessage {
     BlobInitAck blob_init_ack = 14;
     BlobFinalize blob_finalize = 15;
     BlobFinalizeAck blob_finalize_ack = 16;
+    ServerKeyUpdate server_key_update = 17;
   }
 }
 

@@ -8,7 +8,8 @@ import type {
   ShapingProfile,
 } from '../api/types';
 import { DiagnosticsPanel } from '../components/DiagnosticsPanel';
-import { IconDownload, IconPencil, IconPlus, IconRefresh, IconSearch, IconTrash } from '../components/Icon';
+import { IconDownload, IconPencil, IconPlus, IconRefresh, IconTrash } from '../components/Icon';
+import { Page, PageBody, PageHeader, SearchInput } from '../components/page';
 import { Badge, CopyButton, DataTable, EmptyState, Field, Modal, SectionCard, StateBadge, Tabs } from '../components/ui';
 import { fmtTime, fromBase64Utf8, saveBlob, shortId } from '../lib/format';
 import { labelFor } from '../lib/labels';
@@ -199,15 +200,7 @@ function EdgesTab() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="relative">
-          <IconSearch size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
-          <input
-            className="input !w-60 !pl-8"
-            placeholder="搜索名称 / 主机 / ID"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
+        <SearchInput className="w-60" value={query} onChange={setQuery} placeholder="搜索名称 / 主机 / ID" />
         <div className="flex items-center gap-2">
           <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
             <IconRefresh size={16} className={refreshing ? 'animate-spin' : ''} />
@@ -829,31 +822,29 @@ export function InfraView() {
   const certCount = useAppStore((s) => s.certs.length);
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <div className="flex flex-wrap items-end justify-between gap-3 px-6 pb-0 pt-5">
-        <div className="pb-3">
-          <h1 className="text-[17px] font-semibold tracking-tight">基础设施</h1>
-          <p className="mt-0.5 text-[12.5px] text-muted">边缘节点、L1 塑形 Profile、角色证书与诊断中心</p>
-        </div>
-      </div>
-      <div className="px-6">
-        <Tabs
-          tabs={[
-            { key: 'edges' as const, label: '边缘节点', badge: edgeCount || undefined },
-            { key: 'profiles' as const, label: '塑形 Profile', badge: profileCount || undefined },
-            { key: 'certs' as const, label: '证书', badge: certCount || undefined },
-            { key: 'diagnostics' as const, label: '诊断' },
-          ]}
-          value={tab}
-          onChange={setTab}
-        />
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto px-6 pb-6 pt-4">
+    <Page>
+      <PageHeader
+        title="基础设施"
+        subtitle="边缘节点、L1 塑形 Profile、角色证书与诊断中心"
+        tabs={
+          <Tabs
+            tabs={[
+              { key: 'edges' as const, label: '边缘节点', badge: edgeCount || undefined },
+              { key: 'profiles' as const, label: '塑形 Profile', badge: profileCount || undefined },
+              { key: 'certs' as const, label: '证书', badge: certCount || undefined },
+              { key: 'diagnostics' as const, label: '诊断' },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
+        }
+      />
+      <PageBody>
         {tab === 'edges' ? <EdgesTab /> : null}
         {tab === 'profiles' ? <ProfilesTab /> : null}
         {tab === 'certs' ? <CertsTab /> : null}
         {tab === 'diagnostics' ? <DiagnosticsPanel /> : null}
-      </div>
-    </div>
+      </PageBody>
+    </Page>
   );
 }

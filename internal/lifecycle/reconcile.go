@@ -12,6 +12,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/cyberstrike/cyberstrike/internal/hbpolicy"
 	"github.com/cyberstrike/cyberstrike/internal/store"
 	"github.com/cyberstrike/cyberstrike/internal/task"
 )
@@ -144,7 +145,6 @@ func (r *Reconciler) Tick(ctx context.Context) (Report, error) {
 		errs = append(errs, fmt.Errorf("load sessions: %w", err))
 		return rep, errors.Join(errs...)
 	}
-	nowMS := now.UnixMilli()
 	for _, s := range sessions {
 		switch s.state {
 		case "ONLINE":
@@ -156,7 +156,9 @@ func (r *Reconciler) Tick(ctx context.Context) (Report, error) {
 			if s.lostAt != 0 {
 				continue
 			}
-			if nowMS < s.lastSeen+r.expectedIntervalMS(s)+r.cfg.LostGrace.Milliseconds() {
+			// Only in-window idle time counts: time spent outside the work
+			// window never advances a session towards "lost".
+			if r.activeIdleMS(s, now) < r.expectedIntervalMS(s)+r.cfg.LostGrace.Milliseconds() {
 				continue
 			}
 			res, err := r.tasks.ConvergeLostSession(ctx, s.sessionID, now)
@@ -186,17 +188,39 @@ type sessionSnapshot struct {
 	jitterPct    int64
 	offlineSince int64
 	lostAt       int64
+	hbSleep      uint32
+	hbJitter     uint32
+	hbWindow     string
+	hbGen        uint32
+}
+
+// override returns the effective operator override for the snapshot.
+func (s sessionSnapshot) override() hbpolicy.Override {
+	return hbpolicy.Override{Generation: s.hbGen, SleepSec: s.hbSleep, JitterPct: s.hbJitter, WorkWindow: s.hbWindow}
+}
+
+// workWindowSpec is the active work window, empty when no override applies.
+func (s sessionSnapshot) workWindowSpec() string {
+	if s.override().Active() {
+		return s.hbWindow
+	}
+	return ""
 }
 
 func (r *Reconciler) expectedIntervalMS(s sessionSnapshot) int64 {
-	sleep := s.sleepSec
+	repSleep, repJitter := s.sleepSec, s.jitterPct
+	if repSleep < 0 {
+		repSleep = 0
+	}
+	if repJitter < 0 {
+		repJitter = 0
+	}
+	effSleep, effJitter := s.override().Effective(uint32(repSleep), uint32(repJitter))
+	sleep := int64(effSleep)
 	if sleep <= 0 {
 		sleep = 1
 	}
-	jitter := s.jitterPct
-	if jitter < 0 {
-		jitter = 0
-	}
+	jitter := int64(effJitter)
 	if jitter > 1000 {
 		jitter = 1000
 	}
@@ -204,13 +228,24 @@ func (r *Reconciler) expectedIntervalMS(s sessionSnapshot) int64 {
 	return base + base*jitter/100
 }
 
-func (r *Reconciler) offlineCutoff(s sessionSnapshot, now time.Time) int64 {
-	return now.UnixMilli() - r.expectedIntervalMS(s) - r.cfg.OfflineGrace.Milliseconds()
+// activeIdleMS is the time since lastSeen that falls inside the work window.
+// Outside an operator work window the value stops growing, so neither offline
+// nor lost transitions fire while the implant is supposed to be asleep.
+func (r *Reconciler) activeIdleMS(s sessionSnapshot, now time.Time) int64 {
+	if s.lastSeen <= 0 {
+		return 0
+	}
+	from := time.UnixMilli(s.lastSeen).UTC()
+	if !now.After(from) {
+		return 0
+	}
+	return hbpolicy.ActiveElapsed(s.workWindowSpec(), from, now).Milliseconds()
 }
 
 func (r *Reconciler) loadSessions(ctx context.Context) ([]sessionSnapshot, error) {
 	rows, err := r.store.DB().QueryContext(ctx, `
-SELECT session_id, state, parent_session_id, last_seen_at, sleep_sec, jitter_pct, offline_since, lost_at
+SELECT session_id, state, parent_session_id, last_seen_at, sleep_sec, jitter_pct, offline_since, lost_at,
+       hb_sleep_sec, hb_jitter_pct, hb_work_window, hb_generation
 FROM sessions WHERE state != 'CLOSED' ORDER BY session_id`)
 	if err != nil {
 		return nil, err
@@ -220,7 +255,8 @@ FROM sessions WHERE state != 'CLOSED' ORDER BY session_id`)
 	for rows.Next() {
 		var s sessionSnapshot
 		if err := rows.Scan(&s.sessionID, &s.state, &s.parentID, &s.lastSeen, &s.sleepSec,
-			&s.jitterPct, &s.offlineSince, &s.lostAt); err != nil {
+			&s.jitterPct, &s.offlineSince, &s.lostAt,
+			&s.hbSleep, &s.hbJitter, &s.hbWindow, &s.hbGen); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -245,9 +281,11 @@ func (r *Reconciler) markOfflineSessions(ctx context.Context, now time.Time) (in
 		if s.parentID != "" {
 			children[s.parentID] = append(children[s.parentID], s.sessionID)
 		}
-		if s.state == "ONLINE" && now.UnixMilli() >= s.lastSeen+r.expectedIntervalMS(s)+r.cfg.OfflineGrace.Milliseconds() {
+		if s.state == "ONLINE" && r.activeIdleMS(s, now) >= r.expectedIntervalMS(s)+r.cfg.OfflineGrace.Milliseconds() {
 			directIDs = append(directIDs, s.sessionID)
-			cutoffs[s.sessionID] = r.offlineCutoff(s, now)
+			// Guard below with the exact last_seen_at we evaluated: a poll
+			// that landed after loadSessions must not be overridden.
+			cutoffs[s.sessionID] = s.lastSeen
 		}
 	}
 	sort.Strings(directIDs)
@@ -275,7 +313,7 @@ func (r *Reconciler) markOfflineSessions(ctx context.Context, now time.Time) (in
 		for _, sessionID := range directIDs {
 			res, err := tx.ExecContext(ctx, `
 UPDATE sessions SET state = 'SUSPENDED_OFFLINE', offline_since = ?, lost_at = 0
-WHERE session_id = ? AND state = 'ONLINE' AND last_seen_at <= ?`,
+WHERE session_id = ? AND state = 'ONLINE' AND last_seen_at = ?`,
 				nowMS, sessionID, cutoffs[sessionID])
 			if err != nil {
 				return err
@@ -306,7 +344,7 @@ WHERE session_id = ? AND state = 'ONLINE' AND last_seen_at <= ?`,
 				}
 				res, err := tx.ExecContext(ctx, `
 UPDATE sessions SET state = 'SUSPENDED_OFFLINE', offline_since = ?, lost_at = 0
-WHERE session_id = ? AND state = 'ONLINE' AND last_seen_at <= ?`, nowMS, childID, item.cutoff)
+WHERE session_id = ? AND state = 'ONLINE' AND last_seen_at = ?`, nowMS, childID, child.lastSeen)
 				if err != nil {
 					return err
 				}

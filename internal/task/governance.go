@@ -19,6 +19,7 @@ import (
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/capability"
+	"github.com/cyberstrike/cyberstrike/internal/hbpolicy"
 	"github.com/cyberstrike/cyberstrike/internal/id"
 	"github.com/cyberstrike/cyberstrike/internal/policy"
 	"github.com/cyberstrike/cyberstrike/internal/store"
@@ -58,8 +59,12 @@ type sessionPolicyData struct {
 	HostEntityID string
 	VRFID        string
 	ListenerID   string
-	SleepSec     uint32
-	JitterPct    uint32
+	// SleepSec/JitterPct are the effective values (operator override when
+	// active, implant-reported values otherwise).
+	SleepSec  uint32
+	JitterPct uint32
+	// WorkWindow is the active operator work window spec ("" when none).
+	WorkWindow   string
 	IPs          []string
 	AllowedCIDRs []string
 	ScopeErr     error
@@ -190,17 +195,26 @@ func normalizeRoeScope(raw string) string {
 func (e *Engine) loadSessionPolicyData(ctx context.Context, sessionID string) (sessionPolicyData, error) {
 	var d sessionPolicyData
 	var metadataJSON, allowedJSON string
+	var repSleep, repJitter, hbSleep, hbJitter, hbGen uint32
+	var hbWindow string
 	err := e.store.DB().QueryRowContext(ctx, `
 SELECT s.state, s.host_entity_id, s.vrf_id, s.listener_id, s.sleep_sec, s.jitter_pct, s.metadata_json,
-       COALESCE(l.allowed_cidrs_json, '[]')
+       COALESCE(l.allowed_cidrs_json, '[]'),
+       s.hb_sleep_sec, s.hb_jitter_pct, s.hb_work_window, s.hb_generation
 FROM sessions s LEFT JOIN listeners l ON l.listener_id = s.listener_id
 WHERE s.session_id = ?`, sessionID).Scan(&d.State, &d.HostEntityID, &d.VRFID, &d.ListenerID,
-		&d.SleepSec, &d.JitterPct, &metadataJSON, &allowedJSON)
+		&repSleep, &repJitter, &metadataJSON, &allowedJSON,
+		&hbSleep, &hbJitter, &hbWindow, &hbGen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, fmt.Errorf("task: session %q not found", sessionID)
 	}
 	if err != nil {
 		return d, fmt.Errorf("task: load session: %w", err)
+	}
+	override := hbpolicy.Override{Generation: hbGen, SleepSec: hbSleep, JitterPct: hbJitter, WorkWindow: hbWindow}
+	d.SleepSec, d.JitterPct = override.Effective(repSleep, repJitter)
+	if override.Active() {
+		d.WorkWindow = hbWindow
 	}
 	var meta struct {
 		IPs []string `json:"ips"`
@@ -2092,9 +2106,12 @@ UPDATE tasks SET state = ?, error_detail = ?, version = version + 1, updated_at 
 func (e *Engine) ProbeOverdue(ctx context.Context, sessionID string, now time.Time) error {
 	return e.store.Write(ctx, func(tx *sql.Tx) error {
 		var state string
-		var sleepSec, jitterPct uint32
-		err := tx.QueryRowContext(ctx, `SELECT state, sleep_sec, jitter_pct FROM sessions WHERE session_id = ?`, sessionID).
-			Scan(&state, &sleepSec, &jitterPct)
+		var repSleep, repJitter, hbSleep, hbJitter, hbGen uint32
+		var hbWindow string
+		err := tx.QueryRowContext(ctx, `
+SELECT state, sleep_sec, jitter_pct, hb_sleep_sec, hb_jitter_pct, hb_work_window, hb_generation
+FROM sessions WHERE session_id = ?`, sessionID).
+			Scan(&state, &repSleep, &repJitter, &hbSleep, &hbJitter, &hbWindow, &hbGen)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -2103,6 +2120,12 @@ func (e *Engine) ProbeOverdue(ctx context.Context, sessionID string, now time.Ti
 		}
 		if state != "ONLINE" {
 			return nil
+		}
+		override := hbpolicy.Override{Generation: hbGen, SleepSec: hbSleep, JitterPct: hbJitter, WorkWindow: hbWindow}
+		sleepSec, jitterPct := override.Effective(repSleep, repJitter)
+		windowSpec := ""
+		if override.Active() {
+			windowSpec = hbWindow
 		}
 		if sleepSec == 0 {
 			sleepSec = 1
@@ -2141,7 +2164,10 @@ WHERE session_id = ? AND state IN (?, ?, ?)`, sessionID, StateDispatched, StateR
 		}
 		rows.Close()
 		for _, r := range list {
-			age := now.UnixMilli() - r.updated
+			// Only in-window time counts towards probe thresholds: a task
+			// dispatched before an off-window sleep is not probed (and not
+			// declared uncertain) while the implant is expected to be asleep.
+			age := hbpolicy.ActiveElapsed(windowSpec, time.UnixMilli(r.updated).UTC(), now).Milliseconds()
 			switch r.state {
 			case StateDispatched, StateRunning:
 				if age < overdueMS {

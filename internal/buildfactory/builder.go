@@ -269,9 +269,11 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 	cfg := provision.ImplantConfig{
 		ListenerID: spec.ListenerID, ServerURL: serverURL,
 		ImplantUUID: implantUUID, KeyID: keyID,
-		PrivateKey:      base64.StdEncoding.EncodeToString(staticKey.Private),
-		ServerPublicKey: base64.StdEncoding.EncodeToString(info.GetServerPublicKey()),
-		SleepSec:        spec.SleepSec, JitterPct: spec.JitterPct,
+		PrivateKey:        base64.StdEncoding.EncodeToString(staticKey.Private),
+		ServerPublicKey:   base64.StdEncoding.EncodeToString(info.GetServerPublicKey()),
+		ServerKeyEpoch:    info.GetServerKeyEpoch(),
+		ColdRootPublicKey: base64.StdEncoding.EncodeToString(info.GetColdRootPublicKey()),
+		SleepSec:          spec.SleepSec, JitterPct: spec.JitterPct,
 		KillDateUnix: killDate.Unix(),
 		Endpoints:    endpoints, Edge: edgeConfig,
 	}

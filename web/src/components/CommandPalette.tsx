@@ -36,6 +36,8 @@ export function CommandPalette() {
     const store = useAppStore.getState();
     const list: PaletteItem[] = [
       { group: '导航', label: '会话工作台', sub: '会话列表、控制台、文件、任务与概览', run: () => store.setView('sessions') },
+      { group: '导航', label: '态势', sub: '世界模型图谱、实体检视与节点定位', run: () => store.setView('world') },
+      { group: '导航', label: '任务台账', sub: '跨会话任务、审批与需核查项', run: () => store.setView('tasks') },
       { group: '导航', label: '监听器', sub: '新建、编辑、删除与 RoE 范围', run: () => store.setView('listeners') },
       { group: '导航', label: '载荷', sub: '生成载荷并管理构建记录', run: () => store.setView('payloads') },
       { group: '导航', label: '基础设施', sub: '边缘节点、塑形 Profile、证书与诊断', run: () => store.setView('infra') },
@@ -48,6 +50,12 @@ export function CommandPalette() {
         sub: '为当前会话选择能力并填写参数',
         run: () => store.openRunCapability(''),
       },
+      { group: '操作', label: '打开 / 收起底部停靠区', sub: 'Ctrl+` · 控制台 / 任务台账 / 事件流', run: () => store.toggleDock() },
+      { group: '操作', label: '在停靠区打开 · 任务台账', sub: '底部标签页显示全局任务台账', run: () => store.openDockPage('tasks') },
+      { group: '操作', label: '在停靠区打开 · 事件流', sub: '底部标签页显示实时事件流', run: () => store.openDockPage('events') },
+      { group: '操作', label: '折叠 / 展开会话列表', sub: 'Ctrl+B', run: () => store.toggleSidebar() },
+      { group: '操作', label: '打开 / 收起检视抽屉', sub: 'Ctrl+J · 任务详情与实体检视', run: () => store.toggleInspector() },
+      { group: '操作', label: '快捷键帮助', sub: '按 ? 打开', run: () => store.toast('按 ? 打开快捷键帮助', 'info') },
       { group: '操作', label: '诊断中心', sub: '按 trace / task / session 聚合诊断', run: () => store.openDiagnostics({}) },
       { group: '操作', label: '服务器信息', sub: '版本、Server ID、信封加密、mTLS 地址', run: () => store.setServerInfoOpen(true) },
       {
@@ -78,6 +86,25 @@ export function CommandPalette() {
         label: `能力 · ${c.id}`,
         sub: `L${c.noiseTier ?? 0} · ${c.summary || ''}`,
         run: () => store.openRunCapability(c.id),
+      });
+    }
+    for (const s of sessions) {
+      list.push({
+        group: '控制台',
+        label: `在底部控制台打开 · ${s.hostname || s.sessionId.slice(-8)}`,
+        sub: `${labelFor(s.state)} · ${s.username || '-'} · ${s.vrfId || '-'}`,
+        run: () => store.openConsoleDock(s.sessionId),
+      });
+    }
+    for (const s of sessions) {
+      list.push({
+        group: '会话',
+        label: `并排对照 · ${s.hostname || s.sessionId.slice(-8)}`,
+        sub: `在右侧并排显示 ${s.hostname || s.sessionId.slice(-8)}`,
+        run: () => {
+          store.setView('sessions');
+          store.openSessionSplit(s.sessionId);
+        },
       });
     }
     for (const l of listeners) {

@@ -28,7 +28,9 @@ import (
 
 var buildFlags struct {
 	listener, name, out, serverURL, source, goos, goarch, killDate string
-	sleep, jitter, maxConcurrent                                  uint32
+	sleep, jitter, maxConcurrent                                   uint32
+	rekeyAfterSec                                                  uint32
+	rekeyAfterBytes                                                uint64
 	ghost                                                          bool
 	edgeURLs                                                       []string
 }
@@ -147,12 +149,16 @@ var buildCmd = &cobra.Command{
 		cfg := provision.ImplantConfig{
 			ListenerID: buildFlags.listener, ServerURL: strings.TrimRight(serverURL, "/"),
 			ImplantUUID: implantUUID, KeyID: keyID,
-			PrivateKey:      base64.StdEncoding.EncodeToString(key.Private),
-			ServerPublicKey: base64.StdEncoding.EncodeToString(info.GetServerPublicKey()),
-			SleepSec:        buildFlags.sleep, JitterPct: buildFlags.jitter,
-			KillDateUnix:        killDate.Unix(),
-			MaxConcurrentTasks:  buildFlags.maxConcurrent,
-			Endpoints:           endpoints, Edge: edgeConfig,
+			PrivateKey:        base64.StdEncoding.EncodeToString(key.Private),
+			ServerPublicKey:   base64.StdEncoding.EncodeToString(info.GetServerPublicKey()),
+			ServerKeyEpoch:    info.GetServerKeyEpoch(),
+			ColdRootPublicKey: base64.StdEncoding.EncodeToString(info.GetColdRootPublicKey()),
+			SleepSec:          buildFlags.sleep, JitterPct: buildFlags.jitter,
+			KillDateUnix:       killDate.Unix(),
+			MaxConcurrentTasks: buildFlags.maxConcurrent,
+			RekeyAfterSec:      buildFlags.rekeyAfterSec,
+			RekeyAfterBytes:    buildFlags.rekeyAfterBytes,
+			Endpoints:          endpoints, Edge: edgeConfig,
 		}
 		cfgBytes, err := provision.MarshalConfig(cfg)
 		if err != nil {
@@ -204,6 +210,7 @@ var buildCmd = &cobra.Command{
 		specJSON, _ := json.Marshal(map[string]any{
 			"goos": goos, "goarch": goarch, "ghost": buildFlags.ghost,
 			"sleep_sec": buildFlags.sleep, "jitter_pct": buildFlags.jitter,
+			"rekey_after_sec": cfg.EffectiveRekeyAfterSec(), "rekey_after_bytes": cfg.EffectiveRekeyAfterBytes(),
 			"kill_date_unix": killDate.Unix(), "source": source,
 			"edge": len(endpoints) > 0, "edge_endpoints": len(endpoints),
 		})
@@ -259,6 +266,8 @@ func init() {
 	buildCmd.Flags().Uint32Var(&buildFlags.sleep, "sleep", 1, "sleep seconds")
 	buildCmd.Flags().Uint32Var(&buildFlags.jitter, "jitter", 10, "jitter percent")
 	buildCmd.Flags().Uint32Var(&buildFlags.maxConcurrent, "max-concurrent", 0, "maximum concurrent capability executions (0 = implant default 4, max 32)")
+	buildCmd.Flags().Uint32Var(&buildFlags.rekeyAfterSec, "rekey-after-sec", 0, "implant-initiated transport rekey age in seconds (0 = default 21600)")
+	buildCmd.Flags().Uint64Var(&buildFlags.rekeyAfterBytes, "rekey-after-bytes", 0, "implant-initiated transport rekey byte volume (0 = default 64 MiB)")
 	buildCmd.Flags().BoolVar(&buildFlags.ghost, "ghost", false, "build the Ghost profile (no pivot/P2P engine)")
 	buildCmd.Flags().StringArrayVar(&buildFlags.edgeURLs, "edge-url", nil, "edge gateway base URL (repeat for primary/backup failover)")
 }

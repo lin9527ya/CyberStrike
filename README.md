@@ -181,10 +181,20 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     Teamserver `--web-addr`（默认 `127.0.0.1:7446`）提供 `/ui/` SPA 工作台与
     Connect 兼容一元 JSON 入口 `/cyberstrike.v1.ControlService/<Method>`，并带
     `script-src 'self'` 严格 CSP。界面全中文（`zh-CN`），采用低密度 CS/VShell 式
-    布局：48px 顶栏（连接状态、VRF、`Ctrl+K` 命令面板、主题切换、退出）+ 窄图标
-    导航（会话/监听器/载荷/基础设施/治理/事件/证据）+ 会话列表（搜索、仅在线、
-    P2P 缩进、右键菜单）+ 工作区四页签（控制台/文件/任务/概览，概览内含世界模型
-    交互图谱）；支持 `cs_theme` 本地持久化。
+    布局：48px 顶栏（连接状态、待审批/活动任务入口、VRF、`Ctrl+K` 命令面板、控制台
+    停靠开关、服务器信息、主题切换、退出）+ 64px 图标导航（会话/态势/任务/监听器/
+    载荷/基础设施/治理/事件/证据，带在线会话、活动任务与待审批角标）+ 主区（会话页
+    为可拖拽/可折叠会话树 200–420px + 会话多标签条（每会话独立记忆子页签，可左右
+    「并排」对照两个会话，分屏比例可拖拽）+ 工作区四页签；右侧全局检视抽屉展示任务
+    详情或实体检视，≥1280px 内联停靠、否则贴右覆盖）+ 底部停靠区（按会话的控制台标签，
+    以及「任务台账」「事件流」标签）；布局尺寸与折叠写入 `localStorage` 的
+    `cs_layout_v1`，主题写入 `cs_theme`。支持 hash 深链
+    （`#/sessions/<id>/<tab>[?split=<id2>]`、`#/world`、`#/tasks`、
+    `#/infra|governance|events|vault/<tab>`、`?inspect=task:<id>|entity:<id>`）与快捷键（`Alt+1..9` 切视图、`Alt+↑/↓` 切会话、
+    `Ctrl+B` 折叠会话树、`Ctrl+J` 检视抽屉、`Ctrl+反引号` 控制台停靠、`?` 快捷键帮助），
+    刷新与前进/后退可还原现场。“态势”为全屏世界模型图谱（力导向布局、搜索/类型过滤、
+    定位当前会话、适配/重置、节点→实体检视）；“任务”为跨会话全局任务台账（最多 200 条、
+    分类/会话/能力/搜索筛选、固定行高虚拟滚动、行内详情/取消）。
     “载荷锻造工厂”可在浏览器内创建监听器（RoE CIDR）、选择 Windows/Linux 与
     Ghost 档、配置休眠/抖动/失效时间、生成并下载 Workhorse 载荷，自动登记植入体
     与载荷血缘。创建 HTTP 监听器时 Teamserver 会立即在本机绑定 URL 对应的
@@ -441,6 +451,76 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
       `web_assets_test.go` 断言新 SPA 入口、hashed 资源、CSP 与 SPA 回退；
       `tests/e2e/webui_test.go` 更新静态 UI 断言并增加上述 CRUD Connect/Web API
       流程与真实载荷构建/下载校验。
+  - 前端工作台第二轮（纯前端，不改 proto/Go；`web/dist` 已重建）：
+    - 布局：顶栏去噪并新增待审批/活动任务入口、控制台停靠开关；64px 导航轨 9 项
+      （新增「态势」「任务」一级视图）；会话页会话树 200–420px 可拖拽/折叠；右侧全局
+      检视抽屉（任务详情 / 实体检视，≥1280px 内联、<1280px 覆盖层）；底部多会话控制台
+      停靠区（`Ctrl+反引号`，与页签共享 `consoleBySession` 输出）；`components/Splitter`
+      指针/键盘/双击复位，`cs_layout_v1` 持久化布局（读取时 clamp）。
+    - 寻址与快捷键：`router.ts` 无依赖 hash 路由（视图/页签/选中会话/`?inspect=`，
+      刷新、深链、前进/后退还原；登录首批加载后应用初始 hash）；`Ctrl+K`/`Alt+1..9`/
+      `Alt+↑/↓`/`Ctrl+B`/`Ctrl+J`/`Ctrl+反引号`/`?` 帮助浮层；命令面板与会话右键菜单新增
+      “在底部控制台打开”。
+    - 视图：全局任务台账（`loadTasks` 200 条、分类/会话/能力/搜索筛选、`VirtualList`
+      固定行高窗口化、行内详情/取消）；态势视图（由原内嵌图谱抽为 `WorldGraphCanvas`，
+      ResizeObserver 实测尺寸 + Fruchterman-Reingold 力导向 + 孤立实体外环排布 + 自动
+      适配，搜索/类型过滤/定位当前会话/适配/重置，节点与实体检视联动）；会话概览改为
+      世界模型摘要卡片（跳转态势视图/定位主机实体）。
+    - SSE 与性能：事件按 `topic` 前缀 120ms 合并只触发对应 loader（`task.*→ListTasks`
+      等，未识别 topic 才全量兜底），重连/轮询仍走 `refreshLive()`（不再含事件拉取）；
+      事件缓冲 60ms 批量合并、最新在前、按 `seq` 去重、上限 500；`loadEvents` 从
+      `lastEventSeq` 分段回填（200/页）；控制台每会话上限 500 行。
+    - 页面骨架统一（`Page/PageHeader/PageBody/Toolbar/SearchInput`）覆盖监听器、载荷、
+      基础设施、治理、事件、证据、任务、态势页；`web/package.json` 无新增依赖。
+    - 验证：`npm run typecheck`、`npm run build`、`go test ./internal/server -run
+      TestEmbeddedWebWorkbenchAssetsAndCSP`；本机 teamserver + Workhorse + 无头 Chrome
+      CDP 共 51 项断言通过（深链/前进后退、分栏拖拽与持久化、检视内联与覆盖、停靠区、
+      99 条任务虚拟滚动、SSE 仅触发 `ListTasks`、零 JS 异常），详见验收报告第 19 节。
+  - 前端工作台第三轮：底部停靠区扩展为多类型标签（纯前端，`web/dist` 已重建）：
+    - 标签模型统一为 `dockTabs`（`console:<sessionId>` 会话控制台 + `tasks` 任务台账 +
+      `events` 事件流），`openDockPage/closeDockTab/setDockActive` 为新动作；会话控制台
+      仍最多 8 个（仅逐出最旧控制台标签，页面标签固定）；`Ctrl+反引号`/顶栏按钮在停靠区
+      已有标签时原样恢复上次活动标签，无标签时选中会话打开其控制台、否则打开任务台账。
+    - 标签栏新增「+ 当前会话 / + 任务台账 / + 事件流」添加入口（已打开则不显示），任务
+      标签带活动+需核查角标、事件流标签带状态点；空态提供「打开当前会话控制台 / 打开
+      任务台账 / 打开事件流」；命令面板新增“在停靠区打开 · 任务台账/事件流”；停靠区
+      分隔条与顶栏按钮改名“停靠区”。
+    - 共享组件：任务台账抽为 `components/TaskLedger.tsx`、事件流抽为
+      `components/EventStream.tsx`（`compact` 模式供停靠区：窄筛选、工具栏内刷新、
+      事件卡片内部滚动）；`TasksView`/`EventsView` 退为页面外壳，独立页面行为不变；
+      停靠区中已打开的页面标签保持挂载（`hidden` 切换），切标签不丢失筛选/搜索/展开状态。
+    - 验证：`npm run typecheck`、`npm run build`、`go test ./internal/server -run
+      TestEmbeddedWebWorkbenchAssetsAndCSP`；本机 teamserver + Workhorse + 无头 Chrome
+      CDP 28 项断言通过（三类标签开合/切换、停靠区内筛选与 topic 过滤、切标签保留筛选与
+      控制台输出、收起再展开保留标签、空态动作、命令面板入口、1100px 无横向溢出、零
+      JS 异常），详见验收报告第 20 节。
+  - 前端工作台第四轮：会话多标签与左右并排（纯前端，`web/dist` 已重建）：
+    - 会话标签条（`components/SessionTabStrip.tsx`）：在会话列表点击会话即在顶部打开/
+      激活标签（`sessionTabs`，活动标签 = `selectedSessionId`），每个会话独立记忆工作区
+      子页签（`workspaceTabBySession`）；标签显示状态点/租约与关闭 ×，主机名重复时自动
+      追加会话 ID 后 4 位；关闭活动标签回退到相邻标签，关闭最后一个回到空态；
+      `loadSessions` 会裁剪已不存在的会话标签。
+    - 并排视图：标签条右侧「并排」按钮（需 ≥2 个标签，无伙伴时提示）把工作区拆为
+      `selectedSessionId`（主栏）与 `splitSessionId`（副栏）两栏（`SessionsView.tsx` 的
+      `SplitPanes`：ResizeObserver + `Splitter`，比例 0.25–0.75 持久化到
+      `cs_layout_v1.splitRatio`）；每栏是完整 `views/session/SessionWorkspace.tsx`
+      （头部 + 控制台/文件/任务/概览）；点击伙伴标签、列表项或副栏「切为主视图」互换
+      两栏并切回各自上次子页签，副栏 × 或「并排」关闭分屏；会话右键菜单、工作区“更多
+      操作”菜单与命令面板新增“并排对照”。
+    - 文件状态按会话隔离：`fileStates: Record<sessionId, FileState>` 取代单一
+      `fileState`（`fileStateOf`/`patchFileState`），`browseFiles/previewRemoteFile/
+      downloadRemoteFile/deleteRemoteFile/uploadFileToDir/hashRemoteFile` 均按
+      sessionId 读写，并排两栏可同时浏览不同会话目录互不覆盖；移除 `FilesTab`/
+      `ConsolePane` 中会重复的静态 DOM id（控制台输入保留 `data-testid="console-input"`）。
+    - 深链与路由：`router.ts` 新增 `split` 查询参数（`#/sessions/<id>/<tab>?split=<id2>`，
+      可与 `inspect=` 共存），刷新/前进后退/切换视图后还原标签、分屏与检视；
+      `selectSession` 统一走 `openSessionTab`。
+    - 验证：`npm run typecheck`、`npm run build`、`go test ./internal/server -run
+      TestEmbeddedWebWorkbenchAssetsAndCSP`；本机 teamserver + 两个 Workhorse 植入体
+      （两会话）+ 无头 Chrome CDP 共 46 项断言全部通过（标签打开/切换/去重后缀/关闭
+      回退、并排开关与互换、两栏控制台输出隔离、子页签记忆、两栏文件浏览隔离、分屏
+      拖拽与比例持久化、`?split=` 深链重载、右键/命令面板/更多菜单入口、`Alt+↓` 切会话、
+      与检视抽屉/停靠区/快捷键/态势视图组合回归、1440 与 1100 无横向溢出、零 JS 异常）。
   - 测试：`runtime_test.go` 覆盖并发/唤醒/去重/取消四态/截止时间/队列满/中止
     重派/RUNNING 探针；平台解析单测与 Windows 冒烟；`blobout_test.go` 覆盖分片
     顺序/乱序位图补发/去重直通 finalize/断线重同步/失败与超时/有界保留；
@@ -452,6 +532,90 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     `linux.cat` 多片流式上传 → `artifact get` 校验内容 → 同内容二次任务去重），
     并更新 `TestM4CancelAfterDispatchConverges` 为运行中取消收敛
     `CANCELLED_ON_TARGET`。
+- **M9（传输隐蔽：心跳工作窗口、会话密钥棘轮与服务端静态公钥双槽换代，进行中）**：
+  - 心跳策略与工作窗口：新共享包 `internal/hbpolicy`（语法
+    `"<days> <HH:MM>-<HH:MM>[,<HH:MM>-<HH:MM>...] [<IANA TZ>]"`，支持 `*`、
+    `Mon-Fri`、逗号多段、`24:00` 终点与 IANA 时区，拒绝跨午夜回绕；提供
+    `Active`/`NextStart`/`OffWindowGap`/`ParseAndGap`/`ActiveElapsed` 与
+    `Override.Effective`）。迁移 0012 给 `sessions` 增加
+    `hb_sleep_sec/hb_jitter_pct/hb_work_window/hb_generation/key_epoch`；
+    `sessions.sleep_sec/jitter_pct` 保持植入体上报值。新增 operator-only RPC
+    `SetSessionHeartbeatPolicy`（`sleep_sec=0` 且 jitter/window 为空表示清除并
+    递增 generation；写审计 `session.heartbeat_policy` 与同 topic outbox）；
+    `SessionSummary` 追加 `heartbeat_policy=17`、`heartbeat_policy_generation=18`、
+    `key_epoch=19`，`sleep_sec/jitter_pct` 返回生效值。网关在 poll 响应中按
+    `hb_generation` 增量下发 `HeartbeatPolicy` 帧（清除时 `sleep_sec=0`），新
+    transport 会重发当前策略；Workhorse 窗口外一次睡到下一个窗口开始、窗口内
+    `sleep_sec ± jitter_pct`。`internal/lifecycle` 离线/失联收敛阈值改用有效心跳
+    与 `hbpolicy.ActiveElapsed`（窗口外不计时），`task.Create` deadline 按
+    `ParseAndGap` 顺延、`task.ProbeOverdue` 同样只累计窗口内活跃时长。
+  - 会话密钥棘轮：每个 transport 持单调递增 `key_epoch`（默认 1）。handshake
+    请求 `KeyEpoch`：0=首次/恢复后采用服务端当前代次，N=当前代次重连，
+    N+1=重协商，其余返回 409；响应 `HandshakeMessage.KeyEpoch` 与之后所有
+    `SealedEnvelope.KeyEpoch` 回带代次，代次不符的 poll 返回 409 `stale key
+    epoch`。服务端 `--transport-rekey-age`（默认 6h）/`--transport-rekey-bytes`
+    （默认 64 MiB）达到阈值后经 `KeyEpochNotice{key_epoch=epoch+1}` 通知一次；
+    植入体侧 `--rekey-after-sec`/`--rekey-after-bytes`（`c2ctl build` 与
+    `implant enroll`，默认 6h/64 MiB，写入 `provision.ImplantConfig`）可自触发。
+    重协商用同一 Noise_IK 静态身份重新握手派生新 transport 密钥、递增并持久化
+    epoch、立即替换同会话旧 transport；会话 ID 与排队任务不变，跳过重复
+    `session.online` outbox 并审计 `session.rekey`。
+  - 服务端静态公钥双槽换代（第二批）：新增 `internal/serverkey` 定义冷端签名的
+    规范化消息（`cyberstrike.server-key-rotation.v1\nepoch=<N>\npublic_key=<base64>`）
+    与 Ed25519 验签；`server_key.{json,sealed}` 从单密钥格式迁移为
+    `current`/`previous`/`pending` 槽位（保留稳定的 `server_id`，旧文件读取时
+    自动迁移并支持信封密封写入）。新增 operator-only RPC：`PrepareServerKeyRotation`
+    生成并持久化 pending 下一 epoch 密钥（未签名不接受握手）、
+    `ActivateServerKeyRotation` 用 `--cold-root-pubkey` 验证冷端签名后把 pending
+    置为 current、旧 current 降为 previous 并记录退役时间宽限、
+    `RetireServerKey`（无 `--force` 时须宽限期已过且无未关闭会话仍绑定旧代次；
+    退役后清零并移除旧私钥，保留公开审计记录）、`GetServerKeyStatus`（槽位状态与
+    当前/旧代次会话数）。Teamserver 新增 `--cold-root-pubkey`（PEM，验签并下发给
+    新载荷）与 `--server-key-retire-grace`（默认 24h）；`GetServerInfo` 追加
+    `cold_root_public_key=8`、`server_key_epoch=9`，`c2ctl build`/
+    `c2ctl implant enroll`/BuildFactory/Web 构建把 `server_key_epoch` 与
+    `cold_root_public_key` 写入 `provision.ImplantConfig`。网关握手按 current →
+    previous 依次尝试 Noise_IK responder 并回带 `HandshakeMessage.server_key_epoch`，
+    迁移 0013 为 `sessions` 增加 `server_key_epoch`；轮换激活后对仍使用旧静态公钥
+    的 transport 在每次 poll 的 P0 帧重复下发带签名的 `ServerKeyUpdate`（幂等且
+    可承受响应丢失），Workhorse 用内置冷端公钥验签后切换 `peerStatic` 并触发一次
+    transport rekey（新静态密钥握手、保留同一会话与排队任务、跳过重复
+    `session.online`）；未升级的旧公钥植入体在宽限期仍可上线，退役后握手 401。
+    新增 `c2ctl server-key status|prepare|sign|activate|retire`（`sign` 为离线
+    冷端私钥签名，可直接输出或写入 `--out`；`activate` 支持 `--signature-file`
+    或 `--key` 本地签名）；Connect-JSON 桥已映射 4 个新 RPC，非 operator 角色矩阵
+    保持拒绝。
+  - 操作面：`c2ctl sessions ls` 末尾追加 `EPOCH`/`WINDOW` 列（`SLEEP` 为生效值）；
+    新增 `c2ctl sessions heartbeat <sid> [--sleep N] [--jitter P] [--work-window
+    SPEC] [--clear]`；Web 会话概览显示工作窗口、密钥代次与「策略覆盖」标记，并
+    新增「心跳策略」对话框（`components/HeartbeatPolicyDialog.tsx`）设置/清除
+    覆盖；Connect-JSON 桥 `web.go` 已映射该 RPC。
+  - 测试：`internal/hbpolicy`（语法/时区/窗口边界/跨日 `ActiveElapsed`/覆盖）；
+    `internal/gateway/rekey_test.go`（epoch 解析全分支、阈值通知、策略帧 generation
+    增量与清除/新 transport 重发）；`internal/lifecycle`（窗口外不 offline、开窗后
+    grace 收敛、假时钟）、`internal/task/heartbeat_window_test.go`（有效心跳
+    deadline、窗口外顺延、`ProbeOverdue` 仅累计窗口内时长）、
+    `internal/worldmodel/rekey_test.go`（重协商不重复 `session.online`）与
+    `internal/provision` 重协商配置往返；`implant/workhorse/heartbeat_policy_test.go`
+    与 Linux e2e `TestM9HeartbeatWorkWindow`、`TestM9SessionRekeyServerTrigger`、
+    `TestM9SessionRekeyImplantTrigger`；`internal/serverkey` 规范化消息与验签、
+    `internal/server/control_m9_keys_test.go`（单密钥旧格式迁移、pending 不参与
+    握手、错误签名/缺失冷端不改状态、持久化重载、宽限/活动会话/force 退役与
+    私钥清除、RPC 审计/outbox/角色拒绝）、`internal/gateway/rekey_test.go`
+    （双槽握手选择与 `ServerKeyUpdate` 帧）、`internal/provision` 新字段往返与
+    校验、`implant/workhorse/server_key_update_test.go`（验签采纳/重放/无冷端
+    拒绝）与 Linux e2e `TestM9ServerKeyRotation`（Linux 交叉编译校验，未在本机
+    运行）；本机 Windows 真机冒烟验证服务端触发 epoch 1→2（单会话、单
+    `session.online`、重协商后 `linux.whoami` COMMITTED）、工作窗口冻结
+    `last_seen` 但保持 `ONLINE`、开窗恢复与 `--clear`；以及 prepare→离线 sign→
+    activate 后既有会话自动采用新静态公钥并 rekey 到 epoch 2、新载荷配置嵌入
+    epoch 2/新公钥/冷端公钥并正常上线、`retire 1` 后旧公钥配置握手 401。
+  - 边界：M9 在既有 HTTP(S)/边缘/管道/P2P 载体上完成心跳工作窗口、会话密钥棘轮
+    与服务端静态公钥双槽换代；冷端签发仍由离线 `c2ctl server-key sign` 完成
+    （Teamserver 只持公钥）；旧公钥退役后仍依赖它的离线植入体无法回连，宽限期
+    需覆盖离线回连窗口；植入体只把采纳的新静态公钥保存在内存（进程重启且旧槽
+    未退役时会重新学习）；WebSocket/DoH/TCP 载体、信标级塑形、非均匀长尾心跳、
+    OOB 自动交接与睡眠混淆/内存保护仍属 M9 后续批次。
 
 ## 目录
 
@@ -481,6 +645,7 @@ internal/blob/          内容寻址 Blob 存储
 internal/blobxfer/      M8-3 带内流式 Blob 传输（暂存文件、SACK 位图、checkpoint、去重提交）
 internal/capability/    M1/M4 能力注册表、清单解析与三条硬门禁
 internal/provision/     植入体配置格式（c2ctl 写、植入体读）
+internal/hbpolicy/      心跳与工作窗口共享模型（窗口语法、Effective 覆盖、ActiveElapsed）
 internal/buildfactory/  M5 BuildSpec、变异装配、静态预检、沙箱验证与血缘
 internal/sandbox/       unshare/prlimit 受限进程执行与诊断
 internal/analyzer/      M5 离线解析路由、解析器、worker 协调与幂等状态
@@ -526,7 +691,7 @@ make web-build   # cd web && npm run build（Vite 产物写入 web/dist 并内�
 make build       # web-build + go build ./...
 make typecheck   # web 下 tsc --noEmit
 make check       # lint + test + build + typecheck
-make e2e         # 真实二进制端到端测试（Linux/Windows/M3/M4/M5/M6/M7）
+make e2e         # 真实二进制端到端测试（Linux/Windows/M3/M4/M5/M6/M7/M8/M9）
 ```
 
 首次使用前安装生成器：
@@ -784,7 +949,7 @@ go build -o bin/c2ctl ./cmd/c2ctl
 默认 `127.0.0.1` 仅适合本机验证；跨主机上线请填写 Teamserver 可达的 IP/域名并放行
 对应端口；`https://` 与 `pipe://` 监听器不由本机动态端口逻辑绑定（分别交给边缘/TLS
 终止与命名管道承载）。
-页面顶部可随时切换明亮/黑暗主题，选择保存在浏览器本地。`--web-addr -` 可关闭 Web 监听，`--web-addr
+页面顶部可随时切换明亮/黑暗主题，选择保存在浏览器本地。工作台支持 URL 深链与快捷键：`?` 打开快捷键帮助，`Ctrl+K` 命令面板，`Ctrl+反引号` 底部多会话控制台停靠，`Ctrl+B` 折叠会话树，`Ctrl+J` 检视抽屉，`Alt+1..9` 切换导航页，`Alt+↑/↓` 切换会话；当前视图、页签、选中会话与检视目标会写入地址栏 hash，刷新或复制链接即可还原现场。底部停靠区（`Ctrl+反引号`）除会话控制台外，还可在标签栏点「任务台账」「事件流」加入全局台账与实时事件流标签（或经命令面板打开）；收起再展开会保留标签，切换标签不会丢失台账筛选与事件流展开状态。会话页顶部是会话标签条：在左侧列表点击会话即打开/激活对应标签（每个会话记住自己的子页签，主机名重复时追加会话 ID 后缀）；点右侧「并排」或会话右键「并排对照」可左右并排查看两个会话，分屏比例持久化在 `cs_layout_v1`，并排目标与子页签写入 hash（`?split=<会话ID>`）可刷新还原；点并排伙伴标签或副栏「切为主视图」互换左右，副栏 × 或「并排」关闭分屏。`--web-addr -` 可关闭 Web 监听，`--web-addr
 127.0.0.1:0` 可用于端口探测/测试。高噪能力（noise_tier >= 3）由人类显式
 `--force` 或有效包络覆盖；RoE 越界与 `--force` 无关，永远返回 HARD_DENY。
 
@@ -912,6 +1077,36 @@ go build -o bin/c2ctl ./cmd/c2ctl
 均只对 operator 角色开放，AI/MCP 工具集永不暴露。
 
 端到端自动化：`go test ./tests/e2e -run M7 -v`。
+
+## M9 传输隐蔽快速验证
+
+```bash
+# 在 M1 手动步骤的 teamserver / listener / session 就绪后：缩短对账与重协商阈值便于观察
+./bin/teamserver --data-dir ./var/teamserver --operator-token devtoken \
+  --reconcile-interval 500ms --session-offline-grace 1s --session-lost-grace 2s \
+  --transport-rekey-age 4s --transport-rekey-bytes 67108864 &
+./bin/c2ctl login --server 127.0.0.1:7443 --token devtoken
+
+# 心跳覆盖与工作窗口（IANA 时区缺省 UTC；--clear 恢复编译期配置）
+./bin/c2ctl sessions heartbeat <session_id> --sleep 30 --jitter 20 \
+  --work-window 'Mon-Fri 09:00-19:00 Asia/Shanghai'
+./bin/c2ctl sessions heartbeat <session_id> --sleep 60 --jitter 10 \
+  --work-window '* 00:00-24:00 UTC'
+./bin/c2ctl sessions heartbeat <session_id> --clear
+./bin/c2ctl sessions ls      # 末尾 EPOCH / WINDOW 两列，SLEEP 为生效值
+
+# 植入体侧重协商阈值（写入配置；0/省略 = 默认 21600s / 64 MiB）
+./bin/c2ctl implant enroll --listener <listener_id> --out implant.json \
+  --rekey-after-sec 3600 --rekey-after-bytes 33554432
+./bin/c2ctl build --sleep 5 --rekey-after-sec 3600 --rekey-after-bytes 33554432
+
+# 观察 workhorse 日志 "heartbeat policy applied" / "server requested transport rekey" /
+# "transport rekeyed"；sessions ls 的 EPOCH 随重协商递增且会话 ID 不变。
+go test ./tests/e2e -run M9 -v   # Linux 验收环境
+```
+
+窗口外植入体一次休眠到下一个开窗时刻；服务端对账、任务期限与超时探测按有效心跳与
+窗口内活跃时长计算，因此窗口外不会误判离线或误转人工核查。
 
 ## 本地 Wine 运行环境
 

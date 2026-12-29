@@ -18,6 +18,7 @@ import (
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/blob"
 	"github.com/cyberstrike/cyberstrike/internal/capability"
+	"github.com/cyberstrike/cyberstrike/internal/hbpolicy"
 	"github.com/cyberstrike/cyberstrike/internal/id"
 	"github.com/cyberstrike/cyberstrike/internal/policy"
 	"github.com/cyberstrike/cyberstrike/internal/store"
@@ -156,7 +157,11 @@ func (e *Engine) Create(ctx context.Context, in CreateInput) (*pb.Task, error) {
 			return err
 		}
 		taskID := id.New()
-		deadline := now.Add(taskDeadlineWindow(prep.Session.SleepSec, prep.Session.JitterPct))
+		// An operator work window can keep the implant asleep outside its
+		// window: shift the deadline by the off-window gap so the standard
+		// execution window still remains once the next window opens.
+		deadline := now.Add(hbpolicy.ParseAndGap(prep.Session.WorkWindow, now) +
+			taskDeadlineWindow(prep.Session.SleepSec, prep.Session.JitterPct))
 		actorPriority := prep.Input.Actor.Priority
 		var approvalID string
 		if _, err := tx.ExecContext(ctx, `

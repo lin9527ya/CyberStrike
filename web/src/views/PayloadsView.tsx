@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { rpc, webApi } from '../api/client';
 import type { Listener, WebBuild } from '../api/types';
 import { IconDownload, IconPencil, IconRefresh, IconTrash } from '../components/Icon';
+import { Page, PageBody, PageHeader } from '../components/page';
 import { Badge, CopyButton, DataTable, EmptyState, Field, SectionCard } from '../components/ui';
 import { fmtBytes, fmtTime, localDateTimeValue, shortId } from '../lib/format';
 import { useAppStore } from '../store';
@@ -152,20 +153,18 @@ export function PayloadsView() {
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-6 pb-3 pt-5">
-        <div>
-          <h1 className="text-[17px] font-semibold tracking-tight">载荷</h1>
-          <p className="mt-0.5 text-[12.5px] text-muted">
-            生成 Workhorse 植入体并下载；构建记录可重命名或删除
-          </p>
-        </div>
-        <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
-          <IconRefresh size={16} className={refreshing ? 'animate-spin' : ''} />
-        </button>
-      </div>
+    <Page>
+      <PageHeader
+        title="载荷"
+        subtitle="生成 Workhorse 植入体并下载；构建记录可重命名或删除"
+        actions={
+          <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
+            <IconRefresh size={16} className={refreshing ? 'animate-spin' : ''} />
+          </button>
+        }
+      />
 
-      <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">
+      <PageBody>
         <div className="grid items-start gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
           <SectionCard title="生成载荷">
             <form
@@ -381,7 +380,7 @@ export function PayloadsView() {
             />
           </SectionCard>
         </div>
-      </div>
-    </div>
+      </PageBody>
+    </Page>
   );
 }

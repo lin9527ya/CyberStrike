@@ -102,7 +102,8 @@ export function RunCapabilityDialog() {
       void store.loadTasks().catch(() => {});
       close();
       if (task.state === 'TASK_STATE_PENDING_APPROVAL') {
-        useAppStore.setState({ view: 'governance', governanceTab: 'approvals' });
+        store.setView('governance');
+        store.setGovernanceTab('approvals');
         store.toast('任务需要人工审批，已前往治理页', 'info');
         void store.loadApprovals().catch(() => {});
         return;

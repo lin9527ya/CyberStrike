@@ -3,6 +3,7 @@
 package provision
 
 import (
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -23,12 +24,25 @@ type ImplantConfig struct {
 	KeyID           string `json:"key_id"`
 	PrivateKey      string `json:"private_key"`
 	ServerPublicKey string `json:"server_public_key"`
-	SleepSec        uint32 `json:"sleep_sec"`
-	JitterPct       uint32 `json:"jitter_pct"`
-	KillDateUnix    int64  `json:"kill_date_unix"`
+	// ServerKeyEpoch is the Teamserver static key epoch the embedded
+	// ServerPublicKey belongs to. Zero is treated as epoch 1.
+	ServerKeyEpoch uint32 `json:"server_key_epoch,omitempty"`
+	// ColdRootPublicKey is the offline cold-root Ed25519 verify key (standard
+	// base64, 32 bytes) used to authenticate ServerKeyUpdate control frames.
+	// Empty means the implant cannot adopt rotated server keys.
+	ColdRootPublicKey string `json:"cold_root_public_key,omitempty"`
+	SleepSec          uint32 `json:"sleep_sec"`
+	JitterPct         uint32 `json:"jitter_pct"`
+	KillDateUnix      int64  `json:"kill_date_unix"`
 	// MaxConcurrentTasks bounds how many capabilities execute simultaneously.
 	// Zero selects the implant default (4).
 	MaxConcurrentTasks uint32 `json:"max_concurrent_tasks,omitempty"`
+	// RekeyAfterSec / RekeyAfterBytes bound how long or how much traffic one
+	// transport may carry before the implant initiates a rekey handshake on
+	// its own. Zero selects the defaults (DefaultRekeyAfterSec /
+	// DefaultRekeyAfterBytes).
+	RekeyAfterSec   uint32 `json:"rekey_after_sec,omitempty"`
+	RekeyAfterBytes uint64 `json:"rekey_after_bytes,omitempty"`
 
 	// Endpoints is the ordered primary/backup endpoint list. When empty the
 	// legacy ServerURL is used as the single direct endpoint.
@@ -72,6 +86,29 @@ func (c ImplantConfig) EdgeGateKey() ([]byte, error) {
 	return key, nil
 }
 
+const (
+	// DefaultRekeyAfterSec and DefaultRekeyAfterBytes are the implant-side
+	// transport rekey thresholds used when the config leaves them zero.
+	DefaultRekeyAfterSec   = 6 * 60 * 60
+	DefaultRekeyAfterBytes = 64 << 20
+)
+
+// EffectiveRekeyAfterSec returns the implant-initiated rekey age threshold.
+func (c ImplantConfig) EffectiveRekeyAfterSec() uint32 {
+	if c.RekeyAfterSec == 0 {
+		return DefaultRekeyAfterSec
+	}
+	return c.RekeyAfterSec
+}
+
+// EffectiveRekeyAfterBytes returns the implant-initiated rekey byte threshold.
+func (c ImplantConfig) EffectiveRekeyAfterBytes() uint64 {
+	if c.RekeyAfterBytes == 0 {
+		return DefaultRekeyAfterBytes
+	}
+	return c.RekeyAfterBytes
+}
+
 // KillDateReached reports whether the configured death date has passed.
 func (c ImplantConfig) KillDateReached(now time.Time) bool {
 	return c.KillDateUnix > 0 && now.Unix() > c.KillDateUnix
@@ -112,6 +149,32 @@ func (c ImplantConfig) PeerStatic() ([]byte, error) {
 	return pub, nil
 }
 
+// PeerStaticEpoch returns the embedded Teamserver static key epoch, treating
+// an unset field as epoch 1 (the pre-rotation format).
+func (c ImplantConfig) PeerStaticEpoch() uint32 {
+	if c.ServerKeyEpoch == 0 {
+		return 1
+	}
+	return c.ServerKeyEpoch
+}
+
+// ColdRootKey decodes the optional cold-root Ed25519 verify key. A missing
+// field returns (nil, nil): the implant simply ignores server key updates.
+func (c ImplantConfig) ColdRootKey() (ed25519.PublicKey, error) {
+	raw := strings.TrimSpace(c.ColdRootPublicKey)
+	if raw == "" {
+		return nil, nil
+	}
+	pub, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil {
+		return nil, fmt.Errorf("provision: decode cold root public key: %w", err)
+	}
+	if len(pub) != ed25519.PublicKeySize {
+		return nil, errors.New("provision: cold root public key must be 32 bytes")
+	}
+	return ed25519.PublicKey(pub), nil
+}
+
 func ParseConfig(data []byte) (ImplantConfig, error) {
 	var cfg ImplantConfig
 	if err := json.Unmarshal(data, &cfg); err != nil {
@@ -121,6 +184,12 @@ func ParseConfig(data []byte) (ImplantConfig, error) {
 		strings.TrimSpace(cfg.ImplantUUID) == "" ||
 		strings.TrimSpace(cfg.KeyID) == "" || strings.TrimSpace(cfg.ListenerID) == "" {
 		return ImplantConfig{}, errors.New("provision: config missing required fields")
+	}
+	if _, err := cfg.PeerStatic(); err != nil {
+		return ImplantConfig{}, err
+	}
+	if _, err := cfg.ColdRootKey(); err != nil {
+		return ImplantConfig{}, err
 	}
 	for i := range cfg.Endpoints {
 		cfg.Endpoints[i].URL = strings.TrimRight(strings.TrimSpace(cfg.Endpoints[i].URL), "/")
@@ -158,6 +227,9 @@ func ParseConfig(data []byte) (ImplantConfig, error) {
 	}
 	if cfg.MaxConcurrentTasks > 32 {
 		return ImplantConfig{}, errors.New("provision: max_concurrent_tasks must be <= 32")
+	}
+	if cfg.RekeyAfterSec > 30*24*60*60 {
+		return ImplantConfig{}, errors.New("provision: rekey_after_sec must be <= 30 days")
 	}
 	return cfg, nil
 }

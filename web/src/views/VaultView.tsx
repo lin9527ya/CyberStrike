@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CapabilityInfo, PayloadRecord } from '../api/types';
 import { IconDownload, IconPlay, IconRefresh } from '../components/Icon';
+import { Page, PageBody, PageHeader } from '../components/page';
 import { Badge, CopyButton, DataTable, EmptyState, Tabs } from '../components/ui';
 import { bytesToHexDump, fmtTime, shortId } from '../lib/format';
 import { labelFor } from '../lib/labels';
@@ -250,25 +251,27 @@ export function VaultView() {
   const capabilityCount = useAppStore((s) => s.capabilities.length);
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <div className="px-6 pb-0 pt-5">
-        <h1 className="text-[17px] font-semibold tracking-tight">证据</h1>
-        <p className="mb-3 mt-0.5 text-[12.5px] text-muted">产物检查器、载荷血缘与能力契约</p>
-        <Tabs
-          tabs={[
-            { key: 'artifact' as const, label: '产物检查' },
-            { key: 'lineage' as const, label: '载荷血缘', badge: payloadCount || undefined },
-            { key: 'capabilities' as const, label: '能力契约', badge: capabilityCount || undefined },
-          ]}
-          value={tab}
-          onChange={setTab}
-        />
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto px-6 pb-6 pt-4">
+    <Page>
+      <PageHeader
+        title="证据"
+        subtitle="产物检查器、载荷血缘与能力契约"
+        tabs={
+          <Tabs
+            tabs={[
+              { key: 'artifact' as const, label: '产物检查' },
+              { key: 'lineage' as const, label: '载荷血缘', badge: payloadCount || undefined },
+              { key: 'capabilities' as const, label: '能力契约', badge: capabilityCount || undefined },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
+        }
+      />
+      <PageBody>
         {tab === 'artifact' ? <ArtifactTab /> : null}
         {tab === 'lineage' ? <LineageTab /> : null}
         {tab === 'capabilities' ? <CapabilitiesTab /> : null}
-      </div>
-    </div>
+      </PageBody>
+    </Page>
   );
 }

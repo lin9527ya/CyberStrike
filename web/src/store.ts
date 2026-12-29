@@ -46,7 +46,7 @@ import {
 } from './lib/format';
 import { isTerminalTask, labelFor } from './lib/labels';
 
-export type ViewKey = 'sessions' | 'listeners' | 'payloads' | 'infra' | 'governance' | 'events' | 'vault';
+export type ViewKey = 'sessions' | 'world' | 'tasks' | 'listeners' | 'payloads' | 'infra' | 'governance' | 'events' | 'vault';
 export type WorkspaceTab = 'console' | 'files' | 'tasks' | 'overview';
 export type InfraTab = 'edges' | 'profiles' | 'certs' | 'diagnostics';
 export type GovernanceTab = 'approvals' | 'envelopes' | 'leases' | 'policy';
@@ -54,6 +54,29 @@ export type EventsTab = 'stream' | 'footprints';
 export type VaultTab = 'artifact' | 'lineage' | 'capabilities';
 export type Theme = 'dark' | 'light';
 export type ToastKind = 'info' | 'ok' | 'error';
+
+export interface LayoutPrefs {
+  sidebarCollapsed: boolean;
+  sidebarWidth: number;
+  dockOpen: boolean;
+  dockHeight: number;
+  inspectorWidth: number;
+  /** Left-pane share of the side-by-side session split (0.25–0.75). */
+  splitRatio: number;
+}
+
+export type InspectorTarget =
+  | { kind: 'task'; taskId: string; watch: boolean }
+  | { kind: 'entity'; entityId: string };
+
+export type DockTab = { kind: 'console'; sessionId: string } | { kind: 'tasks' } | { kind: 'events' };
+
+/** At most this many session consoles are kept in the dock; page tabs are pinned. */
+export const DOCK_CONSOLE_LIMIT = 8;
+
+export function dockTabKey(tab: DockTab): string {
+  return tab.kind === 'console' ? `console:${tab.sessionId}` : tab.kind;
+}
 
 export interface ToastItem {
   id: number;
@@ -183,6 +206,9 @@ export interface AppState {
   theme: Theme;
   serverInfoOpen: boolean;
   paletteOpen: boolean;
+  layout: LayoutPrefs;
+  dockTabs: DockTab[];
+  dockActive: string;
 
   // navigation
   view: ViewKey;
@@ -193,6 +219,12 @@ export interface AppState {
   vrfFilter: string;
   selectedSessionId: string;
   workspaceTab: WorkspaceTab;
+  /** Open session tabs in the workspace (ordered); `selectedSessionId` is the active one. */
+  sessionTabs: string[];
+  /** Secondary pane session for the side-by-side view ('' = single pane). */
+  splitSessionId: string;
+  /** Last workspace sub-tab per session so session tabs restore their own view. */
+  workspaceTabBySession: Record<string, WorkspaceTab>;
   sessionSearch: string;
   sessionOnlineOnly: boolean;
   buildListenerId: string;
@@ -224,7 +256,8 @@ export interface AppState {
   toasts: ToastItem[];
   confirmState: ConfirmRequest | null;
   promptState: PromptRequest | null;
-  taskDetail: { taskId: string; watch: boolean } | null;
+  inspector: InspectorTarget | null;
+  lastInspector: InspectorTarget | null;
   taskDetailTick: number;
   runCapability: { sessionId: string; capabilityId: string; initialParams: Record<string, unknown> | null } | null;
   diagnosticsDialog: DiagnosticsQuery | null;
@@ -233,7 +266,7 @@ export interface AppState {
   hashDialog: HashDialogState | null;
   lastDiagnostics: DiagnosticsResponse | null;
   lastDiagnosticsQuery: DiagnosticsQuery | null;
-  fileState: FileState;
+  fileStates: Record<string, FileState>;
   consoleBySession: Record<string, ConsoleEntry[]>;
   vaultArtifactId: string;
   vaultArtifact: ArtifactState | null;
@@ -252,9 +285,14 @@ export interface AppState {
   setGovernanceTab: (tab: GovernanceTab) => void;
   setEventsTab: (tab: EventsTab) => void;
   setVaultTab: (tab: VaultTab) => void;
-  setWorkspaceTab: (tab: WorkspaceTab) => void;
+  setWorkspaceTab: (tab: WorkspaceTab, sessionId?: string) => void;
   setVrfFilter: (vrf: string) => Promise<void>;
   selectSession: (sessionId: string) => void;
+  openSessionTab: (sessionId: string, tab?: WorkspaceTab) => void;
+  closeSessionTab: (sessionId: string) => void;
+  openSessionSplit: (sessionId: string) => void;
+  toggleSplit: () => void;
+  setSplitSession: (sessionId: string) => void;
   setSessionSearch: (value: string) => void;
   setSessionOnlineOnly: (value: boolean) => void;
   setBuildListenerId: (id: string) => void;
@@ -262,6 +300,13 @@ export interface AppState {
   setApprovalsIncludeDecided: (value: boolean) => Promise<void>;
   setPaletteOpen: (open: boolean) => void;
   setServerInfoOpen: (open: boolean) => void;
+  setLayout: (patch: Partial<LayoutPrefs>) => void;
+  toggleSidebar: () => void;
+  toggleDock: () => void;
+  openConsoleDock: (sessionId?: string) => void;
+  openDockPage: (kind: 'tasks' | 'events') => void;
+  closeDockTab: (key: string) => void;
+  setDockActive: (key: string) => void;
 
   // loaders
   refreshAll: () => Promise<void>;
@@ -298,6 +343,10 @@ export interface AppState {
   openTaskDetail: (taskId: string, watch?: boolean) => void;
   closeTaskDetail: () => void;
   bumpTaskDetail: () => void;
+  openEntity: (entityId: string) => void;
+  selectEntity: (entityId: string) => void;
+  closeInspector: () => void;
+  toggleInspector: () => void;
   openRunCapability: (capabilityId?: string, initialParams?: Record<string, unknown> | null, sessionId?: string) => void;
   closeRunCapability: () => void;
   openDiagnostics: (prefill?: Partial<DiagnosticsQuery>) => void;
@@ -316,6 +365,10 @@ export interface AppState {
   cancelSessionTasks: (sessionId: string, cascade: boolean) => Promise<void>;
   closeSession: (sessionId: string) => Promise<void>;
   revokeImplantForSession: (session: SessionSummary) => Promise<void>;
+  setSessionHeartbeatPolicy: (
+    sessionId: string,
+    policy: { sleepSec: number; jitterPct: number; workWindow: string },
+  ) => Promise<boolean>;
   acquireLease: (input: { sessionId: string; lockMode: string; ttlSeconds: number; phase: string }) => Promise<void>;
   renewLease: (sessionId: string, ttlSeconds?: number) => Promise<void>;
   releaseLease: (sessionId: string) => Promise<void>;
@@ -342,6 +395,74 @@ export interface AppState {
 }
 
 const THEME_KEY = 'cs_theme';
+const LAYOUT_KEY = 'cs_layout_v1';
+const EVENT_BUFFER_LIMIT = 500;
+
+export const DEFAULT_LAYOUT: LayoutPrefs = {
+  sidebarCollapsed: false,
+  sidebarWidth: 272,
+  dockOpen: false,
+  dockHeight: 240,
+  inspectorWidth: 380,
+  splitRatio: 0.5,
+};
+export const LAYOUT_LIMITS = {
+  sidebarWidth: { min: 200, max: 420 },
+  dockHeight: { min: 140, max: 0 },
+  inspectorWidth: { min: 320, max: 560 },
+  splitRatio: { min: 0.25, max: 0.75 },
+} as const;
+
+export function dockMaxHeight(): number {
+  const vh = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 900;
+  return Math.max(LAYOUT_LIMITS.dockHeight.min + 60, Math.round(vh * 0.6));
+}
+
+export function clampLayout(input: Partial<LayoutPrefs>): LayoutPrefs {
+  const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+  const clamp = (v: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, v)));
+  return {
+    sidebarCollapsed: !!input.sidebarCollapsed,
+    sidebarWidth: clamp(
+      num(input.sidebarWidth, DEFAULT_LAYOUT.sidebarWidth),
+      LAYOUT_LIMITS.sidebarWidth.min,
+      LAYOUT_LIMITS.sidebarWidth.max,
+    ),
+    dockOpen: !!input.dockOpen,
+    dockHeight: clamp(num(input.dockHeight, DEFAULT_LAYOUT.dockHeight), LAYOUT_LIMITS.dockHeight.min, dockMaxHeight()),
+    inspectorWidth: clamp(
+      num(input.inspectorWidth, DEFAULT_LAYOUT.inspectorWidth),
+      LAYOUT_LIMITS.inspectorWidth.min,
+      LAYOUT_LIMITS.inspectorWidth.max,
+    ),
+    splitRatio: (() => {
+      const raw = num(input.splitRatio, DEFAULT_LAYOUT.splitRatio);
+      const bounded = Math.min(LAYOUT_LIMITS.splitRatio.max, Math.max(LAYOUT_LIMITS.splitRatio.min, raw));
+      return Math.round(bounded * 10000) / 10000;
+    })(),
+  };
+}
+
+export function readStoredLayout(): LayoutPrefs {
+  const raw = loadStoredJSON<Partial<LayoutPrefs> | null>(LAYOUT_KEY, null);
+  return clampLayout(raw && typeof raw === 'object' ? raw : {});
+}
+
+let sessionReadyHook: (() => void) | null = null;
+
+/** Registered by the router; fires once app data is loaded after login. */
+export function setSessionReadyHook(fn: (() => void) | null): void {
+  sessionReadyHook = fn;
+}
+
+let layoutPersistTimer: ReturnType<typeof setTimeout> | null = null;
+function persistLayout(layout: LayoutPrefs): void {
+  if (layoutPersistTimer) clearTimeout(layoutPersistTimer);
+  layoutPersistTimer = setTimeout(() => {
+    layoutPersistTimer = null;
+    storeJSON(LAYOUT_KEY, layout);
+  }, 150);
+}
 
 // Module-level runtime handles (not part of the reactive state).
 let toastSeq = 0;
@@ -409,31 +530,165 @@ function stopStream(): void {
     clearTimeout(refreshDebounce);
     refreshDebounce = null;
   }
+  if (dirtyTimer) {
+    clearTimeout(dirtyTimer);
+    dirtyTimer = null;
+  }
+  dirtyTopics = new Set();
+  if (pendingEventsTimer) {
+    clearTimeout(pendingEventsTimer);
+    pendingEventsTimer = null;
+  }
+  pendingEvents = [];
+}
+
+let dirtyTopics = new Set<string>();
+let dirtyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function mergeEventBuffers(existing: EventRecord[], incoming: EventRecord[]): EventRecord[] {
+  const map = new Map<number, EventRecord>();
+  for (const ev of existing) {
+    const n = Number(ev.seq);
+    if (Number.isFinite(n)) map.set(n, ev);
+  }
+  for (const ev of incoming) {
+    const n = Number(ev.seq);
+    if (Number.isFinite(n)) map.set(n, ev);
+  }
+  return Array.from(map.values())
+    .sort((a, b) => Number(b.seq) - Number(a.seq))
+    .slice(0, EVENT_BUFFER_LIMIT);
+}
+
+let pendingEvents: EventRecord[] = [];
+let pendingEventsTimer: ReturnType<typeof setTimeout> | null = null;
+
+// SSE events are queued and merged into the capped newest-first buffer at most
+// every 60ms so a backfill burst does not trigger a render per event.
+function pushEventToBuffer(ev: EventRecord): void {
+  if (!Number.isFinite(Number(ev.seq))) return;
+  pendingEvents.push(ev);
+  if (pendingEvents.length > EVENT_BUFFER_LIMIT) pendingEvents = pendingEvents.slice(-EVENT_BUFFER_LIMIT);
+  if (pendingEventsTimer) return;
+  pendingEventsTimer = setTimeout(() => {
+    pendingEventsTimer = null;
+    const batch = pendingEvents;
+    pendingEvents = [];
+    if (!batch.length) return;
+    if (!useAppStore.getState().sessionActive) return;
+    useAppStore.setState((s) => ({ events: mergeEventBuffers(s.events, batch) }));
+  }, 60);
+}
+
+function markDirtyTopic(topic: string): void {
+  dirtyTopics.add(topic || 'unknown');
+  if (dirtyTimer) clearTimeout(dirtyTimer);
+  dirtyTimer = setTimeout(() => {
+    dirtyTimer = null;
+    void flushDirtyTopics();
+  }, 120);
+}
+
+async function flushDirtyTopics(): Promise<void> {
+  const topics = Array.from(dirtyTopics);
+  dirtyTopics = new Set();
+  const state = useAppStore.getState();
+  if (!topics.length || !state.sessionActive) return;
+  const calls: Promise<void>[] = [];
+  const run = (fn: () => Promise<void>) => calls.push(Promise.resolve(fn()).catch(() => undefined));
+  let full = false;
+  for (const topic of topics) {
+    const prefix = topic.split('.')[0];
+    switch (prefix) {
+      case 'task':
+        run(state.loadTasks);
+        if (state.inspector?.kind === 'task') state.bumpTaskDetail();
+        break;
+      case 'session':
+        run(state.loadSessions);
+        run(state.loadWorldGraph);
+        break;
+      case 'lease':
+        run(state.loadLeases);
+        break;
+      case 'approval':
+        run(state.loadApprovals);
+        run(state.loadTasks);
+        break;
+      case 'envelope':
+        run(state.loadEnvelopes);
+        break;
+      case 'listener':
+        run(state.loadListeners);
+        break;
+      case 'world':
+      case 'analyzer':
+        run(state.loadWorldGraph);
+        break;
+      case 'footprint':
+        run(state.loadFootprints);
+        break;
+      case 'policy':
+        run(state.loadPolicy);
+        break;
+      case 'edge':
+        run(state.loadEdges);
+        break;
+      case 'payload':
+        run(state.loadPayloads);
+        run(state.loadBuilds);
+        break;
+      case 'artifact':
+        break;
+      default:
+        full = true;
+    }
+  }
+  if (full) await state.refreshLive();
+  else await Promise.allSettled(calls);
 }
 
 function handleEventStreamChunk(chunk: string): void {
   const dataLines: string[] = [];
+  let idSeq = 0;
   for (const line of chunk.split('\n')) {
     if (line.startsWith(':')) continue;
     if (line.startsWith('id:')) {
       const seq = Number(line.slice(3).trim());
-      const current = useAppStore.getState().lastEventSeq;
-      if (Number.isFinite(seq) && seq > current) useAppStore.setState({ lastEventSeq: seq });
+      if (Number.isFinite(seq)) idSeq = seq;
     } else if (line.startsWith('data:')) {
       dataLines.push(line.slice(5).trimStart());
     }
   }
   if (!dataLines.length) return;
+  let raw: Record<string, unknown> | null = null;
   try {
-    JSON.parse(dataLines.join('\n'));
+    const parsed = JSON.parse(dataLines.join('\n'));
+    if (parsed && typeof parsed === 'object') raw = parsed as Record<string, unknown>;
   } catch {
     return;
   }
-  if (refreshDebounce) clearTimeout(refreshDebounce);
-  refreshDebounce = setTimeout(() => {
-    refreshDebounce = null;
-    void useAppStore.getState().refreshLive();
-  }, 200);
+  const seq = Number(raw?.seq ?? idSeq);
+  const current = useAppStore.getState().lastEventSeq;
+  if (Number.isFinite(seq) && seq > current) useAppStore.setState({ lastEventSeq: seq });
+  if (!raw) {
+    markDirtyTopic('unknown');
+    return;
+  }
+  const topic = String(raw.topic || '');
+  if (topic) {
+    pushEventToBuffer({
+      seq: String(raw.seq ?? idSeq),
+      eventId: raw.eventId ? String(raw.eventId) : undefined,
+      topic,
+      aggregateType: raw.aggregateType ? String(raw.aggregateType) : undefined,
+      aggregateId: raw.aggregateId ? String(raw.aggregateId) : undefined,
+      traceId: raw.traceId ? String(raw.traceId) : undefined,
+      occurredAt: raw.occurredAt ? String(raw.occurredAt) : undefined,
+      payloadJson: raw.payloadJson ? String(raw.payloadJson) : undefined,
+    });
+  }
+  markDirtyTopic(topic || 'unknown');
 }
 
 async function readEventStream(body: ReadableStream<Uint8Array>): Promise<void> {
@@ -468,7 +723,9 @@ async function startEventStream(): Promise<void> {
       cache: 'no-store',
     });
     if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status}`);
+    const reconnected = useAppStore.getState().streamFailures > 0;
     useAppStore.setState({ streamOpen: true, streamFailures: 0 });
+    if (reconnected) void useAppStore.getState().refreshLive();
     await readEventStream(resp.body);
   } catch {
     // Abort and network errors both fall through to the reconnect timer.
@@ -529,6 +786,18 @@ export async function createTaskAndWait(opts: {
 
 const emptyFileState: FileState = { sessionId: '', path: '.', entries: [], busy: false, status: '', statusError: false };
 
+function fileStateOf(fileStates: Record<string, FileState>, sessionId: string): FileState {
+  return fileStates[sessionId] || { ...emptyFileState, sessionId };
+}
+
+function patchFileState(
+  fileStates: Record<string, FileState>,
+  sessionId: string,
+  patch: Partial<FileState>,
+): Record<string, FileState> {
+  return { ...fileStates, [sessionId]: { ...fileStateOf(fileStates, sessionId), ...patch } };
+}
+
 export const useAppStore = create<AppState>()((set, get) => ({
   token: '',
   operator: '',
@@ -541,6 +810,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
   theme: readStoredTheme(),
   serverInfoOpen: false,
   paletteOpen: false,
+  layout: readStoredLayout(),
+  dockTabs: [],
+  dockActive: '',
 
   view: 'sessions',
   infraTab: 'edges',
@@ -550,6 +822,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
   vrfFilter: '',
   selectedSessionId: '',
   workspaceTab: 'console',
+  sessionTabs: [],
+  splitSessionId: '',
+  workspaceTabBySession: {},
   sessionSearch: '',
   sessionOnlineOnly: false,
   buildListenerId: '',
@@ -579,7 +854,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
   toasts: [],
   confirmState: null,
   promptState: null,
-  taskDetail: null,
+  inspector: null,
+  lastInspector: null,
   taskDetailTick: 0,
   runCapability: null,
   diagnosticsDialog: null,
@@ -588,7 +864,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   hashDialog: null,
   lastDiagnostics: null,
   lastDiagnosticsQuery: null,
-  fileState: { ...emptyFileState },
+  fileStates: {},
   consoleBySession: {},
   vaultArtifactId: '',
   vaultArtifact: null,
@@ -688,12 +964,20 @@ export const useAppStore = create<AppState>()((set, get) => ({
       profiles: [],
       policy: {},
       selectedSessionId: '',
+      sessionTabs: [],
+      splitSessionId: '',
+      workspaceTabBySession: {},
+      workspaceTab: 'console',
       vrfFilter: '',
       lastEventSeq: 0,
       toasts: [],
       confirmState: null,
       promptState: null,
-      taskDetail: null,
+      inspector: null,
+      lastInspector: null,
+      dockTabs: [],
+      dockActive: '',
+      layout: { ...get().layout, dockOpen: false },
       runCapability: null,
       diagnosticsDialog: null,
       leaseDialog: null,
@@ -701,7 +985,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       hashDialog: null,
       lastDiagnostics: null,
       lastDiagnosticsQuery: null,
-      fileState: { ...emptyFileState },
+      fileStates: {},
       consoleBySession: {},
       vaultArtifactId: '',
       vaultArtifact: null,
@@ -723,6 +1007,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
     set({ lastEventSeq: seq });
     startLiveUpdates();
+    sessionReadyHook?.();
   },
 
   toggleTheme: () => {
@@ -743,7 +1028,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setGovernanceTab: (governanceTab) => set({ governanceTab }),
   setEventsTab: (eventsTab) => set({ eventsTab }),
   setVaultTab: (vaultTab) => set({ vaultTab }),
-  setWorkspaceTab: (workspaceTab) => set({ workspaceTab }),
+  setWorkspaceTab: (workspaceTab, sessionId) => {
+    const s = get();
+    const sid = sessionId || s.selectedSessionId;
+    const workspaceTabBySession = sid ? { ...s.workspaceTabBySession, [sid]: workspaceTab } : s.workspaceTabBySession;
+    if (!sid || sid === s.selectedSessionId) set({ workspaceTab, workspaceTabBySession });
+    else set({ workspaceTabBySession });
+  },
   setVrfFilter: async (vrf) => {
     set({ vrfFilter: vrf });
     try {
@@ -753,7 +1044,87 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
   selectSession: (sessionId) => {
-    set({ selectedSessionId: sessionId });
+    get().openSessionTab(sessionId);
+  },
+  openSessionTab: (sessionId, tab) => {
+    const s = get();
+    const sid = String(sessionId || '').trim();
+    if (!sid) return;
+    let sessionTabs = s.sessionTabs;
+    if (!sessionTabs.includes(sid)) sessionTabs = [...sessionTabs, sid];
+    const workspaceTabBySession = tab ? { ...s.workspaceTabBySession, [sid]: tab } : s.workspaceTabBySession;
+    let splitSessionId = s.splitSessionId;
+    if (splitSessionId === sid) {
+      // Selecting the side-by-side partner swaps the two panes.
+      splitSessionId =
+        s.selectedSessionId && s.selectedSessionId !== sid && sessionTabs.includes(s.selectedSessionId)
+          ? s.selectedSessionId
+          : '';
+    }
+    set({
+      sessionTabs,
+      workspaceTabBySession,
+      splitSessionId,
+      selectedSessionId: sid,
+      workspaceTab: workspaceTabBySession[sid] || 'console',
+    });
+  },
+  closeSessionTab: (sessionId) => {
+    const s = get();
+    const idx = s.sessionTabs.indexOf(sessionId);
+    if (idx < 0) return;
+    const sessionTabs = s.sessionTabs.filter((id) => id !== sessionId);
+    const workspaceTabBySession = { ...s.workspaceTabBySession };
+    delete workspaceTabBySession[sessionId];
+    let selectedSessionId = s.selectedSessionId;
+    let workspaceTab = s.workspaceTab;
+    let splitSessionId = s.splitSessionId;
+    if (splitSessionId === sessionId) splitSessionId = '';
+    if (selectedSessionId === sessionId) {
+      selectedSessionId = sessionTabs[Math.min(idx, sessionTabs.length - 1)] || '';
+      workspaceTab = selectedSessionId ? workspaceTabBySession[selectedSessionId] || 'console' : 'console';
+      if (selectedSessionId && selectedSessionId === splitSessionId) splitSessionId = '';
+    }
+    set({ sessionTabs, workspaceTabBySession, selectedSessionId, workspaceTab, splitSessionId });
+  },
+  openSessionSplit: (sessionId) => {
+    const sid = String(sessionId || '').trim();
+    if (!sid) return;
+    if (!get().sessionTabs.includes(sid)) get().openSessionTab(sid);
+    const s = get();
+    if (s.selectedSessionId && s.selectedSessionId !== sid) {
+      set({ splitSessionId: sid });
+      return;
+    }
+    const partner = s.sessionTabs.find((id) => id !== sid) || '';
+    if (!partner) {
+      s.toast('打开至少两个会话标签后可并排显示', 'info');
+      return;
+    }
+    set({ splitSessionId: partner });
+  },
+  toggleSplit: () => {
+    const s = get();
+    if (s.splitSessionId) {
+      set({ splitSessionId: '' });
+      return;
+    }
+    const partner = s.sessionTabs.find((id) => id !== s.selectedSessionId) || '';
+    if (!partner) {
+      s.toast('打开至少两个会话标签后可并排显示', 'info');
+      return;
+    }
+    set({ splitSessionId: partner });
+  },
+  setSplitSession: (sessionId) => {
+    const s = get();
+    const sid = String(sessionId || '').trim();
+    if (!sid) {
+      set({ splitSessionId: '' });
+      return;
+    }
+    if (sid === s.selectedSessionId || !s.sessionTabs.includes(sid)) return;
+    set({ splitSessionId: sid });
   },
   setSessionSearch: (sessionSearch) => set({ sessionSearch }),
   setSessionOnlineOnly: (sessionOnlineOnly) => set({ sessionOnlineOnly }),
@@ -776,6 +1147,72 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   setServerInfoOpen: (serverInfoOpen) => set({ serverInfoOpen }),
+  setLayout: (patch) => {
+    const next = clampLayout({ ...get().layout, ...patch });
+    set({ layout: next });
+    persistLayout(next);
+  },
+  toggleSidebar: () => {
+    get().setLayout({ sidebarCollapsed: !get().layout.sidebarCollapsed });
+  },
+  toggleDock: () => {
+    const s = get();
+    if (s.layout.dockOpen) {
+      s.setLayout({ dockOpen: false });
+      return;
+    }
+    if (s.dockTabs.length > 0) {
+      // Re-open with the tabs that were left in place.
+      s.setLayout({ dockOpen: true });
+      return;
+    }
+    if (s.selectedSessionId) {
+      s.openConsoleDock(s.selectedSessionId);
+      return;
+    }
+    s.openDockPage('tasks');
+  },
+  openConsoleDock: (sessionId) => {
+    const s = get();
+    const sid = String(sessionId || s.selectedSessionId || '').trim();
+    if (!sid) {
+      s.setLayout({ dockOpen: true });
+      return;
+    }
+    const key = `console:${sid}`;
+    let dockTabs = s.dockTabs;
+    if (!dockTabs.some((t) => dockTabKey(t) === key)) {
+      const consoles = dockTabs.filter((t) => t.kind === 'console');
+      if (consoles.length >= DOCK_CONSOLE_LIMIT) {
+        const drop = dockTabKey(consoles[0]);
+        dockTabs = dockTabs.filter((t) => dockTabKey(t) !== drop);
+      }
+      dockTabs = [...dockTabs, { kind: 'console', sessionId: sid }];
+    }
+    set({ dockTabs, dockActive: key });
+    s.setLayout({ dockOpen: true });
+  },
+  openDockPage: (kind) => {
+    const s = get();
+    const tab: DockTab = kind === 'tasks' ? { kind: 'tasks' } : { kind: 'events' };
+    const key = dockTabKey(tab);
+    const dockTabs = s.dockTabs.some((t) => dockTabKey(t) === key) ? s.dockTabs : [...s.dockTabs, tab];
+    set({ dockTabs, dockActive: key });
+    s.setLayout({ dockOpen: true });
+  },
+  closeDockTab: (key) => {
+    const s = get();
+    const idx = s.dockTabs.findIndex((t) => dockTabKey(t) === key);
+    if (idx < 0) return;
+    const dockTabs = s.dockTabs.filter((_, i) => i !== idx);
+    let dockActive = s.dockActive;
+    if (dockActive === key) {
+      const next = dockTabs[Math.min(idx, dockTabs.length - 1)];
+      dockActive = next ? dockTabKey(next) : '';
+    }
+    set({ dockTabs, dockActive });
+  },
+  setDockActive: (dockActive) => set({ dockActive }),
 
   // --- loaders --------------------------------------------------------------
 
@@ -818,7 +1255,6 @@ export const useAppStore = create<AppState>()((set, get) => ({
         get().loadLeases(),
         get().loadListeners(),
         get().loadTasks(),
-        get().loadEvents(),
         get().loadApprovals(),
         get().loadEnvelopes(),
       ]);
@@ -840,12 +1276,26 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const resp = await rpc<{ sessions?: SessionSummary[] }>('ListSessions', {});
     if (!get().sessionActive) return;
     const sessions = resp.sessions || [];
-    let selected = get().selectedSessionId;
-    if (!selected || !sessions.some((s) => s.sessionId === selected)) {
+    const ids = new Set(sessions.map((s) => s.sessionId));
+    const cur = get();
+    const sessionTabs = cur.sessionTabs.filter((id) => ids.has(id));
+    let workspaceTabBySession = cur.workspaceTabBySession;
+    if (Object.keys(workspaceTabBySession).some((k) => !ids.has(k))) {
+      workspaceTabBySession = Object.fromEntries(Object.entries(workspaceTabBySession).filter(([k]) => ids.has(k)));
+    }
+    let selected = cur.selectedSessionId;
+    if (!selected || !ids.has(selected)) {
       const preferred = sessions.find((s) => s.state === 'ONLINE') || sessions[0];
       selected = preferred ? preferred.sessionId : '';
     }
-    set({ sessions, selectedSessionId: selected });
+    if (selected && !sessionTabs.includes(selected)) sessionTabs.push(selected);
+    if (selected && !workspaceTabBySession[selected]) {
+      workspaceTabBySession = { ...workspaceTabBySession, [selected]: cur.workspaceTab || 'console' };
+    }
+    let split = cur.splitSessionId;
+    if (split && (!ids.has(split) || split === selected || !sessionTabs.includes(split))) split = '';
+    const workspaceTab = selected ? workspaceTabBySession[selected] || 'console' : cur.workspaceTab;
+    set({ sessions, sessionTabs, workspaceTabBySession, selectedSessionId: selected, splitSessionId: split, workspaceTab });
   },
 
   loadLeases: async () => {
@@ -904,13 +1354,32 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   loadEvents: async () => {
-    const resp = await rpc<{ events?: EventRecord[] }>('ListEvents', { limit: 80 });
-    if (!get().sessionActive) return;
-    set({ events: resp.events || [] });
+    // ListEvents pages forward from since_seq (ascending); walk ahead of the
+    // last seen sequence and keep the newest events in the capped buffer.
+    let since = Number(get().lastEventSeq) || 0;
+    const pageSize = 200;
+    for (let page = 0; page < 5; page += 1) {
+      const resp = await rpc<{ events?: EventRecord[] }>('ListEvents', { since_seq: since, limit: pageSize });
+      if (!get().sessionActive) return;
+      const rows = resp.events || [];
+      if (!rows.length) break;
+      let maxSeq = since;
+      for (const ev of rows) {
+        const n = Number(ev.seq);
+        if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+      }
+      set((s) => ({
+        events: mergeEventBuffers(s.events, rows),
+        lastEventSeq: Math.max(s.lastEventSeq, maxSeq),
+      }));
+      since = maxSeq;
+      if (rows.length < pageSize) break;
+    }
   },
 
   loadTasks: async () => {
-    const resp = await rpc<{ tasks?: Task[] }>('ListTasks', { limit: 50 });
+    // Server caps ListTasks at 200 (larger limits fall back to 50).
+    const resp = await rpc<{ tasks?: Task[] }>('ListTasks', { limit: 200 });
     if (!get().sessionActive) return;
     set({ tasks: resp.tasks || [] });
   },
@@ -996,10 +1465,34 @@ export const useAppStore = create<AppState>()((set, get) => ({
   openTaskDetail: (taskId, watch = true) => {
     const id = String(taskId || '').trim();
     if (!id) return;
-    set({ taskDetail: { taskId: id, watch } });
+    const target: InspectorTarget = { kind: 'task', taskId: id, watch };
+    set({ inspector: target, lastInspector: target });
   },
-  closeTaskDetail: () => set({ taskDetail: null }),
+  closeTaskDetail: () => set({ inspector: null }),
   bumpTaskDetail: () => set((s) => ({ taskDetailTick: s.taskDetailTick + 1 })),
+  openEntity: (entityId) => {
+    const id = String(entityId || '').trim();
+    if (!id) return;
+    const target: InspectorTarget = { kind: 'entity', entityId: id };
+    set({ inspector: target, lastInspector: target });
+  },
+  selectEntity: (entityId) => {
+    const id = String(entityId || '').trim();
+    if (id) {
+      get().openEntity(id);
+      return;
+    }
+    if (get().inspector?.kind === 'entity') set({ inspector: null });
+  },
+  closeInspector: () => set({ inspector: null }),
+  toggleInspector: () => {
+    const s = get();
+    if (s.inspector) {
+      set({ inspector: null });
+      return;
+    }
+    if (s.lastInspector) set({ inspector: s.lastInspector });
+  },
 
   openRunCapability: (capabilityId = '', initialParams = null, sessionId) => {
     const sid = sessionId || get().selectedSessionId;
@@ -1198,6 +1691,28 @@ export const useAppStore = create<AppState>()((set, get) => ({
       await get().loadLeases();
     } catch (err) {
       get().toast(`吊销失败：${errorMessage(err)}`, 'error');
+    }
+  },
+
+  setSessionHeartbeatPolicy: async (sessionId, policy) => {
+    try {
+      await rpc('SetSessionHeartbeatPolicy', {
+        session_id: sessionId,
+        sleep_sec: policy.sleepSec,
+        jitter_pct: policy.jitterPct,
+        work_window: policy.workWindow,
+      });
+      await get().loadSessions();
+      get().toast(
+        policy.sleepSec > 0
+          ? `心跳策略已下发：休眠 ${policy.sleepSec}s · 抖动 ${policy.jitterPct}%`
+          : '心跳策略已清除，植入体将恢复编译期配置',
+        'ok',
+      );
+      return true;
+    } catch (err) {
+      get().toast(`心跳策略设置失败：${errorMessage(err)}`, 'error');
+      return false;
     }
   },
 
@@ -1432,7 +1947,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const id = ++consoleSeq;
     set((s) => {
       const list = s.consoleBySession[sessionId] || [];
-      const next = [...list, { ...entry, id }].slice(-400);
+      const next = [...list, { ...entry, id }].slice(-500);
       return { consoleBySession: { ...s.consoleBySession, [sessionId]: next } };
     });
   },
@@ -1442,6 +1957,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   // --- files ----------------------------------------------------------------
+  // File-browser state is kept per session (`fileStates[sessionId]`) so the
+  // side-by-side split can browse two sessions at once and switching tabs
+  // keeps each session's directory.
 
   browseFiles: async (sessionId, path) => {
     const state = get();
@@ -1450,12 +1968,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
       get().toast('请先选择会话', 'error');
       return;
     }
-    if (state.fileState.busy) {
+    if (fileStateOf(state.fileStates, sessionId).busy) {
       get().toast('文件任务正在进行中', 'info');
       return;
     }
     const target = String(path || '.').trim() || '.';
-    set({ fileState: { ...state.fileState, busy: true, status: `正在读取 ${target} …`, statusError: false } });
+    set((s) => ({
+      fileStates: patchFileState(s.fileStates, sessionId, { busy: true, status: `正在读取 ${target} …`, statusError: false }),
+    }));
     try {
       const task = await createTaskAndWait({
         sessionId,
@@ -1467,33 +1987,40 @@ export const useAppStore = create<AppState>()((set, get) => ({
       const result = (resp.result || {}) as { path?: string; entries?: FileEntry[]; truncated?: boolean };
       const resolvedPath = result.path || target;
       const entries = sortFileEntries(result.entries || []);
-      if (get().selectedSessionId !== sessionId && get().fileState.sessionId === sessionId) {
-        // still record below for the originating session
-      }
-      set({
-        fileState: {
+      set((s) => ({
+        fileStates: patchFileState(s.fileStates, sessionId, {
           sessionId,
           path: resolvedPath,
           entries,
           busy: false,
           status: `${resolvedPath} · ${entries.length} 项${result.truncated ? '（结果已截断）' : ''}`,
           statusError: false,
-        },
-      });
+        }),
+      }));
     } catch (err) {
       set((s) => ({
-        fileState: { ...s.fileState, busy: false, status: `读取目录失败：${errorMessage(err)}`, statusError: true },
+        fileStates: patchFileState(s.fileStates, sessionId, {
+          busy: false,
+          status: `读取目录失败：${errorMessage(err)}`,
+          statusError: true,
+        }),
       }));
     }
   },
 
   previewRemoteFile: async (sessionId, remotePath, name) => {
     const state = get();
-    if (state.fileState.busy) {
+    if (fileStateOf(state.fileStates, sessionId).busy) {
       get().toast('文件任务正在进行中', 'info');
       return;
     }
-    set({ fileState: { ...state.fileState, busy: true, status: `读取预览：${remotePath} …`, statusError: false } });
+    set((s) => ({
+      fileStates: patchFileState(s.fileStates, sessionId, {
+        busy: true,
+        status: `读取预览：${remotePath} …`,
+        statusError: false,
+      }),
+    }));
     try {
       const task = await createTaskAndWait({
         sessionId,
@@ -1516,11 +2043,15 @@ export const useAppStore = create<AppState>()((set, get) => ({
           truncated: !!result.truncated || bytes.length < totalSize,
           mode: looksBinary(bytes) ? 'hex' : 'text',
         },
-        fileState: { ...s.fileState, busy: false, status: `预览：${remotePath}`, statusError: false },
+        fileStates: patchFileState(s.fileStates, sessionId, { busy: false, status: `预览：${remotePath}`, statusError: false }),
       }));
     } catch (err) {
       set((s) => ({
-        fileState: { ...s.fileState, busy: false, status: `预览失败：${errorMessage(err)}`, statusError: true },
+        fileStates: patchFileState(s.fileStates, sessionId, {
+          busy: false,
+          status: `预览失败：${errorMessage(err)}`,
+          statusError: true,
+        }),
       }));
       get().toast(`预览失败：${errorMessage(err)}`, 'error');
     }
@@ -1528,7 +2059,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   downloadRemoteFile: async (sessionId, remotePath, name, size) => {
     const state = get();
-    if (state.fileState.busy) {
+    if (fileStateOf(state.fileStates, sessionId).busy) {
       get().toast('文件任务正在进行中', 'info');
       return;
     }
@@ -1537,15 +2068,20 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const declaredSize = Number(size) || 0;
     if (declaredSize > maxBytes) {
       set((s) => ({
-        fileState: {
-          ...s.fileState,
+        fileStates: patchFileState(s.fileStates, sessionId, {
           status: `文件过大（${formatBytesLocal(declaredSize)}），当前 Web 下载上限 ${formatBytesLocal(maxBytes)}`,
           statusError: true,
-        },
+        }),
       }));
       return;
     }
-    set({ fileState: { ...state.fileState, busy: true, status: `准备下载 ${name} …`, statusError: false } });
+    set((s) => ({
+      fileStates: patchFileState(s.fileStates, sessionId, {
+        busy: true,
+        status: `准备下载 ${name} …`,
+        statusError: false,
+      }),
+    }));
     try {
       let total = declaredSize;
       let offset = 0;
@@ -1553,10 +2089,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
       const parts: Uint8Array[] = [];
       for (let i = 0; i < chunks; i += 1) {
         set((s) => ({
-          fileState: {
-            ...s.fileState,
+          fileStates: patchFileState(s.fileStates, sessionId, {
             status: `下载 ${name}：${formatBytesLocal(offset)} / ${formatBytesLocal(total)}`,
-          },
+          }),
         }));
         const task = await createTaskAndWait({
           sessionId,
@@ -1583,23 +2118,26 @@ export const useAppStore = create<AppState>()((set, get) => ({
       anchor.remove();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
       set((s) => ({
-        fileState: {
-          ...s.fileState,
+        fileStates: patchFileState(s.fileStates, sessionId, {
           busy: false,
           status: `下载完成：${name}（${formatBytesLocal(blob.size)}）`,
           statusError: false,
-        },
+        }),
       }));
     } catch (err) {
       set((s) => ({
-        fileState: { ...s.fileState, busy: false, status: `下载失败：${errorMessage(err)}`, statusError: true },
+        fileStates: patchFileState(s.fileStates, sessionId, {
+          busy: false,
+          status: `下载失败：${errorMessage(err)}`,
+          statusError: true,
+        }),
       }));
     }
   },
 
   deleteRemoteFile: async (sessionId, remotePath) => {
     const state = get();
-    if (state.fileState.busy) {
+    if (fileStateOf(state.fileStates, sessionId).busy) {
       get().toast('文件任务正在进行中', 'info');
       return;
     }
@@ -1610,7 +2148,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
       danger: true,
     });
     if (!ok) return;
-    set({ fileState: { ...get().fileState, busy: true, status: `正在删除 ${remotePath} …`, statusError: false } });
+    set((s) => ({
+      fileStates: patchFileState(s.fileStates, sessionId, {
+        busy: true,
+        status: `正在删除 ${remotePath} …`,
+        statusError: false,
+      }),
+    }));
     let deleted = false;
     try {
       await createTaskAndWait({
@@ -1621,14 +2165,24 @@ export const useAppStore = create<AppState>()((set, get) => ({
         timeoutMs: 60000,
       });
       deleted = true;
-      set((s) => ({ fileState: { ...s.fileState, busy: false, status: `已删除：${remotePath}`, statusError: false } }));
+      set((s) => ({
+        fileStates: patchFileState(s.fileStates, sessionId, {
+          busy: false,
+          status: `已删除：${remotePath}`,
+          statusError: false,
+        }),
+      }));
     } catch (err) {
       set((s) => ({
-        fileState: { ...s.fileState, busy: false, status: `删除失败：${errorMessage(err)}`, statusError: true },
+        fileStates: patchFileState(s.fileStates, sessionId, {
+          busy: false,
+          status: `删除失败：${errorMessage(err)}`,
+          statusError: true,
+        }),
       }));
     }
     if (deleted) {
-      const currentPath = get().fileState.path || '.';
+      const currentPath = fileStateOf(get().fileStates, sessionId).path || '.';
       await get().browseFiles(sessionId, currentPath);
       void get().loadFootprints().catch(() => {});
       void get().loadTasks().catch(() => {});
@@ -1637,22 +2191,21 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   uploadFileToDir: async (sessionId, file) => {
     const state = get();
-    if (state.fileState.busy) {
+    if (fileStateOf(state.fileStates, sessionId).busy) {
       get().toast('文件任务正在进行中', 'info');
       return;
     }
     const maxBytes = 32 * 1024 * 1024;
     if (file.size > maxBytes) {
       set((s) => ({
-        fileState: {
-          ...s.fileState,
+        fileStates: patchFileState(s.fileStates, sessionId, {
           status: `文件过大（${formatBytesLocal(file.size)}），当前 Web 上传上限 ${formatBytesLocal(maxBytes)}`,
           statusError: true,
-        },
+        }),
       }));
       return;
     }
-    const basePath = state.fileState.sessionId === sessionId ? state.fileState.path : '.';
+    const basePath = fileStateOf(state.fileStates, sessionId).path || '.';
     const remotePath = joinPathLocal(basePath, file.name);
     const ok = await get().confirm({
       title: '上传文件',
@@ -1660,7 +2213,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
       confirmLabel: '上传',
     });
     if (!ok) return;
-    set({ fileState: { ...get().fileState, busy: true, status: `准备上传 ${file.name} …`, statusError: false } });
+    set((s) => ({
+      fileStates: patchFileState(s.fileStates, sessionId, {
+        busy: true,
+        status: `准备上传 ${file.name} …`,
+        statusError: false,
+      }),
+    }));
     const chunkSize = 128 * 1024;
     const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
     let uploaded = false;
@@ -1669,10 +2228,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
         const offset = i * chunkSize;
         const buffer = await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer();
         set((s) => ({
-          fileState: {
-            ...s.fileState,
+          fileStates: patchFileState(s.fileStates, sessionId, {
             status: `上传 ${file.name}：${formatBytesLocal(Math.min(file.size, offset + chunkSize))} / ${formatBytesLocal(file.size)}`,
-          },
+          }),
         }));
         await createTaskAndWait({
           sessionId,
@@ -1688,10 +2246,20 @@ export const useAppStore = create<AppState>()((set, get) => ({
         });
       }
       uploaded = true;
-      set((s) => ({ fileState: { ...s.fileState, busy: false, status: `上传完成：${remotePath}`, statusError: false } }));
+      set((s) => ({
+        fileStates: patchFileState(s.fileStates, sessionId, {
+          busy: false,
+          status: `上传完成：${remotePath}`,
+          statusError: false,
+        }),
+      }));
     } catch (err) {
       set((s) => ({
-        fileState: { ...s.fileState, busy: false, status: `上传失败：${errorMessage(err)}`, statusError: true },
+        fileStates: patchFileState(s.fileStates, sessionId, {
+          busy: false,
+          status: `上传失败：${errorMessage(err)}`,
+          statusError: true,
+        }),
       }));
     }
     if (uploaded) {
@@ -1702,11 +2270,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   hashRemoteFile: async (sessionId, remotePath) => {
     const state = get();
-    if (state.fileState.busy) {
+    if (fileStateOf(state.fileStates, sessionId).busy) {
       get().toast('文件任务正在进行中', 'info');
       return;
     }
-    set({ fileState: { ...state.fileState, busy: true, status: `计算 SHA-256：${remotePath} …`, statusError: false } });
+    set((s) => ({
+      fileStates: patchFileState(s.fileStates, sessionId, {
+        busy: true,
+        status: `计算 SHA-256：${remotePath} …`,
+        statusError: false,
+      }),
+    }));
     try {
       const task = await createTaskAndWait({
         sessionId,
@@ -1722,11 +2296,19 @@ export const useAppStore = create<AppState>()((set, get) => ({
           sizeBytes: Number(result.sizeBytes || 0),
           sha256: String(result.sha256 || ''),
         },
-        fileState: { ...s.fileState, busy: false, status: `SHA-256 计算完成：${remotePath}`, statusError: false },
+        fileStates: patchFileState(s.fileStates, sessionId, {
+          busy: false,
+          status: `SHA-256 计算完成：${remotePath}`,
+          statusError: false,
+        }),
       }));
     } catch (err) {
       set((s) => ({
-        fileState: { ...s.fileState, busy: false, status: `哈希失败：${errorMessage(err)}`, statusError: true },
+        fileStates: patchFileState(s.fileStates, sessionId, {
+          busy: false,
+          status: `哈希失败：${errorMessage(err)}`,
+          statusError: true,
+        }),
       }));
       get().toast(`哈希失败：${errorMessage(err)}`, 'error');
     }

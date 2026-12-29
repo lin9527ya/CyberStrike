@@ -228,6 +228,16 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.RevokeImplantRequest { return &pb.RevokeImplantRequest{} }, w.control.RevokeImplant)
 	case "ListSessions":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListSessionsRequest { return &pb.ListSessionsRequest{} }, w.control.ListSessions)
+	case "SetSessionHeartbeatPolicy":
+		handleJSONUnary(rw, r, ctx, func() *pb.SetSessionHeartbeatPolicyRequest { return &pb.SetSessionHeartbeatPolicyRequest{} }, w.control.SetSessionHeartbeatPolicy)
+	case "GetServerKeyStatus":
+		handleJSONUnary(rw, r, ctx, func() *pb.GetServerKeyStatusRequest { return &pb.GetServerKeyStatusRequest{} }, w.control.GetServerKeyStatus)
+	case "PrepareServerKeyRotation":
+		handleJSONUnary(rw, r, ctx, func() *pb.PrepareServerKeyRotationRequest { return &pb.PrepareServerKeyRotationRequest{} }, w.control.PrepareServerKeyRotation)
+	case "ActivateServerKeyRotation":
+		handleJSONUnary(rw, r, ctx, func() *pb.ActivateServerKeyRotationRequest { return &pb.ActivateServerKeyRotationRequest{} }, w.control.ActivateServerKeyRotation)
+	case "RetireServerKey":
+		handleJSONUnary(rw, r, ctx, func() *pb.RetireServerKeyRequest { return &pb.RetireServerKeyRequest{} }, w.control.RetireServerKey)
 	case "CloseSession":
 		handleJSONUnary(rw, r, ctx, func() *pb.CloseSessionRequest { return &pb.CloseSessionRequest{} }, w.control.CloseSession)
 	case "CancelSessionTasks":

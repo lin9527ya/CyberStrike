@@ -261,7 +261,9 @@ var deleteListenerCmd = &cobra.Command{
 var implantCmd = &cobra.Command{Use: "implant", Short: "Manage implant identities"}
 var enrollFlags struct {
 	listener, name, out, serverURL string
-	sleep, jitter, maxConcurrent  uint32
+	sleep, jitter, maxConcurrent   uint32
+	rekeyAfterSec                  uint32
+	rekeyAfterBytes                uint64
 }
 
 var enrollImplantCmd = &cobra.Command{
@@ -318,10 +320,14 @@ var enrollImplantCmd = &cobra.Command{
 		cfg := provision.ImplantConfig{
 			ListenerID: enrollFlags.listener, ServerURL: strings.TrimRight(targetURL, "/"),
 			ImplantUUID: implantUUID, KeyID: keyID,
-			PrivateKey:      base64.StdEncoding.EncodeToString(key.Private),
-			ServerPublicKey: base64.StdEncoding.EncodeToString(info.GetServerPublicKey()),
-			SleepSec:        enrollFlags.sleep, JitterPct: enrollFlags.jitter,
+			PrivateKey:        base64.StdEncoding.EncodeToString(key.Private),
+			ServerPublicKey:   base64.StdEncoding.EncodeToString(info.GetServerPublicKey()),
+			ServerKeyEpoch:    info.GetServerKeyEpoch(),
+			ColdRootPublicKey: base64.StdEncoding.EncodeToString(info.GetColdRootPublicKey()),
+			SleepSec:          enrollFlags.sleep, JitterPct: enrollFlags.jitter,
 			MaxConcurrentTasks: enrollFlags.maxConcurrent,
+			RekeyAfterSec:      enrollFlags.rekeyAfterSec,
+			RekeyAfterBytes:    enrollFlags.rekeyAfterBytes,
 		}
 		if err := provision.SaveConfig(enrollFlags.out, cfg); err != nil {
 			return err
@@ -351,11 +357,19 @@ var sessionsLsCmd = &cobra.Command{
 			return err
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "SESSION\tSTATE\tHOSTNAME\tUSER\tIPS\tSLEEP\tLAST_SEEN\tPARENT")
+		fmt.Fprintln(w, "SESSION\tSTATE\tHOSTNAME\tUSER\tIPS\tSLEEP\tLAST_SEEN\tPARENT\tEPOCH\tWINDOW")
 		for _, s := range resp.GetSessions() {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%ds\t%s\t%s\n", s.GetSessionId(), s.GetState(),
+			window := "-"
+			if hp := s.GetHeartbeatPolicy(); hp != nil && hp.GetWorkWindow() != "" {
+				window = hp.GetWorkWindow()
+			}
+			epoch := s.GetKeyEpoch()
+			if epoch == 0 {
+				epoch = 1
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%ds\t%s\t%s\t%d\t%s\n", s.GetSessionId(), s.GetState(),
 				s.GetHostname(), s.GetUsername(), strings.Join(s.GetIps(), ","),
-				s.GetSleepSec(), formatTime(s.GetLastSeenAt()), s.GetParentSessionId())
+				s.GetSleepSec(), formatTime(s.GetLastSeenAt()), s.GetParentSessionId(), epoch, window)
 		}
 		return w.Flush()
 	},
@@ -675,6 +689,8 @@ func init() {
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.sleep, "sleep", 1, "sleep seconds")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.jitter, "jitter", 10, "jitter percent")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.maxConcurrent, "max-concurrent", 0, "maximum concurrent capability executions (0 = implant default 4, max 32)")
+	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.rekeyAfterSec, "rekey-after-sec", 0, "implant-initiated transport rekey age in seconds (0 = default 21600)")
+	enrollImplantCmd.Flags().Uint64Var(&enrollFlags.rekeyAfterBytes, "rekey-after-bytes", 0, "implant-initiated transport rekey byte volume (0 = default 64 MiB)")
 
 	sessionsCmd.AddCommand(sessionsLsCmd)
 	sessionsLsCmd.Flags().BoolVar(&sessionsLsFlags.includeClosed, "all", false, "include closed sessions")

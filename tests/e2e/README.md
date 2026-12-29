@@ -495,3 +495,57 @@ and chunk frame routing), `internal/transfer` (`Bytes`/`SACKFromBytes`), and
 `implant/workhorse/blobout_test.go` (init/chunk/finalize state machine,
 out-of-order bitmap retransmit, transport-loss resync, dedup, timeout, bounded
 held set).
+
+## M9 transport hardening (`TestM9HeartbeatWorkWindow`, `TestM9SessionRekeyServerTrigger`, `TestM9SessionRekeyImplantTrigger`, `TestM9ServerKeyRotation`)
+
+Linux-only (`//go:build linux`). They use the real Teamserver/Workhorse
+binaries via `m9StartEnv` (which forwards extra teamserver flags and
+`c2ctl implant enroll` flags) and read session/outbox state from SQLite.
+
+- `TestM9HeartbeatWorkWindow`: starts the teamserver with
+  `--reconcile-interval 500ms --session-offline-grace 1s --session-lost-grace 2s`;
+  asserts an invalid window is rejected, `c2ctl sessions heartbeat --sleep 1
+  --jitter 0 --work-window '<day> HH:MM-HH:MM UTC'` (same UTC day, starting
+  ~14s out, skipped near UTC midnight) prints generation 1 and the window
+  appears in `sessions ls`, the `hb_*` columns are stored, workhorse logs
+  `heartbeat policy applied`, `last_seen_at` stays frozen for 4s off-window
+  while the session remains `ONLINE` despite the 1s offline grace, then advances
+  once the window opens, and `--clear` resets `hb_sleep_sec=0` / empty window /
+  generation 2.
+- `TestM9SessionRekeyServerTrigger`: teamserver runs with
+  `--transport-rekey-age 4s`; within ~20s `key_epoch` reaches >= 2, the session
+  stays `ONLINE` with the same id and a single row, `session.online` outbox
+  count stays 1, workhorse logs `transport rekeyed`, and `linux.whoami` still
+  reaches `COMMITTED` with a username result.
+- `TestM9SessionRekeyImplantTrigger`: teamserver uses default thresholds;
+  `c2ctl implant enroll --rekey-after-sec 2` makes the implant self-trigger the
+  rekey (epoch >= 2, session continuity, `linux.whoami` still completes).
+- `TestM9ServerKeyRotation`: generates an offline cold root, starts the
+  teamserver with `--cold-root-pubkey` and `--server-key-retire-grace 1s`,
+  prepares epoch 2, signs offline with `c2ctl server-key sign`, activates it,
+  and asserts the running session adopts the signed `ServerKeyUpdate` and
+  rekeys the same session (`key_epoch`/`server_key_epoch` both 2, session count
+  and `session.online` count stay 1, workhorse logs `server key update
+  adopted`); then verifies new `implant enroll` configs embed
+  `server_key_epoch=2`, the new public key and the cold-root verify key, and
+  retires epoch 1 after grace.
+
+Unit coverage: `internal/hbpolicy` (window grammar, timezones, `ActiveElapsed`
+across days, `Override.Effective`), `internal/gateway/rekey_test.go` (epoch
+resolution branches, rekey notification threshold, `HeartbeatPolicy` generation
+frames including clear and new-transport resend), `internal/lifecycle`
+(fake-clock work-window liveness and effective sleep), `internal/task`
+(effective-heartbeat deadline, off-window gap extension, `ProbeOverdue`
+counting only in-window time), `internal/worldmodel` (`Rekey` skips duplicate
+`session.online` and audits `session.rekey`), `internal/provision` (rekey
+threshold defaults/round-trip), and `implant/workhorse/heartbeat_policy_test.go`
+(apply/clear/invalid policy, `nextIdleSleep`, `shouldRekey`, `resetTransport`),
+`internal/serverkey` (canonical rotation message, sign/verify matrix),
+`internal/server/control_m9_keys_test.go` (legacy key file migration, pending
+not accepted for handshake, bad signature/epoch/cold-root rejections,
+persistence across reload, grace/active-session/force retirement with private
+key wipe, RPC audit/outbox/role checks), `internal/gateway/rekey_test.go`
+(dual-slot handshake selection, `ServerKeyUpdate` frame per transport epoch),
+`internal/provision` (server key epoch/cold-root fields and validation), and
+`implant/workhorse/server_key_update_test.go` (verified adoption, duplicate /
+older / bad-epoch / tampered / missing cold-root handling).

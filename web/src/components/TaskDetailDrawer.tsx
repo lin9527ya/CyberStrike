@@ -5,10 +5,18 @@ import { fromBase64Utf8, parseMaybeJson, prettyMaybeJson } from '../lib/format';
 import { isTerminalTask, labelFor } from '../lib/labels';
 import { useAppStore } from '../store';
 import { ResultView } from './ResultView';
-import { Badge, CopyButton, Drawer, KeyValue, StateBadge } from './ui';
+import { Badge, CopyButton, KeyValue, StateBadge } from './ui';
 
-function TaskDetailInner({ taskId, initialWatch }: { taskId: string; initialWatch: boolean }) {
-  const close = useAppStore((s) => s.closeTaskDetail);
+function TaskDetailInner({
+  taskId,
+  initialWatch,
+  onClose,
+}: {
+  taskId: string;
+  initialWatch: boolean;
+  onClose: () => void;
+}) {
+  const close = onClose;
   const tick = useAppStore((s) => s.taskDetailTick);
   const [task, setTask] = useState<Task | null>(null);
   const [trace, setTrace] = useState<TraceResponse | null>(null);
@@ -122,7 +130,7 @@ function TaskDetailInner({ taskId, initialWatch }: { taskId: string; initialWatc
     const exists = useAppStore.getState().sessions.some((s) => s.sessionId === task.sessionId);
     close();
     if (exists) {
-      useAppStore.setState({ view: 'sessions' });
+      useAppStore.getState().setView('sessions');
       store.selectSession(task.sessionId);
       store.toast(`已定位到会话 ${task.sessionId.slice(-8)}`, 'info');
     } else {
@@ -131,23 +139,17 @@ function TaskDetailInner({ taskId, initialWatch }: { taskId: string; initialWatc
   };
 
   return (
-    <Drawer
-      title="任务详情"
-      subtitle={taskId}
-      onClose={close}
-      footer={
-        <>
-          <button type="button" className="btn btn-sm" onClick={() => void refresh()}>
-            刷新
-          </button>
-          <CopyButton text={taskId} label="复制任务 ID" />
-          <div className="flex-1" />
-          <button type="button" className="btn btn-sm" onClick={close}>
-            关闭
-          </button>
-        </>
-      }
-    >
+    <div className="space-y-3 p-4">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button type="button" className="btn btn-sm" onClick={() => void refresh()}>
+          刷新
+        </button>
+        <CopyButton text={taskId} label="复制任务 ID" />
+        <div className="flex-1" />
+        <span className="max-w-[180px] truncate font-mono text-[11px] text-muted" title={taskId}>
+          {taskId}
+        </span>
+      </div>
       {loading ? (
         <div className="py-12 text-center text-[13px] text-muted">正在加载任务详情…</div>
       ) : loadError && !task ? (
@@ -275,7 +277,7 @@ function TaskDetailInner({ taskId, initialWatch }: { taskId: string; initialWatc
           </div>
         </div>
       )}
-    </Drawer>
+    </div>
   );
 }
 
@@ -285,8 +287,7 @@ function formatDate(value: string | undefined): string {
   return Number.isNaN(d.getTime()) ? value : d.toLocaleString('zh-CN', { hour12: false });
 }
 
-export function TaskDetailDrawer() {
-  const detail = useAppStore((s) => s.taskDetail);
-  if (!detail) return null;
-  return <TaskDetailInner key={`${detail.taskId}:${detail.watch ? 1 : 0}`} taskId={detail.taskId} initialWatch={detail.watch} />;
+/** Body rendered inside the app-level inspector panel. */
+export function TaskDetailContent({ taskId, watch, onClose }: { taskId: string; watch: boolean; onClose: () => void }) {
+  return <TaskDetailInner key={`${taskId}:${watch ? 1 : 0}`} taskId={taskId} initialWatch={watch} onClose={onClose} />;
 }

@@ -1,9 +1,10 @@
+import { useState } from 'react';
 import type { SessionSummary, Task } from '../../api/types';
-import { CopyButton, KeyValue, SectionCard, StateBadge } from '../../components/ui';
+import { HeartbeatPolicyDialog } from '../../components/HeartbeatPolicyDialog';
+import { Badge, CopyButton, KeyValue, SectionCard, StateBadge } from '../../components/ui';
 import { findActiveLease, fmtAgo, fmtTime, leaseTokenForActor, shortId } from '../../lib/format';
 import { isTerminalTask, labelFor } from '../../lib/labels';
 import { useAppStore } from '../../store';
-import { WorldGraph } from './WorldGraph';
 
 const QUICK_CAPS: { label: string; cap: string; params?: Record<string, unknown>; title: string }[] = [
   { label: '身份', cap: 'linux.whoami', title: '当前身份 whoami' },
@@ -17,6 +18,7 @@ const QUICK_CAPS: { label: string; cap: string; params?: Record<string, unknown>
 ];
 
 export function OverviewTab({ session }: { session: SessionSummary }) {
+  const [heartbeatOpen, setHeartbeatOpen] = useState(false);
   const leases = useAppStore((s) => s.leases);
   const operator = useAppStore((s) => s.operator);
   const tasks = useAppStore((s) => s.tasks);
@@ -30,6 +32,8 @@ export function OverviewTab({ session }: { session: SessionSummary }) {
   const openTaskDetail = useAppStore((s) => s.openTaskDetail);
   const setWorkspaceTab = useAppStore((s) => s.setWorkspaceTab);
   const selectSession = useAppStore((s) => s.selectSession);
+  const graph = useAppStore((s) => s.graph);
+  const setView = useAppStore((s) => s.setView);
 
   const lease = findActiveLease(leases, session.sessionId);
   const mine = lease ? leaseTokenForActor(lease, operator) : '';
@@ -41,6 +45,16 @@ export function OverviewTab({ session }: { session: SessionSummary }) {
     .slice()
     .sort((a, b) => new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime())
     .slice(0, 5);
+  const graphNodes = graph.nodes || [];
+  const graphEdges = graph.edges || [];
+  const hostEntity = session.hostEntityId
+    ? graphNodes.find((n) => n.entityId === session.hostEntityId) || null
+    : null;
+  const typeCounts: Record<string, number> = {};
+  for (const n of graphNodes) {
+    const k = n.entityType || 'UNKNOWN';
+    typeCounts[k] = (typeCounts[k] || 0) + 1;
+  }
 
   return (
     <div className="h-full overflow-auto p-4">
@@ -62,7 +76,14 @@ export function OverviewTab({ session }: { session: SessionSummary }) {
                 ['IP 地址', (session.ips || []).join(', ') || '-'],
                 ['系统', `${session.osBuild || '-'} · ${session.arch || '-'}`],
                 ['状态', <StateBadge value={session.state} />],
-                ['休眠', `${session.sleepSec ?? '-'}s · 抖动 ${session.jitterPct ?? '-'}%`],
+                [
+                  '休眠',
+                  `${session.sleepSec ?? '-'}s · 抖动 ${session.jitterPct ?? '-'}%${session.heartbeatPolicy ? '（策略覆盖）' : ''}`,
+                ],
+                ...(session.heartbeatPolicy
+                  ? [['工作窗口', session.heartbeatPolicy.workWindow || '全天'] as [string, string]]
+                  : []),
+                ['密钥代次', `#${session.keyEpoch ?? 1}`],
                 ['最近在线', `${fmtTime(session.lastSeenAt)}（${fmtAgo(session.lastSeenAt)}）`],
                 [
                   '父会话',
@@ -103,6 +124,17 @@ export function OverviewTab({ session }: { session: SessionSummary }) {
                 ['监听器', listener ? `${listener.name}（${shortId(listener.listenerId, 10)}）` : session.listenerId ? shortId(session.listenerId, 12) : '-'],
               ]}
             />
+            <div className="mt-3 flex items-center justify-between gap-2 border-t border-line-soft pt-3">
+              <span className="text-[12px] text-muted">
+                {session.heartbeatPolicy ? '已应用操作员心跳覆盖与工作窗口' : '使用植入体上报/编译期的心跳参数'}
+              </span>
+              <button type="button" className="btn btn-sm" onClick={() => setHeartbeatOpen(true)}>
+                心跳策略…
+              </button>
+            </div>
+            {heartbeatOpen ? (
+              <HeartbeatPolicyDialog session={session} onClose={() => setHeartbeatOpen(false)} />
+            ) : null}
           </div>
         </SectionCard>
 
@@ -238,7 +270,7 @@ export function OverviewTab({ session }: { session: SessionSummary }) {
         <SectionCard
           title="最近任务"
           actions={
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setWorkspaceTab('tasks')}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setWorkspaceTab('tasks', session.sessionId)}>
               查看全部
             </button>
           }
@@ -269,9 +301,50 @@ export function OverviewTab({ session }: { session: SessionSummary }) {
         </SectionCard>
 
         <div className="lg:col-span-2">
-          <SectionCard title="世界模型">
-            <div className="p-4">
-              <WorldGraph />
+          <SectionCard
+            title="世界模型"
+            actions={
+              <button type="button" className="btn btn-sm" onClick={() => setView('world')}>
+                打开态势视图
+              </button>
+            }
+          >
+            <div className="space-y-2.5 p-4">
+              {graphNodes.length === 0 ? (
+                <p className="text-[12.5px] leading-5 text-muted">
+                  世界模型为空。会话注册、主机发现与观测会投影为节点和关系；可切换顶部 VRF 过滤后查看。
+                </p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted">
+                    <span>
+                      版本 {String(graph.worldVersion ?? 0)} · {graphNodes.length} 节点 / {graphEdges.length} 边
+                    </span>
+                    {hostEntity ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          setView('world');
+                          useAppStore.getState().openEntity(hostEntity.entityId);
+                        }}
+                      >
+                        定位到当前主机实体
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(typeCounts).map(([k, v]) => (
+                      <Badge key={k}>
+                        {labelFor(k)} {v}
+                      </Badge>
+                    ))}
+                  </div>
+                  <p className="text-[11.5px] text-muted">
+                    图谱已移至「态势」视图：支持全屏画布、搜索筛选、实体检视与窗口适配。
+                  </p>
+                </>
+              )}
             </div>
           </SectionCard>
         </div>

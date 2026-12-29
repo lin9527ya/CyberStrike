@@ -49,6 +49,14 @@ func main() {
 		"extra time beyond a session's advertised poll interval before it is marked SUSPENDED_OFFLINE")
 	flag.DurationVar(&cfg.SessionLostGrace, "session-lost-grace", lifecycle.DefaultLostGrace,
 		"extra time beyond a session's advertised poll interval before it is declared lost (must be >= offline grace)")
+	flag.Uint64Var(&cfg.TransportRekeyBytes, "transport-rekey-bytes", 64<<20,
+		"per-transport byte volume after which the server asks the implant to rekey (0 disables)")
+	flag.DurationVar(&cfg.TransportRekeyAge, "transport-rekey-age", 6*time.Hour,
+		"per-transport age after which the server asks the implant to rekey (0 disables)")
+	flag.StringVar(&cfg.ColdRootPubKeyFile, "cold-root-pubkey", "",
+		"Ed25519 PKIX public key PEM of the offline cold root (verifies server static key rotations and is embedded into new payloads)")
+	flag.DurationVar(&cfg.ServerKeyRetireGrace, "server-key-retire-grace", 24*time.Hour,
+		"grace period before a previous server static key epoch may be retired after rotation")
 	flag.StringVar(&cfg.WebBuildSource, "web-build-source", ".",
 		"source directory for browser-triggered payload builds (must contain go.mod and implant/workhorse; empty disables)")
 	flag.StringVar(&cfg.WebBuildGoBinary, "web-build-go", "go", "Go toolchain binary for browser-triggered payload builds")

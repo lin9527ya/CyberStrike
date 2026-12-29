@@ -36,6 +36,18 @@ service ControlService {
   rpc RevokeImplant(RevokeImplantRequest) returns (RevokeImplantResponse);
   rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse);
   rpc CancelSessionTasks(CancelSessionTasksRequest) returns (CancelSessionTasksResponse);
+  // M9: per-session heartbeat override and work window. sleep_sec = 0 (with
+  // empty jitter/work_window) clears the override back to the build config.
+  rpc SetSessionHeartbeatPolicy(SetSessionHeartbeatPolicyRequest) returns (SetSessionHeartbeatPolicyResponse);
+  // M9: server static Noise key dual-slot rotation. Prepare generates a
+  // pending next-epoch keypair locally; the operator signs the canonical
+  // rotation message offline with the cold-root Ed25519 key; Activate verifies
+  // the signature and starts announcing/accepting the new slot; Retire removes
+  // the previous slot after the grace period / once sessions moved over.
+  rpc GetServerKeyStatus(GetServerKeyStatusRequest) returns (GetServerKeyStatusResponse);
+  rpc PrepareServerKeyRotation(PrepareServerKeyRotationRequest) returns (PrepareServerKeyRotationResponse);
+  rpc ActivateServerKeyRotation(ActivateServerKeyRotationRequest) returns (ActivateServerKeyRotationResponse);
+  rpc RetireServerKey(RetireServerKeyRequest) returns (RetireServerKeyResponse);
 
   // M3 edge orchestration, shaping profiles and endpoint migration.
   rpc CreateEdgeNode(CreateEdgeNodeRequest) returns (CreateEdgeNodeResponse);
@@ -104,6 +116,64 @@ message GetServerInfoResponse {
   bool envelope_encrypted = 5;
   string edge_backhaul_addr = 6;
   string admin_mtls_addr = 7;
+  // M9: cold-root Ed25519 verify key to embed in new payloads and the current
+  // server static key epoch. Both are empty/1 when not configured.
+  bytes cold_root_public_key = 8;
+  uint32 server_key_epoch = 9;
+}
+
+// M9 server static key rotation ---------------------------------------------
+
+message ServerKeySlotInfo {
+  uint32 epoch = 1;
+  bytes public_key = 2;
+  // current | previous | pending
+  string status = 3;
+  google.protobuf.Timestamp announced_at = 4;
+  google.protobuf.Timestamp retire_after = 5;
+}
+
+message GetServerKeyStatusRequest {}
+
+message GetServerKeyStatusResponse {
+  repeated ServerKeySlotInfo slots = 1;
+  uint32 sessions_current = 2;
+  uint32 sessions_previous = 3;
+  bool cold_root_configured = 4;
+}
+
+message PrepareServerKeyRotationRequest {}
+
+message PrepareServerKeyRotationResponse {
+  uint32 pending_epoch = 1;
+  bytes pending_public_key = 2;
+  uint32 current_epoch = 3;
+}
+
+message ActivateServerKeyRotationRequest {
+  uint32 epoch = 1;
+  bytes public_key = 2;
+  // Detached Ed25519 signature by the cold-root key over the canonical
+  // rotation message for (epoch, public_key).
+  bytes signature = 3;
+}
+
+message ActivateServerKeyRotationResponse {
+  uint32 current_epoch = 1;
+  bytes current_public_key = 2;
+  uint32 previous_epoch = 3;
+  google.protobuf.Timestamp retire_after = 4;
+}
+
+message RetireServerKeyRequest {
+  uint32 epoch = 1;
+  bool force = 2;
+}
+
+message RetireServerKeyResponse {
+  uint32 retired_epoch = 1;
+  uint32 current_epoch = 2;
+  uint32 sessions_on_retired = 3;
 }
 
 message CreateListenerRequest {
@@ -213,10 +283,37 @@ message SessionSummary {
   google.protobuf.Timestamp last_seen_at = 14;
   google.protobuf.Timestamp created_at = 15;
   string parent_session_id = 16;
+  // M9: active heartbeat override (unset when none), its change generation
+  // and the session transport key epoch. sleep_sec/jitter_pct above are the
+  // effective values (override when active, reported values otherwise).
+  HeartbeatPolicy heartbeat_policy = 17;
+  uint32 heartbeat_policy_generation = 18;
+  uint32 key_epoch = 19;
 }
 
 message ListSessionsResponse {
   repeated SessionSummary sessions = 1;
+}
+
+// M9 heartbeat policy override for one session. sleep_sec == 0 clears the
+// override and reverts the implant to its compiled-in sleep/jitter.
+message SetSessionHeartbeatPolicyRequest {
+  string session_id = 1;
+  uint32 sleep_sec = 2;
+  uint32 jitter_pct = 3;
+  // Work window spec, e.g. "Mon-Fri 09:00-19:00 Asia/Shanghai" or
+  // "* 00:00-24:00 UTC"; empty means every day, all day.
+  string work_window = 4;
+}
+
+message SetSessionHeartbeatPolicyResponse {
+  string session_id = 1;
+  // Effective values after the change (override when active, reported
+  // values after a clear).
+  uint32 sleep_sec = 2;
+  uint32 jitter_pct = 3;
+  string work_window = 4;
+  uint32 generation = 5;
 }
 
 message CreateTaskRequest {

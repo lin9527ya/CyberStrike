@@ -102,6 +102,14 @@ export function TasksTab({ session }: { session: SessionSummary }) {
           />
         </div>
         <div className="flex-1" />
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          title="打开跨会话的全局任务台账"
+          onClick={() => useAppStore.getState().setView('tasks')}
+        >
+          全局台账
+        </button>
         <span className="text-[11.5px] text-muted">
           {filtered.length} / {tasks.length} 个任务
         </span>

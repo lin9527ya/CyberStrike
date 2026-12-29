@@ -21,6 +21,7 @@ import {
   StateBadge,
   Tabs,
 } from '../components/ui';
+import { Page, PageBody, PageHeader } from '../components/page';
 import { fmtTime, leaseTokenForActor, shortId } from '../lib/format';
 import { labelFor } from '../lib/labels';
 import { sessionHostOf, useAppStore } from '../store';
@@ -634,19 +635,19 @@ export function GovernanceView() {
   );
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <div className="px-6 pb-0 pt-5">
-        <h1 className="text-[17px] font-semibold tracking-tight">治理</h1>
-        <p className="mb-3 mt-0.5 text-[12.5px] text-muted">人工审批、战术包络、会话租约与确定性策略边界</p>
-        <Tabs tabs={tabs} value={tab} onChange={setTab} />
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto px-6 pb-6 pt-4">
+    <Page>
+      <PageHeader
+        title="治理"
+        subtitle="人工审批、战术包络、会话租约与确定性策略边界"
+        tabs={<Tabs tabs={tabs} value={tab} onChange={setTab} />}
+      />
+      <PageBody>
         {tab === 'approvals' ? <ApprovalsTab /> : null}
         {tab === 'envelopes' ? <EnvelopesTab /> : null}
         {tab === 'leases' ? <LeasesTab /> : null}
         {tab === 'policy' ? <PolicyTab /> : null}
-      </div>
-    </div>
+      </PageBody>
+    </Page>
   );
 }
 

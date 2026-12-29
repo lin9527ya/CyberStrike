@@ -293,9 +293,11 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	}
 	cfg := provision.ImplantConfig{
 		ListenerID: listenerID, ServerURL: serverURL, ImplantUUID: implantUUID, KeyID: keyID,
-		PrivateKey:      base64.StdEncoding.EncodeToString(key.Private),
-		ServerPublicKey: base64.StdEncoding.EncodeToString(w.app.ServerPublicKey()),
-		SleepSec:        sleepSec, JitterPct: jitterPct, KillDateUnix: killDate.Unix(),
+		PrivateKey:        base64.StdEncoding.EncodeToString(key.Private),
+		ServerPublicKey:   base64.StdEncoding.EncodeToString(w.app.ServerPublicKey()),
+		ServerKeyEpoch:    w.app.ServerKeyEpoch(),
+		ColdRootPublicKey: base64.StdEncoding.EncodeToString(w.app.ColdRootPublicKey()),
+		SleepSec:          sleepSec, JitterPct: jitterPct, KillDateUnix: killDate.Unix(),
 	}
 	cfgBytes, err := provision.MarshalConfig(cfg)
 	if err != nil {

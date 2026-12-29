@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { rpc } from '../api/client';
 import type { Listener } from '../api/types';
-import { IconPencil, IconPlus, IconRefresh, IconSearch, IconTrash } from '../components/Icon';
+import { IconPencil, IconPlus, IconRefresh, IconTrash } from '../components/Icon';
+import { Page, PageBody, PageHeader, SearchInput } from '../components/page';
 import { CopyButton, DataTable, EmptyState, Field, Modal, StateBadge } from '../components/ui';
 import { fmtTime, shortId } from '../lib/format';
 import { useAppStore } from '../store';
@@ -175,35 +176,25 @@ export function ListenersView() {
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-6 pb-3 pt-5">
-        <div>
-          <h1 className="text-[17px] font-semibold tracking-tight">监听器</h1>
-          <p className="mt-0.5 text-[12.5px] text-muted">
-            RoE 默认拒绝：每个监听器必须显式声明允许的 CIDR 范围 · {listeners.length} 个监听器 · {roeCidrs.size} 个允许范围
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <IconSearch size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
-            <input
-              className="input !w-52 !pl-8"
-              placeholder="搜索名称 / URL / VRF"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-          <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
-            <IconRefresh size={16} className={loading ? 'animate-spin' : ''} />
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => setDialog({})}>
-            <IconPlus size={14} />
-            新建监听器
-          </button>
-        </div>
-      </div>
+    <Page>
+      <PageHeader
+        title="监听器"
+        subtitle={`RoE 默认拒绝：每个监听器必须显式声明允许的 CIDR 范围 · ${listeners.length} 个监听器 · ${roeCidrs.size} 个允许范围`}
+        actions={
+          <>
+            <SearchInput className="w-52" value={query} onChange={setQuery} placeholder="搜索名称 / URL / VRF" />
+            <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
+              <IconRefresh size={16} className={loading ? 'animate-spin' : ''} />
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => setDialog({})}>
+              <IconPlus size={14} />
+              新建监听器
+            </button>
+          </>
+        }
+      />
 
-      <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">
+      <PageBody>
         <div className="card overflow-hidden">
           <DataTable<Listener>
             columns={[
@@ -287,9 +278,9 @@ export function ListenersView() {
             }
           />
         </div>
-      </div>
+      </PageBody>
 
       {dialog ? <ListenerDialog listener={dialog.listener} onClose={() => setDialog(null)} /> : null}
-    </div>
+    </Page>
   );
 }

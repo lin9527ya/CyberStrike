@@ -19,62 +19,67 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ControlService_Login_FullMethodName                 = "/cyberstrike.v1.ControlService/Login"
-	ControlService_GetServerInfo_FullMethodName         = "/cyberstrike.v1.ControlService/GetServerInfo"
-	ControlService_CreateListener_FullMethodName        = "/cyberstrike.v1.ControlService/CreateListener"
-	ControlService_UpdateListener_FullMethodName        = "/cyberstrike.v1.ControlService/UpdateListener"
-	ControlService_DeleteListener_FullMethodName        = "/cyberstrike.v1.ControlService/DeleteListener"
-	ControlService_ListListeners_FullMethodName         = "/cyberstrike.v1.ControlService/ListListeners"
-	ControlService_EnrollImplant_FullMethodName         = "/cyberstrike.v1.ControlService/EnrollImplant"
-	ControlService_GetImplant_FullMethodName            = "/cyberstrike.v1.ControlService/GetImplant"
-	ControlService_ListSessions_FullMethodName          = "/cyberstrike.v1.ControlService/ListSessions"
-	ControlService_CreateTask_FullMethodName            = "/cyberstrike.v1.ControlService/CreateTask"
-	ControlService_GetTask_FullMethodName               = "/cyberstrike.v1.ControlService/GetTask"
-	ControlService_ListTasks_FullMethodName             = "/cyberstrike.v1.ControlService/ListTasks"
-	ControlService_ListCapabilities_FullMethodName      = "/cyberstrike.v1.ControlService/ListCapabilities"
-	ControlService_ListEvents_FullMethodName            = "/cyberstrike.v1.ControlService/ListEvents"
-	ControlService_WatchEvents_FullMethodName           = "/cyberstrike.v1.ControlService/WatchEvents"
-	ControlService_GetTrace_FullMethodName              = "/cyberstrike.v1.ControlService/GetTrace"
-	ControlService_GetArtifact_FullMethodName           = "/cyberstrike.v1.ControlService/GetArtifact"
-	ControlService_Tunnel_FullMethodName                = "/cyberstrike.v1.ControlService/Tunnel"
-	ControlService_RecordPayload_FullMethodName         = "/cyberstrike.v1.ControlService/RecordPayload"
-	ControlService_ListPayloads_FullMethodName          = "/cyberstrike.v1.ControlService/ListPayloads"
-	ControlService_ListFootprints_FullMethodName        = "/cyberstrike.v1.ControlService/ListFootprints"
-	ControlService_RevokeImplant_FullMethodName         = "/cyberstrike.v1.ControlService/RevokeImplant"
-	ControlService_CloseSession_FullMethodName          = "/cyberstrike.v1.ControlService/CloseSession"
-	ControlService_CancelSessionTasks_FullMethodName    = "/cyberstrike.v1.ControlService/CancelSessionTasks"
-	ControlService_CreateEdgeNode_FullMethodName        = "/cyberstrike.v1.ControlService/CreateEdgeNode"
-	ControlService_UpdateEdgeNode_FullMethodName        = "/cyberstrike.v1.ControlService/UpdateEdgeNode"
-	ControlService_ListEdgeNodes_FullMethodName         = "/cyberstrike.v1.ControlService/ListEdgeNodes"
-	ControlService_RevokeEdgeNode_FullMethodName        = "/cyberstrike.v1.ControlService/RevokeEdgeNode"
-	ControlService_PublishShapingProfile_FullMethodName = "/cyberstrike.v1.ControlService/PublishShapingProfile"
-	ControlService_ListShapingProfiles_FullMethodName   = "/cyberstrike.v1.ControlService/ListShapingProfiles"
-	ControlService_DeleteShapingProfile_FullMethodName  = "/cyberstrike.v1.ControlService/DeleteShapingProfile"
-	ControlService_GetEdgeBundle_FullMethodName         = "/cyberstrike.v1.ControlService/GetEdgeBundle"
-	ControlService_SetListenerEndpoints_FullMethodName  = "/cyberstrike.v1.ControlService/SetListenerEndpoints"
-	ControlService_IssueRoleCertificate_FullMethodName  = "/cyberstrike.v1.ControlService/IssueRoleCertificate"
-	ControlService_RevokeCertificate_FullMethodName     = "/cyberstrike.v1.ControlService/RevokeCertificate"
-	ControlService_ListCertificates_FullMethodName      = "/cyberstrike.v1.ControlService/ListCertificates"
-	ControlService_ShredEnvelope_FullMethodName         = "/cyberstrike.v1.ControlService/ShredEnvelope"
-	ControlService_Keepalive_FullMethodName             = "/cyberstrike.v1.ControlService/Keepalive"
-	ControlService_SimulatePolicy_FullMethodName        = "/cyberstrike.v1.ControlService/SimulatePolicy"
-	ControlService_ReloadPolicy_FullMethodName          = "/cyberstrike.v1.ControlService/ReloadPolicy"
-	ControlService_ListPolicyRules_FullMethodName       = "/cyberstrike.v1.ControlService/ListPolicyRules"
-	ControlService_CreateEnvelope_FullMethodName        = "/cyberstrike.v1.ControlService/CreateEnvelope"
-	ControlService_ListEnvelopes_FullMethodName         = "/cyberstrike.v1.ControlService/ListEnvelopes"
-	ControlService_RevokeEnvelope_FullMethodName        = "/cyberstrike.v1.ControlService/RevokeEnvelope"
-	ControlService_ListApprovals_FullMethodName         = "/cyberstrike.v1.ControlService/ListApprovals"
-	ControlService_DecideApproval_FullMethodName        = "/cyberstrike.v1.ControlService/DecideApproval"
-	ControlService_AcquireLease_FullMethodName          = "/cyberstrike.v1.ControlService/AcquireLease"
-	ControlService_RenewLease_FullMethodName            = "/cyberstrike.v1.ControlService/RenewLease"
-	ControlService_ReleaseLease_FullMethodName          = "/cyberstrike.v1.ControlService/ReleaseLease"
-	ControlService_ListLeases_FullMethodName            = "/cyberstrike.v1.ControlService/ListLeases"
-	ControlService_CancelTask_FullMethodName            = "/cyberstrike.v1.ControlService/CancelTask"
-	ControlService_PublishCapability_FullMethodName     = "/cyberstrike.v1.ControlService/PublishCapability"
-	ControlService_GetWorldGraph_FullMethodName         = "/cyberstrike.v1.ControlService/GetWorldGraph"
-	ControlService_ApplyGraphDiff_FullMethodName        = "/cyberstrike.v1.ControlService/ApplyGraphDiff"
-	ControlService_GetDiagnostics_FullMethodName        = "/cyberstrike.v1.ControlService/GetDiagnostics"
-	ControlService_FreezeServer_FullMethodName          = "/cyberstrike.v1.ControlService/FreezeServer"
+	ControlService_Login_FullMethodName                     = "/cyberstrike.v1.ControlService/Login"
+	ControlService_GetServerInfo_FullMethodName             = "/cyberstrike.v1.ControlService/GetServerInfo"
+	ControlService_CreateListener_FullMethodName            = "/cyberstrike.v1.ControlService/CreateListener"
+	ControlService_UpdateListener_FullMethodName            = "/cyberstrike.v1.ControlService/UpdateListener"
+	ControlService_DeleteListener_FullMethodName            = "/cyberstrike.v1.ControlService/DeleteListener"
+	ControlService_ListListeners_FullMethodName             = "/cyberstrike.v1.ControlService/ListListeners"
+	ControlService_EnrollImplant_FullMethodName             = "/cyberstrike.v1.ControlService/EnrollImplant"
+	ControlService_GetImplant_FullMethodName                = "/cyberstrike.v1.ControlService/GetImplant"
+	ControlService_ListSessions_FullMethodName              = "/cyberstrike.v1.ControlService/ListSessions"
+	ControlService_CreateTask_FullMethodName                = "/cyberstrike.v1.ControlService/CreateTask"
+	ControlService_GetTask_FullMethodName                   = "/cyberstrike.v1.ControlService/GetTask"
+	ControlService_ListTasks_FullMethodName                 = "/cyberstrike.v1.ControlService/ListTasks"
+	ControlService_ListCapabilities_FullMethodName          = "/cyberstrike.v1.ControlService/ListCapabilities"
+	ControlService_ListEvents_FullMethodName                = "/cyberstrike.v1.ControlService/ListEvents"
+	ControlService_WatchEvents_FullMethodName               = "/cyberstrike.v1.ControlService/WatchEvents"
+	ControlService_GetTrace_FullMethodName                  = "/cyberstrike.v1.ControlService/GetTrace"
+	ControlService_GetArtifact_FullMethodName               = "/cyberstrike.v1.ControlService/GetArtifact"
+	ControlService_Tunnel_FullMethodName                    = "/cyberstrike.v1.ControlService/Tunnel"
+	ControlService_RecordPayload_FullMethodName             = "/cyberstrike.v1.ControlService/RecordPayload"
+	ControlService_ListPayloads_FullMethodName              = "/cyberstrike.v1.ControlService/ListPayloads"
+	ControlService_ListFootprints_FullMethodName            = "/cyberstrike.v1.ControlService/ListFootprints"
+	ControlService_RevokeImplant_FullMethodName             = "/cyberstrike.v1.ControlService/RevokeImplant"
+	ControlService_CloseSession_FullMethodName              = "/cyberstrike.v1.ControlService/CloseSession"
+	ControlService_CancelSessionTasks_FullMethodName        = "/cyberstrike.v1.ControlService/CancelSessionTasks"
+	ControlService_SetSessionHeartbeatPolicy_FullMethodName = "/cyberstrike.v1.ControlService/SetSessionHeartbeatPolicy"
+	ControlService_GetServerKeyStatus_FullMethodName        = "/cyberstrike.v1.ControlService/GetServerKeyStatus"
+	ControlService_PrepareServerKeyRotation_FullMethodName  = "/cyberstrike.v1.ControlService/PrepareServerKeyRotation"
+	ControlService_ActivateServerKeyRotation_FullMethodName = "/cyberstrike.v1.ControlService/ActivateServerKeyRotation"
+	ControlService_RetireServerKey_FullMethodName           = "/cyberstrike.v1.ControlService/RetireServerKey"
+	ControlService_CreateEdgeNode_FullMethodName            = "/cyberstrike.v1.ControlService/CreateEdgeNode"
+	ControlService_UpdateEdgeNode_FullMethodName            = "/cyberstrike.v1.ControlService/UpdateEdgeNode"
+	ControlService_ListEdgeNodes_FullMethodName             = "/cyberstrike.v1.ControlService/ListEdgeNodes"
+	ControlService_RevokeEdgeNode_FullMethodName            = "/cyberstrike.v1.ControlService/RevokeEdgeNode"
+	ControlService_PublishShapingProfile_FullMethodName     = "/cyberstrike.v1.ControlService/PublishShapingProfile"
+	ControlService_ListShapingProfiles_FullMethodName       = "/cyberstrike.v1.ControlService/ListShapingProfiles"
+	ControlService_DeleteShapingProfile_FullMethodName      = "/cyberstrike.v1.ControlService/DeleteShapingProfile"
+	ControlService_GetEdgeBundle_FullMethodName             = "/cyberstrike.v1.ControlService/GetEdgeBundle"
+	ControlService_SetListenerEndpoints_FullMethodName      = "/cyberstrike.v1.ControlService/SetListenerEndpoints"
+	ControlService_IssueRoleCertificate_FullMethodName      = "/cyberstrike.v1.ControlService/IssueRoleCertificate"
+	ControlService_RevokeCertificate_FullMethodName         = "/cyberstrike.v1.ControlService/RevokeCertificate"
+	ControlService_ListCertificates_FullMethodName          = "/cyberstrike.v1.ControlService/ListCertificates"
+	ControlService_ShredEnvelope_FullMethodName             = "/cyberstrike.v1.ControlService/ShredEnvelope"
+	ControlService_Keepalive_FullMethodName                 = "/cyberstrike.v1.ControlService/Keepalive"
+	ControlService_SimulatePolicy_FullMethodName            = "/cyberstrike.v1.ControlService/SimulatePolicy"
+	ControlService_ReloadPolicy_FullMethodName              = "/cyberstrike.v1.ControlService/ReloadPolicy"
+	ControlService_ListPolicyRules_FullMethodName           = "/cyberstrike.v1.ControlService/ListPolicyRules"
+	ControlService_CreateEnvelope_FullMethodName            = "/cyberstrike.v1.ControlService/CreateEnvelope"
+	ControlService_ListEnvelopes_FullMethodName             = "/cyberstrike.v1.ControlService/ListEnvelopes"
+	ControlService_RevokeEnvelope_FullMethodName            = "/cyberstrike.v1.ControlService/RevokeEnvelope"
+	ControlService_ListApprovals_FullMethodName             = "/cyberstrike.v1.ControlService/ListApprovals"
+	ControlService_DecideApproval_FullMethodName            = "/cyberstrike.v1.ControlService/DecideApproval"
+	ControlService_AcquireLease_FullMethodName              = "/cyberstrike.v1.ControlService/AcquireLease"
+	ControlService_RenewLease_FullMethodName                = "/cyberstrike.v1.ControlService/RenewLease"
+	ControlService_ReleaseLease_FullMethodName              = "/cyberstrike.v1.ControlService/ReleaseLease"
+	ControlService_ListLeases_FullMethodName                = "/cyberstrike.v1.ControlService/ListLeases"
+	ControlService_CancelTask_FullMethodName                = "/cyberstrike.v1.ControlService/CancelTask"
+	ControlService_PublishCapability_FullMethodName         = "/cyberstrike.v1.ControlService/PublishCapability"
+	ControlService_GetWorldGraph_FullMethodName             = "/cyberstrike.v1.ControlService/GetWorldGraph"
+	ControlService_ApplyGraphDiff_FullMethodName            = "/cyberstrike.v1.ControlService/ApplyGraphDiff"
+	ControlService_GetDiagnostics_FullMethodName            = "/cyberstrike.v1.ControlService/GetDiagnostics"
+	ControlService_FreezeServer_FullMethodName              = "/cyberstrike.v1.ControlService/FreezeServer"
 )
 
 // ControlServiceClient is the client API for ControlService service.
@@ -105,6 +110,18 @@ type ControlServiceClient interface {
 	RevokeImplant(ctx context.Context, in *RevokeImplantRequest, opts ...grpc.CallOption) (*RevokeImplantResponse, error)
 	CloseSession(ctx context.Context, in *CloseSessionRequest, opts ...grpc.CallOption) (*CloseSessionResponse, error)
 	CancelSessionTasks(ctx context.Context, in *CancelSessionTasksRequest, opts ...grpc.CallOption) (*CancelSessionTasksResponse, error)
+	// M9: per-session heartbeat override and work window. sleep_sec = 0 (with
+	// empty jitter/work_window) clears the override back to the build config.
+	SetSessionHeartbeatPolicy(ctx context.Context, in *SetSessionHeartbeatPolicyRequest, opts ...grpc.CallOption) (*SetSessionHeartbeatPolicyResponse, error)
+	// M9: server static Noise key dual-slot rotation. Prepare generates a
+	// pending next-epoch keypair locally; the operator signs the canonical
+	// rotation message offline with the cold-root Ed25519 key; Activate verifies
+	// the signature and starts announcing/accepting the new slot; Retire removes
+	// the previous slot after the grace period / once sessions moved over.
+	GetServerKeyStatus(ctx context.Context, in *GetServerKeyStatusRequest, opts ...grpc.CallOption) (*GetServerKeyStatusResponse, error)
+	PrepareServerKeyRotation(ctx context.Context, in *PrepareServerKeyRotationRequest, opts ...grpc.CallOption) (*PrepareServerKeyRotationResponse, error)
+	ActivateServerKeyRotation(ctx context.Context, in *ActivateServerKeyRotationRequest, opts ...grpc.CallOption) (*ActivateServerKeyRotationResponse, error)
+	RetireServerKey(ctx context.Context, in *RetireServerKeyRequest, opts ...grpc.CallOption) (*RetireServerKeyResponse, error)
 	// M3 edge orchestration, shaping profiles and endpoint migration.
 	CreateEdgeNode(ctx context.Context, in *CreateEdgeNodeRequest, opts ...grpc.CallOption) (*CreateEdgeNodeResponse, error)
 	UpdateEdgeNode(ctx context.Context, in *UpdateEdgeNodeRequest, opts ...grpc.CallOption) (*UpdateEdgeNodeResponse, error)
@@ -401,6 +418,56 @@ func (c *controlServiceClient) CancelSessionTasks(ctx context.Context, in *Cance
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CancelSessionTasksResponse)
 	err := c.cc.Invoke(ctx, ControlService_CancelSessionTasks_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) SetSessionHeartbeatPolicy(ctx context.Context, in *SetSessionHeartbeatPolicyRequest, opts ...grpc.CallOption) (*SetSessionHeartbeatPolicyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetSessionHeartbeatPolicyResponse)
+	err := c.cc.Invoke(ctx, ControlService_SetSessionHeartbeatPolicy_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) GetServerKeyStatus(ctx context.Context, in *GetServerKeyStatusRequest, opts ...grpc.CallOption) (*GetServerKeyStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetServerKeyStatusResponse)
+	err := c.cc.Invoke(ctx, ControlService_GetServerKeyStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) PrepareServerKeyRotation(ctx context.Context, in *PrepareServerKeyRotationRequest, opts ...grpc.CallOption) (*PrepareServerKeyRotationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PrepareServerKeyRotationResponse)
+	err := c.cc.Invoke(ctx, ControlService_PrepareServerKeyRotation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ActivateServerKeyRotation(ctx context.Context, in *ActivateServerKeyRotationRequest, opts ...grpc.CallOption) (*ActivateServerKeyRotationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ActivateServerKeyRotationResponse)
+	err := c.cc.Invoke(ctx, ControlService_ActivateServerKeyRotation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) RetireServerKey(ctx context.Context, in *RetireServerKeyRequest, opts ...grpc.CallOption) (*RetireServerKeyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RetireServerKeyResponse)
+	err := c.cc.Invoke(ctx, ControlService_RetireServerKey_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -755,6 +822,18 @@ type ControlServiceServer interface {
 	RevokeImplant(context.Context, *RevokeImplantRequest) (*RevokeImplantResponse, error)
 	CloseSession(context.Context, *CloseSessionRequest) (*CloseSessionResponse, error)
 	CancelSessionTasks(context.Context, *CancelSessionTasksRequest) (*CancelSessionTasksResponse, error)
+	// M9: per-session heartbeat override and work window. sleep_sec = 0 (with
+	// empty jitter/work_window) clears the override back to the build config.
+	SetSessionHeartbeatPolicy(context.Context, *SetSessionHeartbeatPolicyRequest) (*SetSessionHeartbeatPolicyResponse, error)
+	// M9: server static Noise key dual-slot rotation. Prepare generates a
+	// pending next-epoch keypair locally; the operator signs the canonical
+	// rotation message offline with the cold-root Ed25519 key; Activate verifies
+	// the signature and starts announcing/accepting the new slot; Retire removes
+	// the previous slot after the grace period / once sessions moved over.
+	GetServerKeyStatus(context.Context, *GetServerKeyStatusRequest) (*GetServerKeyStatusResponse, error)
+	PrepareServerKeyRotation(context.Context, *PrepareServerKeyRotationRequest) (*PrepareServerKeyRotationResponse, error)
+	ActivateServerKeyRotation(context.Context, *ActivateServerKeyRotationRequest) (*ActivateServerKeyRotationResponse, error)
+	RetireServerKey(context.Context, *RetireServerKeyRequest) (*RetireServerKeyResponse, error)
 	// M3 edge orchestration, shaping profiles and endpoint migration.
 	CreateEdgeNode(context.Context, *CreateEdgeNodeRequest) (*CreateEdgeNodeResponse, error)
 	UpdateEdgeNode(context.Context, *UpdateEdgeNodeRequest) (*UpdateEdgeNodeResponse, error)
@@ -876,6 +955,21 @@ func (UnimplementedControlServiceServer) CloseSession(context.Context, *CloseSes
 }
 func (UnimplementedControlServiceServer) CancelSessionTasks(context.Context, *CancelSessionTasksRequest) (*CancelSessionTasksResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CancelSessionTasks not implemented")
+}
+func (UnimplementedControlServiceServer) SetSessionHeartbeatPolicy(context.Context, *SetSessionHeartbeatPolicyRequest) (*SetSessionHeartbeatPolicyResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetSessionHeartbeatPolicy not implemented")
+}
+func (UnimplementedControlServiceServer) GetServerKeyStatus(context.Context, *GetServerKeyStatusRequest) (*GetServerKeyStatusResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetServerKeyStatus not implemented")
+}
+func (UnimplementedControlServiceServer) PrepareServerKeyRotation(context.Context, *PrepareServerKeyRotationRequest) (*PrepareServerKeyRotationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PrepareServerKeyRotation not implemented")
+}
+func (UnimplementedControlServiceServer) ActivateServerKeyRotation(context.Context, *ActivateServerKeyRotationRequest) (*ActivateServerKeyRotationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ActivateServerKeyRotation not implemented")
+}
+func (UnimplementedControlServiceServer) RetireServerKey(context.Context, *RetireServerKeyRequest) (*RetireServerKeyResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RetireServerKey not implemented")
 }
 func (UnimplementedControlServiceServer) CreateEdgeNode(context.Context, *CreateEdgeNodeRequest) (*CreateEdgeNodeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateEdgeNode not implemented")
@@ -1404,6 +1498,96 @@ func _ControlService_CancelSessionTasks_Handler(srv interface{}, ctx context.Con
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ControlServiceServer).CancelSessionTasks(ctx, req.(*CancelSessionTasksRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_SetSessionHeartbeatPolicy_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetSessionHeartbeatPolicyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).SetSessionHeartbeatPolicy(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_SetSessionHeartbeatPolicy_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).SetSessionHeartbeatPolicy(ctx, req.(*SetSessionHeartbeatPolicyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_GetServerKeyStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetServerKeyStatusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).GetServerKeyStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_GetServerKeyStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).GetServerKeyStatus(ctx, req.(*GetServerKeyStatusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_PrepareServerKeyRotation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PrepareServerKeyRotationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).PrepareServerKeyRotation(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_PrepareServerKeyRotation_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).PrepareServerKeyRotation(ctx, req.(*PrepareServerKeyRotationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ActivateServerKeyRotation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ActivateServerKeyRotationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ActivateServerKeyRotation(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ActivateServerKeyRotation_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ActivateServerKeyRotation(ctx, req.(*ActivateServerKeyRotationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_RetireServerKey_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RetireServerKeyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).RetireServerKey(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_RetireServerKey_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).RetireServerKey(ctx, req.(*RetireServerKeyRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -2078,6 +2262,26 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CancelSessionTasks",
 			Handler:    _ControlService_CancelSessionTasks_Handler,
+		},
+		{
+			MethodName: "SetSessionHeartbeatPolicy",
+			Handler:    _ControlService_SetSessionHeartbeatPolicy_Handler,
+		},
+		{
+			MethodName: "GetServerKeyStatus",
+			Handler:    _ControlService_GetServerKeyStatus_Handler,
+		},
+		{
+			MethodName: "PrepareServerKeyRotation",
+			Handler:    _ControlService_PrepareServerKeyRotation_Handler,
+		},
+		{
+			MethodName: "ActivateServerKeyRotation",
+			Handler:    _ControlService_ActivateServerKeyRotation_Handler,
+		},
+		{
+			MethodName: "RetireServerKey",
+			Handler:    _ControlService_RetireServerKey_Handler,
 		},
 		{
 			MethodName: "CreateEdgeNode",

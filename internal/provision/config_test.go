@@ -1,6 +1,9 @@
 package provision
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"path/filepath"
 	"testing"
 )
@@ -25,5 +28,95 @@ func TestSaveLoadConfig(t *testing.T) {
 	}
 	if _, err := got.StaticKey(); err != nil {
 		t.Fatalf("static key: %v", err)
+	}
+}
+
+func TestRekeyThresholdDefaultsAndRoundTrip(t *testing.T) {
+	cfg := ImplantConfig{
+		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",
+		PrivateKey:      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ServerPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+	}
+	if cfg.EffectiveRekeyAfterSec() != DefaultRekeyAfterSec {
+		t.Fatalf("default rekey sec = %d", cfg.EffectiveRekeyAfterSec())
+	}
+	if cfg.EffectiveRekeyAfterBytes() != DefaultRekeyAfterBytes {
+		t.Fatalf("default rekey bytes = %d", cfg.EffectiveRekeyAfterBytes())
+	}
+	cfg.RekeyAfterSec = 2
+	cfg.RekeyAfterBytes = 4096
+	path := filepath.Join(t.TempDir(), "implant.json")
+	if err := SaveConfig(path, cfg); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	got, err := LoadConfig(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if got.EffectiveRekeyAfterSec() != 2 || got.EffectiveRekeyAfterBytes() != 4096 {
+		t.Fatalf("roundtrip rekey thresholds = (%d, %d)", got.EffectiveRekeyAfterSec(), got.EffectiveRekeyAfterBytes())
+	}
+	cfg.RekeyAfterSec = 31 * 24 * 60 * 60
+	data, _ := MarshalConfig(cfg)
+	if _, err := ParseConfig(data); err == nil {
+		t.Fatal("rekey_after_sec above 30 days should be rejected")
+	}
+}
+
+func TestServerKeyEpochAndColdRootRoundTrip(t *testing.T) {
+	rootPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := ImplantConfig{
+		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",
+		PrivateKey:        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ServerPublicKey:   "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ServerKeyEpoch:    3,
+		ColdRootPublicKey: base64.StdEncoding.EncodeToString(rootPub),
+	}
+	if cfg.PeerStaticEpoch() != 3 {
+		t.Fatalf("PeerStaticEpoch = %d, want 3", cfg.PeerStaticEpoch())
+	}
+	key, err := cfg.ColdRootKey()
+	if err != nil || string(key) != string(rootPub) {
+		t.Fatalf("ColdRootKey = %x, %v", key, err)
+	}
+	path := filepath.Join(t.TempDir(), "implant.json")
+	if err := SaveConfig(path, cfg); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	got, err := LoadConfig(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if got.ServerKeyEpoch != 3 || got.ColdRootPublicKey != cfg.ColdRootPublicKey || got.PeerStaticEpoch() != 3 {
+		t.Fatalf("roundtrip rotation fields = %+v", got)
+	}
+	// Unset epoch means the legacy epoch 1, and an empty cold-root key means
+	// the implant simply cannot verify key updates.
+	legacy := ImplantConfig{
+		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",
+		PrivateKey:      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ServerPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+	}
+	if legacy.PeerStaticEpoch() != 1 {
+		t.Fatalf("legacy PeerStaticEpoch = %d, want 1", legacy.PeerStaticEpoch())
+	}
+	if key, err := legacy.ColdRootKey(); err != nil || key != nil {
+		t.Fatalf("legacy ColdRootKey = %v, %v", key, err)
+	}
+	// Invalid cold-root key lengths and missing peer static key are rejected.
+	bad := cfg
+	bad.ColdRootPublicKey = base64.StdEncoding.EncodeToString([]byte("short"))
+	data, _ := MarshalConfig(bad)
+	if _, err := ParseConfig(data); err == nil {
+		t.Fatal("short cold_root_public_key accepted")
+	}
+	bad = cfg
+	bad.ServerPublicKey = ""
+	data, _ = MarshalConfig(bad)
+	if _, err := ParseConfig(data); err == nil {
+		t.Fatal("missing server_public_key accepted")
 	}
 }

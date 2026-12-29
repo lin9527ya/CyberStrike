@@ -1,22 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionSummary } from '../api/types';
 import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu';
-import {
-  IconLock,
-  IconMonitor,
-  IconMore,
-  IconPlay,
-  IconRefresh,
-  IconSearch,
-} from '../components/Icon';
-import { Badge, CopyButton, EmptyState, StateBadge, Tabs, cx } from '../components/ui';
+import { IconChevronLeft, IconLock, IconMore, IconMonitor, IconRefresh, IconSearch } from '../components/Icon';
+import { SessionTabStrip } from '../components/SessionTabStrip';
+import { Splitter } from '../components/Splitter';
+import { EmptyState, cx } from '../components/ui';
 import { findActiveLease, leaseTokenForActor } from '../lib/format';
 import { labelFor, stateTone } from '../lib/labels';
-import { useAppStore, type WorkspaceTab } from '../store';
-import { ConsoleTab } from './session/ConsoleTab';
-import { FilesTab } from './session/FilesTab';
-import { OverviewTab } from './session/OverviewTab';
-import { TasksTab } from './session/TasksTab';
+import { LAYOUT_LIMITS, useAppStore } from '../store';
+import { SessionWorkspace } from './session/SessionWorkspace';
 
 interface ListedSession {
   session: SessionSummary;
@@ -29,20 +21,10 @@ function sessionMenuItems(session: SessionSummary): ContextMenuItem[] {
   const mine = lease ? leaseTokenForActor(lease, store.operator) : '';
   const items: ContextMenuItem[] = [
     { title: session.hostname || session.sessionId },
-    {
-      label: '控制台',
-      run: () => {
-        store.selectSession(session.sessionId);
-        store.setWorkspaceTab('console');
-      },
-    },
-    {
-      label: '文件',
-      run: () => {
-        store.selectSession(session.sessionId);
-        store.setWorkspaceTab('files');
-      },
-    },
+    { label: '控制台', run: () => store.openSessionTab(session.sessionId, 'console') },
+    { label: '并排对照', run: () => store.openSessionSplit(session.sessionId) },
+    { label: '在底部控制台打开', run: () => store.openConsoleDock(session.sessionId) },
+    { label: '文件', run: () => store.openSessionTab(session.sessionId, 'files') },
     { label: '运行能力…', run: () => store.openRunCapability('', null, session.sessionId) },
     { label: '会话诊断', run: () => store.openDiagnostics({ session_id: session.sessionId }) },
     { separator: true },
@@ -86,6 +68,15 @@ function workspaceMoreItems(session: SessionSummary): ContextMenuItem[] {
   const lease = findActiveLease(store.leases, session.sessionId);
   const mine = lease ? leaseTokenForActor(lease, store.operator) : '';
   const items: ContextMenuItem[] = [
+    { label: '在底部控制台打开', run: () => store.openConsoleDock(session.sessionId) },
+    {
+      label: '并排对照',
+      run: () => {
+        if (store.sessionTabs.find((id) => id !== session.sessionId)) store.toggleSplit();
+        else store.toast('打开至少两个会话标签后可并排显示', 'info');
+      },
+    },
+    { separator: true },
     {
       label: '申请独占写租约…',
       run: () => store.openLeaseDialog('acquire', session.sessionId, 'LEASE_MODE_EXCLUSIVE_MUTATE'),
@@ -116,19 +107,83 @@ function workspaceMoreItems(session: SessionSummary): ContextMenuItem[] {
   return items;
 }
 
+/** Side-by-side session panes with a draggable (persisted) split ratio. */
+function SplitPanes({
+  primary,
+  secondary,
+  onMore,
+}: {
+  primary: SessionSummary;
+  secondary: SessionSummary;
+  onMore: (x: number, y: number) => void;
+}) {
+  const splitRatio = useAppStore((s) => s.layout.splitRatio);
+  const setLayout = useAppStore((s) => s.setLayout);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(0);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const update = () => setWidth(Math.round(el.getBoundingClientRect().width));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const effW = width > 0 ? width : 960;
+  const minPane = 340;
+  const minLeft = Math.max(minPane, Math.round(effW * LAYOUT_LIMITS.splitRatio.min));
+  const minAllowed = Math.min(minLeft, Math.round(effW * 0.45));
+  const maxLeft = Math.max(
+    minAllowed + 40,
+    Math.min(effW - minPane, Math.round(effW * LAYOUT_LIMITS.splitRatio.max)),
+  );
+  const leftPx = Math.min(maxLeft, Math.max(minAllowed, Math.round(effW * splitRatio)));
+
+  return (
+    <div ref={wrapRef} className="flex min-h-0 min-w-0 flex-1" data-split="on">
+      <div className="flex min-h-0 min-w-0 flex-none flex-col" style={{ width: leftPx }}>
+        <SessionWorkspace key={primary.sessionId} session={primary} active onMore={onMore} />
+      </div>
+      <Splitter
+        orientation="vertical"
+        value={leftPx}
+        min={minAllowed}
+        max={maxLeft}
+        defaultValue={Math.round(effW / 2)}
+        onChange={(v) => setLayout({ splitRatio: v / effW })}
+        label="并排分屏宽度"
+      />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <SessionWorkspace
+          key={secondary.sessionId}
+          session={secondary}
+          active={false}
+          onFocus={() => useAppStore.getState().selectSession(secondary.sessionId)}
+          onCloseSplit={() => useAppStore.getState().setSplitSession('')}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function SessionsView() {
   const sessions = useAppStore((s) => s.sessions);
   const leases = useAppStore((s) => s.leases);
   const vrfFilter = useAppStore((s) => s.vrfFilter);
   const selectedSessionId = useAppStore((s) => s.selectedSessionId);
+  const splitSessionId = useAppStore((s) => s.splitSessionId);
   const sessionSearch = useAppStore((s) => s.sessionSearch);
   const sessionOnlineOnly = useAppStore((s) => s.sessionOnlineOnly);
-  const workspaceTab = useAppStore((s) => s.workspaceTab);
   const selectSession = useAppStore((s) => s.selectSession);
   const setSessionSearch = useAppStore((s) => s.setSessionSearch);
   const setSessionOnlineOnly = useAppStore((s) => s.setSessionOnlineOnly);
-  const setWorkspaceTab = useAppStore((s) => s.setWorkspaceTab);
   const setView = useAppStore((s) => s.setView);
+  const layout = useAppStore((s) => s.layout);
+  const setLayout = useAppStore((s) => s.setLayout);
+  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
 
   const [menu, setMenu] = useState<{ x: number; y: number; sessionId: string } | null>(null);
   const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
@@ -173,10 +228,12 @@ export function SessionsView() {
   }, [sessions, vrfFilter, sessionOnlineOnly, sessionSearch]);
 
   const selected = sessions.find((s) => s.sessionId === selectedSessionId) || null;
+  const splitSession =
+    splitSessionId && splitSessionId !== selectedSessionId
+      ? sessions.find((s) => s.sessionId === splitSessionId) || null
+      : null;
   const onlineCount = sessions.filter((s) => s.state === 'ONLINE').length;
   const menuSession = menu ? sessions.find((s) => s.sessionId === menu.sessionId) || null : null;
-  const selectedLease = selected ? findActiveLease(leases, selected.sessionId) : null;
-  const selectedMine = selectedLease && selected ? leaseTokenForActor(selectedLease, useAppStore.getState().operator) : '';
 
   const refreshSessions = async () => {
     try {
@@ -189,7 +246,12 @@ export function SessionsView() {
 
   return (
     <div className="flex h-full min-h-0">
-      <aside className="flex w-[272px] flex-none flex-col border-r border-line bg-panel">
+      {!layout.sidebarCollapsed ? (
+        <>
+      <aside
+        style={{ width: layout.sidebarWidth }}
+        className="flex min-w-0 flex-none flex-col border-r border-line bg-panel"
+      >
         <div className="flex flex-none items-center justify-between gap-2 border-b border-line px-3 py-2.5">
           <div className="flex items-center gap-2">
             <span className="text-[13px] font-semibold">会话</span>
@@ -197,9 +259,20 @@ export function SessionsView() {
               {onlineCount}/{sessions.length} 在线
             </span>
           </div>
-          <button type="button" className="icon-btn !h-6 !w-6" title="刷新会话" aria-label="刷新会话" onClick={() => void refreshSessions()}>
-            <IconRefresh size={13} />
-          </button>
+          <div className="flex items-center gap-0.5">
+            <button type="button" className="icon-btn !h-6 !w-6" title="刷新会话" aria-label="刷新会话" onClick={() => void refreshSessions()}>
+              <IconRefresh size={13} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn !h-6 !w-6"
+              title="折叠会话列表 (Ctrl+B)"
+              aria-label="折叠会话列表"
+              onClick={toggleSidebar}
+            >
+              <IconChevronLeft size={13} />
+            </button>
+          </div>
         </div>
         <div className="flex-none space-y-2 px-3 py-2.5">
           <div className="relative">
@@ -305,121 +378,58 @@ export function SessionsView() {
           )}
         </div>
       </aside>
+      <Splitter
+        orientation="vertical"
+        value={layout.sidebarWidth}
+        min={200}
+        max={420}
+        defaultValue={272}
+        onChange={(v) => setLayout({ sidebarWidth: v })}
+        label="会话列表宽度"
+      />
+        </>
+      ) : null}
 
-      {selected ? (
-        <section className="flex min-w-0 flex-1 flex-col">
-          <header className="flex flex-none flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="truncate text-[16px] font-semibold tracking-tight">
-                  {selected.hostname || selected.sessionId.slice(-8)}
-                </h2>
-                <StateBadge value={selected.state} />
-                {selectedLease ? (
-                  <Badge tone={selectedMine ? 'accent' : 'warn'}>
-                    <IconLock size={11} />
-                    {labelFor(selectedLease.lockMode)}
-                    {selectedMine ? ' · 本人' : selectedLease.holderId ? ` · ${selectedLease.holderId}` : ''}
-                  </Badge>
-                ) : null}
-                {selected.parentSessionId ? <Badge>P2P 子会话</Badge> : null}
-              </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-muted">
-                <span>{selected.username || '-'}</span>
-                <span>·</span>
-                <span>{selected.osBuild || '-'} {selected.arch || ''}</span>
-                <span>·</span>
-                <span className="font-mono">{(selected.ips || []).join(', ') || '-'}</span>
-                <span>·</span>
-                <span className="font-mono text-[11.5px]">{selected.sessionId}</span>
-                <CopyButton text={selected.sessionId} title="复制会话 ID" />
-              </div>
-            </div>
-            <div className="flex flex-none items-center gap-1.5">
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => useAppStore.getState().openRunCapability('', null, selected.sessionId)}
-              >
-                <IconPlay size={13} />
-                运行能力
-              </button>
-              {selectedLease && selectedMine ? (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => useAppStore.getState().openLeaseDialog('renew', selected.sessionId)}
-                >
-                  <IconLock size={13} />
-                  续期租约
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() =>
-                    useAppStore.getState().openLeaseDialog('acquire', selected.sessionId, 'LEASE_MODE_EXCLUSIVE_MUTATE')
-                  }
-                >
-                  <IconLock size={13} />
-                  {selectedLease ? '接管租约' : '独占接管'}
-                </button>
-              )}
-              <button
-                type="button"
-                className="icon-btn"
-                title="更多操作"
-                aria-label="更多操作"
-                onClick={(e) => {
-                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                  setMoreMenu({ x: rect.right - 4, y: rect.bottom + 4 });
-                }}
-              >
-                <IconMore size={16} />
-              </button>
-            </div>
-          </header>
-
-          <div className="flex-none px-4">
-            <Tabs<WorkspaceTab>
-              tabs={[
-                { key: 'console', label: '控制台' },
-                { key: 'files', label: '文件' },
-                { key: 'tasks', label: '任务' },
-                { key: 'overview', label: '概览' },
-              ]}
-              value={workspaceTab}
-              onChange={setWorkspaceTab}
-              className="!px-0"
+      <div className="flex min-w-0 flex-1 flex-col">
+        <SessionTabStrip />
+        {selected ? (
+          splitSession ? (
+            <SplitPanes primary={selected} secondary={splitSession} onMore={(x, y) => setMoreMenu({ x, y })} />
+          ) : (
+            <SessionWorkspace
+              key={selected.sessionId}
+              session={selected}
+              active
+              showSidebarExpand={layout.sidebarCollapsed}
+              onExpandSidebar={toggleSidebar}
+              onMore={(x, y) => setMoreMenu({ x, y })}
             />
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-hidden">
-            {workspaceTab === 'console' ? <ConsoleTab key={selected.sessionId} session={selected} /> : null}
-            {workspaceTab === 'files' ? <FilesTab key={selected.sessionId} session={selected} /> : null}
-            {workspaceTab === 'tasks' ? <TasksTab key={selected.sessionId} session={selected} /> : null}
-            {workspaceTab === 'overview' ? <OverviewTab key={selected.sessionId} session={selected} /> : null}
-          </div>
-        </section>
-      ) : (
-        <section className="flex min-w-0 flex-1 items-center justify-center p-6">
-          <EmptyState
-            icon={<IconMonitor size={38} />}
-            title="选择一个会话开始操作"
-            hint="从左侧列表选择会话后，可在此使用控制台、文件浏览、任务队列与概览。还没有会话时，先创建监听器并生成载荷，在目标上运行 Workhorse 后会话会自动出现。"
-            action={
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <button type="button" className="btn" onClick={() => setView('listeners')}>
-                  前往监听器
-                </button>
-                <button type="button" className="btn btn-primary" onClick={() => setView('payloads')}>
-                  前往载荷
-                </button>
-              </div>
-            }
-          />
-        </section>
-      )}
+          )
+        ) : (
+          <section className="flex min-w-0 flex-1 items-center justify-center p-6">
+            <EmptyState
+              icon={<IconMonitor size={38} />}
+              title="选择一个会话开始操作"
+              hint="从左侧列表选择会话后，可在此使用控制台、文件浏览、任务队列与概览；已打开的会话会保留在顶部标签中，可随时并排查看两个会话。还没有会话时，先创建监听器并生成载荷，在目标上运行 Workhorse 后会话会自动出现。"
+              action={
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {layout.sidebarCollapsed ? (
+                    <button type="button" className="btn" onClick={toggleSidebar}>
+                      展开会话列表
+                    </button>
+                  ) : null}
+                  <button type="button" className="btn" onClick={() => setView('listeners')}>
+                    前往监听器
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={() => setView('payloads')}>
+                    前往载荷
+                  </button>
+                </div>
+              }
+            />
+          </section>
+        )}
+      </div>
 
       {menu && menuSession ? (
         <ContextMenu

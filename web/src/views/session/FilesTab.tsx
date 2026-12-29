@@ -14,33 +14,32 @@ import {
 } from '../../components/Icon';
 import { DataTable, EmptyState } from '../../components/ui';
 import { fileBreadcrumbParts, fmtBytes, fmtTime, joinRemotePath, parentRemotePath } from '../../lib/format';
-import { useAppStore, type FileEntry } from '../../store';
+import { useAppStore, type FileEntry, type FileState } from '../../store';
 
-const EMPTY_ENTRIES: FileEntry[] = [];
+const EMPTY_FILE_STATE: FileState = { sessionId: '', path: '.', entries: [], busy: false, status: '', statusError: false };
 
 export function FilesTab({ session }: { session: SessionSummary }) {
-  const fileState = useAppStore((s) => s.fileState);
+  // File-browser state is per session so two panes can browse independently.
+  const fileState = useAppStore((s) => s.fileStates[session.sessionId]) || EMPTY_FILE_STATE;
   const [filter, setFilter] = useState('');
   const [sort, setSort] = useState<'name' | 'size' | 'time'>('name');
   const [pathInput, setPathInput] = useState('.');
   const uploadRef = useRef<HTMLInputElement | null>(null);
 
-  const isCurrent = fileState.sessionId === session.sessionId;
-  const entries = isCurrent ? fileState.entries : EMPTY_ENTRIES;
-  const currentPath = isCurrent ? fileState.path : '.';
-  const busy = fileState.busy;
+  const { entries, busy, status, statusError } = fileState;
+  const currentPath = fileState.path || '.';
 
   useEffect(() => {
-    const st = useAppStore.getState().fileState;
-    if (st.busy) return;
-    if (st.sessionId !== session.sessionId) {
+    const st = useAppStore.getState().fileStates[session.sessionId];
+    if (st?.busy) return;
+    if (!st || st.sessionId !== session.sessionId) {
       void useAppStore.getState().browseFiles(session.sessionId, '.');
     }
   }, [session.sessionId]);
 
   useEffect(() => {
     setPathInput(currentPath || '.');
-  }, [currentPath, isCurrent]);
+  }, [currentPath]);
 
   const visible = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -71,7 +70,7 @@ export function FilesTab({ session }: { session: SessionSummary }) {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex-none space-y-2.5 border-b border-line px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto text-[12.5px]" id="file-breadcrumb">
+          <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto text-[12.5px]">
             {crumbs.map((part, i) => {
               const last = i === crumbs.length - 1;
               return (
@@ -113,7 +112,6 @@ export function FilesTab({ session }: { session: SessionSummary }) {
             </button>
             <input
               ref={uploadRef}
-              id="file-upload"
               type="file"
               className="hidden"
               onChange={(e) => {
@@ -134,7 +132,6 @@ export function FilesTab({ session }: { session: SessionSummary }) {
             }}
           >
             <input
-              id="file-path"
               className="input !h-8 min-w-[160px] flex-1 font-mono !text-[12px]"
               value={pathInput}
               onChange={(e) => setPathInput(e.target.value)}
@@ -147,7 +144,6 @@ export function FilesTab({ session }: { session: SessionSummary }) {
           <div className="relative">
             <IconSearch size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
             <input
-              id="file-filter"
               className="input !h-8 !w-40 !pl-7 !text-[12px]"
               placeholder="过滤文件"
               value={filter}
@@ -155,7 +151,6 @@ export function FilesTab({ session }: { session: SessionSummary }) {
             />
           </div>
           <select
-            id="file-sort"
             className="select !h-8 !w-auto !py-1 !text-[12px]"
             value={sort}
             onChange={(e) => setSort(e.target.value as 'name' | 'size' | 'time')}
@@ -166,23 +161,20 @@ export function FilesTab({ session }: { session: SessionSummary }) {
           </select>
         </div>
 
-        <div className={`min-h-[18px] text-[12px] ${fileState.statusError ? 'text-bad' : 'text-muted'}`}>
+        <div className={`min-h-[18px] text-[12px] ${statusError ? 'text-bad' : 'text-muted'}`}>
           {busy ? (
             <span className="inline-flex items-center gap-1.5">
               <span className="h-3 w-3 animate-spin rounded-full border border-line border-t-accent" />
-              {fileState.status || '处理中…'}
+              {status || '处理中…'}
             </span>
           ) : (
-            fileState.status || `${currentPath} · ${entries.length} 项`
+            status || `${currentPath} · ${entries.length} 项`
           )}
         </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
-        {!isCurrent && !busy && entries.length === 0 && fileState.status ? (
-          <EmptyState title="正在切换会话文件视图" hint={fileState.status} />
-        ) : (
-          <div className="card overflow-hidden">
+        <div className="card overflow-hidden">
             <DataTable<FileEntry>
               columns={[
                 {
@@ -284,8 +276,7 @@ export function FilesTab({ session }: { session: SessionSummary }) {
                 )
               }
             />
-          </div>
-        )}
+        </div>
       </div>
     </div>
   );

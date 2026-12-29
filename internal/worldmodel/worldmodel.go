@@ -48,6 +48,9 @@ type CheckinInput struct {
 	ParentSessionID string
 	Report          *pb.CheckinReport
 	Now             time.Time
+	// Rekey marks a handshake that ratchets the transport key epoch of an
+	// existing session: the session is resumed, not announced as newly online.
+	Rekey bool
 }
 
 // ResultNormalization is a structured task result to fold into the graph.
@@ -181,18 +184,27 @@ ON CONFLICT(session_id) DO UPDATE SET
 			}
 		}
 
-		eventPayload, _ := json.Marshal(map[string]any{
-			"session_id": sessionID, "implant_uuid": in.ImplantUUID,
-			"hostname": r.GetHostname(), "listener_id": in.ListenerID, "vrf_id": in.VRFID,
-		})
-		if priorState != "SUSPENDED_OFFLINE" {
-			if _, err := store.AppendOutbox(ctx, tx, "session.online", "session", sessionID, in.TraceID, eventPayload, nowMS); err != nil {
+		if in.Rekey {
+			// A rekey handshake keeps the same session: do not emit another
+			// session.online event, only audit the key-epoch ratchet.
+			if err := store.AppendAudit(ctx, tx, in.TraceID, "IMPLANT", in.ImplantUUID, "session.rekey",
+				"session", sessionID, []byte(`{}`), nowMS); err != nil {
 				return err
 			}
-		}
-		if err := store.AppendAudit(ctx, tx, in.TraceID, "IMPLANT", in.ImplantUUID, "session.checkin",
-			"session", sessionID, []byte(`{}`), nowMS); err != nil {
-			return err
+		} else {
+			eventPayload, _ := json.Marshal(map[string]any{
+				"session_id": sessionID, "implant_uuid": in.ImplantUUID,
+				"hostname": r.GetHostname(), "listener_id": in.ListenerID, "vrf_id": in.VRFID,
+			})
+			if priorState != "SUSPENDED_OFFLINE" {
+				if _, err := store.AppendOutbox(ctx, tx, "session.online", "session", sessionID, in.TraceID, eventPayload, nowMS); err != nil {
+					return err
+				}
+			}
+			if err := store.AppendAudit(ctx, tx, in.TraceID, "IMPLANT", in.ImplantUUID, "session.checkin",
+				"session", sessionID, []byte(`{}`), nowMS); err != nil {
+				return err
+			}
 		}
 
 		for _, claim := range []struct {

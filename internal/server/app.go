@@ -20,7 +20,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/flynn/noise"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
@@ -44,25 +43,34 @@ import (
 const Version = "0.1.0-m7"
 
 type Config struct {
-	DataDir                 string
-	AdminAddr               string
-	AdminMTLSAddr           string
-	AdminMTLSHosts          []string
-	WebAddr                 string
-	WebMTLSAddr             string
-	WebMTLSHosts            []string
-	ImplantAddr             string
-	EdgeAddr                string
-	EdgeAdvertiseAddr       string
-	OperatorToken           string
-	EnvelopePassphraseFile  string
-	PolicyFile              string
-	CapabilityDir           string
-	CapabilityPubKeyFile    string
-	DeadManTimeout          time.Duration
-	ReconcileInterval       time.Duration
-	SessionOfflineGrace     time.Duration
-	SessionLostGrace        time.Duration
+	DataDir                string
+	AdminAddr              string
+	AdminMTLSAddr          string
+	AdminMTLSHosts         []string
+	WebAddr                string
+	WebMTLSAddr            string
+	WebMTLSHosts           []string
+	ImplantAddr            string
+	EdgeAddr               string
+	EdgeAdvertiseAddr      string
+	OperatorToken          string
+	EnvelopePassphraseFile string
+	PolicyFile             string
+	CapabilityDir          string
+	CapabilityPubKeyFile   string
+	DeadManTimeout         time.Duration
+	ReconcileInterval      time.Duration
+	SessionOfflineGrace    time.Duration
+	SessionLostGrace       time.Duration
+	// Transport rekey thresholds pushed into the gateway; zero disables a trigger.
+	TransportRekeyBytes     uint64
+	TransportRekeyAge       time.Duration
+	// ColdRootPubKeyFile is the cold-root Ed25519 verify key (PEM). It gates
+	// server static key rotation and is embedded into new payloads.
+	ColdRootPubKeyFile string
+	// ServerKeyRetireGrace is the minimum delay before a previous server
+	// static key epoch may be retired after an announced rotation.
+	ServerKeyRetireGrace    time.Duration
 	WebBuildSource          string
 	WebBuildGoBinary        string
 	WebBuildTimeout         time.Duration
@@ -81,7 +89,8 @@ type App struct {
 	pivot             *pivot.Manager
 	bus               *events.Bus
 	projection        *worldmodel.Projection
-	serverKey         noise.DHKey
+	serverKeys        *serverKeyRing
+	coldRootPubKey    ed25519.PublicKey
 	serverID          string
 	operatorToken     string
 	operatorTokenPath string
@@ -236,15 +245,21 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 		envelopeEncrypted = true
 	}
 
-	var serverKey noise.DHKey
 	var err error
+	keyPath := filepath.Join(cfg.DataDir, "server_key.json")
 	if env != nil {
-		serverKey, err = loadOrCreateServerKeySealed(filepath.Join(cfg.DataDir, "server_key.sealed"), env)
-	} else {
-		serverKey, err = loadOrCreateServerKey(filepath.Join(cfg.DataDir, "server_key.json"))
+		keyPath = filepath.Join(cfg.DataDir, "server_key.sealed")
 	}
+	serverKeys, err := loadOrCreateServerKeyRing(keyPath, env)
 	if err != nil {
 		return nil, err
+	}
+	var coldRootPubKey ed25519.PublicKey
+	if strings.TrimSpace(cfg.ColdRootPubKeyFile) != "" {
+		coldRootPubKey, err = pki.LoadEd25519PublicKey(cfg.ColdRootPubKeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("server: load cold-root public key: %w", err)
+		}
 	}
 
 	operatorToken := cfg.OperatorToken
@@ -506,7 +521,9 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	}
 
 	pivotManager := pivot.NewManager(logger)
-	gw := gateway.New(st, world, tasks, serverKey, pivotManager, blobTransfers, logger)
+	gw := gateway.New(st, world, tasks, serverKeys, pivotManager, blobTransfers, logger)
+	gw.RekeyAfterBytes = cfg.TransportRekeyBytes
+	gw.RekeyAfterAge = cfg.TransportRekeyAge
 	implantListeners := newImplantListenerManager(gw, implantLn, logger)
 	var shredPubKey ed25519.PublicKey
 	if strings.TrimSpace(cfg.ShredHardwarePubKeyFile) != "" {
@@ -523,8 +540,8 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	}
 	app := &App{
 		cfg: cfg, logger: logger, store: st, world: world, tasks: tasks, blobs: blobs,
-		pivot: pivotManager, policyHolder: policyHolder, bus: bus, projection: projection, serverKey: serverKey,
-		serverID: serverID(serverKey.Public), operatorToken: operatorToken,
+		pivot: pivotManager, policyHolder: policyHolder, bus: bus, projection: projection, serverKeys: serverKeys,
+		coldRootPubKey: coldRootPubKey, serverID: serverKeys.ServerID(), operatorToken: operatorToken,
 		operatorTokenPath: tokenPath, tokens: newTokenStore(), gateway: gw,
 		implantListeners: implantListeners,
 		adminLn:          adminLn, adminMTLSLn: adminMTLSLn, webLn: webLn, webMTLSLn: webMTLSLn,
@@ -682,7 +699,26 @@ func (a *App) ImplantAddr() string                { return a.implantLn.Addr().St
 func (a *App) EdgeAddr() string                   { return a.edgeLn.Addr().String() }
 func (a *App) EdgeBackhaulAddr() string           { return a.edgeAdvertiseAddr }
 func (a *App) ServerID() string                   { return a.serverID }
-func (a *App) ServerPublicKey() []byte            { return append([]byte(nil), a.serverKey.Public...) }
+func (a *App) ServerPublicKey() []byte {
+	if a.serverKeys == nil {
+		return nil
+	}
+	_, key, _ := a.serverKeys.Current()
+	return key.Public
+}
+func (a *App) ServerKeyEpoch() uint32 {
+	if a.serverKeys == nil {
+		return 0
+	}
+	epoch, _, _ := a.serverKeys.Current()
+	return epoch
+}
+func (a *App) ColdRootPublicKey() []byte {
+	if len(a.coldRootPubKey) == 0 {
+		return nil
+	}
+	return append([]byte(nil), a.coldRootPubKey...)
+}
 func (a *App) OperatorToken() string              { return a.operatorToken }
 func (a *App) OperatorTokenPath() string          { return a.operatorTokenPath }
 func (a *App) Projection() *worldmodel.Projection { return a.projection }

@@ -25,6 +25,7 @@ import (
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/capability"
 	"github.com/cyberstrike/cyberstrike/internal/events"
+	"github.com/cyberstrike/cyberstrike/internal/hbpolicy"
 	"github.com/cyberstrike/cyberstrike/internal/id"
 	"github.com/cyberstrike/cyberstrike/internal/store"
 	"github.com/cyberstrike/cyberstrike/internal/task"
@@ -98,6 +99,7 @@ func (c *ControlServer) GetServerInfo(ctx context.Context, _ *pb.GetServerInfoRe
 		Version: Version, ServerTime: timestamppb.New(c.now()),
 		EnvelopeEncrypted: c.app.EnvelopeEncrypted(), EdgeBackhaulAddr: c.app.EdgeBackhaulAddr(),
 		AdminMtlsAddr: c.app.AdminMTLSAddr(),
+		ColdRootPublicKey: c.app.ColdRootPublicKey(), ServerKeyEpoch: c.app.ServerKeyEpoch(),
 	}, nil
 }
 
@@ -469,7 +471,8 @@ func (c *ControlServer) ListSessions(ctx context.Context, req *pb.ListSessionsRe
 		return nil, err
 	}
 	query := `SELECT session_id, implant_uuid, listener_id, vrf_id, host_entity_id, state,
-                     sleep_sec, jitter_pct, last_seen_at, created_at, metadata_json, parent_session_id
+                     sleep_sec, jitter_pct, last_seen_at, created_at, metadata_json, parent_session_id,
+                     hb_sleep_sec, hb_jitter_pct, hb_work_window, hb_generation, key_epoch
 FROM sessions`
 	if !req.GetIncludeClosed() {
 		query += ` WHERE state != 'CLOSED'`
@@ -483,16 +486,22 @@ FROM sessions`
 	resp := &pb.ListSessionsResponse{}
 	for rows.Next() {
 		var s pb.SessionSummary
-		var sleep, jitter uint32
+		var sleep, jitter, hbSleep, hbJitter, hbGen uint32
 		var lastSeen, created int64
-		var metaJSON string
+		var metaJSON, hbWindow string
 		if err := rows.Scan(&s.SessionId, &s.ImplantUuid, &s.ListenerId, &s.VrfId, &s.HostEntityId, &s.State,
-			&sleep, &jitter, &lastSeen, &created, &metaJSON, &s.ParentSessionId); err != nil {
+			&sleep, &jitter, &lastSeen, &created, &metaJSON, &s.ParentSessionId,
+			&hbSleep, &hbJitter, &hbWindow, &hbGen, &s.KeyEpoch); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
 		var meta sessionMetadata
 		_ = json.Unmarshal([]byte(metaJSON), &meta)
-		s.SleepSec, s.JitterPct = sleep, jitter
+		override := hbpolicy.Override{Generation: hbGen, SleepSec: hbSleep, JitterPct: hbJitter, WorkWindow: hbWindow}
+		s.SleepSec, s.JitterPct = override.Effective(sleep, jitter)
+		s.HeartbeatPolicyGeneration = hbGen
+		if override.Active() {
+			s.HeartbeatPolicy = &pb.HeartbeatPolicy{SleepSec: hbSleep, JitterPct: hbJitter, WorkWindow: hbWindow}
+		}
 		s.Hostname, s.Username, s.OsBuild, s.Arch, s.Ips = meta.Hostname, meta.Username, meta.OSBuild, meta.Arch, meta.IPs
 		s.LastSeenAt = timestamppb.New(time.UnixMilli(lastSeen).UTC())
 		s.CreatedAt = timestamppb.New(time.UnixMilli(created).UTC())

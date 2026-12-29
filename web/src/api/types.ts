@@ -30,6 +30,9 @@ export interface SessionSummary {
   lastSeenAt?: string;
   createdAt?: string;
   parentSessionId?: string;
+  heartbeatPolicy?: { sleepSec?: number; jitterPct?: number; workWindow?: string };
+  heartbeatPolicyGeneration?: number;
+  keyEpoch?: number;
 }
 
 export interface PolicyAlternative {

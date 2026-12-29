@@ -21,6 +21,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/hbpolicy"
 	"github.com/cyberstrike/cyberstrike/internal/id"
 	"github.com/cyberstrike/cyberstrike/internal/noisechan"
 	"github.com/cyberstrike/cyberstrike/internal/pivot"
@@ -44,15 +45,46 @@ func relayParentFromContext(ctx context.Context) string {
 }
 
 type transport struct {
-	mu              sync.Mutex
-	sessionID       string
-	listenerID      string
+	mu             sync.Mutex
+	sessionID      string
+	listenerID     string
+	epoch          uint32
+	serverKeyEpoch uint32
+	createdAt      time.Time
+	bytesIn       uint64
+	bytesOut      uint64
+	rekeyNotified bool
+
 	lastEndpointGen uint32
+	lastPolicyGen   uint32
 	recv            *noise.CipherState
 	send            *noise.CipherState
 	lastRecvSeq     uint64
 	nextSendSeq     uint64
 	lastSeen        time.Time
+}
+
+// StaticKeySlot is one server static Noise_IK key accepted for handshakes.
+type StaticKeySlot struct {
+	Epoch uint32
+	Key   noise.DHKey
+}
+
+// ServerKeyAnnouncement is the signed current server static key pushed to
+// transports that still use an older static key epoch.
+type ServerKeyAnnouncement struct {
+	Epoch     uint32
+	PublicKey []byte
+	Signature []byte
+}
+
+// ServerKeySource supplies the Teamserver static key ring to the gateway:
+// HandshakeSlots returns the keys accepted for new handshakes (current, then
+// previous during the retirement grace window) and ServerKeyAnnouncement
+// returns the cold-root signed current key once a rotation has been activated.
+type ServerKeySource interface {
+	HandshakeSlots() []StaticKeySlot
+	ServerKeyAnnouncement() *ServerKeyAnnouncement
 }
 
 // BlobHandler owns M8-3 in-band blob transfers (FRAME_TYPE_BLOB chunks and
@@ -73,19 +105,22 @@ type Gateway struct {
 	pivot        *pivot.Manager
 	relay        *pivot.RelayManager
 	blobHandler  BlobHandler
-	serverKey    noise.DHKey
+	serverKeys   ServerKeySource
 	transportsMu sync.RWMutex
 	transports   map[string]*transport
 	logger       *slog.Logger
 	now          func() time.Time
+	// Transport rekey thresholds. Zero disables the corresponding trigger.
+	RekeyAfterBytes uint64
+	RekeyAfterAge   time.Duration
 }
 
-func New(s *store.Store, w *worldmodel.Service, t *task.Engine, serverKey noise.DHKey, pivotManager *pivot.Manager, blobHandler BlobHandler, logger *slog.Logger) *Gateway {
+func New(s *store.Store, w *worldmodel.Service, t *task.Engine, serverKeys ServerKeySource, pivotManager *pivot.Manager, blobHandler BlobHandler, logger *slog.Logger) *Gateway {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	g := &Gateway{
-		store: s, world: w, tasks: t, serverKey: serverKey, pivot: pivotManager,
+		store: s, world: w, tasks: t, serverKeys: serverKeys, pivot: pivotManager,
 		blobHandler: blobHandler,
 		transports:  make(map[string]*transport), logger: logger,
 		now: func() time.Time { return time.Now().UTC() },
@@ -158,6 +193,25 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// acceptNoiseHandshake tries each accepted server static key slot against a
+// Noise_IK initiator message and returns the matching handshake state, the
+// decrypted first payload and the slot epoch. A wrong static key simply fails
+// the AEAD open, so trying current then previous is safe.
+func acceptNoiseHandshake(slots []StaticKeySlot, noiseMessage []byte) (*noise.HandshakeState, []byte, uint32) {
+	for _, slot := range slots {
+		candidate, err := noisechan.NewResponder(slot.Key)
+		if err != nil {
+			continue
+		}
+		payload, _, _, err := candidate.ReadMessage(nil, noiseMessage)
+		if err != nil {
+			continue
+		}
+		return candidate, payload, slot.Epoch
+	}
+	return nil, nil, 0
+}
+
 func (g *Gateway) handleHandshake(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -174,13 +228,14 @@ func (g *Gateway) handleHandshake(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hs, err := noisechan.NewResponder(g.serverKey)
-	if err != nil {
-		http.Error(w, "handshake init failed", http.StatusInternalServerError)
-		return
+	// Dual-slot server static key: try each accepted slot until one decrypts
+	// the initiator's Noise_IK message.
+	var slots []StaticKeySlot
+	if g.serverKeys != nil {
+		slots = g.serverKeys.HandshakeSlots()
 	}
-	plain, _, _, err := hs.ReadMessage(nil, hsMsg.GetNoiseMessage())
-	if err != nil {
+	hs, plain, serverKeyEpoch := acceptNoiseHandshake(slots, hsMsg.GetNoiseMessage())
+	if hs == nil {
 		http.Error(w, "handshake rejected", http.StatusUnauthorized)
 		return
 	}
@@ -237,21 +292,60 @@ SELECT vrf_id, allowed_cidrs_json, status FROM listeners WHERE listener_id = ?`,
 	}
 	_ = allowedCIDRs // scope is enforced at task submission; kept here for later policy use
 
+	requestedEpoch := hsMsg.GetKeyEpoch()
+	var existingEpoch uint32
+	hasSession := true
+	err = g.store.DB().QueryRowContext(r.Context(), `
+SELECT key_epoch FROM sessions
+WHERE implant_uuid = ? AND state IN ('ONLINE', 'SUSPENDED_OFFLINE')
+ORDER BY created_at DESC LIMIT 1`, implantUUID).Scan(&existingEpoch)
+	if errors.Is(err, sql.ErrNoRows) {
+		hasSession = false
+	} else if err != nil {
+		http.Error(w, "session lookup failed", http.StatusInternalServerError)
+		return
+	}
+	epoch, rekey, ok := resolveKeyEpoch(requestedEpoch, existingEpoch, hasSession)
+	if !ok {
+		http.Error(w, "key epoch conflict", http.StatusConflict)
+		return
+	}
+
 	traceID := id.New()
 	sessionID, err := g.world.RegisterCheckin(r.Context(), worldmodel.CheckinInput{
 		TraceID: traceID, ListenerID: listenerID, VRFID: vrfID,
 		ImplantUUID: implantUUID, ParentSessionID: relayParentFromContext(r.Context()),
-		Report: &report, Now: g.now(),
+		Report: &report, Now: g.now(), Rekey: rekey,
 	})
 	if err != nil {
 		g.logger.Error("check-in registration failed", "trace_id", traceID, "err", err)
 		http.Error(w, "check-in failed", http.StatusInternalServerError)
 		return
 	}
+	if err := g.store.Write(r.Context(), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(r.Context(),
+			`UPDATE sessions SET key_epoch = ?, server_key_epoch = ? WHERE session_id = ?`,
+			epoch, serverKeyEpoch, sessionID)
+		return err
+	}); err != nil {
+		g.logger.Error("key epoch persist failed", "session_id", sessionID, "err", err)
+		http.Error(w, "key epoch failed", http.StatusInternalServerError)
+		return
+	}
+	ackSleep, ackJitter := report.GetSleepSec(), report.GetJitterPct()
+	var repSleep, repJitter, hbSleep, hbJitter, hbGen uint32
+	if sleepErr := g.store.DB().QueryRowContext(r.Context(), `
+SELECT sleep_sec, jitter_pct, hb_sleep_sec, hb_jitter_pct, hb_generation FROM sessions WHERE session_id = ?`, sessionID).
+		Scan(&repSleep, &repJitter, &hbSleep, &hbJitter, &hbGen); sleepErr == nil {
+		effSleep, effJitter := hbpolicy.Override{Generation: hbGen, SleepSec: hbSleep, JitterPct: hbJitter}.Effective(repSleep, repJitter)
+		if effSleep > 0 {
+			ackSleep, ackJitter = effSleep, effJitter
+		}
+	}
 	transportID := id.Random(24)
 	ack := &pb.CheckinAck{
 		SessionId: sessionID, TransportId: transportID,
-		SleepSec: report.GetSleepSec(), JitterPct: report.GetJitterPct(),
+		SleepSec: ackSleep, JitterPct: ackJitter,
 		ServerTime: timestamppb.New(g.now()), PolicyVersion: 1,
 	}
 	ackBytes, err := proto.Marshal(ack)
@@ -265,19 +359,27 @@ SELECT vrf_id, allowed_cidrs_json, status FROM listeners WHERE listener_id = ?`,
 		return
 	}
 	g.transportsMu.Lock()
+	for id, other := range g.transports {
+		if other.sessionID == sessionID {
+			delete(g.transports, id)
+		}
+	}
 	g.transports[transportID] = &transport{
-		sessionID: sessionID, listenerID: listenerID, recv: recvCS, send: sendCS,
+		sessionID: sessionID, listenerID: listenerID, epoch: epoch, serverKeyEpoch: serverKeyEpoch,
+		createdAt: g.now(),
+		recv: recvCS, send: sendCS,
 		lastRecvSeq: 0, nextSendSeq: 1, lastSeen: g.now(),
 	}
 	g.transportsMu.Unlock()
 
-	resp, err := proto.Marshal(&pb.HandshakeMessage{NoiseMessage: msg2, KeyEpoch: 1})
+	resp, err := proto.Marshal(&pb.HandshakeMessage{NoiseMessage: msg2, KeyEpoch: epoch, ServerKeyEpoch: serverKeyEpoch})
 	if err != nil {
 		http.Error(w, "response encode failed", http.StatusInternalServerError)
 		return
 	}
 	g.logger.Info("session check-in", "trace_id", traceID, "session_id", sessionID,
-		"implant_uuid", implantUUID, "listener_id", listenerID, "vrf_id", vrfID)
+		"implant_uuid", implantUUID, "listener_id", listenerID, "vrf_id", vrfID,
+		"key_epoch", epoch, "server_key_epoch", serverKeyEpoch, "rekey", rekey)
 	w.Header().Set("Content-Type", contentTypeProtobuf)
 	_, _ = w.Write(resp)
 }
@@ -309,6 +411,10 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad envelope", http.StatusBadRequest)
 		return
 	}
+	if env.GetKeyEpoch() != 0 && env.GetKeyEpoch() != t.epoch {
+		http.Error(w, "stale key epoch", http.StatusConflict)
+		return
+	}
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -323,6 +429,7 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 	}
 	t.lastRecvSeq = env.GetSequence()
 	t.lastSeen = g.now()
+	t.bytesIn += uint64(len(body))
 
 	bundle, err := wire.DecodeFrameBundle(plain)
 	if err != nil {
@@ -427,9 +534,22 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "control outbox failed", http.StatusInternalServerError)
 		return
 	}
-	extraFrames := make([]*pb.Frame, 0, 1+len(controlFrames)+len(blobReplies))
+	extraFrames := make([]*pb.Frame, 0, 4+len(controlFrames)+len(blobReplies))
 	if endpointFrame != nil {
 		extraFrames = append(extraFrames, endpointFrame)
+	}
+	policyFrame, err := g.heartbeatPolicyFrame(r.Context(), t)
+	if err != nil {
+		g.logger.Warn("heartbeat policy lookup failed", "session_id", t.sessionID, "err", err)
+	}
+	if policyFrame != nil {
+		extraFrames = append(extraFrames, policyFrame)
+	}
+	if keyUpdate := g.serverKeyUpdateFrame(t); keyUpdate != nil {
+		extraFrames = append(extraFrames, keyUpdate)
+	}
+	if notice := g.rekeyNoticeFrame(t, now); notice != nil {
+		extraFrames = append(extraFrames, notice)
 	}
 	extraFrames = append(extraFrames, controlFrames...)
 	for i, cm := range blobReplies {
@@ -463,11 +583,12 @@ func (g *Gateway) handlePoll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "seal failed", http.StatusInternalServerError)
 		return
 	}
-	out, err := proto.Marshal(&pb.SealedEnvelope{KeyEpoch: 1, Sequence: sendSeq, Ciphertext: ct})
+	out, err := proto.Marshal(&pb.SealedEnvelope{KeyEpoch: t.epoch, Sequence: sendSeq, Ciphertext: ct})
 	if err != nil {
 		http.Error(w, "envelope encode failed", http.StatusInternalServerError)
 		return
 	}
+	t.bytesOut += uint64(len(out))
 	w.Header().Set("Content-Type", contentTypeProtobuf)
 	_, _ = w.Write(out)
 }

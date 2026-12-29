@@ -307,3 +307,130 @@ func TestCheckinDoesNotResumeSuspendedSessionBeforePoll(t *testing.T) {
 		t.Fatalf("first poll session.resumed events=%d", got)
 	}
 }
+
+func (h *lifecycleHarness) setHeartbeatOverride(t *testing.T, sessionID string, sleep, jitter uint32, window string) {
+	t.Helper()
+	if _, err := h.store.DB().ExecContext(h.ctx, `
+UPDATE sessions SET hb_sleep_sec = ?, hb_jitter_pct = ?, hb_work_window = ?, hb_generation = hb_generation + 1
+WHERE session_id = ?`, sleep, jitter, window, sessionID); err != nil {
+		t.Fatalf("set heartbeat override: %v", err)
+	}
+}
+
+func (h *lifecycleHarness) sessionState(t *testing.T, sessionID string) string {
+	t.Helper()
+	var state string
+	if err := h.store.DB().QueryRowContext(h.ctx, `SELECT state FROM sessions WHERE session_id = ?`, sessionID).Scan(&state); err != nil {
+		t.Fatalf("session state: %v", err)
+	}
+	return state
+}
+
+// TestHeartbeatOverrideAndWorkWindowDriveLiveness verifies that the effective
+// override sleep (not the reported value) and the work window drive offline
+// and lost transitions: off-window wall time never counts against the session.
+func TestHeartbeatOverrideAndWorkWindowDriveLiveness(t *testing.T) {
+	h := newLifecycleHarness(t, Config{
+		Interval: time.Second, OfflineGrace: 10 * time.Second, LostGrace: 60 * time.Second,
+	})
+	// Monday 2026-01-05 07:00 UTC, before the 09:00-09:01 work window.
+	h.clock = time.Date(2026, 1, 5, 7, 0, 0, 0, time.UTC)
+	sid := h.checkin(t, "implant-window", "", 10)
+	h.setHeartbeatOverride(t, sid, 10, 0, "Mon 09:00-09:01 UTC")
+
+	// 08:30: 1.5h wall time but entirely outside the window -> still online.
+	h.clock = time.Date(2026, 1, 5, 8, 30, 0, 0, time.UTC)
+	rep, err := h.rec.Tick(h.ctx)
+	if err != nil {
+		t.Fatalf("tick off-window: %v", err)
+	}
+	if rep.SessionsOffline != 0 || h.sessionState(t, sid) != "ONLINE" {
+		t.Fatalf("off-window tick marked session offline: %+v state=%s", rep, h.sessionState(t, sid))
+	}
+
+	// 09:00:15: only 15s of in-window idle (< 10s + 10s grace) -> online.
+	h.clock = time.Date(2026, 1, 5, 9, 0, 15, 0, time.UTC)
+	rep, err = h.rec.Tick(h.ctx)
+	if err != nil {
+		t.Fatalf("tick in-window below threshold: %v", err)
+	}
+	if rep.SessionsOffline != 0 || h.sessionState(t, sid) != "ONLINE" {
+		t.Fatalf("in-window tick below threshold marked offline: %+v state=%s", rep, h.sessionState(t, sid))
+	}
+
+	// 09:00:25: 25s of in-window idle (>= 20s) -> offline.
+	h.clock = time.Date(2026, 1, 5, 9, 0, 25, 0, time.UTC)
+	rep, err = h.rec.Tick(h.ctx)
+	if err != nil {
+		t.Fatalf("tick in-window over threshold: %v", err)
+	}
+	if rep.SessionsOffline != 1 || h.sessionState(t, sid) != "SUSPENDED_OFFLINE" {
+		t.Fatalf("in-window tick did not mark offline: %+v state=%s", rep, h.sessionState(t, sid))
+	}
+
+	// 09:30 (window closed): 60s in-window idle < 10s + 60s lost grace -> not lost.
+	h.clock = time.Date(2026, 1, 5, 9, 30, 0, 0, time.UTC)
+	rep, err = h.rec.Tick(h.ctx)
+	if err != nil {
+		t.Fatalf("tick after window close: %v", err)
+	}
+	if rep.SessionsLost != 0 || h.sessionState(t, sid) != "SUSPENDED_OFFLINE" {
+		t.Fatalf("session converged lost while off-window: %+v state=%s", rep, h.sessionState(t, sid))
+	}
+
+	// Next Monday 09:00:11: 60s + 11s in-window idle >= 70s -> lost.
+	h.clock = time.Date(2026, 1, 12, 9, 0, 11, 0, time.UTC)
+	rep, err = h.rec.Tick(h.ctx)
+	if err != nil {
+		t.Fatalf("tick next window: %v", err)
+	}
+	if rep.SessionsLost != 1 || h.sessionState(t, sid) != "SUSPENDED_OFFLINE" {
+		t.Fatalf("session did not converge lost after next window: %+v state=%s", rep, h.sessionState(t, sid))
+	}
+	var lostAt int64
+	if err := h.store.DB().QueryRowContext(h.ctx, `SELECT lost_at FROM sessions WHERE session_id = ?`, sid).Scan(&lostAt); err != nil {
+		t.Fatalf("read lost_at: %v", err)
+	}
+	if lostAt == 0 {
+		t.Fatal("lost_at not persisted")
+	}
+}
+
+func TestHeartbeatOverrideSleepReplacesReported(t *testing.T) {
+	h := newLifecycleHarness(t, Config{
+		Interval: time.Second, OfflineGrace: 10 * time.Second, LostGrace: 60 * time.Second,
+	})
+	sid := h.checkin(t, "implant-override", "", 5)
+	// Raise the effective sleep to one hour: the reported 5s must not govern.
+	h.setHeartbeatOverride(t, sid, 3600, 0, "")
+	h.clock = h.clock.Add(20 * time.Second)
+	rep, err := h.rec.Tick(h.ctx)
+	if err != nil {
+		t.Fatalf("tick: %v", err)
+	}
+	if rep.SessionsOffline != 0 || h.sessionState(t, sid) != "ONLINE" {
+		t.Fatalf("reported sleep overrode heartbeat policy: %+v state=%s", rep, h.sessionState(t, sid))
+	}
+	h.clock = h.clock.Add(time.Hour)
+	rep, err = h.rec.Tick(h.ctx)
+	if err != nil {
+		t.Fatalf("tick second: %v", err)
+	}
+	if rep.SessionsOffline != 1 || h.sessionState(t, sid) != "SUSPENDED_OFFLINE" {
+		t.Fatalf("effective sleep not applied: %+v state=%s", rep, h.sessionState(t, sid))
+	}
+
+	// Clearing the override (generation advances, sleep 0) restores reported values.
+	h.setHeartbeatOverride(t, sid, 0, 0, "")
+	sid2 := h.checkin(t, "implant-cleared", "", 5)
+	h.setHeartbeatOverride(t, sid2, 3600, 0, "")
+	h.setHeartbeatOverride(t, sid2, 0, 0, "")
+	h.clock = h.clock.Add(20 * time.Second)
+	rep, err = h.rec.Tick(h.ctx)
+	if err != nil {
+		t.Fatalf("tick cleared: %v", err)
+	}
+	if h.sessionState(t, sid2) != "SUSPENDED_OFFLINE" {
+		t.Fatalf("cleared override still applied: %+v state=%s", rep, h.sessionState(t, sid2))
+	}
+}
