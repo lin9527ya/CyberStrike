@@ -74,6 +74,12 @@ var controlRoleMethods = map[string]map[string]bool{
 		"ListLeases":       true,
 		"CancelTask":       true,
 		"GetWorldGraph":    true,
+		// M10: the MCP adapter may list and propose governed playbook runs;
+		// each step is still submitted through CreateTask as an AI_AGENT, so
+		// policy/RoE/HITL/lease gates apply unchanged. Custom playbook
+		// management (Upsert/Delete) stays operator-only.
+		"ListPlaybooks": true,
+		"RunPlaybook":   true,
 	},
 	pki.RoleBuilder: {
 		"GetServerInfo": true,

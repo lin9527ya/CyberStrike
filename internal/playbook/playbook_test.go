@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cyberstrike/cyberstrike/internal/store"
 )
 
 func TestBuiltinPlaybooksValidAndDeterministicOrder(t *testing.T) {
@@ -201,5 +204,174 @@ func TestExecuteDependencyWaitAndFailurePropagation(t *testing.T) {
 	}
 	if res.Results[1].Status != "submitted" || res.Results[1].State != "TASK_STATE_FAILED" || res.Submitted != 3 {
 		t.Fatalf("n2/n3 results = %+v submitted=%d", res.Results, res.Submitted)
+	}
+}
+
+func TestPlaybookParamTemplatesStrictWhitelistAndResolution(t *testing.T) {
+	pb := Playbook{
+		ID: "tpl-1",
+		Nodes: []Node{
+			{ID: "first", CapabilityID: "linux.whoami"},
+			{
+				ID: "read", CapabilityID: "linux.cat",
+				Params:        map[string]any{"path": "/tmp/{{steps.first.task_id}}-{{params.suffix}}.log"},
+				RequiresParam: []string{"suffix"},
+			},
+		},
+		Edges: []Edge{{From: "first", To: "read"}},
+	}
+	if err := Validate(pb); err != nil {
+		t.Fatalf("valid template playbook rejected: %v", err)
+	}
+	var seen []map[string]any
+	res, err := Execute(context.Background(), pb, "sess-1", map[string]map[string]any{
+		"read": {"suffix": "{{params.suffix}}"}, // supplied values are literal, never expanded
+	}, func(_ context.Context, req SubmitRequest) (SubmitResponse, error) {
+		var params map[string]any
+		if err := json.Unmarshal(req.ParamsJSON, &params); err != nil {
+			t.Fatal(err)
+		}
+		seen = append(seen, params)
+		return SubmitResponse{TaskID: "task-" + req.NodeID, State: "TASK_STATE_QUEUED"}, nil
+	})
+	if err != nil {
+		t.Fatalf("Execute template playbook: %v", err)
+	}
+	if res.Failed != 0 || res.Submitted != 2 || res.RunID == "" || res.StartedAt == 0 || res.FinishedAt == 0 {
+		t.Fatalf("run result = %+v", res)
+	}
+	if len(seen) != 2 {
+		t.Fatalf("submitted params = %v", seen)
+	}
+	if seen[0]["offset"] != nil {
+		t.Fatalf("unexpected params on first node: %v", seen[0])
+	}
+	if got := seen[1]["path"]; got != "/tmp/task-first-{{params.suffix}}.log" {
+		t.Fatalf("resolved path = %v, want literal caller token preserved", got)
+	}
+	if _, leaked := seen[1]["suffix"]; leaked {
+		t.Fatalf("template helper param leaked to capability: %v", seen[1])
+	}
+
+	// Invalid template references must be rejected by Validate:
+	// unknown step field, future/downstream node, self reference, unknown namespace.
+	cases := []Playbook{
+		{ID: "bad-field", Nodes: []Node{{ID: "a", CapabilityID: "linux.cat", Params: map[string]any{"path": "{{steps.b.exit_code}}"}, RequiresParam: []string{"x"}}, {ID: "b", CapabilityID: "linux.whoami"}}, Edges: []Edge{{From: "a", To: "b"}}},
+		{ID: "bad-downstream", Nodes: []Node{{ID: "a", CapabilityID: "linux.cat", Params: map[string]any{"path": "{{steps.b.task_id}}"}, RequiresParam: []string{"x"}}, {ID: "b", CapabilityID: "linux.whoami"}}, Edges: []Edge{{From: "a", To: "b"}}},
+		{ID: "bad-self", Nodes: []Node{{ID: "a", CapabilityID: "linux.cat", Params: map[string]any{"path": "{{steps.a.task_id}}"}, RequiresParam: []string{"x"}}}},
+		{ID: "bad-ns", Nodes: []Node{{ID: "a", CapabilityID: "linux.cat", Params: map[string]any{"path": "{{env.HOME}}"}, RequiresParam: []string{"x"}}}},
+		{ID: "bad-syntax", Nodes: []Node{{ID: "a", CapabilityID: "linux.cat", Params: map[string]any{"path": "{{params.x"}, RequiresParam: []string{"x"}}}},
+	}
+	for _, tc := range cases {
+		if err := Validate(tc); err == nil {
+			t.Errorf("Validate(%s) accepted invalid template", tc.ID)
+		}
+	}
+
+	// Missing runtime param fails only that node, with a clear error.
+	pbMissing := Playbook{ID: "tpl-missing", Nodes: []Node{{
+		ID: "read", CapabilityID: "linux.cat",
+		Params:        map[string]any{"path": "{{params.target_path}}"},
+		RequiresParam: []string{"target_path"},
+	}}}
+	res, err = Execute(context.Background(), pbMissing, "sess-1", map[string]map[string]any{"read": {"target_path": "/etc/hosts"}}, func(_ context.Context, req SubmitRequest) (SubmitResponse, error) {
+		var params map[string]any
+		_ = json.Unmarshal(req.ParamsJSON, &params)
+		if params["path"] != "/etc/hosts" {
+			t.Fatalf("path param = %v", params["path"])
+		}
+		return SubmitResponse{TaskID: "t1", State: "TASK_STATE_QUEUED"}, nil
+	})
+	if err != nil || res.Submitted != 1 {
+		t.Fatalf("params template resolve failed: res=%+v err=%v", res, err)
+	}
+}
+
+func TestRepositoryPersistsCustomPlaybooksAndRunLedger(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(filepath.Join(t.TempDir(), "pb.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := store.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(db)
+	t.Cleanup(func() { _ = st.Close() })
+	repo, err := NewRepository(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(repo.List()) < 3 {
+		t.Fatalf("builtins missing: %v", repo.List())
+	}
+	custom := Playbook{
+		ID: "custom-read", Name: "自定义只读", ErrorPolicy: PolicyStopOnError,
+		Nodes: []Node{{ID: "cat", CapabilityID: "linux.cat", Params: map[string]any{"path": "{{params.target_path}}"}, RequiresParam: []string{"target_path"}}},
+	}
+	saved, err := repo.Upsert(ctx, custom, "HUMAN", "alice", "trace-up")
+	if err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	if saved.UpdatedAt == 0 || saved.Builtin {
+		t.Fatalf("saved = %+v", saved)
+	}
+	if _, err := repo.Upsert(ctx, Playbook{ID: "recon-5", Nodes: []Node{{ID: "x", CapabilityID: "linux.whoami"}}}, "HUMAN", "alice", ""); !errors.Is(err, ErrBuiltinImmutable) {
+		t.Fatalf("overwrite builtin err = %v", err)
+	}
+	// Reload from SQLite in a fresh repository instance.
+	repo2, err := NewRepository(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := repo2.Lookup("custom-read")
+	if !ok || got.Name != "自定义只读" || len(got.Nodes) != 1 {
+		t.Fatalf("reloaded custom = %+v ok=%v", got, ok)
+	}
+	if _, ok := repo2.Lookup("recon-5"); !ok {
+		t.Fatal("builtin lookup lost")
+	}
+
+	// Execute via the stored definition and persist run + audit/outbox.
+	var submitted []string
+	res, err := Execute(ctx, got, "sess-9", map[string]map[string]any{"cat": {"target_path": "/etc/hosts"}}, func(_ context.Context, req SubmitRequest) (SubmitResponse, error) {
+		submitted = append(submitted, req.NodeID)
+		return SubmitResponse{TaskID: "task-1", State: "TASK_STATE_QUEUED"}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo2.RecordRun(ctx, &res, "HUMAN", "alice"); err != nil {
+		t.Fatalf("RecordRun: %v", err)
+	}
+	runs, err := repo2.ListRuns(ctx, "custom-read", "sess-9", 10)
+	if err != nil || len(runs) != 1 || runs[0].RunID != res.RunID || runs[0].TraceID != res.TraceID {
+		t.Fatalf("ListRuns = %+v err=%v", runs, err)
+	}
+	var audits, outbox int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(1) FROM audit_ledger WHERE action = 'playbook.run'`).Scan(&audits); err != nil || audits != 1 {
+		t.Fatalf("playbook.run audit count=%d err=%v", audits, err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(1) FROM audit_ledger WHERE action = 'playbook.step.submitted' AND trace_id = ?`, res.TraceID).Scan(&audits); err != nil || audits != 1 {
+		t.Fatalf("step audit count=%d err=%v", audits, err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(1) FROM outbox WHERE topic = 'playbook.run' AND trace_id = ?`, res.TraceID).Scan(&outbox); err != nil || outbox != 1 {
+		t.Fatalf("playbook.run outbox count=%d err=%v", outbox, err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(1) FROM outbox WHERE topic = 'playbook.step.submitted'`).Scan(&outbox); err != nil || outbox != 1 {
+		t.Fatalf("step outbox count=%d err=%v", outbox, err)
+	}
+	if _, err := repo2.Upsert(ctx, custom, "HUMAN", "alice", "trace-up"); err != nil {
+		t.Fatalf("update custom: %v", err)
+	}
+	if err := repo2.Delete(ctx, "custom-read", "HUMAN", "alice", "trace-del"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if _, ok := repo2.Lookup("custom-read"); ok {
+		t.Fatal("deleted custom still visible")
+	}
+	if err := repo2.Delete(ctx, "recon-5", "HUMAN", "alice", ""); !errors.Is(err, ErrBuiltinImmutable) {
+		t.Fatalf("delete builtin err = %v", err)
 	}
 }

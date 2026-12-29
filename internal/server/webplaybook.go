@@ -1,19 +1,14 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
-	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-
-	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
-	"github.com/cyberstrike/cyberstrike/internal/playbook"
 )
 
 type webPlaybookRequest struct {
@@ -23,6 +18,28 @@ type webPlaybookRequest struct {
 	WaitDependencies bool                      `json:"waitDependencies,omitempty"`
 }
 
+func writeWebPlaybookError(rw http.ResponseWriter, err error) {
+	st, ok := status.FromError(err)
+	if !ok {
+		writeWebJSON(rw, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	code := http.StatusInternalServerError
+	switch st.Code() {
+	case codes.InvalidArgument:
+		code = http.StatusBadRequest
+	case codes.NotFound:
+		code = http.StatusNotFound
+	case codes.PermissionDenied:
+		code = http.StatusForbidden
+	case codes.Unauthenticated:
+		code = http.StatusUnauthorized
+	case codes.FailedPrecondition, codes.Aborted:
+		code = http.StatusConflict
+	}
+	writeWebJSON(rw, code, map[string]any{"error": st.Message()})
+}
+
 func (w *connectWeb) handleWebPlaybook(rw http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -30,9 +47,14 @@ func (w *connectWeb) handleWebPlaybook(rw http.ResponseWriter, r *http.Request) 
 			writeWebAuthError(rw, err)
 			return
 		}
-		writeWebJSON(rw, http.StatusOK, map[string]any{"playbooks": playbook.List()})
+		repo := w.app.playbookRepository()
+		if repo == nil {
+			writeWebJSON(rw, http.StatusServiceUnavailable, map[string]any{"error": "Playbook 仓库未就绪"})
+			return
+		}
+		writeWebJSON(rw, http.StatusOK, map[string]any{"playbooks": repo.List()})
 	case http.MethodPost:
-		ctx, _, err := w.authorizeOperatorAPI(r)
+		ctx, who, err := w.authorizeOperatorAPI(r)
 		if err != nil {
 			writeWebAuthError(rw, err)
 			return
@@ -59,62 +81,15 @@ func (w *connectWeb) handleWebPlaybook(rw http.ResponseWriter, r *http.Request) 
 			writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": "sessionId 必填"})
 			return
 		}
-		pbDef, ok := playbook.Lookup(req.PlaybookID)
-		if !ok {
-			writeWebJSON(rw, http.StatusNotFound, map[string]any{"error": "未知 Playbook：" + req.PlaybookID})
-			return
-		}
-		// Pre-validate presence of required params before creating any task.
-		for _, n := range pbDef.Nodes {
-			if len(n.RequiresParam) == 0 {
-				continue
-			}
-			supplied := req.Params[n.ID]
-			for _, key := range n.RequiresParam {
-				if _, exists := supplied[key]; !exists {
-					if _, inDefault := n.Params[key]; !inDefault {
-						writeWebJSON(rw, http.StatusBadRequest, map[string]any{
-							"error": "节点 " + n.ID + " 缺少必填参数 " + key,
-						})
-						return
-					}
-				}
-			}
-		}
-		waitDeps := req.WaitDependencies
-		var opts []playbook.ExecuteOption
-		if waitDeps && w.app.tasks != nil {
-			opts = append(opts, playbook.WithDependencyWait(func(callCtx context.Context, taskID string) (string, error) {
-				tk, terr := w.app.tasks.GetTask(callCtx, taskID)
-				if terr != nil {
-					return "", terr
-				}
-				return tk.GetState().String(), nil
-			}, 200*time.Millisecond, 5*time.Minute))
-		}
-		res, err := playbook.Execute(ctx, pbDef, req.SessionID, req.Params, func(callCtx context.Context, step playbook.SubmitRequest) (playbook.SubmitResponse, error) {
-			traceID := strings.TrimSpace(step.TraceID)
-			if traceID == "" {
-				traceID = strings.TrimSpace(resTrace(callCtx))
-			}
-			resp, cerr := w.control.CreateTask(callCtx, &pb.CreateTaskRequest{
-				SessionId:    step.SessionID,
-				CapabilityId: step.CapabilityID,
-				ParamsJson:   step.ParamsJSON,
-				TraceId:      traceID,
-			})
-			if cerr != nil {
-				return playbook.SubmitResponse{}, webPlaybookErr(cerr)
-			}
-			tk := resp.GetTask()
-			return playbook.SubmitResponse{TaskID: tk.GetTaskId(), State: tk.GetState().String()}, nil
-		})
+		actorID, kind, priority := actorFromContext(ctx, who)
+		res, def, err := w.control.executePlaybook(ctx, actorID, kind, priority,
+			req.PlaybookID, req.SessionID, req.Params, req.WaitDependencies)
 		if err != nil {
-			writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeWebPlaybookError(rw, err)
 			return
 		}
 		writeWebJSON(rw, http.StatusOK, map[string]any{
-			"playbookId": pbDef.ID,
+			"playbookId": def.ID,
 			"run":        res,
 		})
 	default:
@@ -122,25 +97,32 @@ func (w *connectWeb) handleWebPlaybook(rw http.ResponseWriter, r *http.Request) 
 	}
 }
 
-func resTrace(ctx context.Context) string {
-	if md, ok := ctx.Value(httpTraceKey{}).(string); ok {
-		return md
+// handleWebPlaybookRuns exposes the persistent trace-linked playbook run
+// ledger (read-only operator view).
+func (w *connectWeb) handleWebPlaybookRuns(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeWebJSON(rw, http.StatusMethodNotAllowed, map[string]any{"error": "仅支持 GET"})
+		return
 	}
-	return ""
-}
-
-type httpTraceKey struct{}
-
-func webPlaybookErr(err error) error {
-	if err == nil {
-		return nil
+	if _, _, err := w.authorizeOperatorAPI(r); err != nil {
+		writeWebAuthError(rw, err)
+		return
 	}
-	st, ok := status.FromError(err)
-	if !ok {
-		return err
+	repo := w.app.playbookRepository()
+	if repo == nil {
+		writeWebJSON(rw, http.StatusServiceUnavailable, map[string]any{"error": "Playbook 仓库未就绪"})
+		return
 	}
-	if st.Code() == codes.InvalidArgument {
-		return errors.New(st.Message())
+	limit := 50
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 200 {
+			limit = n
+		}
 	}
-	return errors.New(st.Message())
+	runs, err := repo.ListRuns(r.Context(), r.URL.Query().Get("playbookId"), r.URL.Query().Get("sessionId"), limit)
+	if err != nil {
+		writeWebJSON(rw, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeWebJSON(rw, http.StatusOK, map[string]any{"runs": runs})
 }

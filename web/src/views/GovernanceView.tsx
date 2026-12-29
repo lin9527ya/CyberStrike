@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { rpc } from '../api/client';
+import { rpc, webApi } from '../api/client';
 import type {
   Approval,
   CapabilityInfo,
@@ -9,11 +9,12 @@ import type {
   SessionSummary,
   TacticalEnvelope,
 } from '../api/types';
-import { IconPlus, IconRefresh } from '../components/Icon';
+import { IconActivity, IconPlus, IconRefresh } from '../components/Icon';
 import {
   Badge,
   CopyButton,
   DataTable,
+  Drawer,
   EmptyState,
   Field,
   Modal,
@@ -697,6 +698,190 @@ function PolicyTab() {
   );
 }
 
+// --- AI runtime drawer (read-only, hidden when no AI activity exists) ------
+
+interface AIRuntimeSnapshot {
+  available: boolean;
+  summary: Record<string, number>;
+  mcp: {
+    staticTools?: { role: string; tools: { name: string; description?: string }[] }[];
+    capabilityTools?: { id: string; summary?: string; noiseTier?: number; mutatesState?: boolean; cleanupRecipeId?: string; roles?: string[] }[];
+  };
+  redaction?: { enforcement?: string; notes?: string[] };
+  trajectories?: {
+    traceId: string;
+    actorId: string;
+    startedAt: number;
+    updatedAt: number;
+    taskCount: number;
+    capabilities: string[];
+    states: string[];
+    tasks: { taskId: string; capabilityId: string; state: string; sessionId: string; verdict?: string; matchedRule?: string; policyReason?: string; createdAt: number }[];
+  }[];
+  playbookRuns?: { runId: string; playbookId: string; sessionId: string; traceId: string; actorId: string; submitted: number; failed: number; skipped: number; startedAt: number; finishedAt: number }[];
+  audits?: { auditId: string; action: string; targetType: string; targetId: string; traceId: string; actorId: string; createdAt: number }[];
+}
+
+function AIRuntimeDrawer({ snapshot, onClose, onRefresh, refreshing }: {
+  snapshot: AIRuntimeSnapshot;
+  onClose: () => void;
+  onRefresh: () => void;
+  refreshing: boolean;
+}) {
+  const s = snapshot.summary || {};
+  return (
+    <Drawer
+      title="AI 运行态（只读）"
+      subtitle="Teamserver 观测到的 AI_AGENT 任务、Playbook 运行、MCP 工具面与脱敏契约；不调用任何 LLM"
+      onClose={onClose}
+    >
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            <Badge tone="accent">任务 {s.aiTasks ?? 0}</Badge>
+            <Badge>Playbook 运行 {s.aiPlaybookRuns ?? 0}</Badge>
+            <Badge>审计 {s.aiAudits ?? 0}</Badge>
+            <Badge>MCP 角色 {s.mcpRoles ?? 0}</Badge>
+            <Badge>静态工具 {s.mcpStaticTools ?? 0}</Badge>
+            <Badge>AI 可用能力 {s.aiAllowedCapabilities ?? 0}</Badge>
+          </div>
+          <button type="button" className="btn btn-xs" onClick={onRefresh} disabled={refreshing}>
+            <IconRefresh size={12} className={refreshing ? 'animate-spin' : ''} />
+            刷新
+          </button>
+        </div>
+
+        <SectionCard title="脱敏与输出契约" bodyClassName="p-3" actions={<span className="text-[11px] text-muted">与 agentd / MCP 适配器保持一致</span>}>
+          <div className="space-y-1.5">
+            <div className="text-[12px] text-text">{snapshot.redaction?.enforcement || '-'}</div>
+            <ul className="list-disc space-y-1 pl-4 text-[11.5px] text-muted">
+              {(snapshot.redaction?.notes || []).map((n, i) => (
+                <li key={i}>{n}</li>
+              ))}
+            </ul>
+          </div>
+        </SectionCard>
+
+        <SectionCard title="MCP 工具面" bodyClassName="p-3" actions={<span className="text-[11px] text-muted">静态工具按角色过滤；能力工具遵循 AI_ALLOWED 与角色规则</span>}>
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
+              {(snapshot.mcp?.staticTools || []).map((r) => (
+                <div key={r.role} className="rounded-md border border-line-soft bg-panel-2/40 p-2">
+                  <div className="mb-1 flex items-center gap-1.5">
+                    <code className="font-mono text-[11.5px] text-accent">{r.role}</code>
+                    <span className="text-[11px] text-muted">{r.tools.length} 个静态工具</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {r.tools.map((t) => (
+                      <span key={t.name} title={t.description || ''} className="rounded border border-line-soft bg-panel px-1.5 py-px font-mono text-[10.5px] text-muted">
+                        {t.name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="overflow-x-auto rounded-md border border-line-soft">
+              <table className="w-full text-left text-[11.5px]">
+                <thead className="bg-panel-2/60 text-muted">
+                  <tr>
+                    <th className="px-2 py-1.5 font-medium">能力</th>
+                    <th className="px-2 py-1.5 font-medium">噪声</th>
+                    <th className="px-2 py-1.5 font-medium">变更</th>
+                    <th className="px-2 py-1.5 font-medium">可调用角色</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(snapshot.mcp?.capabilityTools || []).map((c) => (
+                    <tr key={c.id} className="border-t border-line-soft">
+                      <td className="px-2 py-1.5">
+                        <code className="font-mono text-[11px] text-accent">{c.id}</code>
+                        <div className="text-[10.5px] text-muted">{c.summary || '-'}</div>
+                      </td>
+                      <td className="px-2 py-1.5">L{c.noiseTier ?? 0}</td>
+                      <td className="px-2 py-1.5">{c.mutatesState ? '是' : '否'}</td>
+                      <td className="px-2 py-1.5 font-mono text-[10.5px]">{(c.roles || []).join(', ')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </SectionCard>
+
+        <SectionCard title="AI 轨迹（按 trace 聚合）" bodyClassName="p-3" actions={<span className="text-[11px] text-muted">最近 {snapshot.trajectories?.length || 0} 条轨迹</span>}>
+          {(snapshot.trajectories || []).length ? (
+            <div className="space-y-2">
+              {(snapshot.trajectories || []).map((tr) => (
+                <div key={tr.traceId} className="rounded-md border border-line-soft p-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <code className="font-mono text-[11px] text-accent">{shortId(tr.traceId, 18)}</code>
+                    <Badge>{tr.actorId}</Badge>
+                    <span className="text-[11px] text-muted">{tr.taskCount} 个任务 · {fmtTime(tr.startedAt)}</span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {tr.capabilities.map((c) => (
+                      <span key={c} className="rounded bg-panel px-1.5 py-px font-mono text-[10.5px] border border-line-soft">{c}</span>
+                    ))}
+                  </div>
+                  <div className="mt-1.5 space-y-0.5">
+                    {tr.tasks.map((t) => (
+                      <div key={t.taskId} className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <StateBadge value={t.state} />
+                        <code className="font-mono text-[10.5px]">{t.capabilityId}</code>
+                        {t.matchedRule ? <span className="text-[10.5px] text-muted">rule={t.matchedRule}</span> : null}
+                        {t.policyReason ? <span className="text-[10.5px] text-muted">{t.policyReason}</span> : null}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-[12px] text-muted">暂无 AI_AGENT 轨迹。</div>
+          )}
+        </SectionCard>
+
+        <SectionCard title="AI Playbook 运行" bodyClassName="p-3" actions={<span className="text-[11px] text-muted">以 AI_AGENT 身份提交，逐步受策略/审批/租约约束</span>}>
+          {(snapshot.playbookRuns || []).length ? (
+            <div className="space-y-1">
+              {(snapshot.playbookRuns || []).map((r) => (
+                <div key={r.runId} className="flex flex-wrap items-center gap-1.5 rounded border border-line-soft px-2 py-1.5 text-[11.5px]">
+                  <code className="font-mono text-[11px] text-accent">{r.playbookId}</code>
+                  <Badge>提交 {r.submitted}</Badge>
+                  {r.failed ? <Badge tone="warn">失败 {r.failed}</Badge> : null}
+                  {r.skipped ? <Badge>跳过 {r.skipped}</Badge> : null}
+                  <span className="font-mono text-[10.5px] text-muted">{shortId(r.traceId, 14)}</span>
+                  <span className="text-[10.5px] text-muted">{fmtTime(r.startedAt)}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-[12px] text-muted">暂无 AI Playbook 运行记录。</div>
+          )}
+        </SectionCard>
+
+        <SectionCard title="AI 审计事件" bodyClassName="p-3" actions={<span className="text-[11px] text-muted">最近 30 条 AI_AGENT 审计</span>}>
+          {(snapshot.audits || []).length ? (
+            <div className="space-y-0.5">
+              {(snapshot.audits || []).map((a) => (
+                <div key={a.auditId} className="flex flex-wrap items-center gap-1.5 border-b border-line-soft py-1 text-[11px] last:border-0">
+                  <span className="font-mono text-[10.5px] text-muted">{fmtTime(a.createdAt)}</span>
+                  <code className="font-mono text-[10.5px] text-accent">{a.action}</code>
+                  <span className="text-muted">{a.targetType}/{shortId(a.targetId, 14)}</span>
+                  <span className="text-muted">{a.actorId}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-[12px] text-muted">暂无 AI 审计事件。</div>
+          )}
+        </SectionCard>
+      </div>
+    </Drawer>
+  );
+}
+
 // --- view shell -------------------------------------------------------------
 
 export function GovernanceView() {
@@ -705,6 +890,27 @@ export function GovernanceView() {
   const pendingApprovals = useAppStore((s) => s.approvals.filter((a) => a.state === 'PENDING').length);
   const activeEnvelopes = useAppStore((s) => s.envelopes.filter((e) => e.status === 'ACTIVE').length);
   const activeLeases = useAppStore((s) => s.leases.filter((l) => l.lockMode && l.lockMode !== 'LEASE_MODE_FREE').length);
+  const [aiRuntime, setAiRuntime] = useState<AIRuntimeSnapshot | null>(null);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+
+  const loadAIRuntime = async () => {
+    setAiLoading(true);
+    try {
+      const snap = await webApi<AIRuntimeSnapshot>('/api/web/ai-runtime');
+      setAiRuntime(snap);
+      if (!snap.available) setAiDrawerOpen(false);
+    } catch {
+      // AI runtime is optional; never surface noise when agentd is absent.
+      setAiRuntime((prev) => prev || null);
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadAIRuntime();
+  }, []);
 
   const tabs = useMemo(
     () => [
@@ -721,6 +927,15 @@ export function GovernanceView() {
       <PageHeader
         title="治理"
         subtitle="人工审批、战术包络、会话租约与确定性策略边界"
+        actions={
+          aiRuntime?.available ? (
+            <button type="button" className="btn btn-sm" onClick={() => { setAiDrawerOpen(true); void loadAIRuntime(); }}>
+              <IconActivity size={13} />
+              AI 运行态
+              <span className="font-mono text-[11px] text-muted">{aiRuntime.summary?.aiTasks ?? 0}</span>
+            </button>
+          ) : null
+        }
         tabs={<Tabs tabs={tabs} value={tab} onChange={setTab} />}
       />
       <PageBody>
@@ -729,6 +944,14 @@ export function GovernanceView() {
         {tab === 'leases' ? <LeasesTab /> : null}
         {tab === 'policy' ? <PolicyTab /> : null}
       </PageBody>
+      {aiDrawerOpen && aiRuntime?.available ? (
+        <AIRuntimeDrawer
+          snapshot={aiRuntime}
+          onClose={() => setAiDrawerOpen(false)}
+          onRefresh={() => void loadAIRuntime()}
+          refreshing={aiLoading}
+        />
+      ) : null}
     </Page>
   );
 }

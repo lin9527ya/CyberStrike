@@ -357,14 +357,20 @@ func staticTools() map[string]Tool {
 		"reason":    prop("string", "Reason"),
 	}, []any{"ticket_id"})
 	out["list_payloads"] = t("list_payloads", "List redacted payload lineage records (read-only).", map[string]any{}, nil)
+	out["list_playbooks"] = t("list_playbooks", "List governed deterministic playbooks whose every step is callable by this role (read-only).", map[string]any{}, nil)
+	out["propose_playbook"] = t("propose_playbook", "Propose a governed playbook run. Each step is submitted as an AI_AGENT task through policy/HITL/lease gates; never accepts force.", map[string]any{
+		"playbook_id": prop("string", "Playbook id from list_playbooks"),
+		"session":     prop("string", "Synthetic SESS_ token or session id"),
+		"params":      map[string]any{"type": "object", "description": "Optional map of node_id -> capability parameter object (synthetic mapping tokens are restored)"},
+	}, []any{"playbook_id", "session"})
 	return out
 }
 
 var roleStaticToolNames = map[roles.Role][]string{
-	roles.Recon:   {"list_capabilities", "query_world_graph", "query_attack_paths", "query_unexplored_frontier", "task_ticket_status", "wait_for_events", "get_artifact_summary"},
+	roles.Recon:   {"list_capabilities", "query_world_graph", "query_attack_paths", "query_unexplored_frontier", "task_ticket_status", "wait_for_events", "get_artifact_summary", "list_playbooks", "propose_playbook"},
 	roles.Planner: {"list_capabilities", "query_world_graph", "query_attack_paths", "query_unexplored_frontier", "task_ticket_status", "wait_for_events", "get_artifact_summary"},
 	roles.Executor: {"list_capabilities", "query_world_graph", "query_attack_paths", "query_unexplored_frontier", "task_ticket_status", "wait_for_events", "get_artifact_summary",
-		"acquire_session_lease", "renew_session_lease", "release_session_lease", "cancel_task"},
+		"acquire_session_lease", "renew_session_lease", "release_session_lease", "cancel_task", "list_playbooks", "propose_playbook"},
 	roles.Evasion:        {"list_capabilities", "query_world_graph", "query_attack_paths", "query_unexplored_frontier", "task_ticket_status", "wait_for_events", "get_artifact_summary", "list_payloads"},
 	roles.OfflineAnalyst: {"list_capabilities", "query_world_graph", "query_attack_paths", "query_unexplored_frontier", "task_ticket_status", "wait_for_events", "get_artifact_summary"},
 }
@@ -661,6 +667,10 @@ func (s *Server) callStaticTool(ctx context.Context, role roles.Role, name strin
 		return s.toolCancelTask(ctx, str(args["ticket_id"]), str(args["reason"]))
 	case "list_payloads":
 		return s.toolListPayloads(ctx)
+	case "list_playbooks":
+		return s.toolListPlaybooks(ctx)
+	case "propose_playbook":
+		return s.toolProposePlaybook(ctx, args)
 	default:
 		return nil, toolErr("E_UNKNOWN_TOOL", fmt.Errorf("unknown tool %q", name))
 	}

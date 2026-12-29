@@ -34,6 +34,7 @@ import (
 	"github.com/cyberstrike/cyberstrike/internal/oob"
 	"github.com/cyberstrike/cyberstrike/internal/pivot"
 	"github.com/cyberstrike/cyberstrike/internal/pki"
+	"github.com/cyberstrike/cyberstrike/internal/playbook"
 	"github.com/cyberstrike/cyberstrike/internal/policy"
 	"github.com/cyberstrike/cyberstrike/internal/store"
 	"github.com/cyberstrike/cyberstrike/internal/task"
@@ -105,6 +106,8 @@ type App struct {
 	gateway           *gateway.Gateway
 	implantListeners  *implantListenerManager
 	policyHolder      *policy.Holder
+	playbookOnce      sync.Once
+	playbooks         *playbook.Repository
 	grpcServer        *grpc.Server
 	adminMTLSServer   *grpc.Server
 	webServer         *http.Server

@@ -50,6 +50,10 @@ type Playbook struct {
 	Nodes        []Node `json:"nodes"`
 	Edges        []Edge `json:"edges,omitempty"`
 	MaxNoiseTier int    `json:"maxNoiseTier,omitempty"`
+	// Builtin and UpdatedAt are populated by the persistent repository; built-in
+	// playbooks are immutable and have UpdatedAt == 0.
+	Builtin   bool  `json:"builtin,omitempty"`
+	UpdatedAt int64 `json:"updatedAt,omitempty"`
 }
 
 // SubmitRequest is one capability task submission requested by Execute.
@@ -140,6 +144,7 @@ type NodeResult struct {
 
 // RunResult summarizes one playbook execution pass.
 type RunResult struct {
+	RunID      string       `json:"runId,omitempty"`
 	PlaybookID string       `json:"playbookId"`
 	SessionID  string       `json:"sessionId"`
 	TraceID    string       `json:"traceId"`
@@ -148,6 +153,10 @@ type RunResult struct {
 	Failed     int          `json:"failed"`
 	Skipped    int          `json:"skipped"`
 	Results    []NodeResult `json:"results"`
+	ActorKind  string       `json:"actorKind,omitempty"`
+	ActorID    string       `json:"actorId,omitempty"`
+	StartedAt  int64        `json:"startedAt,omitempty"`
+	FinishedAt int64        `json:"finishedAt,omitempty"`
 }
 
 var (
@@ -322,7 +331,7 @@ func Validate(pb Playbook) error {
 		if pb.MaxNoiseTier > 0 && int(desc.NoiseTier) > pb.MaxNoiseTier {
 			return fmt.Errorf("playbook: node %q capability %q noise tier %d exceeds playbook max %d", nid, desc.ID, desc.NoiseTier, pb.MaxNoiseTier)
 		}
-		if len(n.RequiresParam) == 0 {
+		if len(n.RequiresParam) == 0 && !paramsHaveTemplate(n.Params) {
 			rawParams := []byte("{}")
 			if len(n.Params) > 0 {
 				b, err := json.Marshal(n.Params)
@@ -346,6 +355,9 @@ func Validate(pb Playbook) error {
 		if e.From == e.To {
 			return fmt.Errorf("playbook: self edge on node %q", e.From)
 		}
+	}
+	if err := validatePlaybookTemplates(pb); err != nil {
+		return err
 	}
 	if _, err := TopoOrder(pb); err != nil {
 		return err
@@ -432,7 +444,14 @@ func Execute(ctx context.Context, pb Playbook, sessionID string, paramsByNode ma
 	for i := range checkPB.Nodes {
 		if len(checkPB.Nodes[i].RequiresParam) > 0 {
 			if supplied, ok := paramsByNode[checkPB.Nodes[i].ID]; ok && len(supplied) > 0 {
-				checkPB.Nodes[i].Params = supplied
+				merged := make(map[string]any, len(checkPB.Nodes[i].Params)+len(supplied))
+				for k, v := range checkPB.Nodes[i].Params {
+					merged[k] = v
+				}
+				for k, v := range supplied {
+					merged[k] = v
+				}
+				checkPB.Nodes[i].Params = merged
 				checkPB.Nodes[i].RequiresParam = nil
 			}
 		}
@@ -440,7 +459,7 @@ func Execute(ctx context.Context, pb Playbook, sessionID string, paramsByNode ma
 	if err := Validate(checkPB); err != nil {
 		return RunResult{}, err
 	}
-	order, err := TopoOrder(checkPB)
+	order, err := TopoOrder(pb)
 	if err != nil {
 		return RunResult{}, err
 	}
@@ -451,11 +470,13 @@ func Execute(ctx context.Context, pb Playbook, sessionID string, paramsByNode ma
 	policy := normalizePolicy(pb.ErrorPolicy)
 	traceID := id.New()
 	result := RunResult{
+		RunID:      id.New(),
 		PlaybookID: pb.ID,
 		SessionID:  sessionID,
 		TraceID:    traceID,
 		Order:      make([]string, 0, len(order)),
 		Results:    make([]NodeResult, 0, len(order)),
+		StartedAt:  time.Now().UTC().UnixMilli(),
 	}
 	// Track dependency results by node ID so upstream failures can propagate
 	// to children (skipping non-optional children, while Optional/ContinueOnErr
@@ -496,14 +517,14 @@ func Execute(ctx context.Context, pb Playbook, sessionID string, paramsByNode ma
 			}
 			upstreamWarning = "continued after upstream " + depsFailed
 		}
-		params := map[string]any{}
-		for k, v := range node.Params {
-			params[k] = v
-		}
-		if supplied, ok := paramsByNode[node.ID]; ok && len(supplied) > 0 {
-			for k, v := range supplied {
-				params[k] = v
+		params, terr := resolveNodeParams(node.Params, paramsByNode[node.ID], nodeState)
+		if terr != nil {
+			nr := NodeResult{
+				NodeID: node.ID, CapabilityID: node.CapabilityID, Status: "failed",
+				Error: terr.Error(), Warning: upstreamWarning,
 			}
+			markNodeFailure(&result, &stopped, nodeState, node, nr, policy)
+			continue
 		}
 		raw, err := json.Marshal(params)
 		if err != nil {
@@ -583,6 +604,7 @@ func Execute(ctx context.Context, pb Playbook, sessionID string, paramsByNode ma
 		result.Results = append(result.Results, nr)
 		nodeState[node.ID] = nr
 	}
+	result.FinishedAt = time.Now().UTC().UnixMilli()
 	return result, nil
 }
 

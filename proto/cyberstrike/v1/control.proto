@@ -94,6 +94,18 @@ service ControlService {
   // M7: reversible cold-lock (evict in-memory keys and shut down, keeping the
   // sealed key envelope so a passphrase restart can recover).
   rpc FreezeServer(FreezeServerRequest) returns (FreezeServerResponse);
+
+  // M10 governed playbooks: operator-managed custom DAG definitions plus a
+  // persistent, trace-linked run ledger. Every step still passes through
+  // CreateTask and the normal policy/approval/lease gates. ListPlaybooks and
+  // RunPlaybook are additionally exposed to the MCP role so the AI adapter can
+  // propose governed runs (AI actor attribution is preserved).
+  rpc ListPlaybooks(ListPlaybooksRequest) returns (ListPlaybooksResponse);
+  rpc GetPlaybook(GetPlaybookRequest) returns (GetPlaybookResponse);
+  rpc UpsertPlaybook(UpsertPlaybookRequest) returns (UpsertPlaybookResponse);
+  rpc DeletePlaybook(DeletePlaybookRequest) returns (DeletePlaybookResponse);
+  rpc RunPlaybook(RunPlaybookRequest) returns (RunPlaybookResponse);
+  rpc ListPlaybookRuns(ListPlaybookRunsRequest) returns (ListPlaybookRunsResponse);
 }
 
 message LoginRequest {
@@ -983,4 +995,114 @@ message FreezeServerRequest {
 
 message FreezeServerResponse {
   bool accepted = 1;
+}
+
+
+// M10 governed playbooks ---------------------------------------------------
+
+message PlaybookNode {
+  string id = 1;
+  string capability_id = 2;
+  string label = 3;
+  // JSON object of default node params (may contain strict {{params.X}} /
+  // {{steps.NODE.task_id|state}} templates).
+  string params_json = 4;
+  repeated string requires_params = 5;
+  bool continue_on_error = 6;
+  bool optional = 7;
+}
+
+message PlaybookEdge {
+  string from_node = 1;
+  string to_node = 2;
+}
+
+message Playbook {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string error_policy = 4;
+  int32 max_noise_tier = 5;
+  repeated PlaybookNode nodes = 6;
+  repeated PlaybookEdge edges = 7;
+  bool builtin = 8;
+  int64 updated_at = 9;
+}
+
+message ListPlaybooksRequest {}
+
+message ListPlaybooksResponse {
+  repeated Playbook playbooks = 1;
+}
+
+message GetPlaybookRequest {
+  string playbook_id = 1;
+}
+
+message GetPlaybookResponse {
+  Playbook playbook = 1;
+}
+
+message UpsertPlaybookRequest {
+  Playbook playbook = 1;
+}
+
+message UpsertPlaybookResponse {
+  Playbook playbook = 1;
+}
+
+message DeletePlaybookRequest {
+  string playbook_id = 1;
+}
+
+message DeletePlaybookResponse {}
+
+message RunPlaybookRequest {
+  string playbook_id = 1;
+  string session_id = 2;
+  // Node id -> JSON object of runtime params. Values are literal data; only
+  // playbook defaults may contain templates.
+  map<string, string> params_json = 3;
+  bool wait_dependencies = 4;
+}
+
+message PlaybookNodeResult {
+  string node_id = 1;
+  string capability_id = 2;
+  string status = 3;
+  string task_id = 4;
+  string state = 5;
+  string error = 6;
+  string warning = 7;
+}
+
+message PlaybookRun {
+  string run_id = 1;
+  string playbook_id = 2;
+  string session_id = 3;
+  string trace_id = 4;
+  repeated string order = 5;
+  int32 submitted = 6;
+  int32 failed = 7;
+  int32 skipped = 8;
+  repeated PlaybookNodeResult results = 9;
+  string actor_kind = 10;
+  string actor_id = 11;
+  int64 started_at = 12;
+  int64 finished_at = 13;
+}
+
+message RunPlaybookResponse {
+  string playbook_id = 1;
+  PlaybookRun run = 2;
+}
+
+message ListPlaybookRunsRequest {
+  string playbook_id = 1;
+  string session_id = 2;
+  int32 limit = 3;
+}
+
+message ListPlaybookRunsResponse {
+  repeated PlaybookRun runs = 1;
 }

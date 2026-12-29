@@ -26,16 +26,17 @@ import (
 const connectMaxBody = 2 << 20
 
 type connectWeb struct {
-	app      *App
-	control  *ControlServer
-	assets   http.Handler
-	buildSem chan struct{}
+	app          *App
+	control      *ControlServer
+	assets       http.Handler
+	buildSem     chan struct{}
+	vaultUnlocks *vaultUnlockStore
 }
 
 func newConnectWeb(app *App) *connectWeb {
 	return &connectWeb{
 		app: app, control: NewControlServer(app), assets: newSPAHandler(webassets.Assets, "dist"),
-		buildSem: make(chan struct{}, 1),
+		buildSem: make(chan struct{}, 1), vaultUnlocks: newVaultUnlockStore(),
 	}
 }
 
@@ -126,6 +127,9 @@ func (w *connectWeb) handler() http.Handler {
 	mux.HandleFunc("/api/web/build/info", w.handleWebBuildInfo)
 	mux.HandleFunc("/api/web/preflight", w.handleWebPreflight)
 	mux.HandleFunc("/api/web/playbook", w.handleWebPlaybook)
+	mux.HandleFunc("/api/web/playbook/runs", w.handleWebPlaybookRuns)
+	mux.HandleFunc("/api/web/ai-runtime", w.handleWebAIRuntime)
+	mux.HandleFunc("/api/web/vault/", w.handleWebVault)
 	mux.HandleFunc("/api/web/data-plane", w.handleWebDataPlane)
 	mux.HandleFunc("/api/web/oob/", w.handleWebOOB)
 	mux.HandleFunc("/api/web/build", w.handleWebBuild)
@@ -322,6 +326,18 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.ListPolicyRulesRequest { return &pb.ListPolicyRulesRequest{} }, w.control.ListPolicyRules)
 	case "ReloadPolicy":
 		handleJSONUnary(rw, r, ctx, func() *pb.ReloadPolicyRequest { return &pb.ReloadPolicyRequest{} }, w.control.ReloadPolicy)
+	case "ListPlaybooks":
+		handleJSONUnary(rw, r, ctx, func() *pb.ListPlaybooksRequest { return &pb.ListPlaybooksRequest{} }, w.control.ListPlaybooks)
+	case "GetPlaybook":
+		handleJSONUnary(rw, r, ctx, func() *pb.GetPlaybookRequest { return &pb.GetPlaybookRequest{} }, w.control.GetPlaybook)
+	case "UpsertPlaybook":
+		handleJSONUnary(rw, r, ctx, func() *pb.UpsertPlaybookRequest { return &pb.UpsertPlaybookRequest{} }, w.control.UpsertPlaybook)
+	case "DeletePlaybook":
+		handleJSONUnary(rw, r, ctx, func() *pb.DeletePlaybookRequest { return &pb.DeletePlaybookRequest{} }, w.control.DeletePlaybook)
+	case "RunPlaybook":
+		handleJSONUnary(rw, r, ctx, func() *pb.RunPlaybookRequest { return &pb.RunPlaybookRequest{} }, w.control.RunPlaybook)
+	case "ListPlaybookRuns":
+		handleJSONUnary(rw, r, ctx, func() *pb.ListPlaybookRunsRequest { return &pb.ListPlaybookRunsRequest{} }, w.control.ListPlaybookRuns)
 	default:
 		writeConnectError(rw, status.Errorf(codes.Unimplemented, "method %s is not exposed over web JSON", method))
 	}

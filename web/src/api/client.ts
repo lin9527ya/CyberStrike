@@ -62,9 +62,9 @@ export async function rpc<T = Record<string, any>>(
 
 export async function webApi<T = Record<string, any>>(
   path: string,
-  opts: { method?: string; body?: unknown } = {},
+  opts: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
 ): Promise<T> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...(opts.headers || {}) };
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   let resp: Response;

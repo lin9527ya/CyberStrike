@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { webApi } from '../api/client';
 import type { CapabilityInfo, FootprintRecord, PayloadRecord } from '../api/types';
-import { IconDownload, IconPlay, IconRefresh } from '../components/Icon';
+import { IconCopy, IconDownload, IconEye, IconKey, IconLock, IconPlay, IconRefresh, IconTrash, IconX } from '../components/Icon';
 import { Page, PageBody, PageHeader } from '../components/page';
 import { Badge, CopyButton, DataTable, EmptyState, StateBadge, Tabs } from '../components/ui';
 import { bytesToHexDump, fmtTime, shortId } from '../lib/format';
@@ -368,12 +368,202 @@ function CapabilitiesTab() {
   );
 }
 
+interface VaultCredential {
+  credentialId: string;
+  name: string;
+  kind: string;
+  username?: string;
+  target?: string;
+  metadataJson?: string;
+  createdBy?: string;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
 function CredentialsTab() {
   const sessions = useAppStore((s) => s.sessions);
   const tasks = useAppStore((s) => s.tasks);
   const selectedSessionId = useAppStore((s) => s.selectedSessionId);
+  const authMode = useAppStore((s) => s.authMode);
   const [targetId, setTargetId] = useState(selectedSessionId);
   const [busyCap, setBusyCap] = useState('');
+
+  // Encrypted credential vault (DEK-sealed server side + second unlock).
+  const [creds, setCreds] = useState<VaultCredential[]>([]);
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [unlockInput, setUnlockInput] = useState('');
+  const [unlockToken, setUnlockToken] = useState('');
+  const [unlockExp, setUnlockExp] = useState(0);
+  const [nowMs, setNowMs] = useState(Date.now());
+  const [revealed, setRevealed] = useState<Record<string, { secret: string; notes?: string; hideAt: number }>>({});
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState({ name: '', kind: 'password', username: '', target: '', secret: '', notes: '' });
+  const [formBusy, setFormBusy] = useState(false);
+
+  const loadCreds = async () => {
+    try {
+      const resp = await webApi<{ credentials?: VaultCredential[] }>('/api/web/vault/credentials');
+      setCreds(resp.credentials || []);
+    } catch (err) {
+      useAppStore.getState().toast(`读取凭据金库失败：${(err as Error).message}`, 'error');
+    }
+  };
+
+  useEffect(() => {
+    void loadCreds();
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (unlockToken && unlockExp <= nowMs) {
+      setUnlockToken('');
+      setRevealed({});
+      useAppStore.getState().toast('凭据金库解锁已过期，已自动上锁', 'info');
+    }
+  }, [unlockExp, nowMs, unlockToken]);
+
+  useEffect(() => {
+    const overdue = Object.entries(revealed).filter(([, v]) => v.hideAt <= nowMs);
+    if (!overdue.length) return;
+    setRevealed((prev) => {
+      const next = { ...prev };
+      for (const [id] of overdue) delete next[id];
+      return next;
+    });
+  }, [nowMs, revealed]);
+
+  const unlocked = !!unlockToken && unlockExp > nowMs;
+  const unlockRemain = unlocked ? Math.max(0, Math.ceil((unlockExp - nowMs) / 1000)) : 0;
+
+  const unlockVault = async () => {
+    if (authMode !== 'mtls' && !unlockInput.trim()) {
+      useAppStore.getState().toast('请输入操作员令牌完成二次解锁', 'error');
+      return;
+    }
+    setVaultBusy(true);
+    try {
+      const body = authMode === 'mtls' ? { confirm: 'UNLOCK' } : { token: unlockInput.trim() };
+      const resp = await webApi<{ unlockToken: string; expiresAt: number }>('/api/web/vault/unlock', {
+        method: 'POST',
+        body,
+      });
+      setUnlockToken(resp.unlockToken);
+      setUnlockExp(resp.expiresAt);
+      setNowMs(Date.now());
+      setUnlockInput('');
+      useAppStore.getState().toast('凭据金库已解锁（5 分钟内有效）', 'ok');
+    } catch (err) {
+      useAppStore.getState().toast(`解锁失败：${(err as Error).message}`, 'error');
+    } finally {
+      setVaultBusy(false);
+    }
+  };
+
+  const lockVault = async () => {
+    try {
+      await webApi('/api/web/vault/lock', { method: 'POST', body: {} });
+    } catch {
+      // local lock still applies
+    }
+    setUnlockToken('');
+    setUnlockExp(0);
+    setRevealed({});
+    useAppStore.getState().toast('凭据金库已上锁', 'info');
+  };
+
+  const createCredential = async () => {
+    if (!form.name.trim() || !form.secret) {
+      useAppStore.getState().toast('名称与密文必填', 'error');
+      return;
+    }
+    setFormBusy(true);
+    try {
+      await webApi('/api/web/vault/credentials', {
+        method: 'POST',
+        body: {
+          name: form.name.trim(),
+          kind: form.kind,
+          username: form.username.trim(),
+          target: form.target.trim(),
+          secret: form.secret,
+          notes: form.notes.trim(),
+        },
+      });
+      setForm({ name: '', kind: 'password', username: '', target: '', secret: '', notes: '' });
+      setShowForm(false);
+      useAppStore.getState().toast('凭据已加密入库', 'ok');
+      await loadCreds();
+    } catch (err) {
+      useAppStore.getState().toast(`保存凭据失败：${(err as Error).message}`, 'error');
+    } finally {
+      setFormBusy(false);
+    }
+  };
+
+  const revealCredential = async (cred: VaultCredential) => {
+    if (!unlocked) {
+      useAppStore.getState().toast('请先二次解锁凭据金库', 'error');
+      return;
+    }
+    try {
+      const resp = await webApi<{ secret: string; notes?: string }>(
+        `/api/web/vault/credentials/${encodeURIComponent(cred.credentialId)}/reveal`,
+        { method: 'POST', headers: { 'X-Vault-Unlock': unlockToken } },
+      );
+      setRevealed((prev) => ({
+        ...prev,
+        [cred.credentialId]: { secret: resp.secret, notes: resp.notes, hideAt: Date.now() + 30_000 },
+      }));
+    } catch (err) {
+      useAppStore.getState().toast(`获取凭据失败：${(err as Error).message}`, 'error');
+    }
+  };
+
+  const copySecret = async (credID: string, secret: string) => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('浏览器不支持剪贴板');
+      await navigator.clipboard.writeText(secret);
+      useAppStore.getState().toast('已复制密文；30 秒后自动覆写剪贴板并隐藏', 'ok');
+      window.setTimeout(() => {
+        void navigator.clipboard?.writeText('').catch(() => {});
+        setRevealed((prev) => {
+          if (!prev[credID]) return prev;
+          const next = { ...prev };
+          delete next[credID];
+          return next;
+        });
+        useAppStore.getState().toast('剪贴板已覆写，凭据显示已隐藏', 'info');
+      }, 30_000);
+    } catch (err) {
+      useAppStore.getState().toast(`复制失败：${(err as Error).message}`, 'error');
+    }
+  };
+
+  const deleteCredential = async (cred: VaultCredential) => {
+    const ok = await useAppStore.getState().confirm({
+      title: `删除凭据：${cred.name}`,
+      message: '将永久删除该凭据的加密密文与元数据（审计日志保留事件，不含密文）。',
+      confirmLabel: '删除凭据',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await webApi(`/api/web/vault/credentials/${encodeURIComponent(cred.credentialId)}`, { method: 'DELETE' });
+      setRevealed((prev) => {
+        const next = { ...prev };
+        delete next[cred.credentialId];
+        return next;
+      });
+      useAppStore.getState().toast('凭据已删除', 'ok');
+      await loadCreds();
+    } catch (err) {
+      useAppStore.getState().toast(`删除失败：${(err as Error).message}`, 'error');
+    }
+  };
 
   useEffect(() => {
     if (!targetId && selectedSessionId) setTargetId(selectedSessionId);
@@ -410,6 +600,170 @@ function CredentialsTab() {
 
   return (
     <div className="space-y-3">
+      <div className="card p-3">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <IconKey size={15} className="text-accent" />
+            <span className="text-[13px] font-medium text-text">加密凭据金库</span>
+            <Badge tone={unlocked ? 'ok' : 'neutral'}>
+              {unlocked ? `已解锁 · ${unlockRemain}s` : '已上锁'}
+            </Badge>
+            <span className="text-[11.5px] text-muted">密文以 DEK 密封存储，仅元数据可列出</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" className="btn btn-xs" onClick={() => setShowForm((v) => !v)}>
+              {showForm ? <IconX size={12} /> : <IconLock size={12} />}
+              {showForm ? '收起' : '登记凭据'}
+            </button>
+            <button type="button" className="btn btn-xs" onClick={() => void loadCreds()}>
+              <IconRefresh size={12} />
+              刷新
+            </button>
+            {unlocked ? (
+              <button type="button" className="btn btn-xs" onClick={() => void lockVault()}>
+                <IconLock size={12} />
+                立即上锁
+              </button>
+            ) : null}
+          </div>
+        </div>
+        {!unlocked ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-panel-2/50 p-2">
+            {authMode === 'mtls' ? (
+              <span className="text-[12px] text-muted">
+                mTLS 严格模式：证书逐请求校验后，请确认二次解锁（输入确认口令或直接解锁）。
+              </span>
+            ) : (
+              <input
+                type="password"
+                autoComplete="off"
+                className="input !h-7 !w-[280px] max-w-full text-[12px]"
+                placeholder="重新输入操作员令牌完成二次解锁"
+                value={unlockInput}
+                onChange={(e) => setUnlockInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void unlockVault();
+                }}
+              />
+            )}
+            <button type="button" className="btn btn-primary btn-xs" disabled={vaultBusy} onClick={() => void unlockVault()}>
+              {vaultBusy ? '解锁中…' : '二次解锁'}
+            </button>
+            <span className="text-[11px] text-muted">解锁令牌 5 分钟有效；查看密文需再次确认，显示/剪贴板 30 秒后自动清除。</span>
+          </div>
+        ) : (
+          <div className="text-[11.5px] text-muted">
+            金库已解锁（剩余 {unlockRemain}s）。查看密文默认遮罩，显示后 30 秒自动隐藏；复制后 30 秒自动覆写剪贴板。
+          </div>
+        )}
+        {showForm ? (
+          <div className="mt-2 grid gap-2 rounded-md border border-line bg-panel-2/40 p-2 sm:grid-cols-2 lg:grid-cols-3">
+            <input className="input !h-7 text-[12px]" placeholder="名称（必填）" value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <select className="input !h-7 text-[12px]" value={form.kind}
+              onChange={(e) => setForm({ ...form, kind: e.target.value })}>
+              <option value="password">password</option>
+              <option value="ntlm_hash">ntlm_hash</option>
+              <option value="ssh_key">ssh_key</option>
+              <option value="api_token">api_token</option>
+              <option value="cloud_key">cloud_key</option>
+              <option value="api_key">api_key</option>
+              <option value="other">other</option>
+            </select>
+            <input className="input !h-7 text-[12px]" placeholder="用户名" value={form.username}
+              onChange={(e) => setForm({ ...form, username: e.target.value })} />
+            <input className="input !h-7 text-[12px]" placeholder="目标（主机/服务）" value={form.target}
+              onChange={(e) => setForm({ ...form, target: e.target.value })} />
+            <textarea className="textarea text-[12px] sm:col-span-2 lg:col-span-2" rows={2} placeholder="密文（必填，加密存储，不回显）"
+              value={form.secret} onChange={(e) => setForm({ ...form, secret: e.target.value })} />
+            <input className="input !h-7 text-[12px] sm:col-span-2 lg:col-span-3" placeholder="备注（可选，随密文加密）" value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+            <div className="flex items-center gap-1.5 sm:col-span-2 lg:col-span-3">
+              <button type="button" className="btn btn-primary btn-xs" disabled={formBusy} onClick={() => void createCredential()}>
+                {formBusy ? '加密保存中…' : '加密保存凭据'}
+              </button>
+              <span className="text-[11px] text-muted">密文不会写入审计、事件或列表接口。</span>
+            </div>
+          </div>
+        ) : null}
+        <div className="mt-2 overflow-hidden rounded-md border border-line-soft">
+          <DataTable<VaultCredential>
+            columns={[
+              {
+                label: '凭据',
+                render: (c) => (
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-medium">{c.name}</div>
+                    <div className="font-mono text-[11px] text-muted">{c.credentialId}</div>
+                  </div>
+                ),
+              },
+              { label: '类型', render: (c) => <code className="font-mono text-[11px]">{c.kind}</code> },
+              {
+                label: '身份 / 目标',
+                render: (c) => (
+                  <div className="text-[11.5px]">
+                    <div>{c.username || '-'}</div>
+                    <div className="text-muted">{c.target || '-'}</div>
+                  </div>
+                ),
+              },
+              {
+                label: '密文',
+                render: (c) => {
+                  const entry = revealed[c.credentialId];
+                  if (!entry) return <span className="font-mono text-[11.5px] text-muted">••••••••••••（已加密）</span>;
+                  return (
+                    <div className="max-w-[320px]">
+                      <code className="break-all font-mono text-[11.5px] text-warn">{entry.secret}</code>
+                      {entry.notes ? <div className="mt-0.5 text-[11px] text-muted">{entry.notes}</div> : null}
+                    </div>
+                  );
+                },
+              },
+              {
+                label: '操作',
+                headerClassName: 'text-right',
+                className: 'text-right',
+                render: (c) => {
+                  const entry = revealed[c.credentialId];
+                  return (
+                    <div className="flex justify-end gap-1">
+                      {entry ? (
+                        <>
+                          <button type="button" className="btn btn-xs" title="复制密文，30 秒后覆写剪贴板" onClick={() => void copySecret(c.credentialId, entry.secret)}>
+                            <IconCopy size={11} />
+                            复制
+                          </button>
+                          <button type="button" className="btn btn-xs" onClick={() => setRevealed((prev) => {
+                            const next = { ...prev };
+                            delete next[c.credentialId];
+                            return next;
+                          })}>
+                            隐藏
+                          </button>
+                        </>
+                      ) : (
+                        <button type="button" className="btn btn-xs" disabled={!unlocked} onClick={() => void revealCredential(c)}>
+                          <IconEye size={11} />
+                          查看密文
+                        </button>
+                      )}
+                      <button type="button" className="btn btn-xs btn-danger" onClick={() => void deleteCredential(c)}>
+                        <IconTrash size={11} />
+                      </button>
+                    </div>
+                  );
+                },
+              },
+            ]}
+            rows={creds}
+            rowKey={(c) => c.credentialId}
+            empty={<EmptyState title="凭据金库为空" hint="登记凭据后密文经 DEK 密封保存；需二次解锁并再次确认才能查看或复制。" />}
+          />
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-[12px] text-muted" htmlFor="cred-session-select">

@@ -29,6 +29,7 @@ type fakeControl struct {
 	nextSeq     uint64
 	artifacts   map[string][]byte
 	leases      map[string]*pb.SessionLease
+	runCalls    []*pb.RunPlaybookRequest
 }
 
 func newFakeControl() *fakeControl {
@@ -195,6 +196,28 @@ func (f *fakeControl) CancelTask(_ context.Context, req *pb.CancelTaskRequest, _
 
 func (f *fakeControl) ListPayloads(_ context.Context, _ *pb.ListPayloadsRequest, _ ...grpc.CallOption) (*pb.ListPayloadsResponse, error) {
 	return &pb.ListPayloadsResponse{Payloads: []*pb.PayloadRecord{{PayloadId: "p-1", Name: "payload.bin", Sha256: "abc"}}}, nil
+}
+
+func (f *fakeControl) ListPlaybooks(_ context.Context, _ *pb.ListPlaybooksRequest, _ ...grpc.CallOption) (*pb.ListPlaybooksResponse, error) {
+	return &pb.ListPlaybooksResponse{Playbooks: []*pb.Playbook{
+		{Id: "recon-playbook", Name: "Recon PB", ErrorPolicy: "continue_on_error", MaxNoiseTier: 2, Builtin: true,
+			Nodes: []*pb.PlaybookNode{{Id: "who", CapabilityId: "linux.whoami", ParamsJson: "{}"}, {Id: "host", CapabilityId: "linux.hostname", ParamsJson: "{}"}}},
+		{Id: "forbidden-ai", Name: "Forbidden PB", Nodes: []*pb.PlaybookNode{{Id: "x", CapabilityId: "linux.ai_disabled", ParamsJson: "{}"}}},
+		{Id: "high-noise", Name: "Upload PB", Nodes: []*pb.PlaybookNode{{Id: "up", CapabilityId: "linux.upload", ParamsJson: "{}", RequiresParams: []string{"path", "data_base64"}}}},
+	}}, nil
+}
+
+func (f *fakeControl) RunPlaybook(_ context.Context, req *pb.RunPlaybookRequest, _ ...grpc.CallOption) (*pb.RunPlaybookResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.runCalls = append(f.runCalls, req)
+	run := &pb.PlaybookRun{RunId: "run-" + req.GetPlaybookId(), PlaybookId: req.GetPlaybookId(), SessionId: req.GetSessionId(),
+		TraceId: "trace-" + req.GetPlaybookId(), ActorKind: "AI_AGENT", ActorId: "mcp-agent", Submitted: 2}
+	run.Results = []*pb.PlaybookNodeResult{
+		{NodeId: "who", CapabilityId: "linux.whoami", Status: "submitted", TaskId: "ticket-who", State: "TASK_STATE_PENDING_APPROVAL"},
+		{NodeId: "host", CapabilityId: "linux.hostname", Status: "submitted", TaskId: "ticket-host", State: "TASK_STATE_PENDING_APPROVAL"},
+	}
+	return &pb.RunPlaybookResponse{PlaybookId: req.GetPlaybookId(), Run: run}, nil
 }
 
 func newTestServer(t *testing.T, f *fakeControl, role roles.Role) (*Server, *redact.Redactor) {
@@ -578,5 +601,107 @@ func TestTicketErrorDetailTaintFencing(t *testing.T) {
 	})
 	if human["error_detail"] != "do not touch the DB" {
 		t.Fatalf("trusted human rejection detail missing: %v", human)
+	}
+}
+
+func TestMCPPlaybookListProposeAndRoleFiltering(t *testing.T) {
+	f := newFakeControl()
+	execSrv, execRed := newTestServer(t, f, roles.Executor)
+	tools := rpcCall(t, execSrv, "tools/list", map[string]any{})
+	names := map[string]bool{}
+	for _, raw := range tools["tools"].([]any) {
+		names[raw.(map[string]any)["name"].(string)] = true
+	}
+	if !names["list_playbooks"] || !names["propose_playbook"] {
+		t.Fatalf("executor missing playbook tools: %v", names)
+	}
+	// Planner must not get execution-proposing playbook tools.
+	planner, _ := newTestServer(t, f, roles.Planner)
+	pTools := rpcCall(t, planner, "tools/list", map[string]any{})
+	for _, raw := range pTools["tools"].([]any) {
+		n := raw.(map[string]any)["name"].(string)
+		if n == "list_playbooks" || n == "propose_playbook" {
+			t.Fatalf("planner unexpectedly exposes %s", n)
+		}
+	}
+
+	// Executor sees AI-allowed playbooks, hides AI-disallowed ones.
+	callTool := func(t *testing.T, srv *Server, name string, args map[string]any) (map[string]any, bool) {
+		t.Helper()
+		res := rpcCall(t, srv, "tools/call", map[string]any{"name": name, "arguments": args})
+		sc, _ := res["structuredContent"].(map[string]any)
+		isErr, _ := res["isError"].(bool)
+		return sc, isErr
+	}
+	sc, isErr := callTool(t, execSrv, "list_playbooks", map[string]any{})
+	if isErr {
+		t.Fatalf("list_playbooks failed: %v", sc)
+	}
+	ids := map[string]bool{}
+	for _, raw := range sc["playbooks"].([]any) {
+		m := raw.(map[string]any)
+		ids[m["playbook_id"].(string)] = true
+	}
+	if !ids["recon-playbook"] || !ids["high-noise"] || ids["forbidden-ai"] {
+		t.Fatalf("executor playbook list ids = %v", ids)
+	}
+	// Recon role only gets low-noise non-mutating steps: upload playbook filtered out.
+	recon, _ := newTestServer(t, f, roles.Recon)
+	rsc, isErr := callTool(t, recon, "list_playbooks", map[string]any{})
+	if isErr {
+		t.Fatalf("recon list_playbooks failed: %v", rsc)
+	}
+	rIDs := map[string]bool{}
+	for _, raw := range rsc["playbooks"].([]any) {
+		rIDs[raw.(map[string]any)["playbook_id"].(string)] = true
+	}
+	if !rIDs["recon-playbook"] || rIDs["high-noise"] || rIDs["forbidden-ai"] {
+		t.Fatalf("recon playbook list ids = %v", rIDs)
+	}
+
+	// propose_playbook resolves the synthetic session token back to the raw id
+	// before calling RunPlaybook and redacts the returned session id.
+	syn, err := execRed.ProjectSession("raw-session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if syn == "raw-session-1" {
+		t.Fatal("projected session token did not change")
+	}
+	runView, isErr := callTool(t, execSrv, "propose_playbook", map[string]any{
+		"playbook_id": "recon-playbook", "session": syn,
+	})
+	if isErr {
+		t.Fatalf("propose_playbook failed: %v", runView)
+	}
+	f.mu.Lock()
+	if len(f.runCalls) != 1 || f.runCalls[0].GetSessionId() != "raw-session-1" || f.runCalls[0].GetPlaybookId() != "recon-playbook" {
+		f.mu.Unlock()
+		t.Fatalf("RunPlaybook calls = %+v", f.runCalls)
+	}
+	f.mu.Unlock()
+	if runView["session_ref"] == "raw-session-1" || runView["actor_kind"] != "AI_AGENT" {
+		t.Fatalf("run view = %v", runView)
+	}
+	results, _ := runView["results"].([]any)
+	if len(results) != 2 || results[0].(map[string]any)["ticket_id"] != "ticket-who" {
+		t.Fatalf("run results = %v", runView["results"])
+	}
+
+	// AI-disallowed playbook cannot be proposed even if the id is known.
+	if _, isErr := callTool(t, execSrv, "propose_playbook", map[string]any{
+		"playbook_id": "forbidden-ai", "session": syn,
+	}); !isErr {
+		t.Fatal("propose_playbook accepted AI-disallowed playbook")
+	}
+	// Unknown extra node params are rejected before any RPC.
+	before := len(f.runCalls)
+	if _, isErr := callTool(t, execSrv, "propose_playbook", map[string]any{
+		"playbook_id": "recon-playbook", "session": syn, "params": map[string]any{"no-such-node": map[string]any{}},
+	}); !isErr {
+		t.Fatal("propose_playbook accepted unknown node params")
+	}
+	if len(f.runCalls) != before {
+		t.Fatal("rejected propose still called RunPlaybook")
 	}
 }

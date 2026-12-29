@@ -80,6 +80,12 @@ const (
 	ControlService_ApplyGraphDiff_FullMethodName            = "/cyberstrike.v1.ControlService/ApplyGraphDiff"
 	ControlService_GetDiagnostics_FullMethodName            = "/cyberstrike.v1.ControlService/GetDiagnostics"
 	ControlService_FreezeServer_FullMethodName              = "/cyberstrike.v1.ControlService/FreezeServer"
+	ControlService_ListPlaybooks_FullMethodName             = "/cyberstrike.v1.ControlService/ListPlaybooks"
+	ControlService_GetPlaybook_FullMethodName               = "/cyberstrike.v1.ControlService/GetPlaybook"
+	ControlService_UpsertPlaybook_FullMethodName            = "/cyberstrike.v1.ControlService/UpsertPlaybook"
+	ControlService_DeletePlaybook_FullMethodName            = "/cyberstrike.v1.ControlService/DeletePlaybook"
+	ControlService_RunPlaybook_FullMethodName               = "/cyberstrike.v1.ControlService/RunPlaybook"
+	ControlService_ListPlaybookRuns_FullMethodName          = "/cyberstrike.v1.ControlService/ListPlaybookRuns"
 )
 
 // ControlServiceClient is the client API for ControlService service.
@@ -162,6 +168,17 @@ type ControlServiceClient interface {
 	// M7: reversible cold-lock (evict in-memory keys and shut down, keeping the
 	// sealed key envelope so a passphrase restart can recover).
 	FreezeServer(ctx context.Context, in *FreezeServerRequest, opts ...grpc.CallOption) (*FreezeServerResponse, error)
+	// M10 governed playbooks: operator-managed custom DAG definitions plus a
+	// persistent, trace-linked run ledger. Every step still passes through
+	// CreateTask and the normal policy/approval/lease gates. ListPlaybooks and
+	// RunPlaybook are additionally exposed to the MCP role so the AI adapter can
+	// propose governed runs (AI actor attribution is preserved).
+	ListPlaybooks(ctx context.Context, in *ListPlaybooksRequest, opts ...grpc.CallOption) (*ListPlaybooksResponse, error)
+	GetPlaybook(ctx context.Context, in *GetPlaybookRequest, opts ...grpc.CallOption) (*GetPlaybookResponse, error)
+	UpsertPlaybook(ctx context.Context, in *UpsertPlaybookRequest, opts ...grpc.CallOption) (*UpsertPlaybookResponse, error)
+	DeletePlaybook(ctx context.Context, in *DeletePlaybookRequest, opts ...grpc.CallOption) (*DeletePlaybookResponse, error)
+	RunPlaybook(ctx context.Context, in *RunPlaybookRequest, opts ...grpc.CallOption) (*RunPlaybookResponse, error)
+	ListPlaybookRuns(ctx context.Context, in *ListPlaybookRunsRequest, opts ...grpc.CallOption) (*ListPlaybookRunsResponse, error)
 }
 
 type controlServiceClient struct {
@@ -794,6 +811,66 @@ func (c *controlServiceClient) FreezeServer(ctx context.Context, in *FreezeServe
 	return out, nil
 }
 
+func (c *controlServiceClient) ListPlaybooks(ctx context.Context, in *ListPlaybooksRequest, opts ...grpc.CallOption) (*ListPlaybooksResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListPlaybooksResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListPlaybooks_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) GetPlaybook(ctx context.Context, in *GetPlaybookRequest, opts ...grpc.CallOption) (*GetPlaybookResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetPlaybookResponse)
+	err := c.cc.Invoke(ctx, ControlService_GetPlaybook_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) UpsertPlaybook(ctx context.Context, in *UpsertPlaybookRequest, opts ...grpc.CallOption) (*UpsertPlaybookResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpsertPlaybookResponse)
+	err := c.cc.Invoke(ctx, ControlService_UpsertPlaybook_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) DeletePlaybook(ctx context.Context, in *DeletePlaybookRequest, opts ...grpc.CallOption) (*DeletePlaybookResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeletePlaybookResponse)
+	err := c.cc.Invoke(ctx, ControlService_DeletePlaybook_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) RunPlaybook(ctx context.Context, in *RunPlaybookRequest, opts ...grpc.CallOption) (*RunPlaybookResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RunPlaybookResponse)
+	err := c.cc.Invoke(ctx, ControlService_RunPlaybook_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListPlaybookRuns(ctx context.Context, in *ListPlaybookRunsRequest, opts ...grpc.CallOption) (*ListPlaybookRunsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListPlaybookRunsResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListPlaybookRuns_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ControlServiceServer is the server API for ControlService service.
 // All implementations must embed UnimplementedControlServiceServer
 // for forward compatibility.
@@ -874,6 +951,17 @@ type ControlServiceServer interface {
 	// M7: reversible cold-lock (evict in-memory keys and shut down, keeping the
 	// sealed key envelope so a passphrase restart can recover).
 	FreezeServer(context.Context, *FreezeServerRequest) (*FreezeServerResponse, error)
+	// M10 governed playbooks: operator-managed custom DAG definitions plus a
+	// persistent, trace-linked run ledger. Every step still passes through
+	// CreateTask and the normal policy/approval/lease gates. ListPlaybooks and
+	// RunPlaybook are additionally exposed to the MCP role so the AI adapter can
+	// propose governed runs (AI actor attribution is preserved).
+	ListPlaybooks(context.Context, *ListPlaybooksRequest) (*ListPlaybooksResponse, error)
+	GetPlaybook(context.Context, *GetPlaybookRequest) (*GetPlaybookResponse, error)
+	UpsertPlaybook(context.Context, *UpsertPlaybookRequest) (*UpsertPlaybookResponse, error)
+	DeletePlaybook(context.Context, *DeletePlaybookRequest) (*DeletePlaybookResponse, error)
+	RunPlaybook(context.Context, *RunPlaybookRequest) (*RunPlaybookResponse, error)
+	ListPlaybookRuns(context.Context, *ListPlaybookRunsRequest) (*ListPlaybookRunsResponse, error)
 	mustEmbedUnimplementedControlServiceServer()
 }
 
@@ -1066,6 +1154,24 @@ func (UnimplementedControlServiceServer) GetDiagnostics(context.Context, *GetDia
 }
 func (UnimplementedControlServiceServer) FreezeServer(context.Context, *FreezeServerRequest) (*FreezeServerResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method FreezeServer not implemented")
+}
+func (UnimplementedControlServiceServer) ListPlaybooks(context.Context, *ListPlaybooksRequest) (*ListPlaybooksResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListPlaybooks not implemented")
+}
+func (UnimplementedControlServiceServer) GetPlaybook(context.Context, *GetPlaybookRequest) (*GetPlaybookResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetPlaybook not implemented")
+}
+func (UnimplementedControlServiceServer) UpsertPlaybook(context.Context, *UpsertPlaybookRequest) (*UpsertPlaybookResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpsertPlaybook not implemented")
+}
+func (UnimplementedControlServiceServer) DeletePlaybook(context.Context, *DeletePlaybookRequest) (*DeletePlaybookResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeletePlaybook not implemented")
+}
+func (UnimplementedControlServiceServer) RunPlaybook(context.Context, *RunPlaybookRequest) (*RunPlaybookResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RunPlaybook not implemented")
+}
+func (UnimplementedControlServiceServer) ListPlaybookRuns(context.Context, *ListPlaybookRunsRequest) (*ListPlaybookRunsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListPlaybookRuns not implemented")
 }
 func (UnimplementedControlServiceServer) mustEmbedUnimplementedControlServiceServer() {}
 func (UnimplementedControlServiceServer) testEmbeddedByValue()                        {}
@@ -2168,6 +2274,114 @@ func _ControlService_FreezeServer_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_ListPlaybooks_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListPlaybooksRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListPlaybooks(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListPlaybooks_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListPlaybooks(ctx, req.(*ListPlaybooksRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_GetPlaybook_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetPlaybookRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).GetPlaybook(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_GetPlaybook_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).GetPlaybook(ctx, req.(*GetPlaybookRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_UpsertPlaybook_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpsertPlaybookRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).UpsertPlaybook(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_UpsertPlaybook_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).UpsertPlaybook(ctx, req.(*UpsertPlaybookRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_DeletePlaybook_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeletePlaybookRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).DeletePlaybook(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_DeletePlaybook_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).DeletePlaybook(ctx, req.(*DeletePlaybookRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_RunPlaybook_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RunPlaybookRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).RunPlaybook(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_RunPlaybook_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).RunPlaybook(ctx, req.(*RunPlaybookRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListPlaybookRuns_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListPlaybookRunsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListPlaybookRuns(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListPlaybookRuns_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListPlaybookRuns(ctx, req.(*ListPlaybookRunsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ControlService_ServiceDesc is the grpc.ServiceDesc for ControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -2410,6 +2624,30 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "FreezeServer",
 			Handler:    _ControlService_FreezeServer_Handler,
+		},
+		{
+			MethodName: "ListPlaybooks",
+			Handler:    _ControlService_ListPlaybooks_Handler,
+		},
+		{
+			MethodName: "GetPlaybook",
+			Handler:    _ControlService_GetPlaybook_Handler,
+		},
+		{
+			MethodName: "UpsertPlaybook",
+			Handler:    _ControlService_UpsertPlaybook_Handler,
+		},
+		{
+			MethodName: "DeletePlaybook",
+			Handler:    _ControlService_DeletePlaybook_Handler,
+		},
+		{
+			MethodName: "RunPlaybook",
+			Handler:    _ControlService_RunPlaybook_Handler,
+		},
+		{
+			MethodName: "ListPlaybookRuns",
+			Handler:    _ControlService_ListPlaybookRuns_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
