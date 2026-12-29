@@ -743,3 +743,23 @@ verify the Web Playbook flow on a real Teamserver + Workhorse. The full
 `tests/e2e` package remains Linux-only at compile time because of the existing
 `syscall.SIGSTOP`/`SIGCONT` process-control tests; on Windows it was checked via
 `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c ./tests/e2e`.
+
+## M11 operations unit coverage
+
+- `internal/backup/backup_test.go`: plaintext online snapshot via `VACUUM INTO`
+  while a second DB handle is open, manifest verification, tamper detection,
+  path-traversal and symlink rejection, restore refusal on non-empty targets
+  and `--force` replacement; encrypted data-dir online snapshot with
+  `--passphrase-file` plus offline raw-copy round-trip restored and opened
+  with the original envelope passphrase.
+- `internal/soak/soak_test.go`: `TestScaleBaseline200Sessions5000Tasks`
+  (skipped in `-short`) registers 200 real world-model sessions, submits 5000
+  governed tasks across 16 workers through `task.Engine.Create` and drains
+  the outbox through the real `events.Dispatcher` + projection, asserting
+  zero failures and complete publication; small-run/config validation test.
+- `internal/server/control_m11_test.go`: project workspace discovery/upsert
+  validation and audit/outbox rows, archive gate blocking `CreateListener`,
+  `EnrollImplant`, `CreateEnvelope` and `CreateTask` with `FailedPrecondition`,
+  unarchive recovery, and the Web `/api/web/projects` list/upsert/archive API.
+- `cmd/soak` (`make soak`) exposes the same 200-session/5000-task baseline as
+  JSON metrics for CI/ops baselines.

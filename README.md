@@ -806,6 +806,36 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     行为评分卡）、`internal/analyzer/parsers_ad_cloud_test.go`。M10 其余项
     （WebGL 拓扑、PTY、多操作员、真实云 API 采集、武器库/0-day 指纹、KVM 回归
     等）仍待后续。
+- **M11 规模与运维（2026-12-29，第一批）**：
+  - 备份与恢复：新增 `internal/backup` 与 `c2ctl backup create/verify/restore`。
+    明文数据目录在线通过 SQLite `VACUUM INTO` 生成一致快照（与运行中的 Teamserver
+    并存）；启用 `--passphrase-file` 信封加密的数据目录可用信封 DB DEK 打开加密
+    库并在同一 VFS 下生成加密快照（附 `key_envelope.sealed` 可恢复），未提供口令时
+    需显式 `--offline` 在停机状态做原始复制。归档为 gzip tar，内含 `manifest.json`
+    （格式版本、时间、加密/在线标记、每个文件大小/SHA-256/权限）以及
+    `teamserver.db`、密钥/PKI、`blobs/`（排除 `blobs-staging` 与临时文件）；
+    `verify` 校验路径安全（拒绝绝对路径/`..`/反斜杠/符号链接/重复项）、清单完整性
+    与全部摘要；`restore` 先校验后在目标父目录暂存解压并二次核验，拒绝覆盖非空目录
+    除非 `--force`，全部通过后再原子替换目标目录。
+  - 规模基线：新增 `internal/soak` 与 `cmd/soak`（`make soak`），在临时数据目录
+    内通过真实 `worldmodel.RegisterCheckin` 注册 200 个会话、经真实任务引擎/策略
+    管线并发提交 5000 个受治理任务（默认 16 worker），并通过真实 outbox
+    dispatcher/projection 排空事件；输出会话/任务/outbox 计数、吞吐、P50/P95/P99
+    延迟、库大小与堆占用 JSON 指标。当前 Windows 主机实测（200 会话/5000 任务/
+    16 worker）：5000/5000 创建、0 失败、6400/6400 outbox 排空，约 47.5s（117.8
+    tasks/s，P50 111.8ms / P95 283.7ms / P99 342.6ms）。单测
+    `TestScaleBaseline200Sessions5000Tasks`（`-short` 跳过）守护该基线。
+  - 多项目工作区基础：迁移 0018 新增 `projects` 表（project_id 即 VRF 命名空间），
+    新增 operator-only RPC `ListProjects`/`UpsertProject`/`ArchiveProject`
+    （Connect-JSON 与 `c2ctl project list/upsert/archive/unarchive` 对等）；列表
+    同时发现仅隐含存在于 listeners/sessions/envelopes/canonical_nodes 的 VRF，
+    显式项目支持名称、描述、`#RRGGBB` 颜色与确定性调色板；归档项目会拒绝新监听器、
+    新植入体注册、新战术包络与新任务（已有会话/数据保留），解除归档后恢复。
+    Web `GET/POST /api/web/projects`、`POST /api/web/projects/<id>/archive|unarchive`
+    与顶栏「项目隔离色条 + 项目工作区选择器」（按项目设置 `vrfFilter`，显示
+    `（已归档）`）；审计/outbox 写 `project.upsert`/`project.archive`/
+    `project.unarchive`。M11 后续仍待：真实多团队/RBAC、72h 长稳浸泡与更大规模压测、
+    进程内解冻与 FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 配额/托管。
 
 ## 目录
 
@@ -837,6 +867,8 @@ internal/blobxfer/      M8-3 流式 Blob 传输（带内 SACK 位图 + OOB 自�
 internal/capability/    M1/M4 能力注册表、清单解析与三条硬门禁
 internal/provision/     植入体配置格式（c2ctl 写、植入体读；HTTP/WS/TCP/DoH/pipe 端点、beacon_shaping、重协商与静态公钥字段）
 internal/playbook/      确定性 Playbook DAG、持久化自定义 Playbook/运行账本与参数模板（RPC/CLI/Web/MCP 经任务引擎执行）
+internal/backup/        Teamserver 数据目录一致性备份/校验/恢复（SQLite VACUUM INTO、密钥/PKI/Blob、摘要清单）
+internal/soak/          200 会话/5000 任务规模与 outbox 排空的内置压测基线
 internal/hbpolicy/      心跳与工作窗口共享模型（窗口语法、Effective 覆盖、ActiveElapsed）
 internal/serverkey/     M9 服务端静态公钥轮换规范化消息与冷端 Ed25519 验签
 internal/buildfactory/  M5 BuildSpec、变异装配、静态预检、沙箱验证与血缘
@@ -850,8 +882,8 @@ internal/mcp/           M6 原生 MCP 服务（stdio/HTTP+SSE、工具/资源/�
 internal/ai/            M6 编排运行时（检查点、调度、意图编译、模型路由、轨迹）
 internal/harden/        进程硬化（Linux RLIMIT_CORE=0）
 internal/runbook/       M7 五级失陷处置 Runbook 定义
-cmd/{teamserver,c2ctl,agentd,builder,analyzer,analyzer-worker}
-                        Teamserver / CLI / AI 运行时与 MCP / 构建工厂 / 解析协调器与 worker
+cmd/{teamserver,c2ctl,agentd,builder,analyzer,analyzer-worker,soak}
+                        Teamserver / CLI / AI 运行时与 MCP / 构建工厂 / 解析协调器与 worker / 规模基线
 implant/workhorse/      Linux Workhorse 与 Windows/Ghost Go 构建档（含命名管道/中继）
 implant/ghost/stage0/   原生 C Windows Ghost Stage-0 实验加载器
 implant/abi/            插件 ABI 契约说明
@@ -1420,6 +1452,31 @@ go test ./internal/mcp -run TestMCPPlaybook -count=1 -v
 ./bin/c2ctl login --server 127.0.0.1:7443 --token devtoken
 ```
 (mTLS 严格模式下以 operator 证书登录后重复上述 CLI；凭据金库解锁提交 `{"confirm":"UNLOCK"}`。)
+
+## M11 规模与运维快速验证
+
+```bash
+# 项目工作区（project id 即 VRF id；归档会阻断新监听器/植入体/包络/任务）
+./bin/c2ctl project list
+./bin/c2ctl project upsert --id vrf-lab --name "HVAC 演练" --color "#16a34a"
+./bin/c2ctl project archive vrf-lab
+./bin/c2ctl project unarchive vrf-lab
+
+# 在线备份/校验/恢复（明文库可在线 VACUUM INTO；信封库加 --passphrase-file 在线快照，
+# 或停机后 --offline 原样复制加密库）
+./bin/c2ctl backup create --data-dir ./var/teamserver --out ./teamserver-backup.tar.gz
+./bin/c2ctl backup verify --in ./teamserver-backup.tar.gz
+./bin/c2ctl backup restore --in ./teamserver-backup.tar.gz --into ./var/teamserver-restored
+# 恢复后以 --data-dir ./var/teamserver-restored 与原有令牌/口令启动即可继续使用
+./bin/teamserver --data-dir ./var/teamserver-restored --operator-token devtoken
+
+# 规模/浸泡压测基线（200 会话/5000 任务，真实任务引擎/策略与 outbox dispatcher）
+go run ./cmd/soak --sessions 200 --tasks 5000 --workers 16
+# 或：make soak；输出 JSON 指标，断言全量创建、0 失败且 outbox 排空
+
+go test ./internal/backup ./internal/soak -count=1 -v
+go test ./internal/server -run TestM11Project -count=1 -v
+```
 
 ## 本地 Wine 运行环境
 
