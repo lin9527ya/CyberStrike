@@ -8,9 +8,11 @@ import { ConsoleTab } from './ConsoleTab';
 import { FilesTab } from './FilesTab';
 import { OverviewTab } from './OverviewTab';
 import { TasksTab } from './TasksTab';
+import { TerminalTab } from './TerminalTab';
 
 const SUB_TABS: { key: WorkspaceTab; label: string }[] = [
   { key: 'console', label: '控制台' },
+  { key: 'terminal', label: '终端' },
   { key: 'files', label: '文件' },
   { key: 'tasks', label: '任务' },
   { key: 'overview', label: '概览' },
@@ -172,6 +174,7 @@ export function SessionWorkspace({
 
       <div className="min-h-0 flex-1 overflow-hidden">
         {workspaceTab === 'console' ? <ConsoleTab key={session.sessionId} session={session} /> : null}
+        {workspaceTab === 'terminal' ? <TerminalTab key={session.sessionId} session={session} /> : null}
         {workspaceTab === 'files' ? <FilesTab key={session.sessionId} session={session} /> : null}
         {workspaceTab === 'tasks' ? <TasksTab key={session.sessionId} session={session} /> : null}
         {workspaceTab === 'overview' ? <OverviewTab key={session.sessionId} session={session} /> : null}

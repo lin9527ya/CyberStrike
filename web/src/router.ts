@@ -54,7 +54,7 @@ export interface RouteSource {
 }
 
 const VIEWS: readonly ViewKey[] = ['sessions', 'world', 'listeners', 'payloads', 'governance', 'vault', 'infra'];
-const WORKSPACE_TABS: readonly WorkspaceTab[] = ['console', 'files', 'tasks', 'overview'];
+const WORKSPACE_TABS: readonly WorkspaceTab[] = ['console', 'terminal', 'files', 'tasks', 'overview'];
 const LISTENER_TABS: readonly ListenerTab[] = ['listeners', 'profiles'];
 const INFRA_TABS: readonly InfraTab[] = ['edges', 'certs', 'diagnostics', 'flows', 'ops'];
 const GOVERNANCE_TABS: readonly GovernanceTab[] = ['approvals', 'envelopes', 'leases', 'policy', 'access', 'ratelimits'];

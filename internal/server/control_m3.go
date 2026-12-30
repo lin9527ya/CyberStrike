@@ -379,6 +379,44 @@ SELECT listener_id FROM shaping_profiles WHERE profile_id = ? AND version = ?`,
 	if want := strings.TrimSpace(req.GetListenerId()); want != "" && want != listenerID {
 		return nil, status.Error(codes.NotFound, "shaping profile not found for listener")
 	}
+	rows, err := c.app.store.DB().QueryContext(ctx, `
+SELECT rollout_id, profile_id, candidate_version, baseline_json FROM shaping_rollouts
+WHERE listener_id = ? AND status = 'IN_PROGRESS'`, listenerID)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	var blockingRollout string
+	for rows.Next() {
+		var rolloutID, candidateID, baselineJSON string
+		var candidateVersion uint32
+		if scanErr := rows.Scan(&rolloutID, &candidateID, &candidateVersion, &baselineJSON); scanErr != nil {
+			rows.Close()
+			return nil, status.Error(codes.Internal, scanErr.Error())
+		}
+		if candidateID == profileID && candidateVersion == req.GetVersion() {
+			blockingRollout = rolloutID
+			break
+		}
+		var baseline []rolloutBaselineRef
+		if json.Unmarshal([]byte(baselineJSON), &baseline) == nil {
+			for _, ref := range baseline {
+				if ref.ProfileID == profileID && ref.Version == req.GetVersion() {
+					blockingRollout = rolloutID
+					break
+				}
+			}
+		}
+		if blockingRollout != "" {
+			break
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if blockingRollout != "" {
+		return nil, status.Errorf(codes.FailedPrecondition, "profile is referenced by in-progress rollout %s; roll back or commit it first", blockingRollout)
+	}
 	now := c.now()
 	traceID := id.New()
 	detail, _ := json.Marshal(map[string]any{"listener_id": listenerID, "profile_id": profileID, "version": req.GetVersion()})

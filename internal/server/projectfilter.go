@@ -68,7 +68,7 @@ func (f *projectEventFilter) load() {
 		f.entities = loadStringMap(f.db, `SELECT entity_id, vrf_id FROM canonical_nodes`)
 		f.observations = loadStringMap(f.db, `SELECT obs_id, vrf_id FROM observations`)
 		f.edges = loadStringMap(f.db, `SELECT e.edge_id, COALESCE(n.vrf_id, '') FROM canonical_edges e LEFT JOIN canonical_nodes n ON n.entity_id = e.src_entity_id`)
-		f.artifacts = loadStringMap(f.db, `SELECT b.artifact_id, COALESCE(s.vrf_id, '') FROM blobs b LEFT JOIN tasks t ON t.task_id = b.created_by_task_id LEFT JOIN sessions s ON s.session_id = t.session_id`)
+		f.artifacts = loadStringMap(f.db, `SELECT b.artifact_id, COALESCE(NULLIF(b.vrf_id, ''), ts.vrf_id, s.vrf_id, '') FROM blobs b LEFT JOIN tasks t ON t.task_id = b.created_by_task_id LEFT JOIN sessions ts ON ts.session_id = t.session_id LEFT JOIN sessions s ON s.session_id = b.source_session_id`)
 	})
 }
 
@@ -121,7 +121,7 @@ func (f *projectEventFilter) allow(aggregateType, aggregateID string) bool {
 		vrf, ok := f.artifacts[aggregateID]
 		if !ok && aggregateID != "" {
 			var queried string
-			if err := f.db.QueryRow(`SELECT COALESCE(s.vrf_id, '') FROM blobs b LEFT JOIN tasks t ON t.task_id = b.created_by_task_id LEFT JOIN sessions s ON s.session_id = t.session_id WHERE b.artifact_id = ?`, aggregateID).Scan(&queried); err == nil {
+			if err := f.db.QueryRow(`SELECT COALESCE(NULLIF(b.vrf_id, ''), ts.vrf_id, s.vrf_id, '') FROM blobs b LEFT JOIN tasks t ON t.task_id = b.created_by_task_id LEFT JOIN sessions ts ON ts.session_id = t.session_id LEFT JOIN sessions s ON s.session_id = b.source_session_id WHERE b.artifact_id = ?`, aggregateID).Scan(&queried); err == nil {
 				vrf = queried
 			}
 		}
@@ -134,8 +134,12 @@ func (f *projectEventFilter) allow(aggregateType, aggregateID string) bool {
 func (c *ControlServer) artifactProject(ctx context.Context, artifactID string) (string, bool) {
 	var vrf sql.NullString
 	err := c.app.store.DB().QueryRowContext(ctx, `
-SELECT s.vrf_id FROM blobs b LEFT JOIN tasks t ON t.task_id = b.created_by_task_id
-LEFT JOIN sessions s ON s.session_id = t.session_id WHERE b.artifact_id = ?`, artifactID).Scan(&vrf)
+SELECT COALESCE(NULLIF(b.vrf_id, ''), ts.vrf_id, s.vrf_id, '')
+FROM blobs b
+LEFT JOIN tasks t ON t.task_id = b.created_by_task_id
+LEFT JOIN sessions ts ON ts.session_id = t.session_id
+LEFT JOIN sessions s ON s.session_id = b.source_session_id
+WHERE b.artifact_id = ?`, artifactID).Scan(&vrf)
 	if err != nil {
 		return "", false
 	}

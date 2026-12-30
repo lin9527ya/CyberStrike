@@ -37,6 +37,7 @@ const (
 	ControlService_GetTrace_FullMethodName                  = "/cyberstrike.v1.ControlService/GetTrace"
 	ControlService_GetArtifact_FullMethodName               = "/cyberstrike.v1.ControlService/GetArtifact"
 	ControlService_Tunnel_FullMethodName                    = "/cyberstrike.v1.ControlService/Tunnel"
+	ControlService_Pty_FullMethodName                       = "/cyberstrike.v1.ControlService/Pty"
 	ControlService_RecordPayload_FullMethodName             = "/cyberstrike.v1.ControlService/RecordPayload"
 	ControlService_ListPayloads_FullMethodName              = "/cyberstrike.v1.ControlService/ListPayloads"
 	ControlService_ListFootprints_FullMethodName            = "/cyberstrike.v1.ControlService/ListFootprints"
@@ -57,6 +58,11 @@ const (
 	ControlService_DeleteShapingProfile_FullMethodName      = "/cyberstrike.v1.ControlService/DeleteShapingProfile"
 	ControlService_GetEdgeBundle_FullMethodName             = "/cyberstrike.v1.ControlService/GetEdgeBundle"
 	ControlService_SetListenerEndpoints_FullMethodName      = "/cyberstrike.v1.ControlService/SetListenerEndpoints"
+	ControlService_StartShapingRollout_FullMethodName       = "/cyberstrike.v1.ControlService/StartShapingRollout"
+	ControlService_GetShapingRollout_FullMethodName         = "/cyberstrike.v1.ControlService/GetShapingRollout"
+	ControlService_ListShapingRollouts_FullMethodName       = "/cyberstrike.v1.ControlService/ListShapingRollouts"
+	ControlService_CommitShapingRollout_FullMethodName      = "/cyberstrike.v1.ControlService/CommitShapingRollout"
+	ControlService_RollbackShapingRollout_FullMethodName    = "/cyberstrike.v1.ControlService/RollbackShapingRollout"
 	ControlService_IssueRoleCertificate_FullMethodName      = "/cyberstrike.v1.ControlService/IssueRoleCertificate"
 	ControlService_RevokeCertificate_FullMethodName         = "/cyberstrike.v1.ControlService/RevokeCertificate"
 	ControlService_ListCertificates_FullMethodName          = "/cyberstrike.v1.ControlService/ListCertificates"
@@ -140,6 +146,8 @@ type ControlServiceClient interface {
 	GetTrace(ctx context.Context, in *GetTraceRequest, opts ...grpc.CallOption) (*GetTraceResponse, error)
 	GetArtifact(ctx context.Context, in *GetArtifactRequest, opts ...grpc.CallOption) (*GetArtifactResponse, error)
 	Tunnel(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[TunnelRequest, TunnelResponse], error)
+	// Human-only interactive PTY glass-cabinet plugin over the L3 pivot mux.
+	Pty(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[PtyRequest, PtyResponse], error)
 	RecordPayload(ctx context.Context, in *RecordPayloadRequest, opts ...grpc.CallOption) (*RecordPayloadResponse, error)
 	ListPayloads(ctx context.Context, in *ListPayloadsRequest, opts ...grpc.CallOption) (*ListPayloadsResponse, error)
 	ListFootprints(ctx context.Context, in *ListFootprintsRequest, opts ...grpc.CallOption) (*ListFootprintsResponse, error)
@@ -168,6 +176,15 @@ type ControlServiceClient interface {
 	DeleteShapingProfile(ctx context.Context, in *DeleteShapingProfileRequest, opts ...grpc.CallOption) (*DeleteShapingProfileResponse, error)
 	GetEdgeBundle(ctx context.Context, in *GetEdgeBundleRequest, opts ...grpc.CallOption) (*GetEdgeBundleResponse, error)
 	SetListenerEndpoints(ctx context.Context, in *SetListenerEndpointsRequest, opts ...grpc.CallOption) (*SetListenerEndpointsResponse, error)
+	// M9 shaping canary rollout: dual-mount the candidate on edges, push the
+	// staged profile in-band to canary sessions, auto-commit when every canary
+	// probe succeeds or auto-rollback on probe failure/timeout, then drain the
+	// baseline version from edges after the grace window.
+	StartShapingRollout(ctx context.Context, in *StartShapingRolloutRequest, opts ...grpc.CallOption) (*StartShapingRolloutResponse, error)
+	GetShapingRollout(ctx context.Context, in *GetShapingRolloutRequest, opts ...grpc.CallOption) (*GetShapingRolloutResponse, error)
+	ListShapingRollouts(ctx context.Context, in *ListShapingRolloutsRequest, opts ...grpc.CallOption) (*ListShapingRolloutsResponse, error)
+	CommitShapingRollout(ctx context.Context, in *CommitShapingRolloutRequest, opts ...grpc.CallOption) (*CommitShapingRolloutResponse, error)
+	RollbackShapingRollout(ctx context.Context, in *RollbackShapingRolloutRequest, opts ...grpc.CallOption) (*RollbackShapingRolloutResponse, error)
 	// M3 PKI role certificates, envelope shredding and dead-man keepalive.
 	IssueRoleCertificate(ctx context.Context, in *IssueRoleCertificateRequest, opts ...grpc.CallOption) (*IssueRoleCertificateResponse, error)
 	RevokeCertificate(ctx context.Context, in *RevokeCertificateRequest, opts ...grpc.CallOption) (*RevokeCertificateResponse, error)
@@ -450,6 +467,19 @@ func (c *controlServiceClient) Tunnel(ctx context.Context, opts ...grpc.CallOpti
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ControlService_TunnelClient = grpc.BidiStreamingClient[TunnelRequest, TunnelResponse]
 
+func (c *controlServiceClient) Pty(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[PtyRequest, PtyResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &ControlService_ServiceDesc.Streams[2], ControlService_Pty_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[PtyRequest, PtyResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ControlService_PtyClient = grpc.BidiStreamingClient[PtyRequest, PtyResponse]
+
 func (c *controlServiceClient) RecordPayload(ctx context.Context, in *RecordPayloadRequest, opts ...grpc.CallOption) (*RecordPayloadResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RecordPayloadResponse)
@@ -644,6 +674,56 @@ func (c *controlServiceClient) SetListenerEndpoints(ctx context.Context, in *Set
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SetListenerEndpointsResponse)
 	err := c.cc.Invoke(ctx, ControlService_SetListenerEndpoints_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) StartShapingRollout(ctx context.Context, in *StartShapingRolloutRequest, opts ...grpc.CallOption) (*StartShapingRolloutResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StartShapingRolloutResponse)
+	err := c.cc.Invoke(ctx, ControlService_StartShapingRollout_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) GetShapingRollout(ctx context.Context, in *GetShapingRolloutRequest, opts ...grpc.CallOption) (*GetShapingRolloutResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetShapingRolloutResponse)
+	err := c.cc.Invoke(ctx, ControlService_GetShapingRollout_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListShapingRollouts(ctx context.Context, in *ListShapingRolloutsRequest, opts ...grpc.CallOption) (*ListShapingRolloutsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListShapingRolloutsResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListShapingRollouts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) CommitShapingRollout(ctx context.Context, in *CommitShapingRolloutRequest, opts ...grpc.CallOption) (*CommitShapingRolloutResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CommitShapingRolloutResponse)
+	err := c.cc.Invoke(ctx, ControlService_CommitShapingRollout_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) RollbackShapingRollout(ctx context.Context, in *RollbackShapingRolloutRequest, opts ...grpc.CallOption) (*RollbackShapingRolloutResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RollbackShapingRolloutResponse)
+	err := c.cc.Invoke(ctx, ControlService_RollbackShapingRollout_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1262,6 +1342,8 @@ type ControlServiceServer interface {
 	GetTrace(context.Context, *GetTraceRequest) (*GetTraceResponse, error)
 	GetArtifact(context.Context, *GetArtifactRequest) (*GetArtifactResponse, error)
 	Tunnel(grpc.BidiStreamingServer[TunnelRequest, TunnelResponse]) error
+	// Human-only interactive PTY glass-cabinet plugin over the L3 pivot mux.
+	Pty(grpc.BidiStreamingServer[PtyRequest, PtyResponse]) error
 	RecordPayload(context.Context, *RecordPayloadRequest) (*RecordPayloadResponse, error)
 	ListPayloads(context.Context, *ListPayloadsRequest) (*ListPayloadsResponse, error)
 	ListFootprints(context.Context, *ListFootprintsRequest) (*ListFootprintsResponse, error)
@@ -1290,6 +1372,15 @@ type ControlServiceServer interface {
 	DeleteShapingProfile(context.Context, *DeleteShapingProfileRequest) (*DeleteShapingProfileResponse, error)
 	GetEdgeBundle(context.Context, *GetEdgeBundleRequest) (*GetEdgeBundleResponse, error)
 	SetListenerEndpoints(context.Context, *SetListenerEndpointsRequest) (*SetListenerEndpointsResponse, error)
+	// M9 shaping canary rollout: dual-mount the candidate on edges, push the
+	// staged profile in-band to canary sessions, auto-commit when every canary
+	// probe succeeds or auto-rollback on probe failure/timeout, then drain the
+	// baseline version from edges after the grace window.
+	StartShapingRollout(context.Context, *StartShapingRolloutRequest) (*StartShapingRolloutResponse, error)
+	GetShapingRollout(context.Context, *GetShapingRolloutRequest) (*GetShapingRolloutResponse, error)
+	ListShapingRollouts(context.Context, *ListShapingRolloutsRequest) (*ListShapingRolloutsResponse, error)
+	CommitShapingRollout(context.Context, *CommitShapingRolloutRequest) (*CommitShapingRolloutResponse, error)
+	RollbackShapingRollout(context.Context, *RollbackShapingRolloutRequest) (*RollbackShapingRolloutResponse, error)
 	// M3 PKI role certificates, envelope shredding and dead-man keepalive.
 	IssueRoleCertificate(context.Context, *IssueRoleCertificateRequest) (*IssueRoleCertificateResponse, error)
 	RevokeCertificate(context.Context, *RevokeCertificateRequest) (*RevokeCertificateResponse, error)
@@ -1434,6 +1525,9 @@ func (UnimplementedControlServiceServer) GetArtifact(context.Context, *GetArtifa
 func (UnimplementedControlServiceServer) Tunnel(grpc.BidiStreamingServer[TunnelRequest, TunnelResponse]) error {
 	return status.Error(codes.Unimplemented, "method Tunnel not implemented")
 }
+func (UnimplementedControlServiceServer) Pty(grpc.BidiStreamingServer[PtyRequest, PtyResponse]) error {
+	return status.Error(codes.Unimplemented, "method Pty not implemented")
+}
 func (UnimplementedControlServiceServer) RecordPayload(context.Context, *RecordPayloadRequest) (*RecordPayloadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RecordPayload not implemented")
 }
@@ -1493,6 +1587,21 @@ func (UnimplementedControlServiceServer) GetEdgeBundle(context.Context, *GetEdge
 }
 func (UnimplementedControlServiceServer) SetListenerEndpoints(context.Context, *SetListenerEndpointsRequest) (*SetListenerEndpointsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetListenerEndpoints not implemented")
+}
+func (UnimplementedControlServiceServer) StartShapingRollout(context.Context, *StartShapingRolloutRequest) (*StartShapingRolloutResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method StartShapingRollout not implemented")
+}
+func (UnimplementedControlServiceServer) GetShapingRollout(context.Context, *GetShapingRolloutRequest) (*GetShapingRolloutResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetShapingRollout not implemented")
+}
+func (UnimplementedControlServiceServer) ListShapingRollouts(context.Context, *ListShapingRolloutsRequest) (*ListShapingRolloutsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListShapingRollouts not implemented")
+}
+func (UnimplementedControlServiceServer) CommitShapingRollout(context.Context, *CommitShapingRolloutRequest) (*CommitShapingRolloutResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CommitShapingRollout not implemented")
+}
+func (UnimplementedControlServiceServer) RollbackShapingRollout(context.Context, *RollbackShapingRolloutRequest) (*RollbackShapingRolloutResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RollbackShapingRollout not implemented")
 }
 func (UnimplementedControlServiceServer) IssueRoleCertificate(context.Context, *IssueRoleCertificateRequest) (*IssueRoleCertificateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method IssueRoleCertificate not implemented")
@@ -1998,6 +2107,13 @@ func _ControlService_Tunnel_Handler(srv interface{}, stream grpc.ServerStream) e
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ControlService_TunnelServer = grpc.BidiStreamingServer[TunnelRequest, TunnelResponse]
 
+func _ControlService_Pty_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(ControlServiceServer).Pty(&grpc.GenericServerStream[PtyRequest, PtyResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ControlService_PtyServer = grpc.BidiStreamingServer[PtyRequest, PtyResponse]
+
 func _ControlService_RecordPayload_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(RecordPayloadRequest)
 	if err := dec(in); err != nil {
@@ -2354,6 +2470,96 @@ func _ControlService_SetListenerEndpoints_Handler(srv interface{}, ctx context.C
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ControlServiceServer).SetListenerEndpoints(ctx, req.(*SetListenerEndpointsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_StartShapingRollout_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StartShapingRolloutRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).StartShapingRollout(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_StartShapingRollout_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).StartShapingRollout(ctx, req.(*StartShapingRolloutRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_GetShapingRollout_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetShapingRolloutRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).GetShapingRollout(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_GetShapingRollout_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).GetShapingRollout(ctx, req.(*GetShapingRolloutRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListShapingRollouts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListShapingRolloutsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListShapingRollouts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListShapingRollouts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListShapingRollouts(ctx, req.(*ListShapingRolloutsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_CommitShapingRollout_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CommitShapingRolloutRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).CommitShapingRollout(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_CommitShapingRollout_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).CommitShapingRollout(ctx, req.(*CommitShapingRolloutRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_RollbackShapingRollout_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RollbackShapingRolloutRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).RollbackShapingRollout(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_RollbackShapingRollout_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).RollbackShapingRollout(ctx, req.(*RollbackShapingRolloutRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -3572,6 +3778,26 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _ControlService_SetListenerEndpoints_Handler,
 		},
 		{
+			MethodName: "StartShapingRollout",
+			Handler:    _ControlService_StartShapingRollout_Handler,
+		},
+		{
+			MethodName: "GetShapingRollout",
+			Handler:    _ControlService_GetShapingRollout_Handler,
+		},
+		{
+			MethodName: "ListShapingRollouts",
+			Handler:    _ControlService_ListShapingRollouts_Handler,
+		},
+		{
+			MethodName: "CommitShapingRollout",
+			Handler:    _ControlService_CommitShapingRollout_Handler,
+		},
+		{
+			MethodName: "RollbackShapingRollout",
+			Handler:    _ControlService_RollbackShapingRollout_Handler,
+		},
+		{
 			MethodName: "IssueRoleCertificate",
 			Handler:    _ControlService_IssueRoleCertificate_Handler,
 		},
@@ -3817,6 +4043,12 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "Tunnel",
 			Handler:       _ControlService_Tunnel_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "Pty",
+			Handler:       _ControlService_Pty_Handler,
 			ServerStreams: true,
 			ClientStreams: true,
 		},

@@ -33,3 +33,7 @@ var/
 /analyzer
 /analyzer-worker
 /*.exe
+
+# Python
+__pycache__/
+*.pyc

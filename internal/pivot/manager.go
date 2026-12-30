@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 
 	"google.golang.org/protobuf/proto"
@@ -137,6 +138,22 @@ func (s *Stream) Consume(n int) error {
 	})
 }
 
+// Resize sends a terminal window-size update for a PTY stream. TCP streams
+// ignore the request on the implant side.
+func (s *Stream) Resize(cols, rows uint32) error {
+	if cols == 0 || rows == 0 || cols > 500 || rows > 200 {
+		return errors.New("pivot: invalid terminal size")
+	}
+	select {
+	case <-s.done:
+		return errors.New("pivot: stream closed")
+	default:
+	}
+	return s.mgr.enqueue(s.sessionID, s.id, &pb.PivotMessage{
+		Body: &pb.PivotMessage_PtyResize{PtyResize: &pb.PivotPtyResize{Cols: cols, Rows: rows}},
+	})
+}
+
 func (s *Stream) CloseWrite() error {
 	return s.mgr.enqueue(s.sessionID, s.id, &pb.PivotMessage{
 		Body: &pb.PivotMessage_Close{Close: &pb.PivotClose{HalfClose: true}},
@@ -204,11 +221,44 @@ func (m *Manager) sessionLocked(sessionID string) *sessionState {
 	return ss
 }
 
-// Open reserves a server-initiated stream id and queues PivotOpen.
+// Open reserves a server-initiated TCP stream id and queues PivotOpen.
 func (m *Manager) Open(ctx context.Context, sessionID, host string, port uint32) (*Stream, error) {
 	if sessionID == "" || host == "" || port == 0 || port > 65535 {
 		return nil, errors.New("pivot: session_id, host and port are required")
 	}
+	return m.openStream(ctx, sessionID, &pb.PivotOpen{Protocol: "tcp", Host: host, Port: port})
+}
+
+// OpenPty reserves a stream id for the human-only glass-cabinet PTY plugin.
+// The stream rides the same L3 flow-controlled channel as TCP pivots.
+func (m *Manager) OpenPty(ctx context.Context, sessionID, shell, term string, cols, rows uint32) (*Stream, error) {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return nil, errors.New("pivot: session_id is required")
+	}
+	shell = strings.TrimSpace(shell)
+	term = strings.TrimSpace(term)
+	if len(shell) > 256 || strings.ContainsAny(shell, "\x00\r\n") {
+		return nil, errors.New("pivot: invalid pty shell")
+	}
+	if len(term) > 64 || strings.ContainsAny(term, "\x00\r\n") {
+		return nil, errors.New("pivot: invalid pty term")
+	}
+	if cols == 0 {
+		cols = 100
+	}
+	if rows == 0 {
+		rows = 30
+	}
+	if cols > 500 || rows > 200 {
+		return nil, errors.New("pivot: pty window too large")
+	}
+	return m.openStream(ctx, sessionID, &pb.PivotOpen{
+		Protocol: "pty", Shell: shell, Term: term, Cols: cols, Rows: rows,
+	})
+}
+
+func (m *Manager) openStream(ctx context.Context, sessionID string, open *pb.PivotOpen) (*Stream, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -231,7 +281,7 @@ func (m *Manager) Open(ctx context.Context, sessionID, host string, port uint32)
 	}
 	ss.streams[id] = s
 	if err := m.enqueueLocked(ss, id, &pb.PivotMessage{
-		Body: &pb.PivotMessage_Open{Open: &pb.PivotOpen{Protocol: "tcp", Host: host, Port: port}},
+		Body: &pb.PivotMessage_Open{Open: open},
 	}); err != nil {
 		delete(ss.streams, id)
 		return nil, err

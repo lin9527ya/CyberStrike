@@ -138,6 +138,7 @@ func (w *connectWeb) handler() http.Handler {
 	mux.HandleFunc("/api/web/builds", w.handleWebBuilds)
 	mux.HandleFunc("/api/web/builds/", w.handleWebBuildItem)
 	mux.HandleFunc("/api/web/tasks/", w.handleWebTaskResult)
+	mux.HandleFunc("/api/web/pty", w.handleWebPty)
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		setWebSecurityHeaders(rw)
 		ctx := r.Context()
@@ -302,6 +303,16 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.ListShapingProfilesRequest { return &pb.ListShapingProfilesRequest{} }, w.control.ListShapingProfiles)
 	case "DeleteShapingProfile":
 		handleJSONUnary(rw, r, ctx, func() *pb.DeleteShapingProfileRequest { return &pb.DeleteShapingProfileRequest{} }, w.control.DeleteShapingProfile)
+	case "StartShapingRollout":
+		handleJSONUnary(rw, r, ctx, func() *pb.StartShapingRolloutRequest { return &pb.StartShapingRolloutRequest{} }, w.control.StartShapingRollout)
+	case "GetShapingRollout":
+		handleJSONUnary(rw, r, ctx, func() *pb.GetShapingRolloutRequest { return &pb.GetShapingRolloutRequest{} }, w.control.GetShapingRollout)
+	case "ListShapingRollouts":
+		handleJSONUnary(rw, r, ctx, func() *pb.ListShapingRolloutsRequest { return &pb.ListShapingRolloutsRequest{} }, w.control.ListShapingRollouts)
+	case "CommitShapingRollout":
+		handleJSONUnary(rw, r, ctx, func() *pb.CommitShapingRolloutRequest { return &pb.CommitShapingRolloutRequest{} }, w.control.CommitShapingRollout)
+	case "RollbackShapingRollout":
+		handleJSONUnary(rw, r, ctx, func() *pb.RollbackShapingRolloutRequest { return &pb.RollbackShapingRolloutRequest{} }, w.control.RollbackShapingRollout)
 	case "GetEdgeBundle":
 		handleJSONUnary(rw, r, ctx, func() *pb.GetEdgeBundleRequest { return &pb.GetEdgeBundleRequest{} }, w.control.GetEdgeBundle)
 	case "SetListenerEndpoints":

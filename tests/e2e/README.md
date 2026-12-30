@@ -784,3 +784,65 @@ scoped operator cannot see vrf-2 `session.online`/task events via
 `ListEvents`, that `projectEventFilter` rejects vrf-2 session/task/artifact/
 global operator aggregates while allowing vrf-1 and admin/unrestricted views,
 and that `GetArtifact` rejects a vrf-2 blob artifact with `PermissionDenied`.
+
+## PTY glass-cabinet plugin (`TestM8PtyGlassCabinet`)
+
+`tests/e2e/m8_pty_test.go` boots a real Linux Teamserver + Workhorse session
+and verifies the human-only interactive PTY plugin end to end over the L3
+PIVOT mux: without `--force` the default high-noise policy rejects with
+`requires explicit human confirmation`; `c2ctl pty <session_id> --force` with
+piped stdin runs `echo PTY_GLASS_MARKER_42` inside a real `/dev/ptmx` shell and
+exits cleanly (reporting the OPSEC warning); the close output names a 64-hex
+`recording_artifact` whose `blobs` row has `mime_type=application/x-asciicast`,
+`source_session_id`/`vrf_id`, Asciicast v2 JSONL content with the marker, and
+matching `pty.open`/`pty.close` audit rows plus a `pty.closed` outbox event.
+
+
+## M9 shaping canary rollout (`TestM9ShapingCanaryRollout`)
+
+`tests/e2e/m9_canary_test.go` boots a real Linux Teamserver with direct
+`--beacon-shaping` Workhorse payloads and drives the four-step rollout through
+`c2ctl profile rollout`:
+
+- **HTTP success path**: v1 beacon session is online; `profile rollout start`
+  activates candidate v2 alongside baseline v1 (dual mount), enqueues STAGE,
+  Workhorse probes v2 on its next poll, reports success, and the rollout
+  auto-commits (`all_canary_probes_passed`). After the 1s drain grace v1 is
+  inactive, v2 remains active, the Workhorse log shows probe/commit markers,
+  `profile.rollout.{start,probe_ok,committed,drained}` audit rows exist, a
+  `SHAPING_COMMIT` control_outbox row was queued, and the session stays online
+  and executes `linux.whoami` over the committed profile.
+- **WebSocket rollback path**: a WS beacon session built from v2 receives a
+  POST-only candidate v3; Workhorse rejects it locally with
+  `E_PROFILE_UNSUPPORTED`, the rollout auto-rolls back (`reason=probe_rejected`),
+  v3 is deactivated, v2 stays active, and the session remains online and
+  executes `linux.whoami` after rollback.
+
+
+## Native Ghost chain and timer sleep tests (Windows-native, outside e2e package)
+
+`TestM2GhostStage0NativeLoader` continues to cover the legacy sealed-PIC +
+hex-key Stage-0 mode under Wine. The packaged native chain
+(`c2ctl build --ghost-native`: env-bound/lab key derivation, Stage-0 package
+reader, in-memory W^X Stage-1 PE mapping, Stage-1 BCrypt core decrypt and
+`CreateProcessW` launch, tamper rejection, silent env mismatch) is covered on
+Windows by `go test ./internal/ghostbuild -count=1 -v`
+(`TestGhostNativeChainBuildAndRun`, `TestLegacyStage0LoaderNative`,
+`TestDeriveEnvMasterVector`). Go Ghost Windows timer sleep / event wake /
+rotating sleep-mask key is covered by
+`go test -tags ghost ./implant/workhorse -run 'TestGhostTimerSleep|TestSleepMaskRotate' -count=1 -v`.
+
+
+## Client SDK and TUI tests (outside e2e package)
+
+`pkg/sdk/sdk_test.go` covers the Go SDK against an in-process bufconn gRPC
+server (credentials validation, bearer auth, sessions/tasks/approvals/artifacts,
+`RunTask` polling + `TaskError`, `WatchEvents` reconnection/ordering/dedup and
+handler-error stop). `internal/tui/tui_test.go` covers snapshot/render widths,
+tab/filter/prompt/completion/detail state transitions, command emission,
+key parsing (CSI sequences, UTF-8 split reads, lone ESC), `Run` alt-screen
+enter/exit and backend command paths. `sdk/python/tests/test_client.py` runs a
+stdlib local HTTP/SSE fake server for Login, CreateTask base64 params, WaitTask,
+approvals, artifacts, error mapping and SSE events. A live Windows smoke run
+verified `c2ctl tui --snapshot` and the Python SDK (Login, run_task, ListEvents,
+SSE watch, credentials round-trip) against a real Teamserver + Workhorse.

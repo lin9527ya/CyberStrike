@@ -44,6 +44,7 @@ var operatorDeniedMethods = map[string]bool{
 	"IssueRoleCertificate": true, "RevokeCertificate": true,
 	"CreateEdgeNode": true, "UpdateEdgeNode": true, "RevokeEdgeNode": true,
 	"PublishShapingProfile": true, "DeleteShapingProfile": true,
+	"StartShapingRollout": true, "CommitShapingRollout": true, "RollbackShapingRollout": true,
 	"ShredEnvelope": true, "FreezeServer": true,
 }
 
@@ -59,6 +60,7 @@ var auditorReadMethods = map[string]bool{
 	"QueryAttackPaths": true, "QueryUnexploredFrontier": true,
 	"GetServerKeyStatus": true, "ListCertificates": true,
 	"ListEdgeNodes": true, "ListShapingProfiles": true, "GetEdgeBundle": true,
+	"GetShapingRollout": true, "ListShapingRollouts": true,
 	"ListProjects": true,
 	"ListTeams":    true, "ListTeamMembers": true, "ListTeamInvites": true,
 	"ListTargetRateLocks": true,

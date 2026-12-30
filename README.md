@@ -24,7 +24,7 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
   - Workhorse Linux 植入体：`whoami` / `hostname` / `ps` / `ls` / `cat`，
     原生系统调用、结构化 Protobuf 回执、ExecutedTaskRing 雏形。
   - `tests/e2e` 真实拉起三个二进制验证上线、任务、Trace、事件与杀进程重启恢复。
-- **M2（完成；原生 Stage-0 为实验原型，边界见下）**：
+- **M2（完成；原生 Ghost 链与边界见下）**：
   - L3 Pivot 多路复用 + `c2ctl socks` 本地 SOCKS5（gRPC Tunnel → PIVOT 帧 →
     植入体原生 connect），支持半关闭与有界队列，活跃代理时轮询升档到 50ms。
   - `c2ctl build`：单次载荷密钥、Kill-Date、`-ldflags` 内嵌配置编译 Workhorse，
@@ -56,13 +56,18 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
   - Windows 平台与 Ghost 档：Windows 主机信息、`whoami`/`ls`/`ps`/`cat`/
     upload/rm；`c2ctl build --goos windows --goarch amd64 --ghost` 构建
     `-tags ghost` 的裁剪档，不编译 Pivot/P2P 引擎。Go Ghost 档启动前做调试器
-    预检（`IsDebuggerPresent` / `CheckRemoteDebuggerPresent`），休眠切分为
-    小片并清理临时缓冲。另有原生 C Stage-0 实验原型
-    `implant/ghost/stage0/stage0.c`（环境门控、BCrypt AES-256-GCM 解密、
-    RW→RX W^X 调用与擦除），由 `scripts/build-ghost-stage0.sh` 用 mingw-w64
-    构建，`TestM2GhostStage0NativeLoader` 在 Wine 下用 x64 汇编 Stage-1 存根
-    验证解密执行与篡改拒绝。该原型以“密封 PIC blob + 密钥十六进制参数”运行，
-    尚未接入 `c2ctl build` 流水线，也未实现完整 Ekko/Foliage 定时器睡眠加密。
+    预检（`IsDebuggerPresent` / `CheckRemoteDebuggerPresent`），Windows 空闲
+    休眠使用高分辨率 waitable timer + 事件门控（ctx/任务唤醒提前返回），
+    睡眠 >= 5s 时在每个分片边界对睡眠密封 blob 与缓存 ring 载荷执行定时密钥
+    轮换（`sleepGuard.Rotate`）。原生 C Stage-0 加载器 `implant/ghost/stage0/
+    stage0.c` 保留旧的“密封 PIC blob + 密钥十六进制参数”实验模式（`make
+    stage0` / `TestM2GhostStage0NativeLoader` Wine 存根返回 42 与篡改拒绝），
+    并新增 `c2ctl build --ghost-native` 单文件链：Stage-0 自身环境门控 →
+    读取附加包 → 环境变量绑定或 lab 密钥派生（`--ghost-bind-env NAME=VALUE`
+    仅嵌入变量名）→ 内存解密并以 W^X 映射无导入/无 CRT 的原生 Stage-1 PE
+    （RW→RX/RW，支持 DIR64 重定位、拒绝静态导入与 RWX 节）→ Stage-1 用
+    BCrypt 指针解密 Go Ghost 核心并暂存到隐藏临时可执行文件启动（退出/重启
+    时尽力清理）→ 擦除密钥、包缓冲与 Stage-1 映射。失败/绑定不匹配静默退出。
   - Windows COFF/BOF：VirtualAlloc 分节加载、重定位、`__imp_` 导入槽与
     `DLL$Func` 动态解析（`KERNEL32$...` 等）；Beacon API 兼容子集
     （DataParse/DataInt/DataShort/DataLength/DataExtract/DataPtr、
@@ -76,8 +81,10 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     `TestM2GhostStage0NativeLoader`），不启动 `agentd`、不配置 LLM；Windows
     分支在本地 rootless Wine 下验证（无 Wine 时自动跳过）。
   - M2 边界：BOF/Beacon API 是兼容子集而非 Cobalt Strike 全集；Go Ghost 档未做
-    全代码段睡眠加密；原生 Stage-0 仍为实验原型；OOB 为独立 Hub/CLI 数据面，
-    尚未与任务引擎自动切换。
+    Go `.text` 全代码段翻页加密（仅对睡眠密封的密钥状态/ring 载荷做定时轮换，
+    完整 Ekko/Foliage 调用栈伪装仍属后续）；原生 Ghost 链当前把解密后的 Go
+    Ghost 核心暂存为临时可执行文件启动，尚未实现全内存反射 PE 加载；OOB 为
+    独立 Hub/CLI 数据面，尚未与任务引擎自动切换。
 - **M3（核心边缘前置闭环完成；管理面 mTLS 强制与部分基建编排待补）**：
   - 边缘网关 `edge/gateway`（无状态、仅 stderr 日志、内存中保存 Profile 与
     短期缓存）：TLS 上终结 HTTP/1.1、HTTP/2 与 WebSocket；L1 准入含 Host 精确
@@ -94,6 +101,15 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     `base64url_nopad` 编解码、Header/Query 令牌位置与 chaff 长度/字母表；
     多版本同路径共存、Profile 发布后经回源流热推送，无需重启边缘或控制面；
     `profiles/example-saas-telemetry.json` 为示例。
+  - 塑形金丝雀发布（2026-12-30）：`StartShapingRollout/GetShapingRollout/
+    ListShapingRollouts/CommitShapingRollout/RollbackShapingRollout`（`c2ctl profile
+    rollout start/list/show/commit/rollback`、Web 监听·流量塑形「金丝雀发布」）。
+    四步状态机持久化于 `shaping_rollouts`（迁移 0023）：候选与基线同时 active
+    双挂并推送到边缘 → 通过既有控制帧下发 `ShapingProfileDirective`（STAGE）→
+    Workhorse 暂存候选并在下一心跳用候选塑形探测 → 全部金丝雀成功后自动提交、
+    基线在排空期（`drain_timeout_sec`）后卸载；探测失败（`E_PROFILE_BLOCKED`/
+    `E_PROFILE_UNSUPPORTED`/`E_PROFILE_INVALID`）达到 `max_failures` 或超时自动
+    回滚并恢复基线；每步写入审计与 outbox（`profile.rollout.*`）。
   - 边缘生命周期与迁移：`c2ctl edge create/list/revoke`、`profile publish/list`、
     `listener endpoints`（`UpdateEndpoints` 控制帧推送给存量会话）；
     植入体支持按优先级排序的主/备端点自动切换，并在 `UpdateEndpoints` 后
@@ -132,7 +148,7 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
   一个控制面监听）；`--web-mtls-addr` 提供独立的证书认证 Web 工作台（复用
   控制面 CA 与角色权限矩阵，每请求复验吊销/过期，SSE 事件流吊销即断）；仍待按具体 Agent 细分角色证书并与 MCP 衔接；真实
   GeoIP/ASN 情报源；ACME 证书与云 API IaC 编排/域名资产池；塑形低频词典
-  编码与金丝雀字节码；DoH/Dead-Drop 备用载体；进程内无重启解锁（M11 第六批已提供
+  编码与低频词典字节码（金丝雀发布已落地，见下文 M9 节与验收报告 38）；DoH/Dead-Drop 备用载体；进程内无重启解锁（M11 第六批已提供
   可选 `--unlock-addr` 回环口令解冻，默认仍退出）；一次性载荷托管。
 - **M4（治理闭环核心完成；完整 React/Connect 二进制与跨跳拓扑联动待补）**：
   - 能力注册中心：内置能力带完整契约字段；支持 YAML manifest 解析与三条硬
@@ -523,6 +539,35 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
       失效审批结果反馈）。测试覆盖 `internal/worldmodel/{paths_test.go,
       governance_test.go}`、`internal/server/control_world_test.go`（路径/前沿、
       拆分与合并事务性审批失效、跨 VRF/项目范围/角色矩阵、Connect-JSON）。
+    - Linux PTY「玻璃柜」插件（2026-12-30）：增量 wire/control 契约（
+      `PivotOpen.protocol="pty"` + `PivotPtyResize`/`PivotOpenResult.pid,shell`、
+      流式 `ControlService.Pty` 与 `PtyOpen/PtyData/PtyResize/PtyClose` 消息）；
+      Workhorse 新增 `pty_linux.go`（`openpty`/`/dev/ptmx` + `Setsid/Setctty`
+      启动真实交互 Shell，Windows/其他平台返回不支持）并复用 L3 PIVOT 信用流控、
+      交互升档与 `ghost` 构建剥离；新增 `capability.LinuxPTYPlugin` 契约
+      （noise tier 3、AT_MOST_ONCE、`AIAllowed:false`、`EXCLUSIVE_MUTATE`、
+      EDRMatrix、RequiresCleanState、spawns_child_process/requires_interactive_boost）
+      通过 `task.EvalRequest.CapabilityOverride` 走既有确定性策略/RoE/包络/诱骗
+      评估，不注册为可派发任务能力；`openPty` 硬性要求人工操作者（AI/MCP/
+      builder/analyzer mTLS 角色与 auditor 账户拒绝），高噪声默认
+      `REQUIRE_HITL` 须显式 `--force`（人工 OPSEC 降级为 ALLOW_WITH_WARNING）
+      或覆盖包络，RoE 硬拒绝不可覆盖；迁移 0022 为 `blobs` 增加
+      `source_session_id`/`vrf_id` 供 PTY Asciicast 录像产物做项目隔离；
+      PTY 流全程按 Asciicast v2 JSONL 录制（上限 8 MiB，超出截断）并在关闭时
+      落盘为 `application/x-asciicast` artifact，写 `pty.open`/`pty.close` 审计
+      与 `pty.opened`/`pty.closed` outbox；Web 新增 `/api/web/pty` WebSocket
+      终端桥（`Sec-WebSocket-Protocol: cs-pty-v1` + `token.<token>` 子协议认证，
+      浏览器二进制帧传 PTY 输入输出，JSON 文本帧传打开/关闭/resize），会话工作区
+      新增「终端」页签（`TerminalTab.tsx` + xterm.js + fit addon，策略警告/
+      强制确认/优雅关闭/终止保存/Asciicast 回放/产物台账入口）；CLI 新增
+      `c2ctl pty <session_id> [--shell] [--force] [--envelope]`（Unix raw 终端、
+      窗口尺寸同步；Windows Console VT 输入/输出）。`web/package.json` 新增
+      `@xterm/xterm@5.5.0`、`@xterm/addon-fit@0.10.0`；`web/dist` 重建为
+      `assets/index-CmdYDE3S.js` / `index-BcZ5yKPi.css`。测试：
+      `internal/capability/pty_plugin_test.go`、`internal/pivot/pty_test.go`、
+      `internal/server/pty_test.go`（Asciicast 截断/落盘/项目归属、人工策略与
+      角色守卫、WebSocket 认证与策略拒绝）及 Linux e2e
+      `TestM8PtyGlassCabinet`。
     - 测试：`internal/server/control_crud_test.go` 覆盖监听器/边缘节点/Profile
       CRUD（动态端口绑定与释放、共享 URL 引用计数、删除前置条件与级联、active
       往返、审计）；`webbuild_test.go` 覆盖构建记录 PATCH/DELETE 鉴权、校验与血缘
@@ -793,9 +838,10 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     内存保护/混淆）均已落地；冷端签发仍由离线 `c2ctl server-key sign` 完成
     （Teamserver 只持公钥）；旧公钥退役后仍依赖它的离线植入体无法回连，宽限期
     需覆盖离线回连窗口；植入体把采纳的新静态公钥持久化到 `<config>.peerkey`
-    （并保留上一公钥回退）；Windows 睡眠保护基于进程内 VirtualLock + 临时
-    加密，不等同于全代码段 Ekko/Foliage 定时器加密，原生 C Stage-0 仍为实验
-    原型；`FRAME_TYPE_TELEMETRY` Workhorse 生产端与任务级限速/速率锁已在 M11
+    （并保留上一公钥回退）；Windows 睡眠保护为进程内 VirtualLock + 临时加密
+    （Go Ghost 档新增 waitable timer + 事件门控与定时密钥轮换），不等同于全
+    代码段 Ekko/Foliage 定时器加密；原生 Stage-0→Stage-1→Go 核心链已由
+    `c2ctl build --ghost-native` 接通（核心仍经临时文件启动）；`FRAME_TYPE_TELEMETRY` Workhorse 生产端与任务级限速/速率锁已在 M11
     第五批补齐；`doh+http://` 仅用于实验/测试（生产应使用 `doh://`/`dohs://`
     经 HTTPS）。
 - **M10 治理化 Playbook、AI 运行态、凭据金库与工厂/解析深化（2026-12-29，部分完成）**：
@@ -991,6 +1037,43 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     与 `internal/server/inproc_restart_test.go`（死手锁后同进程口令重启）。
   - M11 后续仍待：SSO/外部身份、团队级数据库分区、72h 真实长稳运行与更大规模
     压测、FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 外部托管化。
+- **客户端 SDK 与终端 TUI（2026-12-30）**：
+  - Go SDK `pkg/sdk`：`NewClient`/`NewClientFromCredentials` 支持 token（admin
+    gRPC 明文）与短效 mTLS 角色证书两种鉴权及 `--` 凭据文件加载/保存
+    （`$CYBERSTRIKE_CREDENTIALS`/XDG 同 `c2ctl`），`WithAuth` 统一附加 Bearer；
+    封装 `ServerInfo/ListSessions/ListTasks/GetTask/ListCapabilities/ListApprovals/
+    DecideApproval/CreateTask/CancelTask/CancelSessionTasks/ListEvents/GetArtifact/
+    GetTrace`；`CreateTaskInput` 自动补全幂等/追踪 ID 与默认 `{}` 参数；
+    `WaitTask/RunTask` 轮询终态（`WaitOptions{FailOnNonCommitted}` 返回
+    `*TaskError`）；`WatchEvents` 支持断线指数退避重连、按最后 `seq` 续流、
+    重复过滤、`OnStatus` 连接状态和处理器错误立即停止；`Control()` 暴露全部
+    原始 RPC。
+  - Python SDK `sdk/python`（零第三方依赖，仅标准库）：连接 Teamserver Web
+    Connect-JSON（`POST /cyberstrike.v1.ControlService/<Method>`）与 SSE
+    `/api/web/events/stream`；`Client.login`/`Credentials.load/save`（独立
+    `$CYBERSTRIKE_PYTHON_CREDENTIALS` 或 XDG 路径，支持 HTTPS/net mTLS 证书）、
+    响应 camelCase→snake_case 归一化、`TaskRequest`/`create_task` 自动 base64
+    `params_json`、`wait_task/run_task(raise_on_error)`、审批/会话/任务/能力/
+    事件/产物（`data` 解码为 bytes）封装、`watch_events()` 生成器（网络/5xx
+    从最后 `seq` 重连，401/403 直接抛 `CyberStrikeError`）与
+    `python -m cyberstrike login|sessions|events` 小工具；`sdk/python/examples/
+    event_hook.py` 展示 `session.online` 钩子。测试 `sdk/python/tests/test_client.py`。
+  - 终端 TUI `c2ctl tui`（`internal/tui` 手写 ANSI，无 Bubble Tea/新依赖）：
+    全屏备用屏+隐藏光标+raw 模式（复用 `platformMakeRaw/Size/ResizeEvents`）；
+    顶栏显示版本/服务器/操作员/在线会话/任务/待审批/事件数/SSE 连接状态/刷新
+    时间；左侧会话表（host/user/state/sleep，按过滤与视口滚动）；右侧 4 个页签
+    `1 Tasks / 2 Events / 3 Approvals / 4 Help`；`Tab` 切换焦点、`↑↓/jk/PgUp/PgDn`
+    选择、`e`/`!` 打开能力运行提示（`capability_id [json]`，`Tab` 基于
+    `ListCapabilities` 补全；`!` 显式 --force，RoE 硬拒绝仍由服务端拒绝）、`c`
+    二次确认级联取消会话任务、`a`/`d` 审批通过/填写理由驳回、`v/Enter` 任务/事件/
+    审批详情覆盖层（结果按已知 protobuf 类型格式化）、`/` 过滤会话、`r` 刷新、
+    `Esc` 关闭详情/清除过滤/取消提示、`q`/`Ctrl+C` 退出；SSE 事件流自动重连、
+    500 条环形缓冲、事件驱动刷新（去抖合并）与 2s 周期刷新；`--snapshot` 输出
+    单帧无交互视图（适合非 TTY/自动化），`--no-color`/`--refresh`/`--width`/
+    `--height` 可调；`cmd/c2ctl` 通过 `sdkTUIBackend` 适配 `pkg/sdk`。
+  - 未改动 proto/数据库迁移/Web/npm 依赖；`go test ./pkg/sdk ./internal/tui -count=1`
+    与 `PYTHONPATH=sdk/python python -m unittest discover -s sdk/python/tests -v`
+    覆盖鉴权、凭据、任务等待、事件重连/顺序、TUI 渲染/键盘解析/命令生成/清理。
 
 ## 目录
 
@@ -1040,7 +1123,12 @@ internal/runbook/       M7 五级失陷处置 Runbook 定义
 cmd/{teamserver,c2ctl,agentd,builder,analyzer,analyzer-worker,soak}
                         Teamserver / CLI / AI 运行时与 MCP / 构建工厂 / 解析协调器与 worker / 规模基线
 implant/workhorse/      Linux Workhorse 与 Windows/Ghost Go 构建档（含命名管道/中继）
-implant/ghost/stage0/   原生 C Windows Ghost Stage-0 实验加载器
+implant/ghost/{common,stage0,stage1}/
+                        Ghost 原生链：共享包/ABI 头、C Stage-0 加载器、无导入 Stage-1
+internal/ghostbuild/    Ghost 原生链打包器（--ghost-native，Stage-1/核心加密与 PE 附加包）
+pkg/sdk/                Go 控制面 SDK（token/mTLS 凭据、任务等待、WatchEvents 重连、原始 Control 入口）
+sdk/python/             零依赖 Python SDK（Connect-JSON + SSE、任务/审批/产物封装、事件钩子示例与测试）
+internal/tui/           终端 TUI 状态机/渲染/键盘解析/事件循环（c2ctl tui 使用，可无 TTY 快照）
 implant/abi/            插件 ABI 契约说明
 edge/gateway/           无状态边缘前置二进制（L1 准入/诱饵/mTLS 回源）
 profiles/               结构化 L1 塑形 Profile 示例
@@ -1614,6 +1702,37 @@ go test ./internal/mcp -run TestMCPPlaybook -count=1 -v
 ```
 (mTLS 严格模式下以 operator 证书登录后重复上述 CLI；凭据金库解锁提交 `{"confirm":"UNLOCK"}`。)
 
+## PTY 玻璃柜快速验证
+
+```bash
+# 需 Linux Workhorse 会话；默认高噪声策略拒绝未确认的打开
+./bin/c2ctl pty <session_id>                       # 预期 FailedPrecondition：requires explicit human confirmation
+./bin/c2ctl pty <session_id> --force               # 人工强制确认（RoE 硬拒绝仍不可覆盖）
+# 或 Web 工作台：会话 → 终端页签（xterm.js，离开/关闭自动保存 Asciicast 录像）
+# 关闭后终端底部显示 recording_artifact，可回放录像或打开产物台账
+```
+
+## M9 流量塑形金丝雀发布快速验证
+
+```bash
+# 基线：发布 v1 并让塑形会话上线（--beacon-shaping 或 --edge-url）
+./bin/c2ctl profile publish --listener <listener> --id sync --version 1 --file profiles/example-saas-telemetry.json
+# 1) 双挂 + 下发 + 金丝雀探测：候选 v2 与基线同时生效，Workhorse 下一心跳探测
+./bin/c2ctl profile rollout start --listener <listener> --id sync --version 2 --file /path/v2.json \
+  --session <session_id> --max-failures 2 --probe-timeout 60 --drain-timeout 60
+./bin/c2ctl profile rollout show <rollout_id>     # progress: 双挂边缘 → 下发字节码 → 金丝雀探测 → 正式提交
+./bin/c2ctl profile rollout list --listener <listener>
+# 2) 全部金丝雀探测成功后自动提交并排空基线；失败/超时自动回滚
+# 也可人工提前提交/回滚
+./bin/c2ctl profile rollout commit <rollout_id> --reason manual_commit
+./bin/c2ctl profile rollout rollback <rollout_id> --reason manual_rollback
+# Web：监听 → 流量塑形 → 「金丝雀发布」按钮或行内「金丝雀」，显示 4 步进度与错误原因
+```
+
+自动检查项：`go test ./internal/server -run TestShapingRollout -count=1 -v`、
+`go test ./implant/workhorse -run TestShaping -count=1 -v`；Linux 验收环境可跑
+`go test ./tests/e2e -run TestM9ShapingCanaryRollout -count=1 -v`。
+
 ## M11 规模与运维快速验证
 
 ```bash
@@ -1648,6 +1767,32 @@ go test ./internal/backup ./internal/soak -count=1 -v
 go test ./internal/server -run TestM11Project -count=1 -v
 ```
 
+## SDK 与终端 TUI 快速验证
+
+```bash
+# Go SDK（含 in-process bufconn 假控制面测试：鉴权头、任务等待、事件重连）
+go test ./pkg/sdk -count=1 -v
+# 终端 TUI 状态机/渲染/键盘解析/事件循环（无需 TTY）
+go test ./internal/tui -count=1 -v
+# Python SDK（仅标准库，假 Connect-JSON/SSE HTTP 服务测试）
+PYTHONPATH=sdk/python python -m unittest discover -s sdk/python/tests -v
+
+# 真实 Teamserver（手动启动并 c2ctl login 后）
+./bin/c2ctl tui                                  # 交互全屏（需 TTY）
+./bin/c2ctl tui --snapshot --no-color --width 120 --height 32   # 单帧快照
+# 交互键：Tab 切换焦点，1 Tasks/2 Events/3 Approvals/4 Help，e 运行能力，
+# ! 强制运行（! + 能力），c 确认取消会话任务，a/d 审批，v 查看详情，/ 过滤，q 退出
+
+# Python SDK 面向 Web Connect-JSON 端点（默认 :7446，非 gRPC :7443）
+PYTHONPATH=sdk/python python -m cyberstrike login --url http://127.0.0.1:7446 --token devtoken --save
+PYTHONPATH=sdk/python python -m cyberstrike sessions
+PYTHONPATH=sdk/python python -m cyberstrike events --since 0 --limit 5
+# 或脚本：
+#   from cyberstrike import Client
+#   c = Client.from_credentials()
+#   c.run_task("<session_id>", "linux.whoami", {}, timeout=30, raise_on_error=True)
+```
+
 ## 本地 Wine 运行环境
 
 当前机器没有 root 免密权限，Wine 以用户态方式从 Kali 源提取安装：
@@ -1677,9 +1822,33 @@ x86_64-w64-mingw32-gcc -c -O2 -fno-stack-protector \
 # Windows Wine 端到端（未安装本地 Wine 时测试自动 skip）
 go test ./tests/e2e -run TestWindowsGhostBOF -v
 
-# 原生 C Ghost Stage-0 加载器构建与 Wine 验证
+# 原生 C Ghost Stage-0 加载器构建与 Wine 验证（legacy 密封 PIC 模式）
 ./scripts/build-ghost-stage0.sh /tmp/stage0.exe
 go test ./tests/e2e -run 'TestM2WindowsNamedPipeP2P|TestM2GhostStage0NativeLoader' -v
 ```
+
+## 原生 Ghost Stage-0→Stage-1 链与定时睡眠加密快速验证
+
+```bash
+# 需 Windows amd64 目标与 mingw-w64 gcc（或 --ghost-cc / CYBERSTRIKE_GHOST_CC）
+# 单文件 native Ghost：Stage-0 -> 内存 Stage-1 -> 解密的 Go Ghost 核心
+./bin/c2ctl build --listener <listener_id> --goos windows --goarch amd64 \
+  --ghost-native --ghost-bind-env TARGET_ENV=winlab-123 \
+  --sleep 6 --jitter 0 --out ./ghost-native.exe
+# 目标环境变量不匹配/缺失时静默退出且不上线；匹配时启动核心并上线
+TARGET_ENV=winlab-123 ./ghost-native.exe
+./bin/c2ctl sessions ls
+
+# 自动化（Windows 本机，编译并真实执行包装后的测试核心/篡改/绑定/旧模式加载器）
+go test ./internal/ghostbuild -count=1 -v
+# Go Ghost Windows 定时睡眠 + waitable timer 事件唤醒 + 睡眠密钥轮换
+go test -tags ghost ./implant/workhorse -run 'TestGhostTimerSleep|TestSleepMaskRotate' -count=1 -v
+```
+
+注意事项：`--ghost-bind-env` 的值只参与构建期密钥派生，不写入载荷；但会出现在
+操作命令历史/进程参数中，敏感场景请自行清理 shell 历史。未指定绑定变量时使用
+构建期随机 lab 主密钥（打包在 Stage-0 中，仅便于实验）。Go Ghost 核心被解密后
+会暂存为 `%TEMP%` 下的隐藏临时可执行文件启动，退出后由 Stage-1 尽力删除/登记
+重启删除；这不是完全无文件反射加载。
 
 `linux/amd64` 的 `linux.bof` 不依赖 Wine。

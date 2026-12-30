@@ -158,6 +158,11 @@ type App struct {
 	locked            atomic.Bool
 	shredding         atomic.Bool
 	closeOnce         sync.Once
+	ptyOnce           sync.Once
+	ptyMgr            *ptyManager
+	rolloutOnce       sync.Once
+	rolloutMgr        *shapingRolloutService
+	rolloutDone       chan struct{}
 }
 
 // Start opens the data directory, runs migrations and starts all servers.
@@ -679,6 +684,17 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	go runOOBCleanup(appCtx, oobHub, oobCleanupInterval, app.oobCleanupDone)
 	app.backupDone = make(chan struct{})
 	go runBackupScheduler(appCtx, app, cfg.BackupInterval, app.backupDone)
+	rolloutSvc := app.shapingRollouts()
+	if gw != nil {
+		handler := rolloutSvc.HandleProbeResult
+		gw.SetShapingProbeHandler(func(ctx context.Context, sessionID string, res *pb.ShapingProbeResult) {
+			if err := handler(ctx, sessionID, res); err != nil && !errors.Is(err, store.ErrClosed) {
+				logger.Warn("shaping probe result handling failed", "session_id", sessionID, "rollout_id", res.GetRolloutId(), "err", err)
+			}
+		})
+	}
+	app.rolloutDone = make(chan struct{})
+	go runShapingRolloutWorker(appCtx, rolloutSvc, app.rolloutDone)
 	app.httpServer = &http.Server{Handler: gw, ReadHeaderTimeout: 10 * time.Second}
 	webHandler := newConnectWeb(app).handler()
 	if webLn != nil {
@@ -945,6 +961,9 @@ func (a *App) Close() error {
 		if a.backupDone != nil {
 			<-a.backupDone
 		}
+		if a.rolloutDone != nil {
+			<-a.rolloutDone
+		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		if a.implantTCPLn != nil {
@@ -978,6 +997,9 @@ func (a *App) Close() error {
 		}
 		if a.edgeServer != nil {
 			a.edgeServer.Stop()
+		}
+		if a.ptyMgr != nil {
+			a.ptyMgr.CloseAll("server_shutdown")
 		}
 		if a.blobs != nil {
 			_ = a.blobs.Close()

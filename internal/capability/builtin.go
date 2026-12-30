@@ -424,6 +424,32 @@ var builtins = []Builtin{
 	},
 }
 
+// LinuxPTYPlugin is the human-only interactive PTY "glass cabinet" plugin
+// contract. It is deliberately kept out of the dispatchable task registry so
+// MCP/AI task flows cannot discover or dispatch it; the dedicated PTY stream
+// RPC evaluates this descriptor through task.EvalRequest.CapabilityOverride so
+// deterministic RoE, envelope, EDR and high-noise governance still apply.
+var LinuxPTYPlugin = Builtin{
+	ID: "linux.pty", Version: "0.1.0",
+	Summary:          "Open an interactive PTY shell on the target (Linux openpty glass-cabinet plugin; human-only, never AI).",
+	ParamsSchemaJSON: defaultSchemaEmpty,
+	NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+	IntentTags: []string{"execution", "process", "interactive"}, RiskPoints: 45,
+	OutputNormalizer: "norm.linux.pty.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+	RequiresCleanState: true,
+	EDRMatrix: map[string]string{
+		"crowdstrike_falcon": "HIGH_DETECTION", "windows_defender": "MEDIUM_ALERT",
+		"linux_auditd": "HIGH_DETECTION",
+	},
+	LeaseMode: pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+	OS: []string{"linux"}, Arch: []string{"amd64"},
+	ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+	MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+	Behaviors: map[string]bool{
+		"spawns_child_process": true, "requires_interactive_boost": true,
+	},
+}
+
 var aliases = map[string]string{
 	"whoami": "linux.whoami", "hostname": "linux.hostname", "ps": "linux.ps",
 	"ls": "linux.ls", "cat": "linux.cat", "stat": "linux.stat", "upload": "linux.upload", "rm": "linux.rm", "bof": "linux.bof",

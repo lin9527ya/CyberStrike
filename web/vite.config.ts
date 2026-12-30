@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       proxy: {
         '/cyberstrike.v1.ControlService': { target, changeOrigin: true },
-        '/api': { target, changeOrigin: true },
+        '/api': { target, changeOrigin: true, ws: true },
       },
     },
   };

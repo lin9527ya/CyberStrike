@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +30,7 @@ const (
 type implantPivotStream struct {
 	id           uint32
 	conn         net.Conn
+	pty          bool
 	send         chan []byte
 	done         chan struct{}
 	closeOnce    sync.Once
@@ -121,6 +123,21 @@ func (p *implantPivot) Active() int {
 	return len(p.streams)
 }
 
+// PTYActive reports how many interactive PTY glass-cabinet streams are open;
+// the runtime uses this to report interactive boost telemetry while a real
+// terminal session is active.
+func (p *implantPivot) PTYActive() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := 0
+	for _, s := range p.streams {
+		if s.pty {
+			n++
+		}
+	}
+	return n
+}
+
 func (p *implantPivot) Pending() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -141,7 +158,21 @@ func (p *implantPivot) HandleFrame(frame *pb.Frame) error {
 	p.mu.Unlock()
 	switch body := msg.Body.(type) {
 	case *pb.PivotMessage_Open:
-		go p.openStream(id, body.Open.GetHost(), body.Open.GetPort())
+		if strings.EqualFold(strings.TrimSpace(body.Open.GetProtocol()), "pty") {
+			go p.openPTYStream(id, body.Open)
+		} else {
+			go p.openStream(id, body.Open.GetHost(), body.Open.GetPort())
+		}
+	case *pb.PivotMessage_PtyResize:
+		if s != nil {
+			if r, ok := s.conn.(interface {
+				Resize(cols, rows uint32) error
+			}); ok {
+				if err := r.Resize(body.PtyResize.GetCols(), body.PtyResize.GetRows()); err != nil {
+					p.logger.Debug("implant pty resize failed", "stream", id, "err", err)
+				}
+			}
+		}
 	case *pb.PivotMessage_Data:
 		if s == nil {
 			return nil
@@ -180,21 +211,27 @@ func (p *implantPivot) HandleFrame(frame *pb.Frame) error {
 	return nil
 }
 
-func (p *implantPivot) openStream(id uint32, host string, port uint32) {
+func (p *implantPivot) precheckOpen(id uint32) bool {
 	p.mu.Lock()
-	if _, exists := p.streams[id]; exists {
-		p.mu.Unlock()
-		return
+	_, exists := p.streams[id]
+	full := len(p.streams) >= maxPivotStreams
+	p.mu.Unlock()
+	if exists {
+		return false
 	}
-	if len(p.streams) >= maxPivotStreams {
-		p.mu.Unlock()
+	if full {
 		_ = p.enqueue(id, &pb.PivotMessage{Body: &pb.PivotMessage_OpenResult{
 			OpenResult: &pb.PivotOpenResult{Ok: false, Error: "stream limit reached"},
 		}})
+		return false
+	}
+	return true
+}
+
+func (p *implantPivot) openStream(id uint32, host string, port uint32) {
+	if !p.precheckOpen(id) {
 		return
 	}
-	p.mu.Unlock()
-
 	address := net.JoinHostPort(host, strconv.FormatUint(uint64(port), 10))
 	conn, err := net.DialTimeout("tcp", address, 10*time.Second)
 	if err != nil {
@@ -203,11 +240,34 @@ func (p *implantPivot) openStream(id uint32, host string, port uint32) {
 		}})
 		return
 	}
-	s := &implantPivotStream{
-		id: id, conn: conn, send: make(chan []byte, pivotSendBuffer), done: make(chan struct{}),
-		sendCredit: pivotInitialCredit, creditSignal: make(chan struct{}, 1),
+	p.logger.Debug("implant pivot opened", "stream", id, "address", address)
+	p.registerStream(id, conn, false, &pb.PivotOpenResult{Ok: true}, "address", address)
+}
+
+// openPTYStream starts the glass-cabinet Linux PTY plugin on demand and
+// carries its byte stream over the same L3 pivot flow-control loop as TCP.
+func (p *implantPivot) openPTYStream(id uint32, open *pb.PivotOpen) {
+	if !p.precheckOpen(id) {
+		return
 	}
+	conn, meta, err := openPTYConn(open)
+	if err != nil {
+		_ = p.enqueue(id, &pb.PivotMessage{Body: &pb.PivotMessage_OpenResult{
+			OpenResult: &pb.PivotOpenResult{Ok: false, Error: err.Error()},
+		}})
+		return
+	}
+	p.logger.Debug("implant pty opened", "stream", id, "shell", meta.Shell, "pid", meta.PID)
+	p.registerStream(id, conn, true, &pb.PivotOpenResult{Ok: true, Pid: meta.PID, Shell: meta.Shell}, "shell", meta.Shell)
+}
+
+func (p *implantPivot) registerStream(id uint32, conn net.Conn, pty bool, result *pb.PivotOpenResult, logKey, logVal string) {
 	p.mu.Lock()
+	if _, exists := p.streams[id]; exists {
+		p.mu.Unlock()
+		_ = conn.Close()
+		return
+	}
 	if len(p.streams) >= maxPivotStreams {
 		p.mu.Unlock()
 		_ = conn.Close()
@@ -216,16 +276,19 @@ func (p *implantPivot) openStream(id uint32, host string, port uint32) {
 		}})
 		return
 	}
+	s := &implantPivotStream{
+		id: id, conn: conn, pty: pty, send: make(chan []byte, pivotSendBuffer), done: make(chan struct{}),
+		sendCredit: pivotInitialCredit, creditSignal: make(chan struct{}, 1),
+	}
 	p.streams[id] = s
 	p.mu.Unlock()
-	p.logger.Debug("implant pivot opened", "stream", id, "address", address)
-
 	if err := p.enqueue(id, &pb.PivotMessage{Body: &pb.PivotMessage_OpenResult{
-		OpenResult: &pb.PivotOpenResult{Ok: true},
+		OpenResult: result,
 	}}); err != nil {
 		p.closeStream(id)
 		return
 	}
+	p.logger.Debug("implant pivot stream ready", "stream", id, logKey, logVal)
 	go p.writeLoop(s)
 	go p.readLoop(s)
 }
@@ -320,7 +383,7 @@ func (p *implantPivot) readLoop(s *implantPivotStream) {
 		}
 		if err != nil {
 			p.logger.Debug("implant pivot read end", "stream", s.id, "err", err)
-			if errors.Is(err, io.EOF) {
+			if errors.Is(err, io.EOF) || isPTYConn(s.conn) {
 				_ = p.enqueue(s.id, &pb.PivotMessage{Body: &pb.PivotMessage_Close{
 					Close: &pb.PivotClose{HalfClose: true},
 				}})

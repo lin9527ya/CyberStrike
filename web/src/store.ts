@@ -26,6 +26,7 @@ import type {
   SessionLease,
   SessionSummary,
   ShapingProfile,
+  ShapingRollout,
   TacticalEnvelope,
   Task,
   TaskResultResponse,
@@ -49,7 +50,7 @@ import {
 import { isTerminalTask, labelFor } from './lib/labels';
 
 export type ViewKey = 'sessions' | 'world' | 'listeners' | 'payloads' | 'governance' | 'vault' | 'infra';
-export type WorkspaceTab = 'console' | 'files' | 'tasks' | 'overview';
+export type WorkspaceTab = 'console' | 'terminal' | 'files' | 'tasks' | 'overview';
 export type ListenerTab = 'listeners' | 'profiles';
 export type InfraTab = 'edges' | 'certs' | 'diagnostics' | 'flows' | 'ops';
 export type GovernanceTab = 'approvals' | 'envelopes' | 'leases' | 'policy' | 'access' | 'ratelimits';
@@ -250,6 +251,7 @@ export interface AppState {
   graph: WorldGraph;
   certs: CertificateRecord[];
   profiles: ShapingProfile[];
+  rollouts: ShapingRollout[];
   policy: PolicyRulesResponse;
   serverInfo: ServerInfo | null;
   serverKeyStatus: ServerKeyStatusResponse | null;
@@ -332,6 +334,7 @@ export interface AppState {
   loadWorldGraph: () => Promise<void>;
   loadCerts: () => Promise<void>;
   loadProfiles: (listenerId?: string) => Promise<void>;
+  loadRollouts: (listenerId?: string) => Promise<void>;
   loadServerInfo: () => Promise<void>;
   loadServerKeyStatus: () => Promise<void>;
 
@@ -631,6 +634,10 @@ async function flushDirtyTopics(): Promise<void> {
       case 'listener':
         run(state.loadListeners);
         break;
+      case 'profile':
+        run(state.loadProfiles);
+        run(state.loadRollouts);
+        break;
       case 'world':
       case 'analyzer':
         run(state.loadWorldGraph);
@@ -865,6 +872,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   graph: {},
   certs: [],
   profiles: [],
+  rollouts: [],
   policy: {},
   serverInfo: null,
   serverKeyStatus: null,
@@ -1007,6 +1015,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       graph: {},
       certs: [],
       profiles: [],
+      rollouts: [],
       policy: {},
       selectedSessionId: '',
       sessionTabs: [],
@@ -1245,7 +1254,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setProfileListenerFilter: async (listenerId) => {
     set({ profileListenerFilter: listenerId });
     try {
-      await get().loadProfiles(listenerId);
+      await Promise.all([get().loadProfiles(listenerId), get().loadRollouts(listenerId)]);
     } catch (err) {
       get().toast(`加载 Profile 失败：${errorMessage(err)}`, 'error');
     }
@@ -1302,6 +1311,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       get().loadPolicy,
       get().loadCerts,
       () => get().loadProfiles(),
+      () => get().loadRollouts(),
       get().loadServerInfo,
       get().loadServerKeyStatus,
     ];
@@ -1498,6 +1508,16 @@ export const useAppStore = create<AppState>()((set, get) => ({
     );
     if (!get().sessionActive) return;
     set({ profiles: resp.profiles || [] });
+  },
+
+  loadRollouts: async (listenerId) => {
+    const filter = listenerId !== undefined ? listenerId : get().profileListenerFilter;
+    const resp = await rpc<{ rollouts?: ShapingRollout[] }>(
+      'ListShapingRollouts',
+      filter ? { listener_id: filter } : {},
+    );
+    if (!get().sessionActive) return;
+    set({ rollouts: resp.rollouts || [] });
   },
 
   loadServerInfo: async () => {

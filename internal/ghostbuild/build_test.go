@@ -1,0 +1,289 @@
+package ghostbuild
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestDeriveEnvMasterVector(t *testing.T) {
+	got := DeriveEnvMaster("TARGET_ENV", "value-123")
+	want := DeriveEnvMaster("TARGET_ENV", "value-123")
+	if !bytes.Equal(got, want) || len(got) != 32 {
+		t.Fatalf("DeriveEnvMaster = %x", got)
+	}
+	other := DeriveEnvMaster("TARGET_ENV", "other")
+	if bytes.Equal(got, other) {
+		t.Fatal("different env values must derive different keys")
+	}
+	k1 := DeriveKey(got, stage1KeyLabel)
+	k2 := DeriveKey(got, coreKeyLabel)
+	if bytes.Equal(k1, k2) || len(k1) != 32 || len(k2) != 32 {
+		t.Fatal("layer keys must be distinct 32-byte values")
+	}
+}
+
+func nativeCompilerForTest(t *testing.T) string {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("native Ghost compiler tests skipped in -short")
+	}
+	if runtime.GOOS != "windows" {
+		t.Skip("native Ghost chain execution test runs on Windows")
+	}
+	compiler, err := FindCompiler("")
+	if err != nil {
+		t.Skipf("mingw-w64 compiler unavailable: %v", err)
+	}
+	return compiler
+}
+
+func compileTestCore(t *testing.T, compiler, dir string) string {
+	t.Helper()
+	src := filepath.Join(dir, "testcore.c")
+	exe := filepath.Join(dir, "testcore.exe")
+	code := `#include <stdio.h>
+#include <stdlib.h>
+int main(void) {
+    const char *m = getenv("CS_GHOST_TEST_MARKER");
+    if (!m) return 0;
+    FILE *f = fopen(m, "wb");
+    if (!f) return 1;
+    fputs("core-ok-marker-unique:hello-from-staged-core", f);
+    fclose(f);
+    return 0;
+}
+`
+	if err := os.WriteFile(src, []byte(code), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(compiler, "-O2", "-s", "-o", exe, src)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("compile test core: %v\n%s", err, out)
+	}
+	return exe
+}
+
+func runWrapper(t *testing.T, wrapper string, env []string, tmpDir string) (int, string) {
+	t.Helper()
+	cmd := exec.Command(wrapper)
+	base := os.Environ()
+	filtered := base[:0]
+	for _, entry := range base {
+		upper := strings.ToUpper(entry)
+		if strings.HasPrefix(upper, "CS_GHOST_TEST_BIND=") || strings.HasPrefix(upper, "CS_GHOST_TEST_MARKER=") ||
+			strings.HasPrefix(upper, "TMP=") || strings.HasPrefix(upper, "TEMP=") {
+			continue
+		}
+		filtered = append(filtered, entry)
+	}
+	cmd.Env = append(filtered, "TMP="+tmpDir, "TEMP="+tmpDir)
+	cmd.Env = append(cmd.Env, env...)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return 0, string(out)
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return ee.ExitCode(), string(out)
+	}
+	t.Fatalf("run wrapper: %v\n%s", err, out)
+	return -1, ""
+}
+
+func waitMarker(t *testing.T, path string, want bool, timeout time.Duration) string {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		data, err := os.ReadFile(path)
+		if want && err == nil && len(data) > 0 {
+			return string(data)
+		}
+		if !want && errors.Is(err, os.ErrNotExist) && time.Now().After(deadline.Add(-timeout+300*time.Millisecond)) {
+			return ""
+		}
+		if time.Now().After(deadline) {
+			if want {
+				t.Fatalf("marker %s was not created", path)
+			}
+			if err == nil {
+				t.Fatalf("marker %s unexpectedly created: %q", path, data)
+			}
+			return ""
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestGhostNativeChainBuildAndRun(t *testing.T) {
+	compiler := nativeCompilerForTest(t)
+	root := filepath.Join("..", "..")
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	core := compileTestCore(t, compiler, dir)
+
+	// Environment-bound build: the value is never embedded in the wrapper.
+	wrapper := filepath.Join(dir, "ghost-env.exe")
+	res, err := Build(context.Background(), Options{
+		CorePath: core, OutputPath: wrapper, SourceRoot: rootAbs, Compiler: compiler,
+		EnvBindName: "CS_GHOST_TEST_BIND", EnvBindValue: "target-env-123",
+		WorkDir: filepath.Join(dir, "work-env"),
+	})
+	if err != nil {
+		t.Fatalf("Build env-bound: %v", err)
+	}
+	if !res.EnvBound || res.TotalBytes != res.Stage0Bytes+res.PackageBytes+footerSize {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	raw, err := os.ReadFile(wrapper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(raw, []byte("MZ")) {
+		t.Fatal("wrapper is not a PE executable")
+	}
+	if bytes.Contains(raw, []byte("target-env-123")) {
+		t.Fatal("env bind value must not be embedded in the wrapper")
+	}
+	if bytes.Contains(raw, []byte("core-ok-marker-unique")) {
+		t.Fatal("core must be encrypted in the wrapper")
+	}
+	footerOff := len(raw) - footerSize
+	if string(raw[footerOff:footerOff+8]) != footerMagic {
+		t.Fatal("missing Ghost footer magic")
+	}
+	pkgOff := binary.LittleEndian.Uint64(raw[footerOff+8:])
+	pkgSize := binary.LittleEndian.Uint64(raw[footerOff+16:])
+	if pkgOff != uint64(res.Stage0Bytes) || pkgSize != uint64(res.PackageBytes) || pkgOff+pkgSize != uint64(footerOff) {
+		t.Fatalf("footer offsets pkgOff=%d pkgSize=%d stage0=%d footerOff=%d", pkgOff, pkgSize, res.Stage0Bytes, footerOff)
+	}
+
+	// Missing/wrong environment binding: silent success without launching core.
+	tmp := filepath.Join(dir, "tmp-env")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(dir, "marker-missing.txt")
+	code, out := runWrapper(t, wrapper, []string{"CS_GHOST_TEST_MARKER=" + marker}, tmp)
+	if code != 0 {
+		t.Fatalf("missing env binding exit=%d out=%s", code, out)
+	}
+	waitMarker(t, marker, false, 500*time.Millisecond)
+	markerWrong := filepath.Join(dir, "marker-wrong.txt")
+	code, out = runWrapper(t, wrapper, []string{"CS_GHOST_TEST_MARKER=" + markerWrong, "CS_GHOST_TEST_BIND=wrong-value"}, tmp)
+	if code != 0 {
+		t.Fatalf("wrong env binding exit=%d out=%s", code, out)
+	}
+	waitMarker(t, markerWrong, false, 500*time.Millisecond)
+
+	// Correct environment binding: Stage-0 -> in-memory Stage-1 -> encrypted
+	// core staged and launched; the core writes the marker.
+	markerOK := filepath.Join(dir, "marker-ok.txt")
+	code, out = runWrapper(t, wrapper, []string{
+		"CS_GHOST_TEST_MARKER=" + markerOK, "CS_GHOST_TEST_BIND=target-env-123",
+	}, tmp)
+	if code != 0 {
+		t.Fatalf("valid env wrapper exit=%d out=%s", code, out)
+	}
+	data := waitMarker(t, markerOK, true, 8*time.Second)
+	if !strings.Contains(data, "hello-from-staged-core") {
+		t.Fatalf("marker content = %q", data)
+	}
+
+	// Tampering with the sealed core ciphertext must fail GCM authentication
+	// in Stage-1 (non-zero wrapper exit) and never launch the core.
+	tampered := append([]byte(nil), raw...)
+	tampered[footerOff-1] ^= 0xa5
+	tamperedPath := filepath.Join(dir, "ghost-tampered.exe")
+	if err := os.WriteFile(tamperedPath, tampered, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	markerTamper := filepath.Join(dir, "marker-tamper.txt")
+	code, out = runWrapper(t, tamperedPath, []string{
+		"CS_GHOST_TEST_MARKER=" + markerTamper, "CS_GHOST_TEST_BIND=target-env-123",
+	}, tmp)
+	if code != 0 || strings.TrimSpace(out) != "" {
+		t.Fatalf("tampered package should fail silently: code=%d out=%q", code, out)
+	}
+	waitMarker(t, markerTamper, false, 500*time.Millisecond)
+
+	// Lab (non-env-bound) wrapper runs without any binding variable.
+	wrapperLab := filepath.Join(dir, "ghost-lab.exe")
+	if _, err := Build(context.Background(), Options{
+		CorePath: core, OutputPath: wrapperLab, SourceRoot: rootAbs, Compiler: compiler,
+		WorkDir: filepath.Join(dir, "work-lab"),
+	}); err != nil {
+		t.Fatalf("Build lab: %v", err)
+	}
+	markerLab := filepath.Join(dir, "marker-lab.txt")
+	code, out = runWrapper(t, wrapperLab, []string{"CS_GHOST_TEST_MARKER=" + markerLab}, tmp)
+	if code != 0 {
+		t.Fatalf("lab wrapper exit=%d out=%s", code, out)
+	}
+	if data := waitMarker(t, markerLab, true, 8*time.Second); !strings.Contains(data, "hello-from-staged-core") {
+		t.Fatalf("lab marker content = %q", data)
+	}
+}
+
+func TestLegacyStage0LoaderNative(t *testing.T) {
+	compiler := nativeCompilerForTest(t)
+	rootAbs, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	loader := filepath.Join(dir, "stage0-legacy.exe")
+	cmd := exec.Command(compiler, "-O2", "-Wall", "-Wextra", "-fno-ident", "-fno-asynchronous-unwind-tables",
+		"-o", loader, filepath.Join(rootAbs, "implant", "ghost", "stage0", "stage0.c"), "-lbcrypt")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build legacy stage0: %v\n%s", err, out)
+	}
+	// x86-64 shellcode: mov eax, 42; ret
+	shellcode := []byte{0xB8, 0x2A, 0x00, 0x00, 0x00, 0xC3}
+	key := bytes.Repeat([]byte{0x5a}, 32)
+	blob, err := sealLayer(key, shellcode, aadStage1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blobPath := filepath.Join(dir, "stage1.sealed")
+	if err := os.WriteFile(blobPath, blob, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(b []byte) (int, string) {
+		p := filepath.Join(dir, "run.sealed")
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		runCmd := exec.Command(loader, p, hex.EncodeToString(key))
+		out, err := runCmd.CombinedOutput()
+		if err == nil {
+			return 0, string(out)
+		}
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return ee.ExitCode(), string(out)
+		}
+		t.Fatalf("run legacy stage0: %v\n%s", err, out)
+		return -1, ""
+	}
+	if code, out := run(blob); code != 42 {
+		t.Fatalf("legacy stage0 exit=%d want 42 out=%q", code, out)
+	}
+	tampered := append([]byte(nil), blob...)
+	tampered[len(tampered)-1] ^= 0x01
+	if code, _ := run(tampered); code == 0 || code == 42 {
+		t.Fatalf("legacy stage0 accepted tampered blob: exit=%d", code)
+	}
+}

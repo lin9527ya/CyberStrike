@@ -2065,6 +2065,8 @@ type ControlMessage struct {
 	//	*ControlMessage_BlobFinalizeAck
 	//	*ControlMessage_ServerKeyUpdate
 	//	*ControlMessage_TrafficPolicy
+	//	*ControlMessage_ShapingDirective
+	//	*ControlMessage_ShapingProbeResult
 	Body          isControlMessage_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2269,6 +2271,24 @@ func (x *ControlMessage) GetTrafficPolicy() *TrafficPolicy {
 	return nil
 }
 
+func (x *ControlMessage) GetShapingDirective() *ShapingProfileDirective {
+	if x != nil {
+		if x, ok := x.Body.(*ControlMessage_ShapingDirective); ok {
+			return x.ShapingDirective
+		}
+	}
+	return nil
+}
+
+func (x *ControlMessage) GetShapingProbeResult() *ShapingProbeResult {
+	if x != nil {
+		if x, ok := x.Body.(*ControlMessage_ShapingProbeResult); ok {
+			return x.ShapingProbeResult
+		}
+	}
+	return nil
+}
+
 type isControlMessage_Body interface {
 	isControlMessage_Body()
 }
@@ -2345,6 +2365,14 @@ type ControlMessage_TrafficPolicy struct {
 	TrafficPolicy *TrafficPolicy `protobuf:"bytes,18,opt,name=traffic_policy,json=trafficPolicy,proto3,oneof"`
 }
 
+type ControlMessage_ShapingDirective struct {
+	ShapingDirective *ShapingProfileDirective `protobuf:"bytes,19,opt,name=shaping_directive,json=shapingDirective,proto3,oneof"`
+}
+
+type ControlMessage_ShapingProbeResult struct {
+	ShapingProbeResult *ShapingProbeResult `protobuf:"bytes,20,opt,name=shaping_probe_result,json=shapingProbeResult,proto3,oneof"`
+}
+
 func (*ControlMessage_Heartbeat) isControlMessage_Body() {}
 
 func (*ControlMessage_TaskDispatch) isControlMessage_Body() {}
@@ -2381,17 +2409,245 @@ func (*ControlMessage_ServerKeyUpdate) isControlMessage_Body() {}
 
 func (*ControlMessage_TrafficPolicy) isControlMessage_Body() {}
 
-type PivotOpenResult struct {
+func (*ControlMessage_ShapingDirective) isControlMessage_Body() {}
+
+func (*ControlMessage_ShapingProbeResult) isControlMessage_Body() {}
+
+// M9 shaping profile canary rollout ----------------------------------------
+// ShapingProfileDirective is pushed in-band to a canary implant over its
+// existing authenticated control stream:
+//   STAGE    - install a candidate profile in a staging slot and probe it on
+//              the next poll while keeping the current profile intact;
+//   COMMIT   - promote the candidate to primary and erase the old profile;
+//   ROLLBACK - discard the candidate and restore the previous profile.
+// The directive carries the full candidate spec and listener gate key so a
+// STAGE can be retried or skipped without another control round-trip.
+type ShapingProfileDirective struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	RolloutId      string                 `protobuf:"bytes,1,opt,name=rollout_id,json=rolloutId,proto3" json:"rollout_id,omitempty"`
+	Action         string                 `protobuf:"bytes,2,opt,name=action,proto3" json:"action,omitempty"` // STAGE | COMMIT | ROLLBACK
+	ListenerId     string                 `protobuf:"bytes,3,opt,name=listener_id,json=listenerId,proto3" json:"listener_id,omitempty"`
+	ProfileId      string                 `protobuf:"bytes,4,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	Version        uint32                 `protobuf:"varint,5,opt,name=version,proto3" json:"version,omitempty"`
+	SpecJson       string                 `protobuf:"bytes,6,opt,name=spec_json,json=specJson,proto3" json:"spec_json,omitempty"`
+	GateKey        []byte                 `protobuf:"bytes,7,opt,name=gate_key,json=gateKey,proto3" json:"gate_key,omitempty"`
+	ProbeTimeoutMs uint32                 `protobuf:"varint,8,opt,name=probe_timeout_ms,json=probeTimeoutMs,proto3" json:"probe_timeout_ms,omitempty"`
+	MaxFailures    uint32                 `protobuf:"varint,9,opt,name=max_failures,json=maxFailures,proto3" json:"max_failures,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ShapingProfileDirective) Reset() {
+	*x = ShapingProfileDirective{}
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShapingProfileDirective) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShapingProfileDirective) ProtoMessage() {}
+
+func (x *ShapingProfileDirective) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShapingProfileDirective.ProtoReflect.Descriptor instead.
+func (*ShapingProfileDirective) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ShapingProfileDirective) GetRolloutId() string {
+	if x != nil {
+		return x.RolloutId
+	}
+	return ""
+}
+
+func (x *ShapingProfileDirective) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *ShapingProfileDirective) GetListenerId() string {
+	if x != nil {
+		return x.ListenerId
+	}
+	return ""
+}
+
+func (x *ShapingProfileDirective) GetProfileId() string {
+	if x != nil {
+		return x.ProfileId
+	}
+	return ""
+}
+
+func (x *ShapingProfileDirective) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *ShapingProfileDirective) GetSpecJson() string {
+	if x != nil {
+		return x.SpecJson
+	}
+	return ""
+}
+
+func (x *ShapingProfileDirective) GetGateKey() []byte {
+	if x != nil {
+		return x.GateKey
+	}
+	return nil
+}
+
+func (x *ShapingProfileDirective) GetProbeTimeoutMs() uint32 {
+	if x != nil {
+		return x.ProbeTimeoutMs
+	}
+	return 0
+}
+
+func (x *ShapingProfileDirective) GetMaxFailures() uint32 {
+	if x != nil {
+		return x.MaxFailures
+	}
+	return 0
+}
+
+// ShapingProbeResult is reported by the canary implant after it attempts a
+// candidate-shaped poll. Failures carry a stable error_code (for example
+// E_PROFILE_BLOCKED with the observed http_status) so the Teamserver can roll
+// back automatically and leave an auditable reason.
+type ShapingProbeResult struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
-	Error         string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	RolloutId     string                 `protobuf:"bytes,1,opt,name=rollout_id,json=rolloutId,proto3" json:"rollout_id,omitempty"`
+	ProfileId     string                 `protobuf:"bytes,2,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	Version       uint32                 `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`
+	Ok            bool                   `protobuf:"varint,4,opt,name=ok,proto3" json:"ok,omitempty"`
+	Error         string                 `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
+	HttpStatus    int32                  `protobuf:"varint,6,opt,name=http_status,json=httpStatus,proto3" json:"http_status,omitempty"`
+	ErrorCode     string                 `protobuf:"bytes,7,opt,name=error_code,json=errorCode,proto3" json:"error_code,omitempty"`
+	Attempts      uint32                 `protobuf:"varint,8,opt,name=attempts,proto3" json:"attempts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShapingProbeResult) Reset() {
+	*x = ShapingProbeResult{}
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShapingProbeResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShapingProbeResult) ProtoMessage() {}
+
+func (x *ShapingProbeResult) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShapingProbeResult.ProtoReflect.Descriptor instead.
+func (*ShapingProbeResult) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ShapingProbeResult) GetRolloutId() string {
+	if x != nil {
+		return x.RolloutId
+	}
+	return ""
+}
+
+func (x *ShapingProbeResult) GetProfileId() string {
+	if x != nil {
+		return x.ProfileId
+	}
+	return ""
+}
+
+func (x *ShapingProbeResult) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *ShapingProbeResult) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *ShapingProbeResult) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *ShapingProbeResult) GetHttpStatus() int32 {
+	if x != nil {
+		return x.HttpStatus
+	}
+	return 0
+}
+
+func (x *ShapingProbeResult) GetErrorCode() string {
+	if x != nil {
+		return x.ErrorCode
+	}
+	return ""
+}
+
+func (x *ShapingProbeResult) GetAttempts() uint32 {
+	if x != nil {
+		return x.Attempts
+	}
+	return 0
+}
+
+type PivotOpenResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Ok    bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Error string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	// PTY plugin (protocol="pty"): child pid and resolved shell.
+	Pid           uint32 `protobuf:"varint,3,opt,name=pid,proto3" json:"pid,omitempty"`
+	Shell         string `protobuf:"bytes,4,opt,name=shell,proto3" json:"shell,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PivotOpenResult) Reset() {
 	*x = PivotOpenResult{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[26]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2403,7 +2659,7 @@ func (x *PivotOpenResult) String() string {
 func (*PivotOpenResult) ProtoMessage() {}
 
 func (x *PivotOpenResult) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[26]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2416,7 +2672,7 @@ func (x *PivotOpenResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PivotOpenResult.ProtoReflect.Descriptor instead.
 func (*PivotOpenResult) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{26}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *PivotOpenResult) GetOk() bool {
@@ -2433,6 +2689,20 @@ func (x *PivotOpenResult) GetError() string {
 	return ""
 }
 
+func (x *PivotOpenResult) GetPid() uint32 {
+	if x != nil {
+		return x.Pid
+	}
+	return 0
+}
+
+func (x *PivotOpenResult) GetShell() string {
+	if x != nil {
+		return x.Shell
+	}
+	return ""
+}
+
 type PivotCredit struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Credit returned by the receiver after consuming/writing this many bytes.
@@ -2443,7 +2713,7 @@ type PivotCredit struct {
 
 func (x *PivotCredit) Reset() {
 	*x = PivotCredit{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[27]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2455,7 +2725,7 @@ func (x *PivotCredit) String() string {
 func (*PivotCredit) ProtoMessage() {}
 
 func (x *PivotCredit) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[27]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2468,12 +2738,64 @@ func (x *PivotCredit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PivotCredit.ProtoReflect.Descriptor instead.
 func (*PivotCredit) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{27}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *PivotCredit) GetCreditBytes() uint32 {
 	if x != nil {
 		return x.CreditBytes
+	}
+	return 0
+}
+
+type PivotPtyResize struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cols          uint32                 `protobuf:"varint,1,opt,name=cols,proto3" json:"cols,omitempty"`
+	Rows          uint32                 `protobuf:"varint,2,opt,name=rows,proto3" json:"rows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PivotPtyResize) Reset() {
+	*x = PivotPtyResize{}
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PivotPtyResize) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PivotPtyResize) ProtoMessage() {}
+
+func (x *PivotPtyResize) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PivotPtyResize.ProtoReflect.Descriptor instead.
+func (*PivotPtyResize) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *PivotPtyResize) GetCols() uint32 {
+	if x != nil {
+		return x.Cols
+	}
+	return 0
+}
+
+func (x *PivotPtyResize) GetRows() uint32 {
+	if x != nil {
+		return x.Rows
 	}
 	return 0
 }
@@ -2487,6 +2809,7 @@ type PivotMessage struct {
 	//	*PivotMessage_Close
 	//	*PivotMessage_OpenResult
 	//	*PivotMessage_Credit
+	//	*PivotMessage_PtyResize
 	Body          isPivotMessage_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2494,7 +2817,7 @@ type PivotMessage struct {
 
 func (x *PivotMessage) Reset() {
 	*x = PivotMessage{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[28]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2506,7 +2829,7 @@ func (x *PivotMessage) String() string {
 func (*PivotMessage) ProtoMessage() {}
 
 func (x *PivotMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[28]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2519,7 +2842,7 @@ func (x *PivotMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PivotMessage.ProtoReflect.Descriptor instead.
 func (*PivotMessage) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{28}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *PivotMessage) GetBody() isPivotMessage_Body {
@@ -2574,6 +2897,15 @@ func (x *PivotMessage) GetCredit() *PivotCredit {
 	return nil
 }
 
+func (x *PivotMessage) GetPtyResize() *PivotPtyResize {
+	if x != nil {
+		if x, ok := x.Body.(*PivotMessage_PtyResize); ok {
+			return x.PtyResize
+		}
+	}
+	return nil
+}
+
 type isPivotMessage_Body interface {
 	isPivotMessage_Body()
 }
@@ -2598,6 +2930,10 @@ type PivotMessage_Credit struct {
 	Credit *PivotCredit `protobuf:"bytes,5,opt,name=credit,proto3,oneof"`
 }
 
+type PivotMessage_PtyResize struct {
+	PtyResize *PivotPtyResize `protobuf:"bytes,6,opt,name=pty_resize,json=ptyResize,proto3,oneof"`
+}
+
 func (*PivotMessage_Open) isPivotMessage_Body() {}
 
 func (*PivotMessage_Data) isPivotMessage_Body() {}
@@ -2608,18 +2944,25 @@ func (*PivotMessage_OpenResult) isPivotMessage_Body() {}
 
 func (*PivotMessage_Credit) isPivotMessage_Body() {}
 
+func (*PivotMessage_PtyResize) isPivotMessage_Body() {}
+
 type PivotOpen struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Protocol      string                 `protobuf:"bytes,1,opt,name=protocol,proto3" json:"protocol,omitempty"`
-	Host          string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
-	Port          uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Protocol string                 `protobuf:"bytes,1,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	Host     string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
+	Port     uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
+	// PTY plugin (protocol="pty"): initial window size and shell settings.
+	Cols          uint32 `protobuf:"varint,4,opt,name=cols,proto3" json:"cols,omitempty"`
+	Rows          uint32 `protobuf:"varint,5,opt,name=rows,proto3" json:"rows,omitempty"`
+	Shell         string `protobuf:"bytes,6,opt,name=shell,proto3" json:"shell,omitempty"`
+	Term          string `protobuf:"bytes,7,opt,name=term,proto3" json:"term,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PivotOpen) Reset() {
 	*x = PivotOpen{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[29]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2631,7 +2974,7 @@ func (x *PivotOpen) String() string {
 func (*PivotOpen) ProtoMessage() {}
 
 func (x *PivotOpen) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[29]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2644,7 +2987,7 @@ func (x *PivotOpen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PivotOpen.ProtoReflect.Descriptor instead.
 func (*PivotOpen) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{29}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *PivotOpen) GetProtocol() string {
@@ -2668,6 +3011,34 @@ func (x *PivotOpen) GetPort() uint32 {
 	return 0
 }
 
+func (x *PivotOpen) GetCols() uint32 {
+	if x != nil {
+		return x.Cols
+	}
+	return 0
+}
+
+func (x *PivotOpen) GetRows() uint32 {
+	if x != nil {
+		return x.Rows
+	}
+	return 0
+}
+
+func (x *PivotOpen) GetShell() string {
+	if x != nil {
+		return x.Shell
+	}
+	return ""
+}
+
+func (x *PivotOpen) GetTerm() string {
+	if x != nil {
+		return x.Term
+	}
+	return ""
+}
+
 type PivotData struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
@@ -2677,7 +3048,7 @@ type PivotData struct {
 
 func (x *PivotData) Reset() {
 	*x = PivotData{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[30]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2689,7 +3060,7 @@ func (x *PivotData) String() string {
 func (*PivotData) ProtoMessage() {}
 
 func (x *PivotData) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[30]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2702,7 +3073,7 @@ func (x *PivotData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PivotData.ProtoReflect.Descriptor instead.
 func (*PivotData) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{30}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *PivotData) GetData() []byte {
@@ -2722,7 +3093,7 @@ type PivotClose struct {
 
 func (x *PivotClose) Reset() {
 	*x = PivotClose{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[31]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2734,7 +3105,7 @@ func (x *PivotClose) String() string {
 func (*PivotClose) ProtoMessage() {}
 
 func (x *PivotClose) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[31]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2747,7 +3118,7 @@ func (x *PivotClose) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PivotClose.ProtoReflect.Descriptor instead.
 func (*PivotClose) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{31}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *PivotClose) GetHalfClose() bool {
@@ -2781,7 +3152,7 @@ type BlobChunk struct {
 
 func (x *BlobChunk) Reset() {
 	*x = BlobChunk{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[32]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2793,7 +3164,7 @@ func (x *BlobChunk) String() string {
 func (*BlobChunk) ProtoMessage() {}
 
 func (x *BlobChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[32]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2806,7 +3177,7 @@ func (x *BlobChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlobChunk.ProtoReflect.Descriptor instead.
 func (*BlobChunk) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{32}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *BlobChunk) GetArtifactId() string {
@@ -2876,7 +3247,7 @@ type RelayHTTPRequest struct {
 
 func (x *RelayHTTPRequest) Reset() {
 	*x = RelayHTTPRequest{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[33]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2888,7 +3259,7 @@ func (x *RelayHTTPRequest) String() string {
 func (*RelayHTTPRequest) ProtoMessage() {}
 
 func (x *RelayHTTPRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[33]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2901,7 +3272,7 @@ func (x *RelayHTTPRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelayHTTPRequest.ProtoReflect.Descriptor instead.
 func (*RelayHTTPRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{33}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *RelayHTTPRequest) GetRequestId() uint64 {
@@ -2952,7 +3323,7 @@ type RelayHTTPResponse struct {
 
 func (x *RelayHTTPResponse) Reset() {
 	*x = RelayHTTPResponse{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[34]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2964,7 +3335,7 @@ func (x *RelayHTTPResponse) String() string {
 func (*RelayHTTPResponse) ProtoMessage() {}
 
 func (x *RelayHTTPResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[34]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2977,7 +3348,7 @@ func (x *RelayHTTPResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelayHTTPResponse.ProtoReflect.Descriptor instead.
 func (*RelayHTTPResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{34}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *RelayHTTPResponse) GetRequestId() uint64 {
@@ -3028,7 +3399,7 @@ type RelayMessage struct {
 
 func (x *RelayMessage) Reset() {
 	*x = RelayMessage{}
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[35]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3040,7 +3411,7 @@ func (x *RelayMessage) String() string {
 func (*RelayMessage) ProtoMessage() {}
 
 func (x *RelayMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_wire_proto_msgTypes[35]
+	mi := &file_cyberstrike_v1_wire_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3053,7 +3424,7 @@ func (x *RelayMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelayMessage.ProtoReflect.Descriptor instead.
 func (*RelayMessage) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{35}
+	return file_cyberstrike_v1_wire_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *RelayMessage) GetBody() isRelayMessage_Body {
@@ -3270,8 +3641,7 @@ const file_cyberstrike_v1_wire_proto_rawDesc = "" +
 	"\vartifact_id\x18\x03 \x01(\tR\n" +
 	"artifactId\x12\x14\n" +
 	"\x05error\x18\x04 \x01(\tR\x05error\x12\x14\n" +
-	"\x05state\x18\x05 \x01(\tR\x05state\"\x80\n" +
-	"\n" +
+	"\x05state\x18\x05 \x01(\tR\x05state\"\xb0\v\n" +
 	"\x0eControlMessage\x129\n" +
 	"\theartbeat\x18\x01 \x01(\v2\x19.cyberstrike.v1.HeartbeatH\x00R\theartbeat\x12C\n" +
 	"\rtask_dispatch\x18\x02 \x01(\v2\x1c.cyberstrike.v1.TaskDispatchH\x00R\ftaskDispatch\x12=\n" +
@@ -3293,25 +3663,64 @@ const file_cyberstrike_v1_wire_proto_rawDesc = "" +
 	"\rblob_finalize\x18\x0f \x01(\v2\x1c.cyberstrike.v1.BlobFinalizeH\x00R\fblobFinalize\x12M\n" +
 	"\x11blob_finalize_ack\x18\x10 \x01(\v2\x1f.cyberstrike.v1.BlobFinalizeAckH\x00R\x0fblobFinalizeAck\x12M\n" +
 	"\x11server_key_update\x18\x11 \x01(\v2\x1f.cyberstrike.v1.ServerKeyUpdateH\x00R\x0fserverKeyUpdate\x12F\n" +
-	"\x0etraffic_policy\x18\x12 \x01(\v2\x1d.cyberstrike.v1.TrafficPolicyH\x00R\rtrafficPolicyB\x06\n" +
-	"\x04body\"7\n" +
+	"\x0etraffic_policy\x18\x12 \x01(\v2\x1d.cyberstrike.v1.TrafficPolicyH\x00R\rtrafficPolicy\x12V\n" +
+	"\x11shaping_directive\x18\x13 \x01(\v2'.cyberstrike.v1.ShapingProfileDirectiveH\x00R\x10shapingDirective\x12V\n" +
+	"\x14shaping_probe_result\x18\x14 \x01(\v2\".cyberstrike.v1.ShapingProbeResultH\x00R\x12shapingProbeResultB\x06\n" +
+	"\x04body\"\xaf\x02\n" +
+	"\x17ShapingProfileDirective\x12\x1d\n" +
+	"\n" +
+	"rollout_id\x18\x01 \x01(\tR\trolloutId\x12\x16\n" +
+	"\x06action\x18\x02 \x01(\tR\x06action\x12\x1f\n" +
+	"\vlistener_id\x18\x03 \x01(\tR\n" +
+	"listenerId\x12\x1d\n" +
+	"\n" +
+	"profile_id\x18\x04 \x01(\tR\tprofileId\x12\x18\n" +
+	"\aversion\x18\x05 \x01(\rR\aversion\x12\x1b\n" +
+	"\tspec_json\x18\x06 \x01(\tR\bspecJson\x12\x19\n" +
+	"\bgate_key\x18\a \x01(\fR\agateKey\x12(\n" +
+	"\x10probe_timeout_ms\x18\b \x01(\rR\x0eprobeTimeoutMs\x12!\n" +
+	"\fmax_failures\x18\t \x01(\rR\vmaxFailures\"\xee\x01\n" +
+	"\x12ShapingProbeResult\x12\x1d\n" +
+	"\n" +
+	"rollout_id\x18\x01 \x01(\tR\trolloutId\x12\x1d\n" +
+	"\n" +
+	"profile_id\x18\x02 \x01(\tR\tprofileId\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\rR\aversion\x12\x0e\n" +
+	"\x02ok\x18\x04 \x01(\bR\x02ok\x12\x14\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\x12\x1f\n" +
+	"\vhttp_status\x18\x06 \x01(\x05R\n" +
+	"httpStatus\x12\x1d\n" +
+	"\n" +
+	"error_code\x18\a \x01(\tR\terrorCode\x12\x1a\n" +
+	"\battempts\x18\b \x01(\rR\battempts\"_\n" +
 	"\x0fPivotOpenResult\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error\"0\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\x12\x10\n" +
+	"\x03pid\x18\x03 \x01(\rR\x03pid\x12\x14\n" +
+	"\x05shell\x18\x04 \x01(\tR\x05shell\"0\n" +
 	"\vPivotCredit\x12!\n" +
-	"\fcredit_bytes\x18\x01 \x01(\rR\vcreditBytes\"\xa7\x02\n" +
+	"\fcredit_bytes\x18\x01 \x01(\rR\vcreditBytes\"8\n" +
+	"\x0ePivotPtyResize\x12\x12\n" +
+	"\x04cols\x18\x01 \x01(\rR\x04cols\x12\x12\n" +
+	"\x04rows\x18\x02 \x01(\rR\x04rows\"\xe8\x02\n" +
 	"\fPivotMessage\x12/\n" +
 	"\x04open\x18\x01 \x01(\v2\x19.cyberstrike.v1.PivotOpenH\x00R\x04open\x12/\n" +
 	"\x04data\x18\x02 \x01(\v2\x19.cyberstrike.v1.PivotDataH\x00R\x04data\x122\n" +
 	"\x05close\x18\x03 \x01(\v2\x1a.cyberstrike.v1.PivotCloseH\x00R\x05close\x12B\n" +
 	"\vopen_result\x18\x04 \x01(\v2\x1f.cyberstrike.v1.PivotOpenResultH\x00R\n" +
 	"openResult\x125\n" +
-	"\x06credit\x18\x05 \x01(\v2\x1b.cyberstrike.v1.PivotCreditH\x00R\x06creditB\x06\n" +
-	"\x04body\"O\n" +
+	"\x06credit\x18\x05 \x01(\v2\x1b.cyberstrike.v1.PivotCreditH\x00R\x06credit\x12?\n" +
+	"\n" +
+	"pty_resize\x18\x06 \x01(\v2\x1e.cyberstrike.v1.PivotPtyResizeH\x00R\tptyResizeB\x06\n" +
+	"\x04body\"\xa1\x01\n" +
 	"\tPivotOpen\x12\x1a\n" +
 	"\bprotocol\x18\x01 \x01(\tR\bprotocol\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x12\n" +
-	"\x04port\x18\x03 \x01(\rR\x04port\"\x1f\n" +
+	"\x04port\x18\x03 \x01(\rR\x04port\x12\x12\n" +
+	"\x04cols\x18\x04 \x01(\rR\x04cols\x12\x12\n" +
+	"\x04rows\x18\x05 \x01(\rR\x04rows\x12\x14\n" +
+	"\x05shell\x18\x06 \x01(\tR\x05shell\x12\x12\n" +
+	"\x04term\x18\a \x01(\tR\x04term\"\x1f\n" +
 	"\tPivotData\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\"F\n" +
 	"\n" +
@@ -3389,71 +3798,74 @@ func file_cyberstrike_v1_wire_proto_rawDescGZIP() []byte {
 }
 
 var file_cyberstrike_v1_wire_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_cyberstrike_v1_wire_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
+var file_cyberstrike_v1_wire_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_cyberstrike_v1_wire_proto_goTypes = []any{
-	(FrameType)(0),                // 0: cyberstrike.v1.FrameType
-	(FramePriority)(0),            // 1: cyberstrike.v1.FramePriority
-	(TargetTaskState)(0),          // 2: cyberstrike.v1.TargetTaskState
-	(*EdgeEnvelope)(nil),          // 3: cyberstrike.v1.EdgeEnvelope
-	(*HandshakeMessage)(nil),      // 4: cyberstrike.v1.HandshakeMessage
-	(*SealedEnvelope)(nil),        // 5: cyberstrike.v1.SealedEnvelope
-	(*FrameHeader)(nil),           // 6: cyberstrike.v1.FrameHeader
-	(*Frame)(nil),                 // 7: cyberstrike.v1.Frame
-	(*FrameBundle)(nil),           // 8: cyberstrike.v1.FrameBundle
-	(*Heartbeat)(nil),             // 9: cyberstrike.v1.Heartbeat
-	(*TaskDispatch)(nil),          // 10: cyberstrike.v1.TaskDispatch
-	(*TaskResult)(nil),            // 11: cyberstrike.v1.TaskResult
-	(*CancelTask)(nil),            // 12: cyberstrike.v1.CancelTask
-	(*TaskCancelled)(nil),         // 13: cyberstrike.v1.TaskCancelled
-	(*ProbeTaskState)(nil),        // 14: cyberstrike.v1.ProbeTaskState
-	(*TaskStateReply)(nil),        // 15: cyberstrike.v1.TaskStateReply
-	(*EndpointCandidate)(nil),     // 16: cyberstrike.v1.EndpointCandidate
-	(*UpdateEndpoints)(nil),       // 17: cyberstrike.v1.UpdateEndpoints
-	(*TrafficPolicy)(nil),         // 18: cyberstrike.v1.TrafficPolicy
-	(*HeartbeatPolicy)(nil),       // 19: cyberstrike.v1.HeartbeatPolicy
-	(*KeyEpochNotice)(nil),        // 20: cyberstrike.v1.KeyEpochNotice
-	(*ServerKeyUpdate)(nil),       // 21: cyberstrike.v1.ServerKeyUpdate
-	(*SelfDestruct)(nil),          // 22: cyberstrike.v1.SelfDestruct
-	(*BlobAck)(nil),               // 23: cyberstrike.v1.BlobAck
-	(*BlobInit)(nil),              // 24: cyberstrike.v1.BlobInit
-	(*BlobInitAck)(nil),           // 25: cyberstrike.v1.BlobInitAck
-	(*BlobFinalize)(nil),          // 26: cyberstrike.v1.BlobFinalize
-	(*BlobFinalizeAck)(nil),       // 27: cyberstrike.v1.BlobFinalizeAck
-	(*ControlMessage)(nil),        // 28: cyberstrike.v1.ControlMessage
-	(*PivotOpenResult)(nil),       // 29: cyberstrike.v1.PivotOpenResult
-	(*PivotCredit)(nil),           // 30: cyberstrike.v1.PivotCredit
-	(*PivotMessage)(nil),          // 31: cyberstrike.v1.PivotMessage
-	(*PivotOpen)(nil),             // 32: cyberstrike.v1.PivotOpen
-	(*PivotData)(nil),             // 33: cyberstrike.v1.PivotData
-	(*PivotClose)(nil),            // 34: cyberstrike.v1.PivotClose
-	(*BlobChunk)(nil),             // 35: cyberstrike.v1.BlobChunk
-	(*RelayHTTPRequest)(nil),      // 36: cyberstrike.v1.RelayHTTPRequest
-	(*RelayHTTPResponse)(nil),     // 37: cyberstrike.v1.RelayHTTPResponse
-	(*RelayMessage)(nil),          // 38: cyberstrike.v1.RelayMessage
-	nil,                           // 39: cyberstrike.v1.RelayHTTPRequest.HeadersEntry
-	nil,                           // 40: cyberstrike.v1.RelayHTTPResponse.HeadersEntry
-	(*TraceContext)(nil),          // 41: cyberstrike.v1.TraceContext
-	(*timestamppb.Timestamp)(nil), // 42: google.protobuf.Timestamp
-	(DeliverySemantics)(0),        // 43: cyberstrike.v1.DeliverySemantics
-	(SemanticErrorCode)(0),        // 44: cyberstrike.v1.SemanticErrorCode
+	(FrameType)(0),                  // 0: cyberstrike.v1.FrameType
+	(FramePriority)(0),              // 1: cyberstrike.v1.FramePriority
+	(TargetTaskState)(0),            // 2: cyberstrike.v1.TargetTaskState
+	(*EdgeEnvelope)(nil),            // 3: cyberstrike.v1.EdgeEnvelope
+	(*HandshakeMessage)(nil),        // 4: cyberstrike.v1.HandshakeMessage
+	(*SealedEnvelope)(nil),          // 5: cyberstrike.v1.SealedEnvelope
+	(*FrameHeader)(nil),             // 6: cyberstrike.v1.FrameHeader
+	(*Frame)(nil),                   // 7: cyberstrike.v1.Frame
+	(*FrameBundle)(nil),             // 8: cyberstrike.v1.FrameBundle
+	(*Heartbeat)(nil),               // 9: cyberstrike.v1.Heartbeat
+	(*TaskDispatch)(nil),            // 10: cyberstrike.v1.TaskDispatch
+	(*TaskResult)(nil),              // 11: cyberstrike.v1.TaskResult
+	(*CancelTask)(nil),              // 12: cyberstrike.v1.CancelTask
+	(*TaskCancelled)(nil),           // 13: cyberstrike.v1.TaskCancelled
+	(*ProbeTaskState)(nil),          // 14: cyberstrike.v1.ProbeTaskState
+	(*TaskStateReply)(nil),          // 15: cyberstrike.v1.TaskStateReply
+	(*EndpointCandidate)(nil),       // 16: cyberstrike.v1.EndpointCandidate
+	(*UpdateEndpoints)(nil),         // 17: cyberstrike.v1.UpdateEndpoints
+	(*TrafficPolicy)(nil),           // 18: cyberstrike.v1.TrafficPolicy
+	(*HeartbeatPolicy)(nil),         // 19: cyberstrike.v1.HeartbeatPolicy
+	(*KeyEpochNotice)(nil),          // 20: cyberstrike.v1.KeyEpochNotice
+	(*ServerKeyUpdate)(nil),         // 21: cyberstrike.v1.ServerKeyUpdate
+	(*SelfDestruct)(nil),            // 22: cyberstrike.v1.SelfDestruct
+	(*BlobAck)(nil),                 // 23: cyberstrike.v1.BlobAck
+	(*BlobInit)(nil),                // 24: cyberstrike.v1.BlobInit
+	(*BlobInitAck)(nil),             // 25: cyberstrike.v1.BlobInitAck
+	(*BlobFinalize)(nil),            // 26: cyberstrike.v1.BlobFinalize
+	(*BlobFinalizeAck)(nil),         // 27: cyberstrike.v1.BlobFinalizeAck
+	(*ControlMessage)(nil),          // 28: cyberstrike.v1.ControlMessage
+	(*ShapingProfileDirective)(nil), // 29: cyberstrike.v1.ShapingProfileDirective
+	(*ShapingProbeResult)(nil),      // 30: cyberstrike.v1.ShapingProbeResult
+	(*PivotOpenResult)(nil),         // 31: cyberstrike.v1.PivotOpenResult
+	(*PivotCredit)(nil),             // 32: cyberstrike.v1.PivotCredit
+	(*PivotPtyResize)(nil),          // 33: cyberstrike.v1.PivotPtyResize
+	(*PivotMessage)(nil),            // 34: cyberstrike.v1.PivotMessage
+	(*PivotOpen)(nil),               // 35: cyberstrike.v1.PivotOpen
+	(*PivotData)(nil),               // 36: cyberstrike.v1.PivotData
+	(*PivotClose)(nil),              // 37: cyberstrike.v1.PivotClose
+	(*BlobChunk)(nil),               // 38: cyberstrike.v1.BlobChunk
+	(*RelayHTTPRequest)(nil),        // 39: cyberstrike.v1.RelayHTTPRequest
+	(*RelayHTTPResponse)(nil),       // 40: cyberstrike.v1.RelayHTTPResponse
+	(*RelayMessage)(nil),            // 41: cyberstrike.v1.RelayMessage
+	nil,                             // 42: cyberstrike.v1.RelayHTTPRequest.HeadersEntry
+	nil,                             // 43: cyberstrike.v1.RelayHTTPResponse.HeadersEntry
+	(*TraceContext)(nil),            // 44: cyberstrike.v1.TraceContext
+	(*timestamppb.Timestamp)(nil),   // 45: google.protobuf.Timestamp
+	(DeliverySemantics)(0),          // 46: cyberstrike.v1.DeliverySemantics
+	(SemanticErrorCode)(0),          // 47: cyberstrike.v1.SemanticErrorCode
 }
 var file_cyberstrike_v1_wire_proto_depIdxs = []int32{
 	0,  // 0: cyberstrike.v1.FrameHeader.type:type_name -> cyberstrike.v1.FrameType
 	1,  // 1: cyberstrike.v1.FrameHeader.priority:type_name -> cyberstrike.v1.FramePriority
-	41, // 2: cyberstrike.v1.FrameHeader.trace:type_name -> cyberstrike.v1.TraceContext
+	44, // 2: cyberstrike.v1.FrameHeader.trace:type_name -> cyberstrike.v1.TraceContext
 	6,  // 3: cyberstrike.v1.Frame.header:type_name -> cyberstrike.v1.FrameHeader
 	7,  // 4: cyberstrike.v1.FrameBundle.frames:type_name -> cyberstrike.v1.Frame
-	42, // 5: cyberstrike.v1.Heartbeat.sent_at:type_name -> google.protobuf.Timestamp
-	43, // 6: cyberstrike.v1.TaskDispatch.delivery_semantics:type_name -> cyberstrike.v1.DeliverySemantics
-	42, // 7: cyberstrike.v1.TaskDispatch.deadline:type_name -> google.protobuf.Timestamp
-	44, // 8: cyberstrike.v1.TaskResult.error_code:type_name -> cyberstrike.v1.SemanticErrorCode
-	42, // 9: cyberstrike.v1.TaskResult.completed_at:type_name -> google.protobuf.Timestamp
+	45, // 5: cyberstrike.v1.Heartbeat.sent_at:type_name -> google.protobuf.Timestamp
+	46, // 6: cyberstrike.v1.TaskDispatch.delivery_semantics:type_name -> cyberstrike.v1.DeliverySemantics
+	45, // 7: cyberstrike.v1.TaskDispatch.deadline:type_name -> google.protobuf.Timestamp
+	47, // 8: cyberstrike.v1.TaskResult.error_code:type_name -> cyberstrike.v1.SemanticErrorCode
+	45, // 9: cyberstrike.v1.TaskResult.completed_at:type_name -> google.protobuf.Timestamp
 	2,  // 10: cyberstrike.v1.TaskStateReply.state:type_name -> cyberstrike.v1.TargetTaskState
 	11, // 11: cyberstrike.v1.TaskStateReply.cached_result:type_name -> cyberstrike.v1.TaskResult
-	42, // 12: cyberstrike.v1.EndpointCandidate.not_before:type_name -> google.protobuf.Timestamp
-	42, // 13: cyberstrike.v1.EndpointCandidate.expires_at:type_name -> google.protobuf.Timestamp
+	45, // 12: cyberstrike.v1.EndpointCandidate.not_before:type_name -> google.protobuf.Timestamp
+	45, // 13: cyberstrike.v1.EndpointCandidate.expires_at:type_name -> google.protobuf.Timestamp
 	16, // 14: cyberstrike.v1.UpdateEndpoints.endpoints:type_name -> cyberstrike.v1.EndpointCandidate
-	44, // 15: cyberstrike.v1.BlobInit.error_code:type_name -> cyberstrike.v1.SemanticErrorCode
+	47, // 15: cyberstrike.v1.BlobInit.error_code:type_name -> cyberstrike.v1.SemanticErrorCode
 	9,  // 16: cyberstrike.v1.ControlMessage.heartbeat:type_name -> cyberstrike.v1.Heartbeat
 	10, // 17: cyberstrike.v1.ControlMessage.task_dispatch:type_name -> cyberstrike.v1.TaskDispatch
 	11, // 18: cyberstrike.v1.ControlMessage.task_result:type_name -> cyberstrike.v1.TaskResult
@@ -3472,20 +3884,23 @@ var file_cyberstrike_v1_wire_proto_depIdxs = []int32{
 	27, // 31: cyberstrike.v1.ControlMessage.blob_finalize_ack:type_name -> cyberstrike.v1.BlobFinalizeAck
 	21, // 32: cyberstrike.v1.ControlMessage.server_key_update:type_name -> cyberstrike.v1.ServerKeyUpdate
 	18, // 33: cyberstrike.v1.ControlMessage.traffic_policy:type_name -> cyberstrike.v1.TrafficPolicy
-	32, // 34: cyberstrike.v1.PivotMessage.open:type_name -> cyberstrike.v1.PivotOpen
-	33, // 35: cyberstrike.v1.PivotMessage.data:type_name -> cyberstrike.v1.PivotData
-	34, // 36: cyberstrike.v1.PivotMessage.close:type_name -> cyberstrike.v1.PivotClose
-	29, // 37: cyberstrike.v1.PivotMessage.open_result:type_name -> cyberstrike.v1.PivotOpenResult
-	30, // 38: cyberstrike.v1.PivotMessage.credit:type_name -> cyberstrike.v1.PivotCredit
-	39, // 39: cyberstrike.v1.RelayHTTPRequest.headers:type_name -> cyberstrike.v1.RelayHTTPRequest.HeadersEntry
-	40, // 40: cyberstrike.v1.RelayHTTPResponse.headers:type_name -> cyberstrike.v1.RelayHTTPResponse.HeadersEntry
-	36, // 41: cyberstrike.v1.RelayMessage.request:type_name -> cyberstrike.v1.RelayHTTPRequest
-	37, // 42: cyberstrike.v1.RelayMessage.response:type_name -> cyberstrike.v1.RelayHTTPResponse
-	43, // [43:43] is the sub-list for method output_type
-	43, // [43:43] is the sub-list for method input_type
-	43, // [43:43] is the sub-list for extension type_name
-	43, // [43:43] is the sub-list for extension extendee
-	0,  // [0:43] is the sub-list for field type_name
+	29, // 34: cyberstrike.v1.ControlMessage.shaping_directive:type_name -> cyberstrike.v1.ShapingProfileDirective
+	30, // 35: cyberstrike.v1.ControlMessage.shaping_probe_result:type_name -> cyberstrike.v1.ShapingProbeResult
+	35, // 36: cyberstrike.v1.PivotMessage.open:type_name -> cyberstrike.v1.PivotOpen
+	36, // 37: cyberstrike.v1.PivotMessage.data:type_name -> cyberstrike.v1.PivotData
+	37, // 38: cyberstrike.v1.PivotMessage.close:type_name -> cyberstrike.v1.PivotClose
+	31, // 39: cyberstrike.v1.PivotMessage.open_result:type_name -> cyberstrike.v1.PivotOpenResult
+	32, // 40: cyberstrike.v1.PivotMessage.credit:type_name -> cyberstrike.v1.PivotCredit
+	33, // 41: cyberstrike.v1.PivotMessage.pty_resize:type_name -> cyberstrike.v1.PivotPtyResize
+	42, // 42: cyberstrike.v1.RelayHTTPRequest.headers:type_name -> cyberstrike.v1.RelayHTTPRequest.HeadersEntry
+	43, // 43: cyberstrike.v1.RelayHTTPResponse.headers:type_name -> cyberstrike.v1.RelayHTTPResponse.HeadersEntry
+	39, // 44: cyberstrike.v1.RelayMessage.request:type_name -> cyberstrike.v1.RelayHTTPRequest
+	40, // 45: cyberstrike.v1.RelayMessage.response:type_name -> cyberstrike.v1.RelayHTTPResponse
+	46, // [46:46] is the sub-list for method output_type
+	46, // [46:46] is the sub-list for method input_type
+	46, // [46:46] is the sub-list for extension type_name
+	46, // [46:46] is the sub-list for extension extendee
+	0,  // [0:46] is the sub-list for field type_name
 }
 
 func init() { file_cyberstrike_v1_wire_proto_init() }
@@ -3514,15 +3929,18 @@ func file_cyberstrike_v1_wire_proto_init() {
 		(*ControlMessage_BlobFinalizeAck)(nil),
 		(*ControlMessage_ServerKeyUpdate)(nil),
 		(*ControlMessage_TrafficPolicy)(nil),
+		(*ControlMessage_ShapingDirective)(nil),
+		(*ControlMessage_ShapingProbeResult)(nil),
 	}
-	file_cyberstrike_v1_wire_proto_msgTypes[28].OneofWrappers = []any{
+	file_cyberstrike_v1_wire_proto_msgTypes[31].OneofWrappers = []any{
 		(*PivotMessage_Open)(nil),
 		(*PivotMessage_Data)(nil),
 		(*PivotMessage_Close)(nil),
 		(*PivotMessage_OpenResult)(nil),
 		(*PivotMessage_Credit)(nil),
+		(*PivotMessage_PtyResize)(nil),
 	}
-	file_cyberstrike_v1_wire_proto_msgTypes[35].OneofWrappers = []any{
+	file_cyberstrike_v1_wire_proto_msgTypes[38].OneofWrappers = []any{
 		(*RelayMessage_Request)(nil),
 		(*RelayMessage_Response)(nil),
 	}
@@ -3532,7 +3950,7 @@ func file_cyberstrike_v1_wire_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cyberstrike_v1_wire_proto_rawDesc), len(file_cyberstrike_v1_wire_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   38,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -119,6 +119,9 @@ type Gateway struct {
 	// Transport rekey thresholds. Zero disables the corresponding trigger.
 	RekeyAfterBytes uint64
 	RekeyAfterAge   time.Duration
+	// shapingProbeHandler receives in-band ShapingProbeResult control frames
+	// reported by canary implants (M9 canary rollout).
+	shapingProbeHandler func(ctx context.Context, sessionID string, res *pb.ShapingProbeResult)
 }
 
 func New(s *store.Store, w *worldmodel.Service, t *task.Engine, serverKeys ServerKeySource, pivotManager *pivot.Manager, blobHandler BlobHandler, logger *slog.Logger) *Gateway {
@@ -138,6 +141,12 @@ func New(s *store.Store, w *worldmodel.Service, t *task.Engine, serverKeys Serve
 // SetOOBHub attaches the optional zero-knowledge OOB chunk hub to the gateway
 // so /oob/<transfer>/<index> requests are served alongside the implant carrier.
 func (g *Gateway) SetOOBHub(h *oob.Hub) { g.oobHub = h }
+
+// SetShapingProbeHandler registers the callback invoked for in-band canary
+// ShapingProbeResult control frames received from implants.
+func (g *Gateway) SetShapingProbeHandler(fn func(ctx context.Context, sessionID string, res *pb.ShapingProbeResult)) {
+	g.shapingProbeHandler = fn
+}
 
 // serveRelayedHTTP executes a child's relayed HTTP carrier request against
 // this same gateway handler. The child's L2 Noise envelope is already intact
@@ -621,6 +630,9 @@ func (g *Gateway) processPoll(ctx context.Context, transportID string, body []by
 			}
 			if reply := g.handleBlobControl(ctx, t.sessionID, &cm); reply != nil {
 				blobReplies = append(blobReplies, reply)
+			}
+			if pr := cm.GetShapingProbeResult(); pr != nil && g.shapingProbeHandler != nil {
+				g.shapingProbeHandler(ctx, t.sessionID, pr)
 			}
 		case pb.FrameType_FRAME_TYPE_TASK:
 			var res pb.TaskResult

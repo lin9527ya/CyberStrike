@@ -16,5 +16,6 @@ func newImplantPivot(*slog.Logger) *implantPivot           { return &implantPivo
 func (p *implantPivot) DrainOutbound(int, int) []*pb.Frame { return nil }
 func (p *implantPivot) HandleFrame(*pb.Frame) error        { return nil }
 func (p *implantPivot) Active() int                        { return 0 }
+func (p *implantPivot) PTYActive() int                     { return 0 }
 func (p *implantPivot) Pending() bool                      { return false }
 func (p *implantPivot) CloseAll()                          {}

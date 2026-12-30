@@ -253,6 +253,32 @@ export interface ShapingProfile {
   active?: boolean;
 }
 
+export interface ShapingRollout {
+  rolloutId: string;
+  listenerId?: string;
+  profileId?: string;
+  version?: number;
+  step?: string;
+  status?: string;
+  canarySessionIds?: string[];
+  succeededSessionIds?: string[];
+  probeFailures?: number;
+  maxFailures?: number;
+  probeTimeoutSec?: number;
+  drainTimeoutSec?: number;
+  lastError?: string;
+  reason?: string;
+  baselineRefs?: string[];
+  operatorId?: string;
+  traceId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  deadlineAt?: string;
+  completedAt?: string;
+  drainUntil?: string;
+  drained?: boolean;
+}
+
 export interface CertificateRecord {
   serial: string;
   domain?: string;

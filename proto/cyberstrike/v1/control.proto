@@ -31,6 +31,8 @@ service ControlService {
   rpc GetTrace(GetTraceRequest) returns (GetTraceResponse);
   rpc GetArtifact(GetArtifactRequest) returns (GetArtifactResponse);
   rpc Tunnel(stream TunnelRequest) returns (stream TunnelResponse);
+  // Human-only interactive PTY glass-cabinet plugin over the L3 pivot mux.
+  rpc Pty(stream PtyRequest) returns (stream PtyResponse);
   rpc RecordPayload(RecordPayloadRequest) returns (RecordPayloadResponse);
   rpc ListPayloads(ListPayloadsRequest) returns (ListPayloadsResponse);
   rpc ListFootprints(ListFootprintsRequest) returns (ListFootprintsResponse);
@@ -60,6 +62,15 @@ service ControlService {
   rpc DeleteShapingProfile(DeleteShapingProfileRequest) returns (DeleteShapingProfileResponse);
   rpc GetEdgeBundle(GetEdgeBundleRequest) returns (GetEdgeBundleResponse);
   rpc SetListenerEndpoints(SetListenerEndpointsRequest) returns (SetListenerEndpointsResponse);
+  // M9 shaping canary rollout: dual-mount the candidate on edges, push the
+  // staged profile in-band to canary sessions, auto-commit when every canary
+  // probe succeeds or auto-rollback on probe failure/timeout, then drain the
+  // baseline version from edges after the grace window.
+  rpc StartShapingRollout(StartShapingRolloutRequest) returns (StartShapingRolloutResponse);
+  rpc GetShapingRollout(GetShapingRolloutRequest) returns (GetShapingRolloutResponse);
+  rpc ListShapingRollouts(ListShapingRolloutsRequest) returns (ListShapingRolloutsResponse);
+  rpc CommitShapingRollout(CommitShapingRolloutRequest) returns (CommitShapingRolloutResponse);
+  rpc RollbackShapingRollout(RollbackShapingRolloutRequest) returns (RollbackShapingRolloutResponse);
 
   // M3 PKI role certificates, envelope shredding and dead-man keepalive.
   rpc IssueRoleCertificate(IssueRoleCertificateRequest) returns (IssueRoleCertificateResponse);
@@ -541,6 +552,67 @@ message TunnelError {
   string message = 2;
 }
 
+// Human-only interactive PTY glass-cabinet plugin -----------------------------
+
+message PtyOpen {
+  string session_id = 1;
+  uint32 cols = 2;
+  uint32 rows = 3;
+  string shell = 4;
+  string term = 5;
+  bool force = 6;
+  string envelope_id = 7;
+}
+
+message PtyData {
+  bytes data = 1;
+}
+
+message PtyResize {
+  uint32 cols = 1;
+  uint32 rows = 2;
+}
+
+message PtyClose {
+  bool is_reset = 1;
+  string recording_artifact_id = 2;
+  uint64 recording_bytes = 3;
+  bool recording_truncated = 4;
+  string reason = 5;
+}
+
+message PtyRequest {
+  oneof body {
+    PtyOpen open = 1;
+    PtyData data = 2;
+    PtyResize resize = 3;
+    PtyClose close = 4;
+  }
+}
+
+message PtyOpenResult {
+  bool ok = 1;
+  string error = 2;
+  string pty_id = 3;
+  string trace_id = 4;
+  string warning = 5;
+  string policy_verdict_json = 6;
+}
+
+message PtyError {
+  string code = 1;
+  string message = 2;
+}
+
+message PtyResponse {
+  oneof body {
+    PtyOpenResult open = 1;
+    PtyData data = 2;
+    PtyClose close = 3;
+    PtyError error = 4;
+  }
+}
+
 message RecordPayloadRequest {
   string implant_uuid = 1;
   string listener_id = 2;
@@ -717,6 +789,90 @@ message GetEdgeBundleRequest {
 message GetEdgeBundleResponse {
   bytes listener_gate_key = 1;
   repeated EdgeProfile profiles = 2;
+}
+
+// M9 shaping canary rollout --------------------------------------------------
+
+message ShapingRollout {
+  string rollout_id = 1;
+  string listener_id = 2;
+  string profile_id = 3;
+  uint32 version = 4;
+  // step: DUAL_MOUNT | BYTECODE_PUSH | CANARY_PROBE | COMMITTED | ROLLED_BACK
+  string step = 5;
+  // status: IN_PROGRESS | COMMITTED | ROLLED_BACK
+  string status = 6;
+  repeated string canary_session_ids = 7;
+  repeated string succeeded_session_ids = 8;
+  uint32 probe_failures = 9;
+  uint32 max_failures = 10;
+  uint32 probe_timeout_sec = 11;
+  uint32 drain_timeout_sec = 12;
+  string last_error = 13;
+  string reason = 14;
+  repeated string baseline_refs = 15;
+  string operator_id = 16;
+  string trace_id = 17;
+  google.protobuf.Timestamp created_at = 18;
+  google.protobuf.Timestamp updated_at = 19;
+  google.protobuf.Timestamp deadline_at = 20;
+  google.protobuf.Timestamp completed_at = 21;
+  google.protobuf.Timestamp drain_until = 22;
+  bool drained = 23;
+}
+
+message StartShapingRolloutRequest {
+  string listener_id = 1;
+  string profile_id = 2;
+  uint32 version = 3;
+  // spec_json is optional when the candidate (profile_id, version) already
+  // exists; when supplied it is validated and upserted as the candidate.
+  string spec_json = 4;
+  // canary_session_ids empty means select currently ONLINE sessions on the
+  // listener (bounded); explicit ids must belong to the listener.
+  repeated string canary_session_ids = 5;
+  uint32 max_failures = 6;
+  uint32 probe_timeout_sec = 7;
+  uint32 drain_timeout_sec = 8;
+}
+
+message StartShapingRolloutResponse {
+  ShapingRollout rollout = 1;
+}
+
+message GetShapingRolloutRequest {
+  string rollout_id = 1;
+}
+
+message GetShapingRolloutResponse {
+  ShapingRollout rollout = 1;
+}
+
+message ListShapingRolloutsRequest {
+  string listener_id = 1;
+  uint32 limit = 2;
+}
+
+message ListShapingRolloutsResponse {
+  repeated ShapingRollout rollouts = 1;
+}
+
+message CommitShapingRolloutRequest {
+  string rollout_id = 1;
+  string reason = 2;
+}
+
+message CommitShapingRolloutResponse {
+  ShapingRollout rollout = 1;
+}
+
+message RollbackShapingRolloutRequest {
+  string rollout_id = 1;
+  string reason = 2;
+}
+
+message RollbackShapingRolloutResponse {
+  ShapingRollout rollout = 1;
 }
 
 // M3 endpoint migration -----------------------------------------------------

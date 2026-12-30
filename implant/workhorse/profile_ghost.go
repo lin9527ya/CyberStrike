@@ -51,3 +51,38 @@ func ghostScrub() {
 	}
 	clear(ghostScratch[:])
 }
+
+// profileSleepWithGuard rotates the sealed sleep-mask key at Ghost sleep
+// slice boundaries (Go timer fallback outside Windows).
+func profileSleepWithGuard(ctx context.Context, wake <-chan struct{}, d time.Duration, guard *sleepGuard, ring *executedRing) bool {
+	if d <= 0 {
+		return true
+	}
+	steps := 4
+	if d < 4*time.Millisecond {
+		steps = 1
+	}
+	step := d / time.Duration(steps)
+	rotate := guard != nil && d >= 5*time.Second && steps > 1
+	for i := 0; i < steps; i++ {
+		wait := step
+		if i == steps-1 {
+			wait = d - step*time.Duration(steps-1)
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false
+		case <-wake:
+			timer.Stop()
+			return true
+		case <-timer.C:
+		}
+		ghostScrub()
+		if rotate && i < steps-1 {
+			_ = guard.Rotate(ring)
+		}
+	}
+	return true
+}

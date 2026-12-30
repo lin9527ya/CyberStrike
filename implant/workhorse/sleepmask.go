@@ -233,6 +233,105 @@ func sealSleepState(c *implantClient, ring *executedRing) (*sleepGuard, error) {
 	return g, nil
 }
 
+// Rotate re-encrypts the sealed sleep blob and cached ring payloads under a
+// fresh ephemeral XChaCha20-Poly1305 key while the client state stays masked.
+// The previous pinned key is released (zeroed) only after the new blob and
+// ring payloads are fully written; on error the guard is left unchanged.
+func (g *sleepGuard) Rotate(ring *executedRing) error {
+	if g == nil || len(g.key) != chacha20poly1305.KeySize ||
+		len(g.sealed) < chacha20poly1305.NonceSizeX+chacha20poly1305.Overhead {
+		return errors.New("sleep mask: guard is not sealed")
+	}
+	oldAEAD, err := chacha20poly1305.NewX(g.key)
+	if err != nil {
+		return err
+	}
+	nonce := g.sealed[:chacha20poly1305.NonceSizeX]
+	plain, err := oldAEAD.Open(nil, nonce, g.sealed[chacha20poly1305.NonceSizeX:], sleepMaskAAD)
+	if err != nil {
+		return fmt.Errorf("sleep mask rotate decrypt: %w", err)
+	}
+	defer zeroBytes(plain)
+
+	newKey := make([]byte, chacha20poly1305.KeySize)
+	if _, err := rand.Read(newKey); err != nil {
+		return err
+	}
+	newUnlock := protectSensitiveBytes(newKey)
+	releaseNew := func() {
+		if newUnlock != nil {
+			newUnlock()
+			newUnlock = nil
+		} else {
+			zeroBytes(newKey)
+		}
+	}
+	newAEAD, err := chacha20poly1305.NewX(newKey)
+	if err != nil {
+		releaseNew()
+		return err
+	}
+	newNonce := make([]byte, chacha20poly1305.NonceSizeX)
+	if _, err := rand.Read(newNonce); err != nil {
+		releaseNew()
+		return err
+	}
+	newSealed := make([]byte, len(newNonce), len(newNonce)+len(plain)+newAEAD.Overhead())
+	copy(newSealed, newNonce)
+	newSealed = newAEAD.Seal(newSealed, newNonce, plain, sleepMaskAAD)
+
+	// Re-encrypt cached ring payloads under the new key, keeping each task's
+	// deterministic nonce. Prepare every ciphertext before mutating the ring.
+	if ring != nil && len(g.ringIDs) > 0 {
+		ring.mu.Lock()
+		reencrypted := make([][]byte, len(g.ringIDs))
+		for i, id := range g.ringIDs {
+			res := ring.m[id]
+			if res == nil || len(res.GetPayload()) == 0 {
+				continue
+			}
+			n := ringPayloadNonce(id)
+			pt, derr := oldAEAD.Open(nil, n, res.Payload, sleepRingAAD)
+			if derr != nil {
+				ring.mu.Unlock()
+				for _, b := range reencrypted {
+					if b != nil {
+						zeroBytes(b)
+					}
+				}
+				zeroBytes(newSealed)
+				releaseNew()
+				return fmt.Errorf("sleep mask rotate ring %s: %w", id, derr)
+			}
+			ct := newAEAD.Seal(nil, n, pt, sleepRingAAD)
+			zeroBytes(pt)
+			reencrypted[i] = ct
+		}
+		for i, id := range g.ringIDs {
+			if reencrypted[i] == nil {
+				continue
+			}
+			if res := ring.m[id]; res != nil {
+				zeroBytes(res.Payload)
+				res.Payload = reencrypted[i]
+			}
+		}
+		ring.mu.Unlock()
+	}
+
+	// Commit: release the previous protected key and swap in the new material.
+	if g.unlock != nil {
+		g.unlock()
+	} else {
+		zeroBytes(g.key)
+	}
+	zeroBytes(g.sealed)
+	g.key = newKey
+	g.unlock = newUnlock
+	g.sealed = newSealed
+	return nil
+}
+
 // Restore decrypts the sleep blob back into freshly allocated client fields
 // and cached ring payloads. On success call Destroy to zero the ephemeral key
 // and ciphertext.

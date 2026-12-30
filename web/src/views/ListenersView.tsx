@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { rpc } from '../api/client';
-import type { Listener, ShapingProfile } from '../api/types';
+import type { Listener, ShapingProfile, ShapingRollout } from '../api/types';
 import { IconPencil, IconPlus, IconRefresh, IconSwap, IconTrash } from '../components/Icon';
 import { Page, PageBody, PageHeader, SearchInput } from '../components/page';
 import { Badge, CopyButton, DataTable, EmptyState, Field, Modal, StateBadge, Tabs } from '../components/ui';
@@ -486,22 +486,339 @@ function ProfileDialog({ profile, onClose }: { profile?: ShapingProfile; onClose
   );
 }
 
+
+// --- shaping profile canary rollout -----------------------------------------
+
+const ROLLOUT_STEP_LABELS = ['双挂边缘', '下发字节码', '金丝雀探测', '正式提交'];
+const ROLLOUT_STEP_KEYS = ['DUAL_MOUNT', 'BYTECODE_PUSH', 'CANARY_PROBE', 'COMMITTED'];
+
+type RolloutStepState = 'done' | 'active' | 'pending' | 'failed' | 'rolled';
+
+function rolloutStepStates(rollout: ShapingRollout): RolloutStepState[] {
+  const step = rollout.step || '';
+  if (rollout.status === 'COMMITTED') {
+    return ['done', 'done', 'done', 'done'];
+  }
+  if (rollout.status === 'ROLLED_BACK') {
+    const reachedProbe =
+      (rollout.probeFailures || 0) > 0 ||
+      (rollout.succeededSessionIds || []).length > 0 ||
+      ['probe_failed', 'probe_timeout', 'probe_rejected'].includes(rollout.reason || '');
+    return reachedProbe ? ['done', 'done', 'failed', 'rolled'] : ['done', 'done', 'pending', 'rolled'];
+  }
+  const idx = Math.max(0, ROLLOUT_STEP_KEYS.indexOf(step));
+  return ROLLOUT_STEP_KEYS.map((_, i) => (i < idx ? 'done' : i === idx ? 'active' : 'pending'));
+}
+
+function rolloutStepClass(state: RolloutStepState): string {
+  switch (state) {
+    case 'done':
+      return 'border-good/40 bg-good-soft text-good';
+    case 'active':
+      return 'border-accent/50 bg-accent-soft text-accent';
+    case 'failed':
+      return 'border-bad/50 bg-bad-soft text-bad';
+    case 'rolled':
+      return 'border-bad/40 bg-panel-2 text-bad';
+    default:
+      return 'border-line bg-panel-2 text-muted';
+  }
+}
+
+function rolloutStepMark(state: RolloutStepState): string {
+  switch (state) {
+    case 'done':
+      return '✓';
+    case 'active':
+      return '●';
+    case 'failed':
+      return '!';
+    case 'rolled':
+      return '↩';
+    default:
+      return '○';
+  }
+}
+
+function RolloutProgress({ rollout, listenerName }: { rollout: ShapingRollout; listenerName: (id?: string) => string }) {
+  const states = rolloutStepStates(rollout);
+  const succeeded = (rollout.succeededSessionIds || []).length;
+  const canary = (rollout.canarySessionIds || []).length;
+  const statusTone = rollout.status === 'COMMITTED' ? 'ok' : rollout.status === 'ROLLED_BACK' ? 'bad' : 'accent';
+  const statusLabel =
+    rollout.status === 'COMMITTED'
+      ? rollout.drained
+        ? '已提交并完成排空'
+        : '已提交 · 旧版本排空中'
+      : rollout.status === 'ROLLED_BACK'
+        ? '已自动回滚'
+        : '进行中';
+  return (
+    <div className="space-y-3 rounded border border-line bg-panel-2/40 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <code className="font-mono text-[12px] font-medium">
+          {rollout.profileId}@{rollout.version}
+        </code>
+        <Badge tone={statusTone}>{statusLabel}</Badge>
+        {rollout.status === 'IN_PROGRESS' ? (
+          <Badge tone={rollout.probeFailures ? 'warn' : 'neutral'}>
+            金丝雀 {succeeded}/{canary} · 失败 {rollout.probeFailures || 0}/{rollout.maxFailures || 0}
+          </Badge>
+        ) : null}
+        {rollout.reason ? <Badge>{rollout.reason}</Badge> : null}
+        <span className="text-[11.5px] text-muted">监听器 {listenerName(rollout.listenerId)}</span>
+        <span className="ml-auto text-[11px] text-muted">开始 {fmtTime(rollout.createdAt)}</span>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-4">
+        {ROLLOUT_STEP_LABELS.map((label, i) => (
+          <div
+            key={label}
+            className={`flex items-center gap-2 rounded border px-2.5 py-2 text-[11.5px] ${rolloutStepClass(states[i])}`}
+          >
+            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-current text-[10px] font-bold">
+              {rolloutStepMark(states[i])}
+            </span>
+            <span className="truncate font-medium">{label}</span>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-muted">
+        {rollout.baselineRefs && rollout.baselineRefs.length > 0 ? (
+          <span>基线版本 {rollout.baselineRefs.join(', ')}</span>
+        ) : (
+          <span>无基线版本（首次发布）</span>
+        )}
+        {rollout.status === 'IN_PROGRESS' && rollout.deadlineAt ? <span>探测截止 {fmtTime(rollout.deadlineAt)}</span> : null}
+        {rollout.status === 'COMMITTED' && !rollout.drained && rollout.drainUntil ? (
+          <span>基线排空至 {fmtTime(rollout.drainUntil)}</span>
+        ) : null}
+        {rollout.status === 'ROLLED_BACK' && rollout.completedAt ? <span>回滚于 {fmtTime(rollout.completedAt)}</span> : null}
+        {rollout.lastError ? <span className="whitespace-pre-wrap text-bad">错误：{rollout.lastError}</span> : null}
+      </div>
+    </div>
+  );
+}
+
+function RolloutDialog({ initial, onClose }: { initial?: { profile?: ShapingProfile }; onClose: () => void }) {
+  const listeners = useAppStore((s) => s.listeners);
+  const profiles = useAppStore((s) => s.profiles);
+  const sessions = useAppStore((s) => s.sessions);
+  const base = initial?.profile;
+  const [baseKey, setBaseKey] = useState(base ? `${base.profileId}@${base.version}` : '');
+  const [listenerId, setListenerId] = useState(base?.listenerId || useAppStore.getState().listeners[0]?.listenerId || '');
+  const [profileId, setProfileId] = useState(base?.profileId || '');
+  const [version, setVersion] = useState(String(base ? (base.version || 0) + 1 : 2));
+  const [specJson, setSpecJson] = useState(base?.specJson || '');
+  const [selectedSessions, setSelectedSessions] = useState<string[]>([]);
+  const [maxFailures, setMaxFailures] = useState('2');
+  const [probeTimeout, setProbeTimeout] = useState('60');
+  const [drainTimeout, setDrainTimeout] = useState('60');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const applyBaseProfile = (key: string) => {
+    setBaseKey(key);
+    const chosen = profiles.find((p) => `${p.profileId}@${p.version}` === key);
+    if (!chosen) return;
+    setListenerId(chosen.listenerId || listenerId);
+    setProfileId(chosen.profileId || '');
+    setVersion(String((chosen.version || 1) + 1));
+    setSpecJson(chosen.specJson || '');
+  };
+
+  const onlineSessions = useMemo(
+    () =>
+      sessions.filter(
+        (sess) => sess.listenerId === listenerId && String(sess.state || '').toUpperCase() === 'ONLINE',
+      ),
+    [sessions, listenerId],
+  );
+
+  const toggleSession = (sessionId: string) => {
+    setSelectedSessions((prev) =>
+      prev.includes(sessionId) ? prev.filter((id) => id !== sessionId) : [...prev, sessionId],
+    );
+  };
+
+  const submit = async () => {
+    if (!listenerId || !profileId.trim() || !specJson.trim()) {
+      setError('请选择监听器，并填写候选 Profile ID 与 Spec JSON');
+      return;
+    }
+    try {
+      JSON.parse(specJson);
+    } catch (err) {
+      setError(`Spec JSON 无效：${(err as Error).message}`);
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const store = useAppStore.getState();
+      const resp = await rpc<{ rollout?: ShapingRollout }>('StartShapingRollout', {
+        listener_id: listenerId,
+        profile_id: profileId.trim(),
+        version: Number(version) || 1,
+        spec_json: specJson.trim(),
+        canary_session_ids: selectedSessions,
+        max_failures: Number(maxFailures) || 2,
+        probe_timeout_sec: Number(probeTimeout) || 60,
+        drain_timeout_sec: Number(drainTimeout) || 60,
+      });
+      store.toast(`金丝雀发布已启动：${resp.rollout?.rolloutId || ''}`, 'ok');
+      await Promise.all([store.loadProfiles(), store.loadRollouts()]);
+      onClose();
+    } catch (err) {
+      setError((err as Error).message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="金丝雀发布塑形 Profile"
+      subtitle="双挂边缘 → 下发字节码 → 金丝雀探测 → 自动提交 / 阻塞自动回滚"
+      onClose={onClose}
+      size="lg"
+      footer={
+        <>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            取消
+          </button>
+          <div className="flex-1" />
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void submit()}>
+            {busy ? '启动中…' : '启动金丝雀发布'}
+          </button>
+        </>
+      }
+    >
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <Field label="基于已有 Profile（可选）" hint="选择后自动填入监听器、Profile ID、下一版本号与当前 Spec。">
+          <select className="select" value={baseKey} onChange={(e) => applyBaseProfile(e.target.value)}>
+            <option value="">手动填写</option>
+            {profiles.map((p) => (
+              <option key={`${p.profileId}:${p.version}`} value={`${p.profileId}@${p.version}`}>
+                {p.profileId}@{p.version} · {listeners.find((l) => l.listenerId === p.listenerId)?.name || p.listenerId}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="监听器">
+          <select
+            className="select"
+            value={listenerId}
+            onChange={(e) => {
+              setListenerId(e.target.value);
+              setSelectedSessions([]);
+            }}
+          >
+            {listeners.length === 0 ? <option value="">请先创建监听器</option> : null}
+            {listeners.map((l) => (
+              <option key={l.listenerId} value={l.listenerId}>
+                {l.name} · {l.url}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-[1fr_110px]">
+          <Field label="候选 Profile ID">
+            <input className="input" value={profileId} onChange={(e) => setProfileId(e.target.value)} placeholder="例如：p1" />
+          </Field>
+          <Field label="候选版本">
+            <input className="input" type="number" min={1} value={version} onChange={(e) => setVersion(e.target.value)} />
+          </Field>
+        </div>
+        <Field
+          label="候选 Spec（JSON）"
+          hint="启动时创建/更新候选取样配置并保持基线版本生效（边缘双挂）。必须在 Workhorse 心搏内可被探测通过。"
+        >
+          <textarea
+            className="textarea"
+            rows={7}
+            spellCheck={false}
+            value={specJson}
+            onChange={(e) => setSpecJson(e.target.value)}
+            placeholder={'{\n  "hosts": ["cdn.example.test"],\n  "paths": ["/api/v2/telemetry"]\n}'}
+          />
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="最大探测失败次数">
+            <input className="input" type="number" min={1} max={10} value={maxFailures} onChange={(e) => setMaxFailures(e.target.value)} />
+          </Field>
+          <Field label="探测超时（秒）">
+            <input className="input" type="number" min={1} max={3600} value={probeTimeout} onChange={(e) => setProbeTimeout(e.target.value)} />
+          </Field>
+          <Field label="提交后排空期（秒）">
+            <input className="input" type="number" min={1} max={86400} value={drainTimeout} onChange={(e) => setDrainTimeout(e.target.value)} />
+          </Field>
+        </div>
+        <Field
+          label="金丝雀会话（可选）"
+          hint="不勾选则由服务端自动选择该监听器最近的 ONLINE 会话；勾选后仅这些会话参与探测。"
+        >
+          <div className="max-h-32 space-y-1 overflow-y-auto rounded border border-line bg-panel-2/60 p-2">
+            {onlineSessions.length === 0 ? (
+              <div className="px-1 py-0.5 text-[11.5px] text-muted">该监听器当前没有 ONLINE 会话</div>
+            ) : (
+              onlineSessions.map((sess) => (
+                <label key={sess.sessionId} className="flex items-center gap-2 text-[12px]">
+                  <input
+                    type="checkbox"
+                    checked={selectedSessions.includes(sess.sessionId)}
+                    onChange={() => toggleSession(sess.sessionId)}
+                  />
+                  <span className="font-mono">{shortId(sess.sessionId, 16)}</span>
+                  <span className="text-muted">{sess.hostname || '-'}</span>
+                </label>
+              ))
+            )}
+          </div>
+        </Field>
+        {error ? <div className="whitespace-pre-wrap text-[12px] text-bad">{error}</div> : null}
+      </form>
+    </Modal>
+  );
+}
+
 function ProfilesPanel() {
   const profiles = useAppStore((s) => s.profiles);
+  const rollouts = useAppStore((s) => s.rollouts);
   const listeners = useAppStore((s) => s.listeners);
   const filter = useAppStore((s) => s.profileListenerFilter);
   const setFilter = useAppStore((s) => s.setProfileListenerFilter);
+  const loadProfiles = useAppStore((s) => s.loadProfiles);
+  const loadRollouts = useAppStore((s) => s.loadRollouts);
   const [dialog, setDialog] = useState<{ profile?: ShapingProfile } | null>(null);
+  const [rolloutDialog, setRolloutDialog] = useState<{ profile?: ShapingProfile } | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
-    void useAppStore.getState().loadProfiles().catch(() => {});
-  }, []);
+    void Promise.all([loadProfiles(), loadRollouts()]).catch(() => {});
+  }, [loadProfiles, loadRollouts]);
+
+  const hasLiveRollout = rollouts.some(
+    (r) => r.status === 'IN_PROGRESS' || (r.status === 'COMMITTED' && !r.drained),
+  );
+  useEffect(() => {
+    if (!hasLiveRollout) return;
+    const timer = window.setInterval(() => {
+      void Promise.all([loadProfiles(), loadRollouts()]).catch(() => {});
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [hasLiveRollout, loadProfiles, loadRollouts]);
 
   const refresh = async () => {
     setRefreshing(true);
     try {
-      await useAppStore.getState().loadProfiles();
+      await Promise.all([loadProfiles(), loadRollouts()]);
     } catch (err) {
       useAppStore.getState().toast(`刷新 Profile 失败：${(err as Error).message}`, 'error');
     } finally {
@@ -526,7 +843,7 @@ function ProfilesPanel() {
         active: !p.active,
       });
       store.toast(p.active ? 'Profile 已停用' : 'Profile 已启用', 'ok');
-      await store.loadProfiles();
+      await Promise.all([store.loadProfiles(), store.loadRollouts()]);
     } catch (err) {
       store.toast(`切换失败：${(err as Error).message}`, 'error');
     }
@@ -548,11 +865,51 @@ function ProfilesPanel() {
         version: p.version,
       });
       store.toast('Profile 已删除', 'ok');
-      await store.loadProfiles();
+      await Promise.all([store.loadProfiles(), store.loadRollouts()]);
     } catch (err) {
       store.toast(`删除失败：${(err as Error).message}`, 'error');
     }
   };
+
+  const commitRollout = async (r: ShapingRollout) => {
+    const store = useAppStore.getState();
+    const ok = await store.confirm({
+      title: '正式提交金丝雀发布',
+      message: `确认立即提交 ${r.profileId}@${r.version}？金丝雀会话将切换到新版本，基线版本进入排空期后由边缘卸载。`,
+      confirmLabel: '正式提交',
+    });
+    if (!ok) return;
+    try {
+      await rpc('CommitShapingRollout', { rollout_id: r.rolloutId, reason: 'manual_commit' });
+      store.toast('已正式提交，基线版本进入排空期', 'ok');
+      await Promise.all([store.loadProfiles(), store.loadRollouts()]);
+    } catch (err) {
+      store.toast(`提交失败：${(err as Error).message}`, 'error');
+    }
+  };
+
+  const rollbackRollout = async (r: ShapingRollout) => {
+    const store = useAppStore.getState();
+    const ok = await store.confirm({
+      title: '回滚金丝雀发布',
+      message: `确认立即回滚 ${r.profileId}@${r.version}？候选版本会停用并恢复基线版本，金丝雀会话收到回滚指令后切回旧配置。`,
+      confirmLabel: '立即回滚',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await rpc('RollbackShapingRollout', { rollout_id: r.rolloutId, reason: 'manual_rollback' });
+      store.toast('已回滚到基线版本', 'ok');
+      await Promise.all([store.loadProfiles(), store.loadRollouts()]);
+    } catch (err) {
+      store.toast(`回滚失败：${(err as Error).message}`, 'error');
+    }
+  };
+
+  const activeRollout =
+    rollouts.find((r) => r.status === 'IN_PROGRESS') ||
+    rollouts.find((r) => r.status === 'COMMITTED' && !r.drained);
+  const visibleRollouts = showHistory ? rollouts : rollouts.slice(0, 4);
 
   return (
     <div className="space-y-3">
@@ -576,12 +933,61 @@ function ProfilesPanel() {
           <button type="button" className="icon-btn" title="刷新" aria-label="刷新" onClick={() => void refresh()}>
             <IconRefresh size={15} className={refreshing ? 'animate-spin' : ''} />
           </button>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setDialog({})}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setRolloutDialog({})}>
+            金丝雀发布
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => setDialog({})}>
             <IconPlus size={13} />
             发布 Profile
           </button>
         </div>
       </div>
+
+      {activeRollout || rollouts.length > 0 ? (
+        <div className="card space-y-3 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[12.5px] font-semibold text-text">金丝雀发布 4 步进度</div>
+            <div className="flex items-center gap-2 text-[11.5px] text-muted">
+              <span>双挂边缘 → 下发字节码 → 金丝雀探测 → 正式提交 / 阻塞自动回滚</span>
+              {rollouts.length > 4 ? (
+                <button type="button" className="btn btn-xs" onClick={() => setShowHistory((v) => !v)}>
+                  {showHistory ? '收起历史' : `全部 ${rollouts.length} 条`}
+                </button>
+              ) : null}
+            </div>
+          </div>
+          {activeRollout ? (
+            <div className="space-y-2">
+              <RolloutProgress rollout={activeRollout} listenerName={listenerName} />
+              {activeRollout.status === 'IN_PROGRESS' ? (
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={() => void rollbackRollout(activeRollout)}
+                  >
+                    立即回滚
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => void commitRollout(activeRollout)}
+                  >
+                    正式提交
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="space-y-2">
+            {visibleRollouts
+              .filter((r) => !activeRollout || r.rolloutId !== activeRollout.rolloutId || showHistory)
+              .map((r) => (
+                <RolloutProgress key={r.rolloutId} rollout={r} listenerName={listenerName} />
+              ))}
+          </div>
+        </div>
+      ) : null}
 
       <div className="card overflow-hidden">
         <DataTable<ShapingProfile>
@@ -619,6 +1025,9 @@ function ProfilesPanel() {
               className: 'text-right',
               render: (p) => (
                 <div className="flex justify-end gap-1">
+                  <button type="button" className="btn btn-xs" onClick={() => setRolloutDialog({ profile: p })}>
+                    金丝雀
+                  </button>
                   <button type="button" className="btn btn-xs" onClick={() => void toggleActive(p)}>
                     {p.active ? '停用' : '启用'}
                   </button>
@@ -652,6 +1061,9 @@ function ProfilesPanel() {
       </div>
 
       {dialog ? <ProfileDialog profile={dialog.profile} onClose={() => setDialog(null)} /> : null}
+      {rolloutDialog ? (
+        <RolloutDialog initial={rolloutDialog} onClose={() => setRolloutDialog(null)} />
+      ) : null}
     </div>
   );
 }

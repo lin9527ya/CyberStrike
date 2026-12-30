@@ -304,17 +304,63 @@ message ControlMessage {
     BlobFinalizeAck blob_finalize_ack = 16;
     ServerKeyUpdate server_key_update = 17;
     TrafficPolicy traffic_policy = 18;
+    ShapingProfileDirective shaping_directive = 19;
+    ShapingProbeResult shaping_probe_result = 20;
   }
+}
+
+// M9 shaping profile canary rollout ----------------------------------------
+// ShapingProfileDirective is pushed in-band to a canary implant over its
+// existing authenticated control stream:
+//   STAGE    - install a candidate profile in a staging slot and probe it on
+//              the next poll while keeping the current profile intact;
+//   COMMIT   - promote the candidate to primary and erase the old profile;
+//   ROLLBACK - discard the candidate and restore the previous profile.
+// The directive carries the full candidate spec and listener gate key so a
+// STAGE can be retried or skipped without another control round-trip.
+message ShapingProfileDirective {
+  string rollout_id = 1;
+  string action = 2; // STAGE | COMMIT | ROLLBACK
+  string listener_id = 3;
+  string profile_id = 4;
+  uint32 version = 5;
+  string spec_json = 6;
+  bytes gate_key = 7;
+  uint32 probe_timeout_ms = 8;
+  uint32 max_failures = 9;
+}
+
+// ShapingProbeResult is reported by the canary implant after it attempts a
+// candidate-shaped poll. Failures carry a stable error_code (for example
+// E_PROFILE_BLOCKED with the observed http_status) so the Teamserver can roll
+// back automatically and leave an auditable reason.
+message ShapingProbeResult {
+  string rollout_id = 1;
+  string profile_id = 2;
+  uint32 version = 3;
+  bool ok = 4;
+  string error = 5;
+  int32 http_status = 6;
+  string error_code = 7;
+  uint32 attempts = 8;
 }
 
 message PivotOpenResult {
   bool ok = 1;
   string error = 2;
+  // PTY plugin (protocol="pty"): child pid and resolved shell.
+  uint32 pid = 3;
+  string shell = 4;
 }
 
 message PivotCredit {
   // Credit returned by the receiver after consuming/writing this many bytes.
   uint32 credit_bytes = 1;
+}
+
+message PivotPtyResize {
+  uint32 cols = 1;
+  uint32 rows = 2;
 }
 
 message PivotMessage {
@@ -324,6 +370,7 @@ message PivotMessage {
     PivotClose close = 3;
     PivotOpenResult open_result = 4;
     PivotCredit credit = 5;
+    PivotPtyResize pty_resize = 6;
   }
 }
 
@@ -331,6 +378,11 @@ message PivotOpen {
   string protocol = 1;
   string host = 2;
   uint32 port = 3;
+  // PTY plugin (protocol="pty"): initial window size and shell settings.
+  uint32 cols = 4;
+  uint32 rows = 5;
+  string shell = 6;
+  string term = 7;
 }
 
 message PivotData {

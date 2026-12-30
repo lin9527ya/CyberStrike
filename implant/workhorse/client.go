@@ -63,6 +63,14 @@ type implantClient struct {
 	profile        *shaping.Profile
 	profileVersion uint32
 	beacon         bool
+	// M9 shaping canary rollout state: a staged candidate profile, the saved
+	// baseline configuration for rollback and the active probe bookkeeping.
+	stagedShaping         *stagedShapingProfile
+	baselineShaping       baselineShapingState
+	candidateActive       bool
+	probeDue              bool
+	probeRetryAfterReport bool
+	rolloutDeadline       time.Time
 
 	send        *noise.CipherState
 	recv        *noise.CipherState

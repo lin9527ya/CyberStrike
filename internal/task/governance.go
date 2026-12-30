@@ -60,6 +60,9 @@ type EvalRequest struct {
 	Force         bool
 	EnvelopeID    string
 	TaskID        string
+	// CapabilityOverride evaluates a built-in plugin contract that is not part
+	// of the dispatchable task capability registry (for example linux.pty).
+	CapabilityOverride *capability.Builtin
 }
 
 type sessionPolicyData struct {
@@ -582,6 +585,9 @@ func (e *Engine) prepareEval(ctx context.Context, req EvalRequest) (*preparedEva
 		params = []byte("{}")
 	}
 	capDesc, ok := capability.Lookup(req.CapabilityID)
+	if req.CapabilityOverride != nil {
+		capDesc, ok = *req.CapabilityOverride, true
+	}
 	if !ok {
 		return nil, fmt.Errorf("task: unknown capability %q", req.CapabilityID)
 	}

@@ -164,6 +164,7 @@ func TestM4WebGovernanceConsole(t *testing.T) {
 		"cyberstrike.v1.ControlService", "/api/web/build", "/api/web/tasks/", "/api/web/events/stream",
 		"/api/web/session", "cs_theme", "cs_token", "删除监听器", "重命名构建记录",
 		"UpdateListener", "DeleteListener", "UpdateEdgeNode", "DeleteShapingProfile",
+		"StartShapingRollout", "CommitShapingRollout", "RollbackShapingRollout", "金丝雀发布",
 	} {
 		if !strings.Contains(jsText, want) {
 			t.Fatalf("web workbench bundle missing %q", want)

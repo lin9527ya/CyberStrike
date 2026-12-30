@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/ghostbuild"
 	"github.com/cyberstrike/cyberstrike/internal/id"
 	"github.com/cyberstrike/cyberstrike/internal/noisechan"
 	"github.com/cyberstrike/cyberstrike/internal/provision"
@@ -32,6 +33,9 @@ var buildFlags struct {
 	rekeyAfterSec                                                  uint32
 	rekeyAfterBytes                                                uint64
 	ghost                                                          bool
+	ghostNative                                                    bool
+	ghostBindEnv                                                   string
+	ghostCC                                                        string
 	edgeURLs                                                       []string
 	edgeTransport                                                  string
 	beaconShaping                                                  bool
@@ -43,6 +47,17 @@ var buildCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if buildFlags.listener == "" {
 			return errors.New("--listener is required")
+		}
+		var ghostBindName, ghostBindValue string
+		if raw := strings.TrimSpace(buildFlags.ghostBindEnv); raw != "" {
+			if !buildFlags.ghostNative {
+				return errors.New("--ghost-bind-env requires --ghost-native")
+			}
+			parts := strings.SplitN(raw, "=", 2)
+			if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || parts[1] == "" {
+				return errors.New("--ghost-bind-env must be NAME=VALUE with non-empty name and value")
+			}
+			ghostBindName, ghostBindValue = strings.TrimSpace(parts[0]), parts[1]
 		}
 		client, conn, creds, err := connect()
 		if err != nil {
@@ -200,6 +215,16 @@ var buildCmd = &cobra.Command{
 		if source == "" {
 			source = "."
 		}
+		sourceAbs, err := filepath.Abs(source)
+		if err != nil {
+			return err
+		}
+		ghostProfile := buildFlags.ghost || buildFlags.ghostNative
+		if buildFlags.ghostNative {
+			if !strings.EqualFold(goos, "windows") || !strings.EqualFold(goarch, "amd64") {
+				return errors.New("--ghost-native requires --goos windows --goarch amd64")
+			}
+		}
 		outAbs, err := filepath.Abs(buildFlags.out)
 		if err != nil {
 			return err
@@ -208,12 +233,22 @@ var buildCmd = &cobra.Command{
 			return err
 		}
 
+		goBuildOut := outAbs
+		ghostTempDir := ""
+		if buildFlags.ghostNative {
+			ghostTempDir, err = os.MkdirTemp("", "cs-ghost-native-*")
+			if err != nil {
+				return err
+			}
+			defer os.RemoveAll(ghostTempDir)
+			goBuildOut = filepath.Join(ghostTempDir, "ghost-core.exe")
+		}
 		buildArgs := []string{"build", "-trimpath"}
-		if buildFlags.ghost {
+		if ghostProfile {
 			buildArgs = append(buildArgs, "-tags", "ghost")
 		}
 		buildArgs = append(buildArgs,
-			"-o", outAbs,
+			"-o", goBuildOut,
 			"-ldflags", "-X main.embeddedConfigB64="+embedded,
 			"./implant/workhorse",
 		)
@@ -223,6 +258,18 @@ var buildCmd = &cobra.Command{
 		if combined, err := build.CombinedOutput(); err != nil {
 			return fmt.Errorf("go build failed: %v\n%s", err, combined)
 		}
+		if buildFlags.ghostNative {
+			wrapCtx, cancelWrap := context.WithTimeout(context.Background(), 2*time.Minute)
+			wrapRes, wrapErr := ghostbuild.Build(wrapCtx, ghostbuild.Options{
+				CorePath: goBuildOut, OutputPath: outAbs, SourceRoot: sourceAbs,
+				Compiler: buildFlags.ghostCC, EnvBindName: ghostBindName, EnvBindValue: ghostBindValue,
+			})
+			cancelWrap()
+			if wrapErr != nil {
+				return fmt.Errorf("native Ghost wrap failed: %w", wrapErr)
+			}
+			_ = wrapRes
+		}
 		binary, err := os.ReadFile(outAbs)
 		if err != nil {
 			return err
@@ -231,7 +278,8 @@ var buildCmd = &cobra.Command{
 		shaHex := hex.EncodeToString(sum[:])
 
 		specJSON, _ := json.Marshal(map[string]any{
-			"goos": goos, "goarch": goarch, "ghost": buildFlags.ghost,
+			"goos": goos, "goarch": goarch, "ghost": ghostProfile,
+			"ghost_native": buildFlags.ghostNative, "ghost_env_bind": ghostBindName,
 			"sleep_sec": buildFlags.sleep, "jitter_pct": buildFlags.jitter,
 			"rekey_after_sec": cfg.EffectiveRekeyAfterSec(), "rekey_after_bytes": cfg.EffectiveRekeyAfterBytes(),
 			"kill_date_unix": killDate.Unix(), "source": source,
@@ -292,6 +340,9 @@ func init() {
 	buildCmd.Flags().Uint32Var(&buildFlags.rekeyAfterSec, "rekey-after-sec", 0, "implant-initiated transport rekey age in seconds (0 = default 21600)")
 	buildCmd.Flags().Uint64Var(&buildFlags.rekeyAfterBytes, "rekey-after-bytes", 0, "implant-initiated transport rekey byte volume (0 = default 64 MiB)")
 	buildCmd.Flags().BoolVar(&buildFlags.ghost, "ghost", false, "build the Ghost profile (no pivot/P2P engine)")
+	buildCmd.Flags().BoolVar(&buildFlags.ghostNative, "ghost-native", false, "wrap the Windows amd64 Ghost core in a native C Stage-0/Stage-1 chain (requires mingw-w64 gcc)")
+	buildCmd.Flags().StringVar(&buildFlags.ghostBindEnv, "ghost-bind-env", "", "native Ghost environmental key binding as NAME=VALUE (value is never embedded; Stage-0 reads NAME at runtime)")
+	buildCmd.Flags().StringVar(&buildFlags.ghostCC, "ghost-cc", "", "C compiler used for native Ghost Stage-0/Stage-1 (default CYBERSTRIKE_GHOST_CC or x86_64-w64-mingw32-gcc)")
 	buildCmd.Flags().StringArrayVar(&buildFlags.edgeURLs, "edge-url", nil, "edge gateway base URL (repeat for primary/backup failover)")
 	buildCmd.Flags().StringVar(&buildFlags.edgeTransport, "edge-transport", "http", "edge carrier transport: http (shaped request/response) or ws (shaped RFC6455 /v1/ws action frames)")
 	buildCmd.Flags().BoolVar(&buildFlags.beaconShaping, "beacon-shaping", false, "embed the listener's active shaping profile for direct beacon-level HTTP/WS shaping (no edge gateway)")
