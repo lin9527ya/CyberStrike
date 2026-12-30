@@ -231,12 +231,22 @@ func (s *parserState) parseContent(data []byte, depth int, prefix string) (strin
 			}
 		}
 	}
-	// Fall back to bounded text/secret scanning.
+	// Bounded UTF-8 config/source/IaC audit plus text/secret scanning.
+	if utf8.Valid(data) {
+		detector, err := s.parseConfigAudit(data, prefix)
+		if err != nil {
+			return "", err
+		}
+		if err := s.scanSecrets(data, "secret-scanner/v1", prefixOr(prefix, "blob")); err != nil {
+			return "", err
+		}
+		if detector != "" {
+			return detector, nil
+		}
+		return "text-secrets", nil
+	}
 	if err := s.scanSecrets(data, "secret-scanner/v1", prefixOr(prefix, "blob")); err != nil {
 		return "", err
-	}
-	if utf8.Valid(data) {
-		return "text-secrets", nil
 	}
 	return "binary-secrets", nil
 }
