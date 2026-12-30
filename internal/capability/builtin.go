@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"path"
+	"strconv"
 	"strings"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
@@ -422,6 +423,135 @@ var builtins = []Builtin{
 		RuntimeTargetLocks: []string{"pid"},
 		DefaultTimeoutSec:  30,
 	},
+	{
+		ID: "linux.process_control", Version: "0.1.0",
+		Summary:          "Terminate, suspend or resume a target process by pid using native OS APIs (high-noise, AI-disallowed).",
+		ParamsSchemaJSON: `{"type":"object","required":["action","pid"],"properties":{"action":{"type":"string","enum":["kill","force_kill","suspend","resume"]},"pid":{"type":"integer","minimum":1,"maximum":2147483647}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		RequiredParams: []string{"action"},
+		IntentTags:     []string{"execution", "process", "defense_evasion"}, RiskPoints: 40,
+		OutputNormalizer: "norm.linux.process_control.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		EDRMatrix:          map[string]string{"crowdstrike_falcon": "HIGH_DETECTION", "windows_defender": "HIGH_DETECTION", "linux_auditd": "MEDIUM_ALERT"},
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses:     []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:       pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		RuntimeTargetLocks: []string{"pid"},
+		DefaultTimeoutSec:  15,
+	},
+	{
+		ID: "linux.service_enum", Version: "0.1.0",
+		Summary:          "Enumerate Windows services or Linux systemd/init service units (read-only).",
+		ParamsSchemaJSON: defaultSchemaEmpty,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"discovery", "host", "persistence"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.service_enum.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+	},
+	{
+		ID: "linux.registry_write", Version: "0.1.0",
+		Summary:          "Create or update a Windows registry value with a registered cleanup recipe (high-noise, AI-disallowed).",
+		ParamsSchemaJSON: `{"type":"object","required":["hive","path","name","value"],"properties":{"hive":{"type":"string","enum":["HKLM","HKCU"]},"path":{"type":"string"},"name":{"type":"string"},"value":{"type":"string"},"value_type":{"type":"string","enum":["string","expand_string","dword","qword"],"default":"string"}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		RequiredParams: []string{"hive", "path", "name", "value"},
+		IntentTags:     []string{"persistence", "defense_evasion", "registry"}, RiskPoints: 45,
+		MutatesState: true, FootprintKind: "REGISTRY", CleanupRecipeID: "linux.registry_delete",
+		CleanupParamMap:  map[string]string{"hive": "{{params.hive}}", "path": "{{params.path}}", "name": "{{params.name}}"},
+		OutputNormalizer: "norm.linux.registry_write.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		EDRMatrix:          map[string]string{"crowdstrike_falcon": "HIGH_DETECTION", "windows_defender": "HIGH_DETECTION"},
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"windows"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_MEDIUM,
+		DefaultTimeoutSec: 30,
+	},
+	{
+		ID: "linux.registry_delete", Version: "0.1.0",
+		Summary:          "Delete a Windows registry value and verify removal (cleanup recipe for linux.registry_write).",
+		ParamsSchemaJSON: `{"type":"object","required":["hive","path","name"],"properties":{"hive":{"type":"string","enum":["HKLM","HKCU"]},"path":{"type":"string"},"name":{"type":"string"}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		RequiredParams: []string{"hive", "path", "name"},
+		IntentTags:     []string{"cleanup", "registry"}, RiskPoints: 35,
+		MutatesState: true, FootprintKind: "CLEANUP", CleanupRecipeID: "linux.registry_delete",
+		CleanupParamMap:  map[string]string{"hive": "{{params.hive}}", "path": "{{params.path}}", "name": "{{params.name}}"},
+		OutputNormalizer: "norm.linux.registry_delete.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		EDRMatrix:          map[string]string{"crowdstrike_falcon": "HIGH_DETECTION", "windows_defender": "MEDIUM_ALERT"},
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"windows"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_MEDIUM,
+		DefaultTimeoutSec: 30,
+	},
+	{
+		ID: "linux.port_scan", Version: "0.1.0",
+		Summary:          "Bounded TCP connect scan across a CIDR/single host and explicit port list (AI-disallowed).",
+		ParamsSchemaJSON: `{"type":"object","required":["cidr","ports"],"properties":{"cidr":{"type":"string"},"ports":{"type":"string"},"timeout_ms":{"type":"integer","minimum":50,"maximum":3000,"default":300},"concurrency":{"type":"integer","minimum":1,"maximum":32,"default":8},"max_hosts":{"type":"integer","minimum":1,"maximum":64,"default":16}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		RequiredParams: []string{"cidr", "ports"},
+		IntentTags:     []string{"discovery", "network", "lateral_movement"}, RiskPoints: 40,
+		OutputNormalizer: "norm.linux.port_scan.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		EDRMatrix:          map[string]string{"crowdstrike_falcon": "HIGH_DETECTION", "windows_defender": "MEDIUM_ALERT", "linux_auditd": "MEDIUM_ALERT"},
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses:     []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:       pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		RuntimeTargetLocks: []string{"cidr"},
+		DefaultTimeoutSec:  120,
+	},
+	{
+		ID: "linux.screenshot", Version: "0.1.0",
+		Summary:          "Capture a bounded desktop screenshot on Windows and return a downscaled PNG (high-noise, human-only).",
+		ParamsSchemaJSON: `{"type":"object","properties":{"max_width":{"type":"integer","minimum":160,"maximum":1920,"default":1280},"max_height":{"type":"integer","minimum":120,"maximum":1080,"default":720}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		IntentTags: []string{"collection", "screen", "interactive"}, RiskPoints: 35,
+		OutputNormalizer: "norm.linux.screenshot.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		EDRMatrix:          map[string]string{"crowdstrike_falcon": "MEDIUM_ALERT", "windows_defender": "MEDIUM_ALERT"},
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"windows"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		DefaultTimeoutSec: 30,
+	},
+	{
+		ID: "linux.clipboard", Version: "0.1.0",
+		Summary:          "Read or write the Windows clipboard text with bounded size (high-noise, human-only).",
+		ParamsSchemaJSON: `{"type":"object","required":["action"],"properties":{"action":{"type":"string","enum":["get","set"]},"text":{"type":"string"}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		RequiredParams: []string{"action"},
+		IntentTags:     []string{"collection", "clipboard", "interactive"}, RiskPoints: 35,
+		OutputNormalizer: "norm.linux.clipboard.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		EDRMatrix:          map[string]string{"crowdstrike_falcon": "MEDIUM_ALERT", "windows_defender": "MEDIUM_ALERT"},
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"windows"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		DefaultTimeoutSec: 15,
+	},
+	{
+		ID: "linux.token_impersonate", Version: "0.1.0",
+		Summary:          "One-shot Windows token steal/impersonation probe: duplicate a process token, impersonate on a locked thread, report identity/privileges and revert.",
+		ParamsSchemaJSON: `{"type":"object","required":["pid"],"properties":{"pid":{"type":"integer","minimum":1,"maximum":2147483647},"action":{"type":"string","enum":["impersonate","revert"],"default":"impersonate"}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		IntentTags: []string{"credential_access", "privilege", "token"}, RiskPoints: 45,
+		OutputNormalizer: "norm.linux.token_impersonate.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		EDRMatrix:          map[string]string{"crowdstrike_falcon": "HIGH_DETECTION", "windows_defender": "HIGH_DETECTION"},
+		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"windows"}, Arch: []string{"amd64"},
+		ImplantClasses:     []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:       pb.IntegrityLevel_INTEGRITY_LEVEL_MEDIUM,
+		RuntimeTargetLocks: []string{"pid"},
+		DefaultTimeoutSec:  15,
+	},
 }
 
 // LinuxPTYPlugin is the human-only interactive PTY "glass cabinet" plugin
@@ -459,6 +589,10 @@ var aliases = map[string]string{
 	"reg": "linux.reg", "cron": "linux.cron", "cred_enum": "linux.cred_enum", "port_check": "linux.port_check",
 	"token_enum": "linux.token_enum", "cred_collect": "linux.cred_collect",
 	"persist_install": "linux.persist_install", "persist_remove": "linux.persist_remove", "inject": "linux.inject",
+	"process_control": "linux.process_control", "service_enum": "linux.service_enum",
+	"registry_write": "linux.registry_write", "registry_delete": "linux.registry_delete",
+	"port_scan": "linux.port_scan", "screenshot": "linux.screenshot", "clipboard": "linux.clipboard",
+	"token_impersonate": "linux.token_impersonate",
 }
 
 // List returns a copy of all registered descriptors (built-ins + dynamically
@@ -858,6 +992,161 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 			var ms int64
 			if err := json.Unmarshal(v, &ms); err != nil || ms < 50 || ms > 10000 {
 				return fmt.Errorf("timeout_ms must be an integer in [50,10000]")
+			}
+		}
+	case "linux.process_control":
+		var action string
+		if err := json.Unmarshal(raw["action"], &action); err != nil {
+			return fmt.Errorf("action must be a string")
+		}
+		action = strings.ToLower(strings.TrimSpace(action))
+		switch action {
+		case "kill", "force_kill", "suspend", "resume":
+		default:
+			return fmt.Errorf("unsupported process action %q", action)
+		}
+		var pid int64
+		if err := json.Unmarshal(raw["pid"], &pid); err != nil || pid < 1 || pid > 0x7fffffff {
+			return fmt.Errorf("pid must be a positive 32-bit integer")
+		}
+	case "linux.registry_write":
+		var hive, regPath, name, value string
+		var valueType string
+		if err := json.Unmarshal(raw["hive"], &hive); err != nil {
+			return fmt.Errorf("hive must be a string")
+		}
+		hive = strings.ToUpper(strings.TrimSpace(hive))
+		if hive != "HKLM" && hive != "HKCU" {
+			return fmt.Errorf("hive must be HKLM or HKCU")
+		}
+		if err := json.Unmarshal(raw["path"], &regPath); err != nil || strings.TrimSpace(regPath) == "" || len(regPath) > 512 || strings.ContainsAny(regPath, "\x00\r\n") {
+			return fmt.Errorf("path must be a non-empty registry subkey path <= 512 bytes")
+		}
+		if err := json.Unmarshal(raw["name"], &name); err != nil || strings.TrimSpace(name) == "" || len(name) > 255 || strings.ContainsAny(name, "\x00\r\n\\") {
+			return fmt.Errorf("name must be 1..255 characters without backslashes or control characters")
+		}
+		if err := json.Unmarshal(raw["value"], &value); err != nil || len(value) > 65535 || strings.ContainsAny(value, "\x00") {
+			return fmt.Errorf("value must be a string <= 65535 bytes without NUL")
+		}
+		if v, ok := raw["value_type"]; ok {
+			if err := json.Unmarshal(v, &valueType); err != nil {
+				return fmt.Errorf("value_type must be a string")
+			}
+		}
+		valueType = strings.ToLower(strings.TrimSpace(valueType))
+		if valueType == "" {
+			valueType = "string"
+		}
+		switch valueType {
+		case "string", "expand_string":
+		case "dword":
+			n, err := strconv.ParseUint(strings.TrimSpace(value), 0, 32)
+			if err != nil || n > 0xffffffff {
+				return fmt.Errorf("dword value must parse as uint32")
+			}
+		case "qword":
+			if _, err := strconv.ParseUint(strings.TrimSpace(value), 0, 64); err != nil {
+				return fmt.Errorf("qword value must parse as uint64")
+			}
+		default:
+			return fmt.Errorf("unsupported value_type %q", valueType)
+		}
+	case "linux.registry_delete":
+		var hive, regPath, name string
+		if err := json.Unmarshal(raw["hive"], &hive); err != nil {
+			return fmt.Errorf("hive must be a string")
+		}
+		hive = strings.ToUpper(strings.TrimSpace(hive))
+		if hive != "HKLM" && hive != "HKCU" {
+			return fmt.Errorf("hive must be HKLM or HKCU")
+		}
+		if err := json.Unmarshal(raw["path"], &regPath); err != nil || strings.TrimSpace(regPath) == "" || len(regPath) > 512 || strings.ContainsAny(regPath, "\x00\r\n") {
+			return fmt.Errorf("path must be a non-empty registry subkey path <= 512 bytes")
+		}
+		if err := json.Unmarshal(raw["name"], &name); err != nil || strings.TrimSpace(name) == "" || len(name) > 255 || strings.ContainsAny(name, "\x00\r\n\\") {
+			return fmt.Errorf("name must be 1..255 characters without backslashes or control characters")
+		}
+	case "linux.port_scan":
+		var cidr, ports string
+		if err := json.Unmarshal(raw["cidr"], &cidr); err != nil {
+			return fmt.Errorf("cidr must be a string")
+		}
+		if err := json.Unmarshal(raw["ports"], &ports); err != nil {
+			return fmt.Errorf("ports must be a string")
+		}
+		maxHosts := int64(16)
+		if v, ok := raw["max_hosts"]; ok {
+			if err := json.Unmarshal(v, &maxHosts); err != nil || maxHosts < 1 || maxHosts > MaxScanHosts {
+				return fmt.Errorf("max_hosts must be an integer in [1,%d]", MaxScanHosts)
+			}
+		}
+		if _, err := ExpandScanTargets(cidr, int(maxHosts)); err != nil {
+			return err
+		}
+		if _, err := ParsePortSpec(ports); err != nil {
+			return err
+		}
+		if v, ok := raw["timeout_ms"]; ok {
+			var ms int64
+			if err := json.Unmarshal(v, &ms); err != nil || ms < 50 || ms > 3000 {
+				return fmt.Errorf("timeout_ms must be an integer in [50,3000]")
+			}
+		}
+		if v, ok := raw["concurrency"]; ok {
+			var c int64
+			if err := json.Unmarshal(v, &c); err != nil || c < 1 || c > 32 {
+				return fmt.Errorf("concurrency must be an integer in [1,32]")
+			}
+		}
+	case "linux.screenshot":
+		if v, ok := raw["max_width"]; ok {
+			var n int64
+			if err := json.Unmarshal(v, &n); err != nil || n < 160 || n > 1920 {
+				return fmt.Errorf("max_width must be an integer in [160,1920]")
+			}
+		}
+		if v, ok := raw["max_height"]; ok {
+			var n int64
+			if err := json.Unmarshal(v, &n); err != nil || n < 120 || n > 1080 {
+				return fmt.Errorf("max_height must be an integer in [120,1080]")
+			}
+		}
+	case "linux.clipboard":
+		var action string
+		if err := json.Unmarshal(raw["action"], &action); err != nil {
+			return fmt.Errorf("action must be a string")
+		}
+		action = strings.ToLower(strings.TrimSpace(action))
+		if action != "get" && action != "set" {
+			return fmt.Errorf("action must be get or set")
+		}
+		if action == "set" {
+			var text string
+			if err := json.Unmarshal(raw["text"], &text); err != nil || text == "" {
+				return fmt.Errorf("text must be a non-empty string for set")
+			}
+			if len(text) > 65536 || strings.ContainsRune(text, 0) {
+				return fmt.Errorf("text must be <= 65536 bytes without NUL")
+			}
+		} else if v, ok := raw["text"]; ok && string(v) != "null" {
+			var text string
+			if err := json.Unmarshal(v, &text); err != nil || len(text) > 65536 {
+				return fmt.Errorf("text must be <= 65536 bytes")
+			}
+		}
+	case "linux.token_impersonate":
+		var pid int64
+		if err := json.Unmarshal(raw["pid"], &pid); err != nil || pid < 1 || pid > 0x7fffffff {
+			return fmt.Errorf("pid must be a positive 32-bit integer")
+		}
+		if v, ok := raw["action"]; ok {
+			var action string
+			if err := json.Unmarshal(v, &action); err != nil {
+				return fmt.Errorf("action must be a string")
+			}
+			action = strings.ToLower(strings.TrimSpace(action))
+			if action != "" && action != "impersonate" && action != "revert" {
+				return fmt.Errorf("action must be impersonate or revert")
 			}
 		}
 	default:

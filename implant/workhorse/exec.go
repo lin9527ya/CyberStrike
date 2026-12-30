@@ -151,6 +151,22 @@ func runCapability(ctx context.Context, capabilityID string, raw []byte) (capabi
 		return runPersistRemove(ctx, params)
 	case "linux.inject":
 		return runInject(ctx, params)
+	case "linux.process_control":
+		return runProcessControl(ctx, params)
+	case "linux.service_enum":
+		return runServiceEnum(ctx)
+	case "linux.registry_write":
+		return runRegistryWrite(ctx, params)
+	case "linux.registry_delete":
+		return runRegistryDelete(ctx, params)
+	case "linux.port_scan":
+		return runPortScan(ctx, params)
+	case "linux.screenshot":
+		return runScreenshot(ctx, params)
+	case "linux.clipboard":
+		return runClipboard(ctx, params)
+	case "linux.token_impersonate":
+		return runTokenImpersonate(ctx, params)
 	default:
 		return capabilityResult{}, fmt.Errorf("capability %q not implemented", capabilityID)
 	}

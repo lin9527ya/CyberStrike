@@ -1,0 +1,128 @@
+package task
+
+import (
+	"encoding/json"
+	"testing"
+
+	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+)
+
+func TestM12CapabilityPackV3GovernanceAndRegistryCleanup(t *testing.T) {
+	h := newHarness(t)
+	sid := h.checkin(t, "implant-v3-gov", "machine-v3-gov", []string{"127.0.0.1"})
+	cases := []struct {
+		capability string
+		params     string
+	}{
+		{"linux.process_control", `{"action":"suspend","pid":123}`},
+		{"linux.registry_write", `{"hive":"HKCU","path":"Software\\CyberStrike","name":"TestValue","value":"hello"}`},
+		{"linux.registry_delete", `{"hive":"HKCU","path":"Software\\CyberStrike","name":"TestValue"}`},
+		{"linux.port_scan", `{"cidr":"127.0.0.1","ports":"80,443"}`},
+		{"linux.screenshot", `{}`},
+		{"linux.clipboard", `{"action":"get"}`},
+		{"linux.token_impersonate", `{"pid":123}`},
+	}
+	for i, tc := range cases {
+		created, err := h.eng.Create(h.ctx, CreateInput{
+			SessionID: sid, CapabilityID: tc.capability, ParamsJSON: []byte(tc.params),
+			IdempotencyKey: "idem-v3-human-" + tc.capability, TraceID: "trace-v3-human-" + tc.capability, ActorID: "alice",
+		})
+		if err != nil {
+			t.Fatalf("%s human create: %v", tc.capability, err)
+		}
+		if created.GetState() != pb.TaskState_TASK_STATE_PENDING_APPROVAL || created.GetApprovalId() == "" {
+			t.Fatalf("%s state=%v approval=%q verdict=%+v", tc.capability, created.GetState(), created.GetApprovalId(), created.GetPolicyVerdict())
+		}
+		if got := created.GetPolicyVerdict().GetMatchedRuleId(); got != "opsec.noise.high_hitl" {
+			t.Fatalf("%s matched rule=%q, want opsec.noise.high_hitl", tc.capability, got)
+		}
+		aiRejected, err := h.eng.Create(h.ctx, CreateInput{
+			SessionID: sid, CapabilityID: tc.capability, ParamsJSON: []byte(tc.params),
+			IdempotencyKey: "idem-v3-ai-" + tc.capability, TraceID: "trace-v3-ai-" + tc.capability,
+			ActorID: "ai-agent", ActorKind: pb.ActorKind_ACTOR_KIND_AI_AGENT,
+		})
+		if err != nil {
+			t.Fatalf("%s AI create: %v", tc.capability, err)
+		}
+		if aiRejected.GetState() != pb.TaskState_TASK_STATE_REJECTED_POLICY ||
+			aiRejected.GetPolicyVerdict().GetMatchedRuleId() != "opsec.ai.not_allowed" {
+			t.Fatalf("%s AI state=%v rule=%q", tc.capability, aiRejected.GetState(), aiRejected.GetPolicyVerdict().GetMatchedRuleId())
+		}
+		if _, err := h.eng.DecideApproval(h.ctx, created.GetTaskId(), true, "alice", "v3 reviewed"); err != nil {
+			t.Fatalf("%s approve: %v", tc.capability, err)
+		}
+		_ = i
+	}
+
+	// service_enum is low-noise read-only and allowed for a human without HITL.
+	svcTask, err := h.eng.Create(h.ctx, CreateInput{
+		SessionID: sid, CapabilityID: "linux.service_enum", ParamsJSON: []byte(`{}`),
+		IdempotencyKey: "idem-v3-service", TraceID: "trace-v3-service", ActorID: "alice",
+	})
+	if err != nil || svcTask.GetState() != pb.TaskState_TASK_STATE_QUEUED {
+		t.Fatalf("service_enum human state=%v err=%v verdict=%+v", svcTask.GetState(), err, svcTask.GetPolicyVerdict())
+	}
+
+	// registry_write footprint is bound to the registry_delete cleanup recipe.
+	hClean := newHarness(t)
+	sidClean := hClean.checkin(t, "implant-v3-reg", "machine-v3-reg", []string{"127.0.0.1"})
+	regParams := `{"hive":"HKCU","path":"Software\\CyberStrikeCleanup","name":"Run","value":"cmd.exe"}`
+	writeTask, err := hClean.eng.Create(hClean.ctx, CreateInput{
+		SessionID: sidClean, CapabilityID: "linux.registry_write", ParamsJSON: []byte(regParams),
+		IdempotencyKey: "idem-v3-regw", TraceID: "trace-v3-regw", ActorID: "alice",
+	})
+	if err != nil || writeTask.GetState() != pb.TaskState_TASK_STATE_PENDING_APPROVAL {
+		t.Fatalf("registry_write create state=%v err=%v", writeTask.GetState(), err)
+	}
+	if _, err := hClean.eng.DecideApproval(hClean.ctx, writeTask.GetTaskId(), true, "alice", "approved"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hClean.eng.DispatchForSession(hClean.ctx, sidClean); err != nil {
+		t.Fatal(err)
+	}
+	if err := hClean.eng.HandleResults(hClean.ctx, sidClean, []*pb.TaskResult{{
+		TaskId: writeTask.GetTaskId(), ErrorCode: pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_OK,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	var fpID, cleanupCap, cleanupJSON, fpStatus string
+	if err := hClean.store.DB().QueryRow(`SELECT footprint_id, cleanup_capability_id, cleanup_params_json, status
+FROM footprints WHERE task_id = ?`, writeTask.GetTaskId()).Scan(&fpID, &cleanupCap, &cleanupJSON, &fpStatus); err != nil {
+		t.Fatalf("load footprint: %v", err)
+	}
+	if cleanupCap != "linux.registry_delete" || fpStatus != "PENDING_CLEANUP" {
+		t.Fatalf("footprint cleanup=%s status=%s", cleanupCap, fpStatus)
+	}
+	var cleanupMap map[string]string
+	if err := json.Unmarshal([]byte(cleanupJSON), &cleanupMap); err != nil {
+		t.Fatalf("cleanup params json %q: %v", cleanupJSON, err)
+	}
+	if cleanupMap["hive"] != "HKCU" || cleanupMap["path"] != `Software\CyberStrikeCleanup` || cleanupMap["name"] != "Run" {
+		t.Fatalf("cleanup params = %v", cleanupMap)
+	}
+	delTask, err := hClean.eng.Create(hClean.ctx, CreateInput{
+		SessionID: sidClean, CapabilityID: "linux.registry_delete",
+		ParamsJSON:     []byte(`{"hive":"HKCU","path":"Software\\CyberStrikeCleanup","name":"Run"}`),
+		IdempotencyKey: "idem-v3-regd", TraceID: "trace-v3-regd", ActorID: "alice",
+	})
+	if err != nil || delTask.GetState() != pb.TaskState_TASK_STATE_PENDING_APPROVAL {
+		t.Fatalf("registry_delete create state=%v err=%v", delTask.GetState(), err)
+	}
+	if _, err := hClean.eng.DecideApproval(hClean.ctx, delTask.GetTaskId(), true, "alice", "cleanup"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hClean.eng.DispatchForSession(hClean.ctx, sidClean); err != nil {
+		t.Fatal(err)
+	}
+	if err := hClean.eng.HandleResults(hClean.ctx, sidClean, []*pb.TaskResult{{
+		TaskId: delTask.GetTaskId(), ErrorCode: pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_OK,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := hClean.store.DB().QueryRow(`SELECT status FROM footprints WHERE footprint_id = ?`, fpID).Scan(&fpStatus); err != nil {
+		t.Fatal(err)
+	}
+	if fpStatus != "VERIFIED_CLEANED" {
+		t.Fatalf("footprint status = %s, want VERIFIED_CLEANED", fpStatus)
+	}
+}

@@ -684,6 +684,159 @@ func (p *projectionContext) projectStructResult(ctx context.Context, tx *sql.Tx,
 				return err
 			}
 		}
+	case "linux.port_scan":
+		if supported, _ := res["supported"].(bool); !supported {
+			return nil
+		}
+		open, _ := res["open"].([]any)
+		for i, item := range open {
+			if i >= 64 {
+				break
+			}
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			host, _ := m["host"].(string)
+			port := uint32(0)
+			switch pv := m["port"].(type) {
+			case float64:
+				port = uint32(pv)
+			case int:
+				port = uint32(pv)
+			case int64:
+				port = uint32(pv)
+			}
+			host = strings.TrimSpace(host)
+			if host == "" || port == 0 || port > 65535 {
+				continue
+			}
+			anchor := fmt.Sprintf("%s:%d", host, port)
+			epID, _, err := resolveOrCreate(ctx, tx, p.vrfID, "endpoint_port", anchor, p.now)
+			if err != nil {
+				return err
+			}
+			entity := &pb.Entity{
+				EntityId: epID, EntityType: pb.EntityType_ENTITY_TYPE_ENDPOINT, VrfId: p.vrfID,
+				Body: &pb.Entity_Endpoint{Endpoint: &pb.Endpoint{VrfId: p.vrfID, Ip: host, Port: port, Proto: "tcp", ServiceFingerprint: "port_scan_open"}},
+			}
+			if err := upsertNode(ctx, tx, entity, p.traceID, p.now); err != nil {
+				return err
+			}
+			fromID := p.sessionID
+			if fromID == "" {
+				fromID = p.hostEntityID
+			}
+			if fromID != "" {
+				if err := upsertEdge(ctx, tx, fromID, epID, pb.EdgeType_EDGE_TYPE_CAN_REACH, p.traceID, p.now); err != nil {
+					return err
+				}
+			}
+			if p.hostEntityID != "" {
+				if err := upsertEdge(ctx, tx, p.hostEntityID, epID, pb.EdgeType_EDGE_TYPE_EXPOSES, p.traceID, p.now); err != nil {
+					return err
+				}
+			}
+			if _, err := p.addEntityObservation(ctx, tx, pb.EntityType_ENTITY_TYPE_ENDPOINT, "endpoint_port", anchor, "port_scan_open", map[string]any{
+				"ip": host, "port": port, "protocol": "tcp", "scan_cidr": truncateField(fmt.Sprintf("%v", res["cidr"]), 128),
+			}); err != nil {
+				return err
+			}
+		}
+	case "linux.service_enum":
+		services, _ := res["services"].([]any)
+		seen := 0
+		for _, item := range services {
+			if seen >= 32 {
+				break
+			}
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			name, _ := m["name"].(string)
+			state, _ := m["state"].(string)
+			if ctrl := detectEDRFromText(name); ctrl != "" {
+				if err := p.projectSecurityControl(ctx, tx, ctrl, "service", truncateField(state, 64), "HOST"); err != nil {
+					return err
+				}
+				seen++
+			}
+		}
+	case "linux.registry_write":
+		if supported, _ := res["supported"].(bool); !supported {
+			return nil
+		}
+		if written, _ := res["written"].(bool); !written {
+			return nil
+		}
+		hive, _ := res["hive"].(string)
+		regPath, _ := res["path"].(string)
+		name, _ := res["name"].(string)
+		full := strings.Trim(hive, `\`) + `\` + strings.TrimLeft(regPath, `\`) + `|` + name
+		anchor := truncateField("registry|"+full, 200)
+		label := truncateField("registry "+full, 255)
+		artID, _, err := resolveOrCreate(ctx, tx, p.vrfID, "persistence_item", anchor, p.now)
+		if err != nil {
+			return err
+		}
+		entity := &pb.Entity{
+			EntityId: artID, EntityType: pb.EntityType_ENTITY_TYPE_ARTIFACT, VrfId: p.vrfID,
+			Body: &pb.Entity_Artifact{Artifact: &pb.Artifact{
+				ArtifactId: artID, Summary: label,
+				ParseStatus: pb.ArtifactParseStatus_ARTIFACT_PARSE_STATUS_PENDING,
+			}},
+		}
+		if err := upsertNode(ctx, tx, entity, p.traceID, p.now); err != nil {
+			return err
+		}
+		if err := upsertEdge(ctx, tx, p.hostEntityID, artID, pb.EdgeType_EDGE_TYPE_EVIDENCED_BY, p.traceID, p.now); err != nil {
+			return err
+		}
+		if _, err := p.addEntityObservation(ctx, tx, pb.EntityType_ENTITY_TYPE_ARTIFACT, "persistence_item", anchor, "registry_persistence", map[string]any{
+			"hive": hive, "path": regPath, "name": name, "value_type": fmt.Sprintf("%v", res["value_type"]),
+		}); err != nil {
+			return err
+		}
+	case "linux.token_impersonate":
+		if supported, _ := res["supported"].(bool); !supported {
+			return nil
+		}
+		sid, _ := res["user_sid"].(string)
+		account, _ := res["account"].(string)
+		if strings.TrimSpace(sid) == "" && strings.TrimSpace(account) == "" {
+			return nil
+		}
+		anchor := "windows_sid|" + truncateField(sid, 128) + "|" + truncateField(strings.ToLower(account), 128)
+		idID, _, err := resolveOrCreate(ctx, tx, p.vrfID, "windows_sid", anchor, p.now)
+		if err != nil {
+			return err
+		}
+		entity := &pb.Entity{
+			EntityId: idID, EntityType: pb.EntityType_ENTITY_TYPE_IDENTITY, VrfId: p.vrfID,
+			Body: &pb.Entity_Identity{Identity: &pb.Identity{
+				PrincipalType: pb.PrincipalType_PRINCIPAL_TYPE_LOCAL_USER,
+				Name:          truncateField(account, 128), IsPrivileged: fmt.Sprintf("%v", res["elevated"]) == "true",
+				SidOrArn: truncateField(sid, 128), Domain: truncateField(fmt.Sprintf("%v", res["domain"]), 128),
+			}},
+		}
+		if err := upsertNode(ctx, tx, entity, p.traceID, p.now); err != nil {
+			return err
+		}
+		fromID := p.sessionID
+		if fromID == "" {
+			fromID = p.hostEntityID
+		}
+		if fromID != "" {
+			if err := upsertEdge(ctx, tx, fromID, idID, pb.EdgeType_EDGE_TYPE_CONTROLS, p.traceID, p.now); err != nil {
+				return err
+			}
+		}
+		if _, err := p.addEntityObservation(ctx, tx, pb.EntityType_ENTITY_TYPE_IDENTITY, "windows_sid", anchor, "token_impersonation", map[string]any{
+			"account": account, "sid": sid, "elevated": res["elevated"], "reverted": res["reverted"],
+		}); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -713,7 +866,7 @@ func structDeceptionScore(res map[string]any) (uint32, bool) {
 func detectEDRFromText(text string) string {
 	lower := strings.ToLower(text)
 	switch {
-	case strings.Contains(lower, "defender") || strings.Contains(lower, "msmpeng"):
+	case strings.Contains(lower, "defender") || strings.Contains(lower, "msmpeng") || strings.Contains(lower, "windefend"):
 		return "windows_defender"
 	case strings.Contains(lower, "falcon") || strings.Contains(lower, "crowdstrike"):
 		return "crowdstrike_falcon"
