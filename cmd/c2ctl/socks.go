@@ -72,45 +72,59 @@ func init() {
 	socksCmd.Flags().StringVar(&socksFlags.session, "session", "", "session id used as the pivot")
 }
 
-func proxySOCKSConn(ctx context.Context, client pb.ControlServiceClient, sessionID string, conn net.Conn) error {
-	if err := socksHandshake(conn); err != nil {
-		return err
-	}
-	host, port, replyCode, err := socksReadConnect(conn)
-	if err != nil {
-		if replyCode != 0 {
-			_ = socksReply(conn, replyCode)
-		}
-		return err
-	}
+func openForwardTunnel(ctx context.Context, client pb.ControlServiceClient, sessionID, host string, port uint16) (pb.ControlService_TunnelClient, error) {
 	stream, err := client.Tunnel(ctx)
 	if err != nil {
-		_ = socksReply(conn, 0x01)
-		return err
+		return nil, err
 	}
 	if err := stream.Send(&pb.TunnelRequest{Body: &pb.TunnelRequest_Open{
 		Open: &pb.TunnelOpen{SessionId: sessionID, Host: host, Port: uint32(port)},
 	}}); err != nil {
-		_ = socksReply(conn, 0x01)
-		return err
+		return nil, err
 	}
 	resp, err := stream.Recv()
 	if err != nil {
-		_ = socksReply(conn, 0x05)
-		return err
+		return nil, err
 	}
 	open := resp.GetOpen()
 	if open == nil || !open.GetOk() {
-		_ = socksReply(conn, 0x05)
 		if open != nil {
-			return fmt.Errorf("tunnel open failed: %s", open.GetError())
+			return nil, fmt.Errorf("tunnel open failed: %s", open.GetError())
 		}
-		return errors.New("tunnel open failed: unexpected response")
+		return nil, errors.New("tunnel open failed: unexpected response")
 	}
-	if err := socksReply(conn, 0x00); err != nil {
-		return err
-	}
+	return stream, nil
+}
 
+// bridgeConnWithTunnel carries bytes between one local net.Conn and an
+// already-opened forward Tunnel stream until either side closes or ctx ends.
+func bridgeConnWithTunnel(ctx context.Context, stream pb.ControlService_TunnelClient, conn net.Conn) error {
+	type connRead struct {
+		data []byte
+		err  error
+	}
+	readCh := make(chan connRead, 16)
+	go func() {
+		buf := make([]byte, 32*1024)
+		for {
+			n, rerr := conn.Read(buf)
+			if n > 0 {
+				data := append([]byte(nil), buf[:n]...)
+				select {
+				case readCh <- connRead{data: data}:
+				case <-ctx.Done():
+					return
+				}
+			}
+			if rerr != nil {
+				select {
+				case readCh <- connRead{err: rerr}:
+				case <-ctx.Done():
+				}
+				return
+			}
+		}
+	}()
 	recvDone := make(chan error, 1)
 	go func() {
 		for {
@@ -135,31 +149,54 @@ func proxySOCKSConn(ctx context.Context, client pb.ControlServiceClient, session
 		}
 	}()
 
-	buf := make([]byte, 32*1024)
 	for {
-		n, readErr := conn.Read(buf)
-		if n > 0 {
-			data := append([]byte(nil), buf[:n]...)
-			if err := stream.Send(&pb.TunnelRequest{Body: &pb.TunnelRequest_Data{
-				Data: &pb.TunnelData{Data: data},
-			}}); err != nil {
-				return err
+		select {
+		case <-ctx.Done():
+			_ = stream.Send(&pb.TunnelRequest{Body: &pb.TunnelRequest_Close{
+				Close: &pb.TunnelClose{IsReset: true},
+			}})
+			return ctx.Err()
+		case err := <-recvDone:
+			return err
+		case rr := <-readCh:
+			if len(rr.data) > 0 {
+				if err := stream.Send(&pb.TunnelRequest{Body: &pb.TunnelRequest_Data{
+					Data: &pb.TunnelData{Data: rr.data},
+				}}); err != nil {
+					return err
+				}
+			}
+			if rr.err != nil {
+				reset := !errors.Is(rr.err, io.EOF)
+				_ = stream.Send(&pb.TunnelRequest{Body: &pb.TunnelRequest_Close{
+					Close: &pb.TunnelClose{IsReset: reset},
+				}})
+				readCh = nil
 			}
 		}
-		if readErr != nil {
-			reset := !errors.Is(readErr, io.EOF)
-			_ = stream.Send(&pb.TunnelRequest{Body: &pb.TunnelRequest_Close{
-				Close: &pb.TunnelClose{IsReset: reset},
-			}})
-			break
-		}
 	}
-	select {
-	case err := <-recvDone:
+}
+
+func proxySOCKSConn(ctx context.Context, client pb.ControlServiceClient, sessionID string, conn net.Conn) error {
+	if err := socksHandshake(conn); err != nil {
 		return err
-	case <-ctx.Done():
-		return ctx.Err()
 	}
+	host, port, replyCode, err := socksReadConnect(conn)
+	if err != nil {
+		if replyCode != 0 {
+			_ = socksReply(conn, replyCode)
+		}
+		return err
+	}
+	stream, err := openForwardTunnel(ctx, client, sessionID, host, port)
+	if err != nil {
+		_ = socksReply(conn, 0x05)
+		return err
+	}
+	if err := socksReply(conn, 0x00); err != nil {
+		return err
+	}
+	return bridgeConnWithTunnel(ctx, stream, conn)
 }
 
 func socksHandshake(c net.Conn) error {

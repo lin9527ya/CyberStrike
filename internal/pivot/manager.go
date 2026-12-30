@@ -50,9 +50,11 @@ type Stream struct {
 	creditMu     sync.Mutex
 	sendCredit   int64
 	creditSignal chan struct{}
+	peer         string
 }
 
 func (s *Stream) ID() uint32             { return s.id }
+func (s *Stream) Peer() string           { return s.peer }
 func (s *Stream) Incoming() <-chan Event { return s.incoming }
 func (s *Stream) Done() <-chan struct{}  { return s.done }
 
@@ -193,6 +195,7 @@ func (s *Stream) deliverEvent(ev Event) {
 type sessionState struct {
 	nextID        uint32
 	streams       map[uint32]*Stream
+	reverses      map[uint32]*ReverseListener
 	outbound      []*pb.Frame
 	outboundBytes int
 	nextSeq       uint64
@@ -258,6 +261,85 @@ func (m *Manager) OpenPty(ctx context.Context, sessionID, shell, term string, co
 	})
 }
 
+// ReverseListener represents a target-side listener that relays accepted TCP
+// connections back through a single Tunnel RPC. The control stream confirms
+// the bind result; each accepted connection becomes its own inbound Stream.
+type ReverseListener struct {
+	mgr       *Manager
+	sessionID string
+	control   *Stream
+	accept    chan *Stream
+}
+
+func (l *ReverseListener) Control() *Stream         { return l.control }
+func (l *ReverseListener) Accepted() <-chan *Stream { return l.accept }
+func (l *ReverseListener) WaitOpen(ctx context.Context) error {
+	return l.control.WaitOpen(ctx)
+}
+
+func (l *ReverseListener) Close() {
+	if l == nil || l.control == nil {
+		return
+	}
+	l.mgr.removeReverse(l.sessionID, l.control.id)
+	l.control.Reset()
+	l.control.Close()
+}
+
+func (m *Manager) OpenReverse(ctx context.Context, sessionID, bindHost string, bindPort uint32) (*ReverseListener, error) {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return nil, errors.New("pivot: session_id is required")
+	}
+	bindHost = strings.TrimSpace(bindHost)
+	if bindHost == "" {
+		bindHost = "127.0.0.1"
+	}
+	if len(bindHost) > 255 || strings.ContainsAny(bindHost, "\x00\r\n") {
+		return nil, errors.New("pivot: invalid bind host")
+	}
+	if bindPort == 0 || bindPort > 65535 {
+		return nil, errors.New("pivot: bind_port must be 1..65535")
+	}
+	control, err := m.openStream(ctx, sessionID, &pb.PivotOpen{
+		Protocol: "reverse", Host: bindHost, Port: bindPort,
+	})
+	if err != nil {
+		return nil, err
+	}
+	listener := &ReverseListener{mgr: m, sessionID: sessionID, control: control, accept: make(chan *Stream, 16)}
+	m.mu.Lock()
+	ss := m.sessions[sessionID]
+	if ss == nil || ss.streams[control.id] == nil {
+		m.mu.Unlock()
+		control.Close()
+		return nil, ErrSessionNotFound
+	}
+	if ss.reverses == nil {
+		ss.reverses = make(map[uint32]*ReverseListener)
+	}
+	ss.reverses[control.id] = listener
+	m.mu.Unlock()
+	return listener, nil
+}
+
+func (m *Manager) removeReverse(sessionID string, id uint32) {
+	m.mu.Lock()
+	if ss := m.sessions[sessionID]; ss != nil && ss.reverses != nil {
+		delete(ss.reverses, id)
+	}
+	m.mu.Unlock()
+}
+
+func newStream(m *Manager, sessionID string, id uint32) *Stream {
+	return &Stream{
+		mgr: m, sessionID: sessionID, id: id,
+		opened: make(chan error, 1), incoming: make(chan Event, incomingBuffer),
+		done: make(chan struct{}), sendCredit: initialStreamCredit,
+		creditSignal: make(chan struct{}, 1),
+	}
+}
+
 func (m *Manager) openStream(ctx context.Context, sessionID string, open *pb.PivotOpen) (*Stream, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -273,12 +355,7 @@ func (m *Manager) openStream(ctx context.Context, sessionID string, open *pb.Piv
 	if _, exists := ss.streams[id]; exists {
 		return nil, errors.New("pivot: stream id collision")
 	}
-	s := &Stream{
-		mgr: m, sessionID: sessionID, id: id,
-		opened: make(chan error, 1), incoming: make(chan Event, incomingBuffer),
-		done: make(chan struct{}), sendCredit: initialStreamCredit,
-		creditSignal: make(chan struct{}, 1),
-	}
+	s := newStream(m, sessionID, id)
 	ss.streams[id] = s
 	if err := m.enqueueLocked(ss, id, &pb.PivotMessage{
 		Body: &pb.PivotMessage_Open{Open: open},
@@ -332,6 +409,22 @@ func (m *Manager) HandleFrame(sessionID string, frame *pb.Frame) error {
 	var s *Stream
 	if ss := m.sessions[sessionID]; ss != nil {
 		s = ss.streams[id]
+		if s == nil {
+			if res := msg.GetOpenResult(); res != nil && res.GetOk() && res.GetParentStreamId() != 0 {
+				if listener := ss.reverses[uint32(res.GetParentStreamId())]; listener != nil && len(ss.streams) < maxStreamsPerSession {
+					s = newStream(m, sessionID, id)
+					s.peer = res.GetPeer()
+					ss.streams[id] = s
+					select {
+					case listener.accept <- s:
+					default:
+						delete(ss.streams, id)
+						s.closeOnce.Do(func() { close(s.done) })
+						s = nil
+					}
+				}
+			}
+		}
 	}
 	m.mu.Unlock()
 	if s == nil {

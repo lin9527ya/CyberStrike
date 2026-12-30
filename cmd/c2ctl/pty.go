@@ -24,7 +24,7 @@ var ptyFlags struct {
 
 var ptyCmd = &cobra.Command{
 	Use:   "pty <session_id>",
-	Short: "Open a human-only interactive PTY glass-cabinet terminal on a Linux session",
+	Short: "Open a human-only interactive PTY glass-cabinet terminal (Linux openpty / Windows ConPTY)",
 	Long: "Opens the human-only PTY glass-cabinet plugin through the L3 pivot mux. " +
 		"The terminal is recorded as an Asciicast artifact on close. AI/MCP actors are " +
 		"forbidden; high-noise policy requires --force (OPSEC override) or a covering " +

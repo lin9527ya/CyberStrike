@@ -431,7 +431,7 @@ var builtins = []Builtin{
 // deterministic RoE, envelope, EDR and high-noise governance still apply.
 var LinuxPTYPlugin = Builtin{
 	ID: "linux.pty", Version: "0.1.0",
-	Summary:          "Open an interactive PTY shell on the target (Linux openpty glass-cabinet plugin; human-only, never AI).",
+	Summary:          "Open an interactive PTY shell on the target (Linux openpty or Windows ConPTY glass-cabinet plugin; human-only, never AI).",
 	ParamsSchemaJSON: defaultSchemaEmpty,
 	NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
 	IntentTags: []string{"execution", "process", "interactive"}, RiskPoints: 45,
@@ -442,7 +442,7 @@ var LinuxPTYPlugin = Builtin{
 		"linux_auditd": "HIGH_DETECTION",
 	},
 	LeaseMode: pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
-	OS: []string{"linux"}, Arch: []string{"amd64"},
+	OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
 	ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
 	MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 	Behaviors: map[string]bool{

@@ -370,7 +370,7 @@ func normalizePtyOpenParams(req ptyOpenParams) (ptyOpenParams, error) {
 
 // openPty enforces human-only access (AI/MCP certificates and auditor accounts
 // are rejected), evaluates the deterministic policy pipeline with the
-// linux.pty plugin descriptor, and opens the PTY stream through the L3 pivot
+// linux.pty (Linux openpty / Windows ConPTY) plugin descriptor, and opens the PTY stream through the L3 pivot
 // multiplexer. REQUIRE_HITL results require force=true (human OPSEC override)
 // or a covering tactical envelope; RoE hard denials are never bypassed.
 func (c *ControlServer) openPty(ctx context.Context, params ptyOpenParams) (*ptySession, *pb.PolicyVerdict, string, error) {

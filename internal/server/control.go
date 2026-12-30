@@ -923,6 +923,12 @@ func (c *ControlServer) Tunnel(stream grpc.BidiStreamingServer[pb.TunnelRequest,
 	if open == nil {
 		return status.Error(codes.InvalidArgument, "first tunnel message must be open")
 	}
+	if err := c.requireSessionAccess(ctx, open.GetSessionId()); err != nil {
+		return err
+	}
+	if open.GetReverse() {
+		return c.tunnelReverse(ctx, stream, open)
+	}
 	ps, err := c.app.pivot.Open(ctx, open.GetSessionId(), open.GetHost(), open.GetPort())
 	if err != nil {
 		return status.Error(codes.ResourceExhausted, err.Error())

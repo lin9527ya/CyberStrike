@@ -1,4 +1,4 @@
-//go:build !ghost && !linux
+//go:build !ghost && !linux && !windows
 
 package main
 

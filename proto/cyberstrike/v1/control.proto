@@ -530,14 +530,23 @@ message TunnelOpen {
   string session_id = 1;
   string host = 2;
   uint32 port = 3;
+  // Reverse port forward: ask the implant to listen on bind_host:bind_port
+  // and relay accepted connections back over this Tunnel stream.
+  bool reverse = 4;
+  string bind_host = 5;
+  uint32 bind_port = 6;
 }
 
 message TunnelData {
   bytes data = 1;
+  // Reverse port forward multiplexing: 0 for the single forward stream, or
+  // the server-assigned stream id of one reverse accepted connection.
+  uint32 stream_id = 2;
 }
 
 message TunnelClose {
   bool is_reset = 1;
+  uint32 stream_id = 2;
 }
 
 message TunnelResponse {
@@ -552,11 +561,17 @@ message TunnelResponse {
 message TunnelOpenResult {
   bool ok = 1;
   string error = 2;
+  // Reverse port forward: an inbound connection accepted by the implant-side
+  // listener. stream_id identifies its multiplexed data stream.
+  bool accepted = 3;
+  uint32 stream_id = 4;
+  string peer = 5;
 }
 
 message TunnelError {
   string code = 1;
   string message = 2;
+  uint32 stream_id = 3;
 }
 
 // Human-only interactive PTY glass-cabinet plugin -----------------------------

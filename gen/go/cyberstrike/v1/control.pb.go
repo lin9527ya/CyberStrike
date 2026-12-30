@@ -3343,10 +3343,15 @@ func (*TunnelRequest_Data) isTunnelRequest_Body() {}
 func (*TunnelRequest_Close) isTunnelRequest_Body() {}
 
 type TunnelOpen struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Host          string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
-	Port          uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Host      string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
+	Port      uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
+	// Reverse port forward: ask the implant to listen on bind_host:bind_port
+	// and relay accepted connections back over this Tunnel stream.
+	Reverse       bool   `protobuf:"varint,4,opt,name=reverse,proto3" json:"reverse,omitempty"`
+	BindHost      string `protobuf:"bytes,5,opt,name=bind_host,json=bindHost,proto3" json:"bind_host,omitempty"`
+	BindPort      uint32 `protobuf:"varint,6,opt,name=bind_port,json=bindPort,proto3" json:"bind_port,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3402,9 +3407,33 @@ func (x *TunnelOpen) GetPort() uint32 {
 	return 0
 }
 
+func (x *TunnelOpen) GetReverse() bool {
+	if x != nil {
+		return x.Reverse
+	}
+	return false
+}
+
+func (x *TunnelOpen) GetBindHost() string {
+	if x != nil {
+		return x.BindHost
+	}
+	return ""
+}
+
+func (x *TunnelOpen) GetBindPort() uint32 {
+	if x != nil {
+		return x.BindPort
+	}
+	return 0
+}
+
 type TunnelData struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Data  []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	// Reverse port forward multiplexing: 0 for the single forward stream, or
+	// the server-assigned stream id of one reverse accepted connection.
+	StreamId      uint32 `protobuf:"varint,2,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3446,9 +3475,17 @@ func (x *TunnelData) GetData() []byte {
 	return nil
 }
 
+func (x *TunnelData) GetStreamId() uint32 {
+	if x != nil {
+		return x.StreamId
+	}
+	return 0
+}
+
 type TunnelClose struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	IsReset       bool                   `protobuf:"varint,1,opt,name=is_reset,json=isReset,proto3" json:"is_reset,omitempty"`
+	StreamId      uint32                 `protobuf:"varint,2,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3488,6 +3525,13 @@ func (x *TunnelClose) GetIsReset() bool {
 		return x.IsReset
 	}
 	return false
+}
+
+func (x *TunnelClose) GetStreamId() uint32 {
+	if x != nil {
+		return x.StreamId
+	}
+	return 0
 }
 
 type TunnelResponse struct {
@@ -3605,9 +3649,14 @@ func (*TunnelResponse_Close) isTunnelResponse_Body() {}
 func (*TunnelResponse_Error) isTunnelResponse_Body() {}
 
 type TunnelOpenResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
-	Error         string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Ok    bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Error string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	// Reverse port forward: an inbound connection accepted by the implant-side
+	// listener. stream_id identifies its multiplexed data stream.
+	Accepted      bool   `protobuf:"varint,3,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	StreamId      uint32 `protobuf:"varint,4,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
+	Peer          string `protobuf:"bytes,5,opt,name=peer,proto3" json:"peer,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3656,10 +3705,32 @@ func (x *TunnelOpenResult) GetError() string {
 	return ""
 }
 
+func (x *TunnelOpenResult) GetAccepted() bool {
+	if x != nil {
+		return x.Accepted
+	}
+	return false
+}
+
+func (x *TunnelOpenResult) GetStreamId() uint32 {
+	if x != nil {
+		return x.StreamId
+	}
+	return 0
+}
+
+func (x *TunnelOpenResult) GetPeer() string {
+	if x != nil {
+		return x.Peer
+	}
+	return ""
+}
+
 type TunnelError struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Code          string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
 	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	StreamId      uint32                 `protobuf:"varint,3,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3706,6 +3777,13 @@ func (x *TunnelError) GetMessage() string {
 		return x.Message
 	}
 	return ""
+}
+
+func (x *TunnelError) GetStreamId() uint32 {
+	if x != nil {
+		return x.StreamId
+	}
+	return 0
 }
 
 type PtyOpen struct {
@@ -15191,30 +15269,39 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\x04open\x18\x01 \x01(\v2\x1a.cyberstrike.v1.TunnelOpenH\x00R\x04open\x120\n" +
 	"\x04data\x18\x02 \x01(\v2\x1a.cyberstrike.v1.TunnelDataH\x00R\x04data\x123\n" +
 	"\x05close\x18\x03 \x01(\v2\x1b.cyberstrike.v1.TunnelCloseH\x00R\x05closeB\x06\n" +
-	"\x04body\"S\n" +
+	"\x04body\"\xa7\x01\n" +
 	"\n" +
 	"TunnelOpen\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x12\n" +
-	"\x04port\x18\x03 \x01(\rR\x04port\" \n" +
+	"\x04port\x18\x03 \x01(\rR\x04port\x12\x18\n" +
+	"\areverse\x18\x04 \x01(\bR\areverse\x12\x1b\n" +
+	"\tbind_host\x18\x05 \x01(\tR\bbindHost\x12\x1b\n" +
+	"\tbind_port\x18\x06 \x01(\rR\bbindPort\"=\n" +
 	"\n" +
 	"TunnelData\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data\"(\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1b\n" +
+	"\tstream_id\x18\x02 \x01(\rR\bstreamId\"E\n" +
 	"\vTunnelClose\x12\x19\n" +
-	"\bis_reset\x18\x01 \x01(\bR\aisReset\"\xec\x01\n" +
+	"\bis_reset\x18\x01 \x01(\bR\aisReset\x12\x1b\n" +
+	"\tstream_id\x18\x02 \x01(\rR\bstreamId\"\xec\x01\n" +
 	"\x0eTunnelResponse\x126\n" +
 	"\x04open\x18\x01 \x01(\v2 .cyberstrike.v1.TunnelOpenResultH\x00R\x04open\x120\n" +
 	"\x04data\x18\x02 \x01(\v2\x1a.cyberstrike.v1.TunnelDataH\x00R\x04data\x123\n" +
 	"\x05close\x18\x03 \x01(\v2\x1b.cyberstrike.v1.TunnelCloseH\x00R\x05close\x123\n" +
 	"\x05error\x18\x04 \x01(\v2\x1b.cyberstrike.v1.TunnelErrorH\x00R\x05errorB\x06\n" +
-	"\x04body\"8\n" +
+	"\x04body\"\x85\x01\n" +
 	"\x10TunnelOpenResult\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error\";\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\x12\x1a\n" +
+	"\baccepted\x18\x03 \x01(\bR\baccepted\x12\x1b\n" +
+	"\tstream_id\x18\x04 \x01(\rR\bstreamId\x12\x12\n" +
+	"\x04peer\x18\x05 \x01(\tR\x04peer\"X\n" +
 	"\vTunnelError\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xb1\x01\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1b\n" +
+	"\tstream_id\x18\x03 \x01(\rR\bstreamId\"\xb1\x01\n" +
 	"\aPtyOpen\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x12\n" +

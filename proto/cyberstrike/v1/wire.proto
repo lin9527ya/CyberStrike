@@ -351,6 +351,10 @@ message PivotOpenResult {
   // PTY plugin (protocol="pty"): child pid and resolved shell.
   uint32 pid = 3;
   string shell = 4;
+  // Reverse port forward (protocol="reverse"): accepted peer address and the
+  // listener control stream id that accepted this inbound connection.
+  string peer = 5;
+  uint32 parent_stream_id = 6;
 }
 
 message PivotCredit {

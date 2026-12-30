@@ -2639,10 +2639,14 @@ type PivotOpenResult struct {
 	Ok    bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
 	Error string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
 	// PTY plugin (protocol="pty"): child pid and resolved shell.
-	Pid           uint32 `protobuf:"varint,3,opt,name=pid,proto3" json:"pid,omitempty"`
-	Shell         string `protobuf:"bytes,4,opt,name=shell,proto3" json:"shell,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Pid   uint32 `protobuf:"varint,3,opt,name=pid,proto3" json:"pid,omitempty"`
+	Shell string `protobuf:"bytes,4,opt,name=shell,proto3" json:"shell,omitempty"`
+	// Reverse port forward (protocol="reverse"): accepted peer address and the
+	// listener control stream id that accepted this inbound connection.
+	Peer           string `protobuf:"bytes,5,opt,name=peer,proto3" json:"peer,omitempty"`
+	ParentStreamId uint32 `protobuf:"varint,6,opt,name=parent_stream_id,json=parentStreamId,proto3" json:"parent_stream_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *PivotOpenResult) Reset() {
@@ -2701,6 +2705,20 @@ func (x *PivotOpenResult) GetShell() string {
 		return x.Shell
 	}
 	return ""
+}
+
+func (x *PivotOpenResult) GetPeer() string {
+	if x != nil {
+		return x.Peer
+	}
+	return ""
+}
+
+func (x *PivotOpenResult) GetParentStreamId() uint32 {
+	if x != nil {
+		return x.ParentStreamId
+	}
+	return 0
 }
 
 type PivotCredit struct {
@@ -3692,12 +3710,14 @@ const file_cyberstrike_v1_wire_proto_rawDesc = "" +
 	"httpStatus\x12\x1d\n" +
 	"\n" +
 	"error_code\x18\a \x01(\tR\terrorCode\x12\x1a\n" +
-	"\battempts\x18\b \x01(\rR\battempts\"_\n" +
+	"\battempts\x18\b \x01(\rR\battempts\"\x9d\x01\n" +
 	"\x0fPivotOpenResult\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\x12\x10\n" +
 	"\x03pid\x18\x03 \x01(\rR\x03pid\x12\x14\n" +
-	"\x05shell\x18\x04 \x01(\tR\x05shell\"0\n" +
+	"\x05shell\x18\x04 \x01(\tR\x05shell\x12\x12\n" +
+	"\x04peer\x18\x05 \x01(\tR\x04peer\x12(\n" +
+	"\x10parent_stream_id\x18\x06 \x01(\rR\x0eparentStreamId\"0\n" +
 	"\vPivotCredit\x12!\n" +
 	"\fcredit_bytes\x18\x01 \x01(\rR\vcreditBytes\"8\n" +
 	"\x0ePivotPtyResize\x12\x12\n" +

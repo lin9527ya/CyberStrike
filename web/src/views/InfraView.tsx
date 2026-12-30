@@ -1170,7 +1170,7 @@ function DataPlaneTab() {
           rowKey={(s) => `${s.sessionId}:${s.streamId}`}
           empty={
             <div className="py-4 text-center text-[12px] text-muted">
-              当前没有活动的 L3 代理流；通过 c2ctl tunnel 或透明代理发起连接后，实时流控信用水位将显示在这里。
+              当前没有活动的 L3 代理流或反向监听；通过 c2ctl socks / c2ctl portfwd（本地、反向端口转发、反向 SOCKS）或透明代理发起连接后，实时流控信用水位将显示在这里（反向监听控制流与接受到的连接使用独立 Stream ID）。
             </div>
           }
         />
