@@ -408,3 +408,66 @@ func writeSymlinkArchive(t *testing.T, out, linkName, target string) {
 		t.Fatal(err)
 	}
 }
+
+func TestEncryptedDatabaseOnlineSnapshotWithUnlockedDBKey(t *testing.T) {
+	dir := t.TempDir()
+	pass := []byte("backup-inproc-passphrase")
+	envPath := filepath.Join(dir, "key_envelope.sealed")
+	env, err := envelope.Create(envPath, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer env.Destroy()
+	dbPath := filepath.Join(dir, "teamserver.db")
+	db, closer, err := store.OpenEncrypted(dbPath, env.DBKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO listeners (listener_id, name, kind, url, vrf_id, allowed_cidrs_json, status, created_at, updated_at)
+VALUES ('listener-inproc','inproc-lab','HTTP','http://127.0.0.1:8080','vrf-i','["127.0.0.0/8"]','ACTIVE',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := closer(); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "inproc.tar.gz")
+	m, err := Create(CreateOptions{DataDir: dir, OutPath: out, DBKey: env.DBKey()})
+	if err != nil {
+		t.Fatalf("Create with unlocked DBKey: %v", err)
+	}
+	if !m.Encrypted || !m.Online {
+		t.Fatalf("manifest = %+v", m)
+	}
+	if _, err := Verify(out); err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	restored := filepath.Join(t.TempDir(), "restored")
+	if _, err := Restore(RestoreOptions{ArchivePath: out, TargetDir: restored}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+	renv, err := envelope.Open(filepath.Join(restored, "key_envelope.sealed"), pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer renv.Destroy()
+	rdb, rcloser, err := store.OpenEncrypted(filepath.Join(restored, "teamserver.db"), renv.DBKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rcloser()
+	var name string
+	if err := rdb.QueryRow(`SELECT name FROM listeners WHERE listener_id='listener-inproc'`).Scan(&name); err != nil || name != "inproc-lab" {
+		t.Fatalf("restored listener=%q err=%v", name, err)
+	}
+	_ = rdb.Close()
+	// Bad key length is rejected explicitly.
+	if _, err := Create(CreateOptions{DataDir: dir, OutPath: filepath.Join(t.TempDir(), "bad.tar.gz"), DBKey: []byte("short")}); err == nil {
+		t.Fatal("short DBKey accepted")
+	}
+}

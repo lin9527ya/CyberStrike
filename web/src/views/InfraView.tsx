@@ -815,7 +815,16 @@ interface BlobTransferRow {
 interface OOBOfferRow {
   transfer_id: string;
   chunk_count: number;
+  uploaded_bytes?: number;
   expires_at: string;
+}
+
+interface OOBUsage {
+  active_offers?: number;
+  max_active_offers?: number;
+  used_bytes?: number;
+  max_total_bytes?: number;
+  persistent?: boolean;
 }
 
 interface OOBOfferFull {
@@ -837,6 +846,7 @@ interface PivotStreamRow {
 interface DataPlaneResponse {
   oobEnabled?: boolean;
   oobOffers?: OOBOfferRow[];
+  oobUsage?: OOBUsage;
   blobTransfers?: BlobTransferRow[];
   pivotStreams?: PivotStreamRow[];
 }
@@ -943,6 +953,17 @@ function DataPlaneTab() {
             <div className="text-[11.5px] text-muted">OOB 零知识旁路 Offer</div>
             <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-text">
               {offers.length} <span className="text-[12px] font-normal text-muted">生效中</span>
+              {data.oobUsage ? (
+                <span className="ml-2 text-[11px] font-normal text-muted">
+                  {fmtBytes(data.oobUsage.used_bytes || 0)} /{' '}
+                  {Number(data.oobUsage.max_total_bytes || 0) > 0
+                    ? fmtBytes(data.oobUsage.max_total_bytes)
+                    : '不限'}
+                </span>
+              ) : null}
+            </div>
+            <div className="mt-0.5 text-[10.5px] text-muted">
+              {data.oobUsage?.persistent ? '磁盘持久化' : '仅内存'} · 上限 {data.oobUsage?.max_active_offers ?? '-'} offer
             </div>
           </div>
           <Badge tone={data.oobEnabled ? 'ok' : 'warn'}>{data.oobEnabled ? 'Hub 就绪' : '未启用'}</Badge>
@@ -1016,6 +1037,10 @@ function DataPlaneTab() {
               ),
             },
             { label: '分片数', render: (o) => <span className="tabular-nums">{o.chunk_count}</span> },
+            {
+              label: '已传密文',
+              render: (o) => <span className="tabular-nums text-[12px]">{fmtBytes(o.uploaded_bytes || 0)}</span>,
+            },
             { label: '到期时间', render: (o) => <span className="text-[11.5px] text-muted">{fmtTime(o.expires_at)}</span> },
             {
               label: '操作',

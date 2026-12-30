@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -56,6 +57,13 @@ func main() {
 		"per-transport age after which the server asks the implant to rekey (0 disables)")
 	flag.Int64Var(&cfg.OOBHandoffBytes, "oob-handoff-bytes", 1<<20,
 		"blob results larger than this many bytes get an OOB upload offer (0 disables the size trigger; negative disables OOB handoff)")
+	flag.IntVar(&cfg.OOBMaxOffers, "oob-max-offers", 1024,
+		"maximum concurrent active OOB offers persisted under <data-dir>/oob (negative disables the bound)")
+	flag.Int64Var(&cfg.OOBMaxTotalMB, "oob-max-total-mb", 1024,
+		"maximum total OOB ciphertext bytes persisted under <data-dir>/oob in MiB (negative disables the bound)")
+	flag.StringVar(&cfg.BackupDir, "backup-dir", "", "directory for periodic verified backups (empty disables scheduled backups)")
+	flag.DurationVar(&cfg.BackupInterval, "backup-interval", 24*time.Hour, "interval between scheduled backups when --backup-dir is set")
+	flag.IntVar(&cfg.BackupRetention, "backup-retention", 7, "number of scheduled teamserver-*.tar.gz backups to retain")
 	flag.StringVar(&cfg.ColdRootPubKeyFile, "cold-root-pubkey", "",
 		"Ed25519 PKIX public key PEM of the offline cold root (verifies server static key rotations and is embedded into new payloads)")
 	flag.DurationVar(&cfg.ServerKeyRetireGrace, "server-key-retire-grace", 24*time.Hour,
@@ -68,6 +76,7 @@ func main() {
 	flag.StringVar(&cfg.ShredHardwarePubKeyFile, "shred-pubkey", "", "Ed25519 PKIX public key PEM required to authorize irreversible key-envelope shredding")
 	flag.StringVar(&cfg.CapabilityDir, "capability-dir", "", "directory of capability manifest YAML files")
 	flag.StringVar(&cfg.CapabilityPubKeyFile, "capability-pubkey", "", "Ed25519 PKIX public key PEM required to verify capability manifest signatures")
+	unlockAddr := flag.String("unlock-addr", "", "optional loopback address for in-process dead-man/freeze unlock after cold lock (empty exits like before)")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	cfg.DeadManTimeout = deadMan
@@ -80,26 +89,87 @@ func main() {
 	cfg.Logger = logger
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if strings.TrimSpace(*unlockAddr) != "" {
+		if err := validateUnlockAddr(*unlockAddr); err != nil {
+			logger.Error("invalid --unlock-addr", "err", err)
+			os.Exit(2)
+		}
+	}
 	app, err := server.Start(ctx, cfg)
 	if err != nil {
 		logger.Error("teamserver start failed", "err", err)
 		os.Exit(1)
 	}
-	webMTLS := app.WebMTLSAddr()
-	if webMTLS == "" {
-		webMTLS = "disabled"
-	}
-	fmt.Fprintf(os.Stderr, "admin: %s\nadmin-mtls: %s\nweb: http://%s/ui/\nweb-mtls: https://%s/ui/\nimplant: %s\nedge: %s\n",
-		app.AdminAddr(), app.AdminMTLSAddr(), app.WebAddr(), webMTLS, app.ImplantAddr(), app.EdgeAddr())
-	if app.OperatorTokenPath() != "" {
-		fmt.Fprintf(os.Stderr, "operator token file: %s\n", app.OperatorTokenPath())
-	}
-	select {
-	case <-ctx.Done():
-		if err := app.Close(); err != nil {
-			logger.Warn("shutdown completed with error", "err", err)
+	printStarted := func(a *server.App) {
+		webMTLS := a.WebMTLSAddr()
+		if webMTLS == "" {
+			webMTLS = "disabled"
 		}
-	case <-app.Done():
-		// Dead-man freeze or envelope shred already closed the app.
+		fmt.Fprintf(os.Stderr, "admin: %s\nadmin-mtls: %s\nweb: http://%s/ui/\nweb-mtls: https://%s/ui/\nimplant: %s\nedge: %s\n",
+			a.AdminAddr(), a.AdminMTLSAddr(), a.WebAddr(), webMTLS, a.ImplantAddr(), a.EdgeAddr())
+		if a.OperatorTokenPath() != "" {
+			fmt.Fprintf(os.Stderr, "operator token file: %s\n", a.OperatorTokenPath())
+		}
+	}
+	printStarted(app)
+	// The runtime copy never keeps the original passphrase file on restart;
+	// unlock requires supplying the passphrase again through the local
+	// unlock endpoint (or confirm=UNLOCK for plaintext data dirs).
+	restartBase := cfg
+	restartBase.EnvelopePassphraseFile = ""
+	restartBase.EnvelopePassphrase = nil
+	requirePassphrase := cfg.EnvelopePassphraseFile != "" || len(cfg.EnvelopePassphrase) > 0
+	for {
+		select {
+		case <-ctx.Done():
+			if err := app.Close(); err != nil {
+				logger.Warn("shutdown completed with error", "err", err)
+			}
+			return
+		case <-app.Done():
+			if app.Shredding() {
+				// Irreversible envelope shred: never offer an unlock endpoint.
+				return
+			}
+			if strings.TrimSpace(*unlockAddr) == "" {
+				// Legacy behavior: dead-man/freeze exits the process.
+				return
+			}
+			var next *server.App
+			err := serveUnlock(ctx, *unlockAddr, logger, func(req unlockRequest) error {
+				candidate := restartBase
+				if requirePassphrase {
+					if req.Passphrase == "" {
+						return errors.New("passphrase required")
+					}
+					candidate.EnvelopePassphrase = []byte(req.Passphrase)
+				} else if req.Confirm != "UNLOCK" || req.Passphrase != "" {
+					return errors.New("plaintext instance requires confirm=UNLOCK")
+				}
+				started, serr := server.Start(ctx, candidate)
+				if candidate.EnvelopePassphrase != nil {
+					clear(candidate.EnvelopePassphrase)
+				}
+				if serr != nil {
+					return serr
+				}
+				next = started
+				return nil
+			})
+			if err != nil || next == nil {
+				if err != nil && !errors.Is(err, context.Canceled) {
+					logger.Error("in-process unlock failed", "err", err)
+				}
+				if ctx.Err() != nil {
+					return
+				}
+				// Unlock listener ended without a restarted instance (e.g.
+				// listener error); stay exited rather than serving stale keys.
+				os.Exit(1)
+			}
+			app = next
+			logger.Info("teamserver unlocked in-process", "admin_addr", app.AdminAddr(), "web_addr", app.WebAddr())
+			printStarted(app)
+		}
 	}
 }

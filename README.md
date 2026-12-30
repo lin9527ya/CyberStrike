@@ -132,8 +132,8 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
   一个控制面监听）；`--web-mtls-addr` 提供独立的证书认证 Web 工作台（复用
   控制面 CA 与角色权限矩阵，每请求复验吊销/过期，SSE 事件流吊销即断）；仍待按具体 Agent 细分角色证书并与 MCP 衔接；真实
   GeoIP/ASN 情报源；ACME 证书与云 API IaC 编排/域名资产池；塑形低频词典
-  编码与金丝雀字节码；DoH/Dead-Drop 备用载体；进程内无重启解锁（当前冷锁后
-  需重启进程并重新输入口令）；一次性载荷托管。
+  编码与金丝雀字节码；DoH/Dead-Drop 备用载体；进程内无重启解锁（M11 第六批已提供
+  可选 `--unlock-addr` 回环口令解冻，默认仍退出）；一次性载荷托管。
 - **M4（治理闭环核心完成；完整 React/Connect 二进制与跨跳拓扑联动待补）**：
   - 能力注册中心：内置能力带完整契约字段；支持 YAML manifest 解析与三条硬
     Linter 门禁（有状态必有 cleanup_recipe_id 与 cleanup_param_map；有状态或
@@ -807,7 +807,7 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     行为评分卡）、`internal/analyzer/parsers_ad_cloud_test.go`。M10 其余项
     （WebGL 拓扑、PTY、多操作员、真实云 API 采集、武器库/0-day 指纹、KVM 回归
     等）仍待后续。
-- **M11 规模与运维（2026-12-29，第一批至第四批）**：
+- **M11 规模与运维（2026-12-29，第一批至第六批）**：
   - 备份与恢复：新增 `internal/backup` 与 `c2ctl backup create/verify/restore`。
     明文数据目录在线通过 SQLite `VACUUM INTO` 生成一致快照（与运行中的 Teamserver
     并存）；启用 `--passphrase-file` 信封加密的数据目录可用信封 DB DEK 打开加密
@@ -924,8 +924,38 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     `internal/gateway/traffic_test.go`、`implant/workhorse/ratelimit_test.go`，
     覆盖键提取、窗口/持有者/过期/幂等、会话策略 generation 与权限、Connect-JSON、
     网关 generation 重发与清除、字节/任务令牌桶、OOB/Blob 限速与遥测帧。
-  - M11 后续仍待：SSO/外部身份、团队级数据库分区、72h 长稳浸泡与更大规模压测、
-    进程内解冻与 FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 配额/托管。
+  - 运维韧性：OOB 持久化配额、自动备份调度、长稳 soak 与进程内冷锁解冻（M11 第六批）：
+    `internal/oob` Hub 支持 `OpenHub(dir, HubOptions)` 持久化模式（每条 offer
+    独立目录 `meta.json` + `chunk-<n>.bin`，元数据仅存 Bearer Token 的 SHA-256
+    哈希、不落明文；Teamserver 默认使用 `<data-dir>/oob`，`--oob-max-offers`
+    默认 1024、`--oob-max-total-mb` 默认 1024 控制活跃 offer 数与密文总字节，
+    `Offer`/`PUT` 越界返回配额错误/413；`c2ctl oob serve --data-dir` 可持久化；
+    Web 数据面返回 `oobUsage` 与每条 offer 的 `uploaded_bytes`，`/api/web/data-plane`
+    与 UI 展示占用/上限/持久化状态；过期清理与远端焚毁同时删除磁盘目录）。
+    `internal/backup.CreateOptions.DBKey` 支持注入已解锁信封 DB DEK（不落盘/不
+    日志），Teamserver 新增 `--backup-dir`/`--backup-interval`（默认 24h）/
+    `--backup-retention`（默认 7）周期自动备份到 `teamserver-YYYYMMDD-HHMMSS.tar.gz`，
+    加密目录在线快照复用进程内 DEK，自动按修改时间清理超出保留数的
+    `teamserver-*.tar.gz`（不触碰其他文件），关闭时等待调度协程退出；备份归档
+    不包含临时 `oob/` 存储与 `blobs-staging`。`internal/soak` 新增
+    `Duration`/`ProgressInterval`/`Progress`，连续模式复用同一组会话与数据库反复
+    提交每轮 `Tasks` 个任务、逐轮排空 outbox、输出累计进度 JSON 与
+    `Cycles`/`PeakDatabaseBytes`/`PeakHeapBytes`/`LatencySamples`（延迟样本滚动
+    上限 20 万）；`cmd/soak` 新增 `--duration`/`--progress-interval`（`--timeout`
+    默认在单批 5m / 连续 duration+5m 间自适应）。进程内冷锁解冻：`teamserver
+    --unlock-addr 127.0.0.1:7448`（仅允许回环地址）在死手开关/`FreezeServer`
+    可逆冷锁后不再退出，而是在回环 HTTP `GET /status` + `POST /unlock`
+    （信封模式提交 `{"passphrase":"..."}`，明文模式提交 `{"confirm":"UNLOCK"}`）
+    等待人工口令，成功后同进程重新 `server.Start` 打开同一数据目录并恢复所有
+    服务，口令错误返回 401 并允许重试；`server.Start` 支持运行时
+    `Config.EnvelopePassphrase` 注入（不重新读取原始口令文件）；不可逆
+    `ShredEnvelope` 仍直接退出、绝不开放解锁入口；未设置 `--unlock-addr` 时保持
+    原有退出行为（既有 e2e 不受影响）。测试新增 `oob_persist_test.go`、
+    `backup` DBKey 在线加密快照、`backup_scheduler_test.go`（明文/加密在线、
+    保留策略、取消关闭）、soak 连续模式与进度、`cmd/teamserver/unlock_test.go`
+    与 `internal/server/inproc_restart_test.go`（死手锁后同进程口令重启）。
+  - M11 后续仍待：SSO/外部身份、团队级数据库分区、72h 真实长稳运行与更大规模
+    压测、FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 外部托管化。
 
 ## 目录
 

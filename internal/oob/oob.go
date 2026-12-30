@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -16,6 +17,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -81,22 +84,248 @@ type Offer struct {
 	ExpiresAt  time.Time `json:"expires_at"`
 }
 
-type transferState struct {
-	token      string
-	expires    time.Time
-	chunkCount int
-	chunks     map[uint32][]byte
+// ErrQuotaExceeded is returned when an offer or chunk would exceed the
+// configured active-offer count, per-offer chunk bound or global stored-byte
+// budget.
+var ErrQuotaExceeded = errors.New("oob: quota exceeded")
+
+// HubOptions bounds one OOB hub. Zero values select the defaults below;
+// negative MaxActiveOffers or MaxTotalBytes disables that bound (not
+// recommended for exposed deployments).
+type HubOptions struct {
+	MaxActiveOffers   int
+	MaxTotalBytes     int64
+	MaxChunksPerOffer int
+	MaxTTL            time.Duration
+	DefaultTTL        time.Duration
 }
 
-// Hub is a token-gated HTTP object endpoint for opaque OOB chunks.
+// DefaultHubOptions returns the bounded defaults used by NewHub and OpenHub.
+func DefaultHubOptions() HubOptions {
+	return HubOptions{
+		MaxActiveOffers:   1024,
+		MaxTotalBytes:     1 << 30, // 1 GiB of ciphertext chunks
+		MaxChunksPerOffer: 16384,
+		MaxTTL:            24 * time.Hour,
+		DefaultTTL:        30 * time.Minute,
+	}
+}
+
+func normalizeHubOptions(opts HubOptions) HubOptions {
+	def := DefaultHubOptions()
+	if opts.MaxActiveOffers == 0 {
+		opts.MaxActiveOffers = def.MaxActiveOffers
+	}
+	if opts.MaxTotalBytes == 0 {
+		opts.MaxTotalBytes = def.MaxTotalBytes
+	}
+	if opts.MaxChunksPerOffer == 0 {
+		opts.MaxChunksPerOffer = def.MaxChunksPerOffer
+	}
+	if opts.MaxTTL == 0 {
+		opts.MaxTTL = def.MaxTTL
+	}
+	if opts.DefaultTTL == 0 {
+		opts.DefaultTTL = def.DefaultTTL
+	}
+	if opts.MaxTTL > 0 && opts.DefaultTTL > opts.MaxTTL {
+		opts.DefaultTTL = opts.MaxTTL
+	}
+	return opts
+}
+
+type transferState struct {
+	tokenHash  string
+	expires    time.Time
+	chunkCount int
+	chunks     map[uint32][]byte // in-memory mode only
+	chunkSizes map[uint32]int64
+}
+
+// persistedOffer is the on-disk metadata for one persistent OOB offer. Only
+// the SHA-256 hash of the bearer token is stored; chunk ciphertext lives in
+// separate chunk-<index>.bin files.
+type persistedOffer struct {
+	TransferID string    `json:"transfer_id"`
+	TokenHash  string    `json:"token_hash"`
+	ChunkCount int       `json:"chunk_count"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+// Hub is a token-gated HTTP object endpoint for opaque OOB chunks. It can run
+// purely in memory (NewHub) or persist offers/chunks under a data directory
+// (OpenHub) so pending transfers survive a Teamserver restart.
 type Hub struct {
 	mu        sync.Mutex
 	transfers map[string]*transferState
 	Now       func() time.Time
+	dir       string
+	opts      HubOptions
+	usedBytes int64
 }
 
 func NewHub() *Hub {
-	return &Hub{transfers: map[string]*transferState{}, Now: func() time.Time { return time.Now().UTC() }}
+	return NewHubWithOptions(DefaultHubOptions())
+}
+
+// NewHubWithOptions creates an in-memory hub with explicit quotas.
+func NewHubWithOptions(opts HubOptions) *Hub {
+	return newHub("", opts)
+}
+
+func newHub(dir string, opts HubOptions) *Hub {
+	return &Hub{
+		transfers: map[string]*transferState{},
+		Now:       func() time.Time { return time.Now().UTC() },
+		dir:       dir,
+		opts:      normalizeHubOptions(opts),
+	}
+}
+
+// OpenHub opens (or creates) a persistent OOB hub rooted at dir. Existing
+// unexpired offers and chunk ciphertext are reloaded; expired or malformed
+// offer directories are removed.
+func OpenHub(dir string, opts HubOptions) (*Hub, error) {
+	if strings.TrimSpace(dir) == "" {
+		return nil, errors.New("oob: hub directory required")
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(abs, 0o700); err != nil {
+		return nil, err
+	}
+	h := newHub(abs, opts)
+	entries, err := os.ReadDir(abs)
+	if err != nil {
+		return nil, err
+	}
+	now := h.now()
+	for _, entry := range entries {
+		if !entry.IsDir() || !validTransferID(entry.Name()) {
+			continue
+		}
+		dirPath := filepath.Join(abs, entry.Name())
+		metaRaw, readErr := os.ReadFile(filepath.Join(dirPath, "meta.json"))
+		if readErr != nil {
+			continue
+		}
+		var meta persistedOffer
+		if json.Unmarshal(metaRaw, &meta) != nil || meta.TransferID != entry.Name() ||
+			meta.ChunkCount <= 0 || len(meta.TokenHash) != 64 {
+			_ = os.RemoveAll(dirPath)
+			continue
+		}
+		if now.After(meta.ExpiresAt) {
+			_ = os.RemoveAll(dirPath)
+			continue
+		}
+		st := &transferState{
+			tokenHash: meta.TokenHash, expires: meta.ExpiresAt,
+			chunkCount: meta.ChunkCount, chunkSizes: map[uint32]int64{},
+		}
+		chunkEntries, cerr := os.ReadDir(dirPath)
+		if cerr != nil {
+			_ = os.RemoveAll(dirPath)
+			continue
+		}
+		for _, ce := range chunkEntries {
+			if !ce.Type().IsRegular() {
+				continue
+			}
+			idx, ok := parseChunkFilename(ce.Name())
+			if !ok || int(idx) >= st.chunkCount {
+				continue
+			}
+			info, ierr := ce.Info()
+			if ierr != nil {
+				continue
+			}
+			st.chunkSizes[idx] = info.Size()
+			h.usedBytes += info.Size()
+		}
+		h.transfers[meta.TransferID] = st
+	}
+	return h, nil
+}
+
+func (h *Hub) now() time.Time {
+	if h.Now != nil {
+		return h.Now()
+	}
+	return time.Now().UTC()
+}
+
+func validTransferID(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for _, r := range id {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func parseChunkFilename(name string) (uint32, bool) {
+	if !strings.HasPrefix(name, "chunk-") || !strings.HasSuffix(name, ".bin") {
+		return 0, false
+	}
+	raw := strings.TrimSuffix(strings.TrimPrefix(name, "chunk-"), ".bin")
+	idx, err := strconv.ParseUint(raw, 10, 32)
+	if err != nil {
+		return 0, false
+	}
+	return uint32(idx), true
+}
+
+func chunkFilename(index uint32) string {
+	return fmt.Sprintf("chunk-%d.bin", index)
+}
+
+func hashOOBToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func (h *Hub) offerDir(id string) string {
+	return filepath.Join(h.dir, id)
+}
+
+func (h *Hub) persistOfferMetaLocked(id string, st *transferState) error {
+	if h.dir == "" {
+		return nil
+	}
+	dir := h.offerDir(id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(persistedOffer{
+		TransferID: id, TokenHash: st.tokenHash, ChunkCount: st.chunkCount, ExpiresAt: st.expires,
+	})
+	if err != nil {
+		return err
+	}
+	tmp := filepath.Join(dir, "meta.json.tmp")
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, "meta.json")); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func stateBytes(st *transferState) int64 {
+	var total int64
+	for _, size := range st.chunkSizes {
+		total += size
+	}
+	return total
 }
 
 func randomID(n int) (string, error) {
@@ -113,8 +342,22 @@ func (h *Hub) Offer(baseURL string, chunkCount int, ttl time.Duration) (*Offer, 
 	if chunkCount <= 0 {
 		return nil, errors.New("oob: chunk_count must be positive")
 	}
+	opts := h.options()
+	if opts.MaxChunksPerOffer > 0 && chunkCount > opts.MaxChunksPerOffer {
+		return nil, fmt.Errorf("%w: chunk_count %d exceeds limit %d", ErrQuotaExceeded, chunkCount, opts.MaxChunksPerOffer)
+	}
+	if opts.MaxTotalBytes > 0 {
+		// MaxChunkLen bounds one sealed chunk including nonce/overhead; reject
+		// offers whose upper bound alone can never fit the global budget.
+		if int64(chunkCount)*int64(MaxChunkLen) > opts.MaxTotalBytes {
+			return nil, fmt.Errorf("%w: offer may exceed total byte budget %d", ErrQuotaExceeded, opts.MaxTotalBytes)
+		}
+	}
 	if ttl <= 0 {
-		ttl = 30 * time.Minute
+		ttl = opts.DefaultTTL
+	}
+	if opts.MaxTTL > 0 && ttl > opts.MaxTTL {
+		return nil, fmt.Errorf("oob: ttl %s exceeds limit %s", ttl, opts.MaxTTL)
 	}
 	id, err := randomID(12)
 	if err != nil {
@@ -124,22 +367,58 @@ func (h *Hub) Offer(baseURL string, chunkCount int, ttl time.Duration) (*Offer, 
 	if err != nil {
 		return nil, err
 	}
-	exp := h.Now().Add(ttl)
+	now := h.now()
+	exp := now.Add(ttl)
 	h.mu.Lock()
-	h.cleanupExpiredLocked(h.Now())
-	h.transfers[id] = &transferState{token: tok, expires: exp, chunkCount: chunkCount, chunks: map[uint32][]byte{}}
-	h.mu.Unlock()
+	defer h.mu.Unlock()
+	h.cleanupExpiredLocked(now)
+	if opts.MaxActiveOffers > 0 && len(h.transfers) >= opts.MaxActiveOffers {
+		return nil, fmt.Errorf("%w: active offer limit %d reached", ErrQuotaExceeded, opts.MaxActiveOffers)
+	}
+	st := &transferState{
+		tokenHash: hashOOBToken(tok), expires: exp, chunkCount: chunkCount,
+		chunkSizes: map[uint32]int64{},
+	}
+	if h.dir == "" {
+		st.chunks = map[uint32][]byte{}
+	}
+	if err := h.persistOfferMetaLocked(id, st); err != nil {
+		_ = os.RemoveAll(h.offerDir(id))
+		return nil, err
+	}
+	h.transfers[id] = st
 	return &Offer{
 		TransferID: id, Endpoint: strings.TrimRight(baseURL, "/") + "/oob/" + id, Token: tok,
 		ChunkSize: ChunkSize, ChunkCount: chunkCount, ExpiresAt: exp,
 	}, nil
 }
 
+func (h *Hub) options() HubOptions {
+	if h.opts.MaxActiveOffers == 0 && h.opts.MaxTotalBytes == 0 && h.opts.MaxChunksPerOffer == 0 &&
+		h.opts.MaxTTL == 0 && h.opts.DefaultTTL == 0 {
+		return normalizeHubOptions(HubOptions{})
+	}
+	return h.opts
+}
+
+func (h *Hub) removeStateLocked(id string, st *transferState) {
+	if st != nil {
+		h.usedBytes -= stateBytes(st)
+		if h.usedBytes < 0 {
+			h.usedBytes = 0
+		}
+	}
+	delete(h.transfers, id)
+	if h.dir != "" {
+		_ = os.RemoveAll(h.offerDir(id))
+	}
+}
+
 func (h *Hub) cleanupExpiredLocked(now time.Time) int {
 	removed := 0
 	for id, st := range h.transfers {
 		if st == nil || now.After(st.expires) {
-			delete(h.transfers, id)
+			h.removeStateLocked(id, st)
 			removed++
 		}
 	}
@@ -149,7 +428,7 @@ func (h *Hub) cleanupExpiredLocked(now time.Time) int {
 // CleanupExpired removes expired offers and all retained ciphertext chunks.
 // It is called automatically on Offer and can also be invoked periodically.
 func (h *Hub) CleanupExpired() int {
-	now := h.Now()
+	now := h.now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.cleanupExpiredLocked(now)
@@ -170,14 +449,54 @@ func constantTimeTokenEqual(got, want string) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
-func (h *Hub) state(id string) *transferState {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	st := h.transfers[id]
-	if st == nil || h.Now().After(st.expires) {
-		return nil
+func tokenMatches(token, tokenHash string) bool {
+	if token == "" || tokenHash == "" {
+		return false
 	}
-	return st
+	return constantTimeTokenEqual(hashOOBToken(token), tokenHash)
+}
+
+func (h *Hub) getChunkLocked(id string, st *transferState, idx uint32) ([]byte, error) {
+	if st == nil {
+		return nil, os.ErrNotExist
+	}
+	if h.dir == "" {
+		data, ok := st.chunks[idx]
+		if !ok {
+			return nil, os.ErrNotExist
+		}
+		return append([]byte(nil), data...), nil
+	}
+	return os.ReadFile(filepath.Join(h.offerDir(id), chunkFilename(idx)))
+}
+
+func (h *Hub) putChunkLocked(id string, st *transferState, idx uint32, data []byte) error {
+	oldSize := st.chunkSizes[idx]
+	newUsed := h.usedBytes - oldSize + int64(len(data))
+	if opts := h.options(); opts.MaxTotalBytes > 0 && newUsed > opts.MaxTotalBytes {
+		return fmt.Errorf("%w: stored bytes %d exceeds limit %d", ErrQuotaExceeded, newUsed, opts.MaxTotalBytes)
+	}
+	if h.dir != "" {
+		dir := h.offerDir(id)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		final := filepath.Join(dir, chunkFilename(idx))
+		tmp := final + ".tmp"
+		if err := os.WriteFile(tmp, data, 0o600); err != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
+		if err := os.Rename(tmp, final); err != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
+	} else {
+		st.chunks[idx] = append([]byte(nil), data...)
+	}
+	st.chunkSizes[idx] = int64(len(data))
+	h.usedBytes = newUsed
+	return nil
 }
 
 // ServeHTTP handles PUT/GET/DELETE /oob/<transfer>/<index> with a bearer
@@ -189,58 +508,85 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := parts[1]
+	if !validTransferID(id) {
+		http.Error(w, "offer expired or unknown", http.StatusNotFound)
+		return
+	}
+	now := h.now()
 	h.mu.Lock()
 	st := h.transfers[id]
-	h.mu.Unlock()
-	if st == nil || h.Now().After(st.expires) {
+	if st == nil || now.After(st.expires) {
+		h.mu.Unlock()
 		http.Error(w, "offer expired or unknown", http.StatusNotFound)
 		return
 	}
 	auth := bearerToken(r.Header.Get("Authorization"))
-	if !constantTimeTokenEqual(auth, st.token) {
+	if !tokenMatches(auth, st.tokenHash) {
+		h.mu.Unlock()
 		http.Error(w, "bad oob token", http.StatusForbidden)
 		return
 	}
 	if len(parts) == 2 && r.Method == http.MethodDelete {
-		h.mu.Lock()
-		delete(h.transfers, id)
+		h.removeStateLocked(id, st)
 		h.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if len(parts) != 3 {
+		h.mu.Unlock()
 		http.Error(w, "bad oob path", http.StatusBadRequest)
 		return
 	}
 	idx, err := strconv.ParseUint(parts[2], 10, 32)
 	if err != nil || int(idx) >= st.chunkCount {
+		h.mu.Unlock()
 		http.Error(w, "bad chunk index", http.StatusBadRequest)
-		return
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if st, ok := h.transfers[id]; !ok || h.Now().After(st.expires) {
-		http.Error(w, "offer expired", http.StatusNotFound)
 		return
 	}
 	switch r.Method {
 	case http.MethodPut:
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxChunkLen))
 		if err != nil || len(data) == 0 || len(data) > MaxChunkLen {
+			h.mu.Unlock()
 			http.Error(w, "bad chunk body", http.StatusRequestEntityTooLarge)
 			return
 		}
-		st.chunks[uint32(idx)] = data
+		if now.After(st.expires) {
+			h.mu.Unlock()
+			http.Error(w, "offer expired", http.StatusNotFound)
+			return
+		}
+		if err := h.putChunkLocked(id, st, uint32(idx), data); err != nil {
+			h.mu.Unlock()
+			if errors.Is(err, ErrQuotaExceeded) {
+				http.Error(w, "oob storage quota exceeded", http.StatusRequestEntityTooLarge)
+				return
+			}
+			http.Error(w, "chunk store failed", http.StatusInternalServerError)
+			return
+		}
+		h.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	case http.MethodGet:
-		data, ok := st.chunks[uint32(idx)]
-		if !ok {
-			http.Error(w, "chunk not found", http.StatusNotFound)
+		if now.After(st.expires) {
+			h.mu.Unlock()
+			http.Error(w, "offer expired", http.StatusNotFound)
+			return
+		}
+		data, getErr := h.getChunkLocked(id, st, uint32(idx))
+		h.mu.Unlock()
+		if getErr != nil {
+			if errors.Is(getErr, os.ErrNotExist) {
+				http.Error(w, "chunk not found", http.StatusNotFound)
+				return
+			}
+			http.Error(w, "chunk read failed", http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
 		_, _ = w.Write(data)
 	default:
+		h.mu.Unlock()
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
 }
@@ -250,30 +596,30 @@ func (h *Hub) HasTransfer(id string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	st := h.transfers[id]
-	return st != nil && !h.Now().After(st.expires)
+	return st != nil && !h.now().After(st.expires)
 }
 
 // FetchChunks returns copies of every uploaded chunk for an unexpired offer
 // after validating the bearer token. Missing chunks fail with an error so the
 // caller can fall back to the in-band blob path.
 func (h *Hub) FetchChunks(id, token string) ([][]byte, error) {
-	now := h.Now()
+	now := h.now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	st := h.transfers[id]
 	if st == nil || now.After(st.expires) {
 		return nil, errors.New("oob: offer expired or unknown")
 	}
-	if !constantTimeTokenEqual(token, st.token) {
+	if !tokenMatches(token, st.tokenHash) {
 		return nil, errors.New("oob: bad token")
 	}
 	out := make([][]byte, st.chunkCount)
 	for i := 0; i < st.chunkCount; i++ {
-		data, ok := st.chunks[uint32(i)]
-		if !ok {
+		data, err := h.getChunkLocked(id, st, uint32(i))
+		if err != nil {
 			return nil, fmt.Errorf("oob: missing chunk %d", i)
 		}
-		out[i] = append([]byte(nil), data...)
+		out[i] = data
 	}
 	return out, nil
 }
@@ -282,21 +628,45 @@ func (h *Hub) FetchChunks(id, token string) ([][]byte, error) {
 // verifies all chunks.
 func (h *Hub) DeleteTransfer(id string) {
 	h.mu.Lock()
-	delete(h.transfers, id)
-	h.mu.Unlock()
+	defer h.mu.Unlock()
+	st := h.transfers[id]
+	h.removeStateLocked(id, st)
 }
 
 // Summary is safe metadata about an active OOB offer (never includes token or
 // chunk payloads).
 type Summary struct {
-	TransferID string    `json:"transfer_id"`
-	ChunkCount int       `json:"chunk_count"`
-	ExpiresAt  time.Time `json:"expires_at"`
+	TransferID    string    `json:"transfer_id"`
+	ChunkCount    int       `json:"chunk_count"`
+	UploadedBytes int64     `json:"uploaded_bytes"`
+	ExpiresAt     time.Time `json:"expires_at"`
+}
+
+// UsageStats exposes bounded quota usage for the data-plane view (never tokens).
+type UsageStats struct {
+	ActiveOffers    int   `json:"active_offers"`
+	MaxActiveOffers int   `json:"max_active_offers"`
+	UsedBytes       int64 `json:"used_bytes"`
+	MaxTotalBytes   int64 `json:"max_total_bytes"`
+	Persistent      bool  `json:"persistent"`
+}
+
+// Usage returns a point-in-time quota snapshot.
+func (h *Hub) Usage() UsageStats {
+	now := h.now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.cleanupExpiredLocked(now)
+	opts := h.options()
+	return UsageStats{
+		ActiveOffers: len(h.transfers), MaxActiveOffers: opts.MaxActiveOffers,
+		UsedBytes: h.usedBytes, MaxTotalBytes: opts.MaxTotalBytes, Persistent: h.dir != "",
+	}
 }
 
 // ActiveOffers returns a snapshot of non-expired OOB offers sorted by expiry.
 func (h *Hub) ActiveOffers() []Summary {
-	now := h.Now()
+	now := h.now()
 	h.mu.Lock()
 	h.cleanupExpiredLocked(now)
 	defer h.mu.Unlock()
@@ -305,7 +675,10 @@ func (h *Hub) ActiveOffers() []Summary {
 		if st == nil || now.After(st.expires) {
 			continue
 		}
-		out = append(out, Summary{TransferID: id, ChunkCount: st.chunkCount, ExpiresAt: st.expires})
+		out = append(out, Summary{
+			TransferID: id, ChunkCount: st.chunkCount,
+			UploadedBytes: stateBytes(st), ExpiresAt: st.expires,
+		})
 	}
 	for i := 1; i < len(out); i++ {
 		for j := i; j > 0 && out[j].ExpiresAt.Before(out[j-1].ExpiresAt); j-- {

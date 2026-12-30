@@ -43,31 +43,61 @@ type Config struct {
 	DataDir  string
 	// Capability defaults to linux.whoami; must be a low-noise AI-allowed capability.
 	Capability string
-	// OutboxTimeout bounds dispatcher drain; default 60s.
+	// OutboxTimeout bounds dispatcher drain per cycle; default 60s.
 	OutboxTimeout time.Duration
+	// Duration > 0 runs continuous soak cycles (Tasks per cycle, with the same
+	// sessions and retained database) until the duration elapses. Zero keeps
+	// the single-batch scale baseline behavior.
+	Duration time.Duration
+	// ProgressInterval throttles Progress callbacks in continuous mode;
+	// default 1m (single-batch runs do not emit progress unless set and
+	// Progress is non-nil).
+	ProgressInterval time.Duration
+	// Progress, when set, receives periodic cumulative snapshots. It is called
+	// synchronously from the soak goroutine and must be fast.
+	Progress func(Progress)
 }
 
 // Metrics is the structured scale report.
 type Metrics struct {
-	Sessions        int     `json:"sessions"`
+	Sessions          int     `json:"sessions"`
+	Cycles            int     `json:"cycles"`
+	TasksRequested    int     `json:"tasks_requested"`
+	TasksCreated      int     `json:"tasks_created"`
+	TasksFailed       int     `json:"tasks_failed"`
+	Workers           int     `json:"workers"`
+	Capability        string  `json:"capability"`
+	SessionSetupMS    int64   `json:"session_setup_ms"`
+	TaskCreateMS      int64   `json:"task_create_ms"`
+	TotalMS           int64   `json:"total_ms"`
+	TasksPerSecond    float64 `json:"tasks_per_second"`
+	P50LatencyMS      float64 `json:"p50_latency_ms"`
+	P95LatencyMS      float64 `json:"p95_latency_ms"`
+	P99LatencyMS      float64 `json:"p99_latency_ms"`
+	OutboxEvents      int     `json:"outbox_events"`
+	OutboxPublished   int     `json:"outbox_published"`
+	OutboxDrainMS     int64   `json:"outbox_drain_ms"`
+	DatabaseBytes     int64   `json:"database_bytes"`
+	PeakDatabaseBytes int64   `json:"peak_database_bytes"`
+	HeapAllocBytes    uint64  `json:"heap_alloc_bytes"`
+	PeakHeapBytes     uint64  `json:"peak_heap_bytes"`
+	LatencySamples    int     `json:"latency_samples"`
+	FirstError        string  `json:"first_error,omitempty"`
+}
+
+// Progress is a cumulative snapshot emitted periodically in long-running
+// soak mode.
+type Progress struct {
+	ElapsedMS       int64   `json:"elapsed_ms"`
+	Cycles          int     `json:"cycles"`
 	TasksRequested  int     `json:"tasks_requested"`
-	TasksCreated    int     `json:"tasks_created"`
-	TasksFailed     int     `json:"tasks_failed"`
-	Workers         int     `json:"workers"`
-	Capability      string  `json:"capability"`
-	SessionSetupMS  int64   `json:"session_setup_ms"`
-	TaskCreateMS    int64   `json:"task_create_ms"`
-	TotalMS         int64   `json:"total_ms"`
-	TasksPerSecond  float64 `json:"tasks_per_second"`
-	P50LatencyMS    float64 `json:"p50_latency_ms"`
-	P95LatencyMS    float64 `json:"p95_latency_ms"`
-	P99LatencyMS    float64 `json:"p99_latency_ms"`
-	OutboxEvents    int     `json:"outbox_events"`
-	OutboxPublished int     `json:"outbox_published"`
-	OutboxDrainMS   int64   `json:"outbox_drain_ms"`
+	TasksCreated    int64   `json:"tasks_created"`
+	TasksFailed     int64   `json:"tasks_failed"`
+	OutboxEvents    int64   `json:"outbox_events"`
+	OutboxPublished int64   `json:"outbox_published"`
 	DatabaseBytes   int64   `json:"database_bytes"`
 	HeapAllocBytes  uint64  `json:"heap_alloc_bytes"`
-	FirstError      string  `json:"first_error,omitempty"`
+	TasksPerSecond  float64 `json:"tasks_per_second"`
 }
 
 func normalize(cfg Config) (Config, error) {
@@ -95,6 +125,15 @@ func normalize(cfg Config) (Config, error) {
 	if cfg.OutboxTimeout <= 0 {
 		cfg.OutboxTimeout = 60 * time.Second
 	}
+	if cfg.Duration < 0 {
+		return cfg, fmt.Errorf("soak: duration must not be negative")
+	}
+	if cfg.ProgressInterval < 0 {
+		return cfg, fmt.Errorf("soak: progress interval must not be negative")
+	}
+	if cfg.ProgressInterval == 0 {
+		cfg.ProgressInterval = time.Minute
+	}
 	return cfg, nil
 }
 
@@ -112,7 +151,32 @@ func percentile(sorted []time.Duration, p float64) float64 {
 	return float64(sorted[idx].Microseconds()) / 1000.0
 }
 
-// Run executes one scale baseline pass.
+func databaseBytes(dir string) int64 {
+	var size int64
+	_ = filepath.Walk(dir, func(_ string, info os.FileInfo, err error) error {
+		if err == nil && info != nil && !info.IsDir() {
+			size += info.Size()
+		}
+		return nil
+	})
+	return size
+}
+
+func mergeLatencyWindow(dst []time.Duration, add []time.Duration, limit int) []time.Duration {
+	if len(add) == 0 {
+		return dst
+	}
+	dst = append(dst, add...)
+	if len(dst) > limit {
+		dst = append([]time.Duration(nil), dst[len(dst)-limit:]...)
+	}
+	return dst
+}
+
+// Run executes one scale baseline pass, or continuous soak cycles when
+// Config.Duration is set. Continuous runs retain the same sessions/database
+// across cycles, drain the outbox after each cycle and report cumulative
+// progress periodically.
 func Run(ctx context.Context, cfg Config) (*Metrics, error) {
 	cfg, err := normalize(cfg)
 	if err != nil {
@@ -149,10 +213,7 @@ func Run(ctx context.Context, cfg Config) (*Metrics, error) {
 		return nil, err
 	}
 	st := store.New(db)
-	closeStore := func() {
-		_ = st.Close()
-	}
-	defer closeStore()
+	defer func() { _ = st.Close() }()
 
 	world := worldmodel.New(st)
 	taskEngine := task.New(st, world, nil)
@@ -190,78 +251,6 @@ VALUES ('listener-soak','soak','HTTP','http://127.0.0.1:0','vrf-soak','["0.0.0.0
 	m.Sessions = len(sessionIDs)
 	m.SessionSetupMS = time.Since(setupStart).Milliseconds()
 
-	type job struct {
-		index int
-		sid   string
-	}
-	jobs := make(chan job)
-	var created, failed atomic.Int64
-	var firstErrMu sync.Mutex
-	var firstErr string
-	latencies := make([]time.Duration, 0, cfg.Tasks)
-	var latMu sync.Mutex
-	taskStart := time.Now()
-	var wg sync.WaitGroup
-	for w := 0; w < cfg.Workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			localLat := make([]time.Duration, 0, cfg.Tasks/cfg.Workers+8)
-			for j := range jobs {
-				t0 := time.Now()
-				traceID := fmt.Sprintf("soak-trace-%04d", j.index%max(1, cfg.Sessions))
-				_, cerr := taskEngine.Create(ctx, task.CreateInput{
-					SessionID: j.sid, CapabilityID: cfg.Capability, ParamsJSON: []byte(`{}`),
-					IdempotencyKey: id.New(), TraceID: traceID,
-					ActorID: "soak-operator", ActorKind: pb.ActorKind_ACTOR_KIND_HUMAN, ActorPriority: 1,
-				})
-				localLat = append(localLat, time.Since(t0))
-				if cerr != nil {
-					failed.Add(1)
-					firstErrMu.Lock()
-					if firstErr == "" {
-						firstErr = cerr.Error()
-					}
-					firstErrMu.Unlock()
-				} else {
-					created.Add(1)
-				}
-			}
-			latMu.Lock()
-			latencies = append(latencies, localLat...)
-			latMu.Unlock()
-		}()
-	}
-	for i := 0; i < cfg.Tasks; i++ {
-		select {
-		case <-ctx.Done():
-			close(jobs)
-			wg.Wait()
-			return nil, ctx.Err()
-		case jobs <- job{index: i, sid: sessionIDs[i%len(sessionIDs)]}:
-		}
-	}
-	close(jobs)
-	wg.Wait()
-	m.TasksCreated = int(created.Load())
-	m.TasksFailed = int(failed.Load())
-	m.FirstError = firstErr
-	m.TaskCreateMS = time.Since(taskStart).Milliseconds()
-	m.TotalMS = time.Since(start).Milliseconds()
-	if m.TaskCreateMS > 0 {
-		m.TasksPerSecond = float64(m.TasksCreated) / (float64(m.TaskCreateMS) / 1000.0)
-	}
-	sort.Slice(latencies, func(i, j int) bool { return latencies[i] < latencies[j] })
-	m.P50LatencyMS = percentile(latencies, 0.50)
-	m.P95LatencyMS = percentile(latencies, 0.95)
-	m.P99LatencyMS = percentile(latencies, 0.99)
-
-	// Drain the outbox through the real dispatcher/projection pipeline.
-	var totalOutbox int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(1) FROM outbox`).Scan(&totalOutbox); err != nil {
-		return nil, err
-	}
-	m.OutboxEvents = totalOutbox
 	projection := worldmodel.NewProjection()
 	if err := projection.Load(ctx, db); err != nil {
 		return nil, err
@@ -269,54 +258,219 @@ VALUES ('listener-soak','soak','HTTP','http://127.0.0.1:0','vrf-soak','["0.0.0.0
 	bus := events.NewBus()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	dispatcher := events.NewDispatcher(st, bus, 5*time.Millisecond, logger, projection.HandleEvent)
-	dctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
+	dctx, cancelDispatcher := context.WithCancel(ctx)
+	dispatcherDone := make(chan struct{})
 	go func() {
-		defer close(done)
+		defer close(dispatcherDone)
 		dispatcher.Run(dctx)
 	}()
-	drainStart := time.Now()
-	deadline := time.Now().Add(cfg.OutboxTimeout)
-	for {
-		var unpublished int
-		if err := db.QueryRowContext(ctx, `SELECT COUNT(1) FROM outbox WHERE published_at IS NULL`).Scan(&unpublished); err != nil {
-			cancel()
-			<-done
-			return nil, err
+	var stopOnce sync.Once
+	stopDispatcher := func() {
+		stopOnce.Do(func() {
+			cancelDispatcher()
+			<-dispatcherDone
+		})
+	}
+	defer stopDispatcher()
+
+	const maxLatencySamples = 200_000
+	var latencies []time.Duration
+	var latencyMu sync.Mutex
+	var totalCreated, totalFailed int64
+	var totalTaskCreateMS, totalDrainMS int64
+	var firstErrMu sync.Mutex
+	var firstErr string
+	var peakHeap uint64
+	var peakDatabase int64
+	var cycles int
+	lastProgress := time.Time{}
+	deadline := time.Time{}
+	if cfg.Duration > 0 {
+		deadline = time.Now().Add(cfg.Duration)
+	}
+
+	queryOutboxCounts := func() (eventsCount, published int64) {
+		_ = db.QueryRowContext(ctx, `SELECT COUNT(1) FROM outbox`).Scan(&eventsCount)
+		_ = db.QueryRowContext(ctx, `SELECT COUNT(1) FROM outbox WHERE published_at IS NOT NULL`).Scan(&published)
+		return eventsCount, published
+	}
+	emitProgress := func(force bool) {
+		if cfg.Progress == nil {
+			return
 		}
-		if unpublished == 0 {
+		nowT := time.Now()
+		if !force && !lastProgress.IsZero() && nowT.Sub(lastProgress) < cfg.ProgressInterval {
+			return
+		}
+		lastProgress = nowT
+		var ms runtime.MemStats
+		runtime.ReadMemStats(&ms)
+		if ms.HeapAlloc > peakHeap {
+			peakHeap = ms.HeapAlloc
+		}
+		dbBytes := databaseBytes(dir)
+		if dbBytes > peakDatabase {
+			peakDatabase = dbBytes
+		}
+		evCount, published := queryOutboxCounts()
+		tps := 0.0
+		if totalTaskCreateMS > 0 {
+			tps = float64(totalCreated) / (float64(totalTaskCreateMS) / 1000.0)
+		}
+		cfg.Progress(Progress{
+			ElapsedMS: time.Since(start).Milliseconds(), Cycles: cycles,
+			TasksRequested: cycles * cfg.Tasks, TasksCreated: totalCreated, TasksFailed: totalFailed,
+			OutboxEvents: evCount, OutboxPublished: published, DatabaseBytes: dbBytes,
+			HeapAllocBytes: ms.HeapAlloc, TasksPerSecond: tps,
+		})
+	}
+
+	type job struct {
+		index int
+		sid   string
+	}
+	for {
+		cycles++
+		var created, failed atomic.Int64
+		cycleLat := make([]time.Duration, 0, cfg.Tasks)
+		var cycleLatMu sync.Mutex
+		jobs := make(chan job)
+		taskStart := time.Now()
+		var wg sync.WaitGroup
+		for w := 0; w < cfg.Workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				localLat := make([]time.Duration, 0, cfg.Tasks/cfg.Workers+8)
+				for j := range jobs {
+					t0 := time.Now()
+					traceID := fmt.Sprintf("soak-trace-%04d", j.index%max(1, cfg.Sessions))
+					_, cerr := taskEngine.Create(ctx, task.CreateInput{
+						SessionID: j.sid, CapabilityID: cfg.Capability, ParamsJSON: []byte(`{}`),
+						IdempotencyKey: id.New(), TraceID: traceID,
+						ActorID: "soak-operator", ActorKind: pb.ActorKind_ACTOR_KIND_HUMAN, ActorPriority: 1,
+					})
+					localLat = append(localLat, time.Since(t0))
+					if cerr != nil {
+						failed.Add(1)
+						firstErrMu.Lock()
+						if firstErr == "" {
+							firstErr = cerr.Error()
+						}
+						firstErrMu.Unlock()
+					} else {
+						created.Add(1)
+					}
+				}
+				cycleLatMu.Lock()
+				cycleLat = append(cycleLat, localLat...)
+				cycleLatMu.Unlock()
+			}()
+		}
+		aborted := false
+		for i := 0; i < cfg.Tasks; i++ {
+			select {
+			case <-ctx.Done():
+				aborted = true
+			case jobs <- job{index: i, sid: sessionIDs[i%len(sessionIDs)]}:
+			}
+			if aborted {
+				break
+			}
+		}
+		close(jobs)
+		wg.Wait()
+		if aborted {
+			stopDispatcher()
+			return nil, ctx.Err()
+		}
+		totalCreated += created.Load()
+		totalFailed += failed.Load()
+		totalTaskCreateMS += time.Since(taskStart).Milliseconds()
+		latencyMu.Lock()
+		latencies = mergeLatencyWindow(latencies, cycleLat, maxLatencySamples)
+		latencyMu.Unlock()
+
+		// Drain the outbox through the real dispatcher/projection pipeline
+		// after each cycle so long runs keep published lag bounded.
+		drainStart := time.Now()
+		outboxDeadline := time.Now().Add(cfg.OutboxTimeout)
+		for {
+			var unpublished int64
+			if err := db.QueryRowContext(ctx, `SELECT COUNT(1) FROM outbox WHERE published_at IS NULL`).Scan(&unpublished); err != nil {
+				stopDispatcher()
+				return nil, err
+			}
+			if unpublished == 0 {
+				break
+			}
+			if time.Now().After(outboxDeadline) {
+				stopDispatcher()
+				return nil, fmt.Errorf("soak: outbox drain timed out with %d unpublished events", unpublished)
+			}
+			select {
+			case <-ctx.Done():
+				stopDispatcher()
+				return nil, ctx.Err()
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+		totalDrainMS += time.Since(drainStart).Milliseconds()
+		emitProgress(false)
+
+		if cfg.Duration <= 0 {
 			break
 		}
-		if time.Now().After(deadline) {
-			cancel()
-			<-done
-			return nil, fmt.Errorf("soak: outbox drain timed out with %d unpublished events", unpublished)
+		if !time.Now().Before(deadline) {
+			break
 		}
 		select {
 		case <-ctx.Done():
-			cancel()
-			<-done
+			stopDispatcher()
 			return nil, ctx.Err()
-		case <-time.After(10 * time.Millisecond):
+		default:
 		}
 	}
-	m.OutboxDrainMS = time.Since(drainStart).Milliseconds()
-	cancel()
-	<-done
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(1) FROM outbox WHERE published_at IS NOT NULL`).Scan(&m.OutboxPublished); err != nil {
-		return nil, err
+	stopDispatcher()
+
+	m.Cycles = cycles
+	m.TasksRequested = cycles * cfg.Tasks
+	m.TasksCreated = int(totalCreated)
+	m.TasksFailed = int(totalFailed)
+	m.TaskCreateMS = totalTaskCreateMS
+	m.OutboxDrainMS = totalDrainMS
+	m.FirstError = firstErr
+	if totalTaskCreateMS > 0 {
+		m.TasksPerSecond = float64(totalCreated) / (float64(totalTaskCreateMS) / 1000.0)
 	}
-	var size int64
-	_ = filepath.Walk(dir, func(_ string, info os.FileInfo, err error) error {
-		if err == nil && info != nil && !info.IsDir() {
-			size += info.Size()
-		}
-		return nil
-	})
-	m.DatabaseBytes = size
+	latencyMu.Lock()
+	sortedLat := append([]time.Duration(nil), latencies...)
+	latencyMu.Unlock()
+	sort.Slice(sortedLat, func(i, j int) bool { return sortedLat[i] < sortedLat[j] })
+	m.LatencySamples = len(sortedLat)
+	m.P50LatencyMS = percentile(sortedLat, 0.50)
+	m.P95LatencyMS = percentile(sortedLat, 0.95)
+	m.P99LatencyMS = percentile(sortedLat, 0.99)
+	var totalOutbox, publishedOutbox int
+	_ = db.QueryRowContext(ctx, `SELECT COUNT(1) FROM outbox`).Scan(&totalOutbox)
+	_ = db.QueryRowContext(ctx, `SELECT COUNT(1) FROM outbox WHERE published_at IS NOT NULL`).Scan(&publishedOutbox)
+	m.OutboxEvents = totalOutbox
+	m.OutboxPublished = publishedOutbox
+	m.DatabaseBytes = databaseBytes(dir)
+	if m.DatabaseBytes > peakDatabase {
+		peakDatabase = m.DatabaseBytes
+	}
+	m.PeakDatabaseBytes = peakDatabase
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 	m.HeapAllocBytes = ms.HeapAlloc
+	if ms.HeapAlloc > peakHeap {
+		peakHeap = ms.HeapAlloc
+	}
+	m.PeakHeapBytes = peakHeap
 	m.TotalMS = time.Since(start).Milliseconds()
+	if cfg.Duration > 0 {
+		emitProgress(true)
+	}
 	return m, nil
 }

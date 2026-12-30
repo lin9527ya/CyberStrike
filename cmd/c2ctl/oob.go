@@ -22,7 +22,9 @@ import (
 
 var oobCmd = &cobra.Command{Use: "oob", Short: "Out-of-band encrypted chunk transfer (zero-knowledge data plane)"}
 
-var oobServeFlags struct{ listen, adminToken string }
+var oobServeFlags struct {
+	listen, adminToken, dataDir string
+}
 var oobServeCmd = &cobra.Command{
 	Use:   "serve",
 	Short: "Run a token-gated zero-knowledge OOB chunk hub (lab/edge data plane)",
@@ -31,6 +33,13 @@ var oobServeCmd = &cobra.Command{
 			return errors.New("--listen is required")
 		}
 		hub := oob.NewHub()
+		if strings.TrimSpace(oobServeFlags.dataDir) != "" {
+			var err error
+			hub, err = oob.OpenHub(oobServeFlags.dataDir, oob.DefaultHubOptions())
+			if err != nil {
+				return err
+			}
+		}
 		mux := http.NewServeMux()
 		mux.Handle("/oob/", hub)
 		mux.HandleFunc("/admin/offer", hub.AdminOfferHandler(oobServeFlags.adminToken))
@@ -43,7 +52,11 @@ var oobServeCmd = &cobra.Command{
 			defer cancel()
 			_ = srv.Shutdown(shutdownCtx)
 		}()
-		fmt.Printf("oob hub listening on %s\n", oobServeFlags.listen)
+		if strings.TrimSpace(oobServeFlags.dataDir) != "" {
+			fmt.Printf("oob hub listening on %s (persistent dir %s)\n", oobServeFlags.listen, oobServeFlags.dataDir)
+		} else {
+			fmt.Printf("oob hub listening on %s\n", oobServeFlags.listen)
+		}
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return err
 		}
@@ -193,6 +206,7 @@ func init() {
 	oobCmd.AddCommand(oobServeCmd, oobOfferCmd, oobPutCmd, oobGetCmd)
 	oobServeCmd.Flags().StringVar(&oobServeFlags.listen, "listen", "127.0.0.1:9000", "listen address")
 	oobServeCmd.Flags().StringVar(&oobServeFlags.adminToken, "admin-token", "", "admin bearer token for POST /admin/offer")
+	oobServeCmd.Flags().StringVar(&oobServeFlags.dataDir, "data-dir", "", "optional persistent hub directory (offers/chunks survive restart)")
 	oobOfferCmd.Flags().StringVar(&oobOfferFlags.hub, "hub", "", "hub base URL")
 	oobOfferCmd.Flags().StringVar(&oobOfferFlags.adminToken, "admin-token", "", "hub admin token")
 	oobOfferCmd.Flags().StringVar(&oobOfferFlags.baseURL, "base-url", "", "public hub base URL returned inside the offer")

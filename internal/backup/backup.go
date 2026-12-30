@@ -55,9 +55,14 @@ type CreateOptions struct {
 	DataDir    string
 	OutPath    string
 	Passphrase []byte
-	Offline    bool
-	Force      bool
-	Now        time.Time
+	// DBKey optionally supplies an already-unlocked envelope DB DEK (32 bytes)
+	// so an in-process Teamserver can take an online encrypted snapshot without
+	// re-reading the passphrase file. It is only used when key_envelope.sealed
+	// exists and must not be logged or retained by callers.
+	DBKey   []byte
+	Offline bool
+	Force   bool
+	Now     time.Time
 }
 
 // RestoreOptions controls Restore.
@@ -102,7 +107,7 @@ func safeArchivePath(name string) (string, error) {
 	return clean, nil
 }
 
-func stageDatabase(stageDir, dataDir string, passphrase []byte, offline bool) (encrypted bool, online bool, err error) {
+func stageDatabase(stageDir, dataDir string, passphrase, dbKey []byte, offline bool) (encrypted bool, online bool, err error) {
 	dbPath := filepath.Join(dataDir, "teamserver.db")
 	st, statErr := os.Stat(dbPath)
 	if statErr != nil {
@@ -115,7 +120,10 @@ func stageDatabase(stageDir, dataDir string, passphrase []byte, offline bool) (e
 	_, envErr := os.Stat(envPath)
 	hasEnvelope := envErr == nil
 	dest := filepath.Join(stageDir, "teamserver.db")
-	if hasEnvelope && len(passphrase) == 0 {
+	if len(dbKey) > 0 && len(dbKey) != 32 {
+		return hasEnvelope, false, errors.New("backup: DBKey must be 32 bytes")
+	}
+	if hasEnvelope && len(passphrase) == 0 && len(dbKey) == 0 {
 		if !offline {
 			return true, false, errors.New("backup: encrypted data directory needs --passphrase-file for an online snapshot, or --offline while Teamserver is stopped")
 		}
@@ -126,12 +134,16 @@ func stageDatabase(stageDir, dataDir string, passphrase []byte, offline bool) (e
 	}
 	ctx := context.Background()
 	if hasEnvelope {
-		env, err := envelope.Open(envPath, passphrase)
-		if err != nil {
-			return true, false, fmt.Errorf("backup: open key envelope: %w", err)
+		key := dbKey
+		if len(key) == 0 {
+			env, err := envelope.Open(envPath, passphrase)
+			if err != nil {
+				return true, false, fmt.Errorf("backup: open key envelope: %w", err)
+			}
+			defer env.Destroy()
+			key = env.DBKey()
 		}
-		defer env.Destroy()
-		db, closer, err := store.OpenEncrypted(dbPath, env.DBKey())
+		db, closer, err := store.OpenEncrypted(dbPath, key)
 		if err != nil {
 			return true, false, fmt.Errorf("backup: open encrypted database: %w", err)
 		}
@@ -244,8 +256,8 @@ func stageTree(stageDir, dataDir, rel string, skipPart bool) error {
 	})
 }
 
-func stageDirectory(dataDir, stageDir string, passphrase []byte, offline bool) (encrypted, online bool, err error) {
-	encrypted, online, err = stageDatabase(stageDir, dataDir, passphrase, offline)
+func stageDirectory(dataDir, stageDir string, passphrase, dbKey []byte, offline bool) (encrypted, online bool, err error) {
+	encrypted, online, err = stageDatabase(stageDir, dataDir, passphrase, dbKey, offline)
 	if err != nil {
 		return false, false, err
 	}
@@ -366,7 +378,7 @@ func Create(opts CreateOptions) (*Manifest, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(stageDir)
-	encrypted, online, err := stageDirectory(dataDir, stageDir, opts.Passphrase, opts.Offline)
+	encrypted, online, err := stageDirectory(dataDir, stageDir, opts.Passphrase, opts.DBKey, opts.Offline)
 	if err != nil {
 		return nil, err
 	}

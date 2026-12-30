@@ -58,13 +58,17 @@ type Config struct {
 	EdgeAdvertiseAddr      string
 	OperatorToken          string
 	EnvelopePassphraseFile string
-	PolicyFile             string
-	CapabilityDir          string
-	CapabilityPubKeyFile   string
-	DeadManTimeout         time.Duration
-	ReconcileInterval      time.Duration
-	SessionOfflineGrace    time.Duration
-	SessionLostGrace       time.Duration
+	// EnvelopePassphrase optionally supplies passphrase bytes directly
+	// (in-process unlock); EnvelopePassphraseFile takes precedence when set.
+	// Callers should clear their own copy after Start returns.
+	EnvelopePassphrase   []byte
+	PolicyFile           string
+	CapabilityDir        string
+	CapabilityPubKeyFile string
+	DeadManTimeout       time.Duration
+	ReconcileInterval    time.Duration
+	SessionOfflineGrace  time.Duration
+	SessionLostGrace     time.Duration
 	// Transport rekey thresholds pushed into the gateway; zero disables a trigger.
 	TransportRekeyBytes uint64
 	TransportRekeyAge   time.Duration
@@ -72,6 +76,16 @@ type Config struct {
 	// offered an OOB upload path. 0 disables the size trigger (per-listener
 	// prefer_oob still applies); negative disables OOB handoff entirely.
 	OOBHandoffBytes int64
+	// OOBMaxOffers / OOBMaxTotalMB bound the persistent OOB hub. Zero keeps
+	// the package defaults (1024 offers / 1 GiB); negative disables the bound.
+	OOBMaxOffers  int
+	OOBMaxTotalMB int64
+	// BackupDir enables periodic verified backups into this directory.
+	// BackupInterval defaults to 24h; BackupRetention keeps the newest N
+	// teamserver-*.tar.gz archives (default 7).
+	BackupDir       string
+	BackupInterval  time.Duration
+	BackupRetention int
 	// ColdRootPubKeyFile is the cold-root Ed25519 verify key (PEM). It gates
 	// server static key rotation and is embedded into new payloads.
 	ColdRootPubKeyFile string
@@ -137,6 +151,7 @@ type App struct {
 	dispatcherDone    chan struct{}
 	reconcilerDone    chan struct{}
 	oobCleanupDone    chan struct{}
+	backupDone        chan struct{}
 	done              chan struct{}
 	deadManTimeout    time.Duration
 	lastActivity      atomic.Int64
@@ -178,6 +193,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 	}
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("server: create data dir: %w", err)
+	}
+	if strings.TrimSpace(cfg.BackupDir) != "" && cfg.BackupInterval <= 0 {
+		cfg.BackupInterval = 24 * time.Hour
 	}
 
 	var (
@@ -238,11 +256,18 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 	envPath := filepath.Join(cfg.DataDir, "key_envelope.sealed")
 	dbPath := filepath.Join(cfg.DataDir, "teamserver.db")
 	envelopeEncrypted := false
+	var err error
+	var passBytes []byte
 	if cfg.EnvelopePassphraseFile != "" {
-		pass, err := envelope.ReadPassphraseFile(cfg.EnvelopePassphraseFile)
+		passBytes, err = envelope.ReadPassphraseFile(cfg.EnvelopePassphraseFile)
 		if err != nil {
 			return nil, fmt.Errorf("server: read passphrase: %w", err)
 		}
+	} else if len(cfg.EnvelopePassphrase) > 0 {
+		passBytes = append([]byte(nil), cfg.EnvelopePassphrase...)
+	}
+	if len(passBytes) > 0 {
+		pass := passBytes
 		if _, statErr := os.Stat(envPath); statErr == nil {
 			env, err = envelope.Open(envPath, pass)
 		} else if errors.Is(statErr, os.ErrNotExist) {
@@ -261,7 +286,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 		envelopeEncrypted = true
 	}
 
-	var err error
 	keyPath := filepath.Join(cfg.DataDir, "server_key.json")
 	if env != nil {
 		keyPath = filepath.Join(cfg.DataDir, "server_key.sealed")
@@ -556,7 +580,17 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	}
 
 	pivotManager := pivot.NewManager(logger)
-	oobHub := oob.NewHub()
+	oobOpts := oob.DefaultHubOptions()
+	if cfg.OOBMaxOffers != 0 {
+		oobOpts.MaxActiveOffers = cfg.OOBMaxOffers
+	}
+	if cfg.OOBMaxTotalMB != 0 {
+		oobOpts.MaxTotalBytes = cfg.OOBMaxTotalMB << 20
+	}
+	oobHub, err := oob.OpenHub(filepath.Join(cfg.DataDir, "oob"), oobOpts)
+	if err != nil {
+		return nil, fmt.Errorf("server: open persistent OOB hub: %w", err)
+	}
 	if cfg.OOBHandoffBytes >= 0 {
 		blobTransfers.ConfigureOOB(oobHub, cfg.OOBHandoffBytes)
 	}
@@ -641,6 +675,8 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	}()
 	app.oobCleanupDone = make(chan struct{})
 	go runOOBCleanup(appCtx, oobHub, oobCleanupInterval, app.oobCleanupDone)
+	app.backupDone = make(chan struct{})
+	go runBackupScheduler(appCtx, app, cfg.BackupInterval, app.backupDone)
 	app.httpServer = &http.Server{Handler: gw, ReadHeaderTimeout: 10 * time.Second}
 	webHandler := newConnectWeb(app).handler()
 	if webLn != nil {
@@ -807,6 +843,8 @@ func (a *App) OperatorToken() string              { return a.operatorToken }
 func (a *App) OperatorTokenPath() string          { return a.operatorTokenPath }
 func (a *App) Projection() *worldmodel.Projection { return a.projection }
 func (a *App) EnvelopeEncrypted() bool            { return a.envelopeEncrypted }
+func (a *App) Shredding() bool                    { return a.shredding.Load() }
+func (a *App) Locked() bool                       { return a.locked.Load() }
 func (a *App) PKI() *pki.Manager                  { return a.pkiMgr }
 func (a *App) Done() <-chan struct{}              { return a.done }
 
@@ -901,6 +939,9 @@ func (a *App) Close() error {
 		}
 		if a.oobCleanupDone != nil {
 			<-a.oobCleanupDone
+		}
+		if a.backupDone != nil {
+			<-a.backupDone
 		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

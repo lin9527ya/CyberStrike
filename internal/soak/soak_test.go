@@ -42,3 +42,40 @@ func TestConfigValidationAndSmallRun(t *testing.T) {
 		t.Fatalf("small soak metrics = %+v", m)
 	}
 }
+
+func TestContinuousSoakDurationAndProgress(t *testing.T) {
+	var progress []Progress
+	m, err := Run(context.Background(), Config{
+		Sessions: 4, Tasks: 10, Workers: 2,
+		Duration: 200 * time.Millisecond, ProgressInterval: 40 * time.Millisecond,
+		OutboxTimeout: 10 * time.Second,
+		Progress: func(p Progress) {
+			progress = append(progress, p)
+		},
+	})
+	if err != nil {
+		t.Fatalf("continuous soak: %v", err)
+	}
+	if m.Cycles < 2 {
+		t.Fatalf("cycles = %d, want >= 2 in 200ms continuous run", m.Cycles)
+	}
+	if m.TasksRequested != m.Cycles*10 || m.TasksCreated != m.TasksRequested || m.TasksFailed != 0 {
+		t.Fatalf("continuous task counts = %+v", m)
+	}
+	if m.OutboxPublished != m.OutboxEvents || m.OutboxEvents == 0 {
+		t.Fatalf("continuous outbox = %d/%d", m.OutboxPublished, m.OutboxEvents)
+	}
+	if len(progress) == 0 {
+		t.Fatal("continuous soak emitted no progress snapshots")
+	}
+	last := progress[len(progress)-1]
+	if last.Cycles == 0 || last.TasksCreated == 0 || last.ElapsedMS <= 0 || last.DatabaseBytes <= 0 {
+		t.Fatalf("progress snapshot = %+v", last)
+	}
+	if m.PeakDatabaseBytes <= 0 || m.PeakHeapBytes == 0 || m.LatencySamples == 0 {
+		t.Fatalf("continuous metrics missing peaks/samples: %+v", m)
+	}
+	if _, err := normalize(Config{Duration: -1}); err == nil {
+		t.Fatal("negative duration accepted")
+	}
+}

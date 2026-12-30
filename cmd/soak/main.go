@@ -22,9 +22,21 @@ func main() {
 	workers := flag.Int("workers", soak.DefaultWorkers, "concurrent task-submit workers")
 	dataDir := flag.String("data-dir", "", "optional empty directory to retain the soak database (default temporary, removed after run)")
 	capability := flag.String("capability", "linux.whoami", "low-noise capability used for synthetic tasks")
-	timeout := flag.Duration("timeout", 5*time.Minute, "overall soak timeout")
+	duration := flag.Duration("duration", 0, "continuous soak duration (0 = single batch baseline); tasks per cycle are repeated with the same sessions")
+	progressInterval := flag.Duration("progress-interval", time.Minute, "progress JSON line interval for continuous soak")
+	timeout := flag.Duration("timeout", 0, "overall timeout (0 = 5m for single batch, duration+5m for continuous soak)")
 	flag.Parse()
-
+	if *duration < 0 {
+		fmt.Fprintln(os.Stderr, "soak: --duration must not be negative")
+		os.Exit(2)
+	}
+	if *timeout <= 0 {
+		if *duration > 0 {
+			*timeout = *duration + 5*time.Minute
+		} else {
+			*timeout = 5 * time.Minute
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
@@ -32,6 +44,11 @@ func main() {
 	m, err := soak.Run(ctx, soak.Config{
 		Sessions: *sessions, Tasks: *tasks, Workers: *workers, DataDir: *dataDir,
 		Capability: *capability, OutboxTimeout: *timeout,
+		Duration: *duration, ProgressInterval: *progressInterval,
+		Progress: func(p soak.Progress) {
+			raw, _ := json.Marshal(p)
+			fmt.Fprintln(os.Stderr, "soak progress:", string(raw))
+		},
 	})
 	if m != nil {
 		raw, _ := json.MarshalIndent(m, "", "  ")

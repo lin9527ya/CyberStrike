@@ -41,9 +41,12 @@ func (w *connectWeb) handleWebDataPlane(rw http.ResponseWriter, r *http.Request)
 	}
 	offers := []oob.Summary{}
 	oobEnabled := false
+	var oobUsage *oob.UsageStats
 	if w.app != nil && w.app.oobHub != nil {
 		oobEnabled = true
 		offers = w.app.oobHub.ActiveOffers()
+		u := w.app.oobHub.Usage()
+		oobUsage = &u
 	}
 	streams := []pivot.StreamInfo{}
 	queues := []map[string]any{}
@@ -61,6 +64,7 @@ func (w *connectWeb) handleWebDataPlane(rw http.ResponseWriter, r *http.Request)
 	writeWebJSON(rw, http.StatusOK, map[string]any{
 		"oobEnabled":    oobEnabled,
 		"oobOffers":     offers,
+		"oobUsage":      oobUsage,
 		"blobTransfers": transfers,
 		"pivotStreams":  streams,
 		"pivotQueues":   queues,
