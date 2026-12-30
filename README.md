@@ -1039,6 +1039,12 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     与 `internal/server/inproc_restart_test.go`（死手锁后同进程口令重启）。
   - M11 后续仍待：SSO/外部身份、团队级数据库分区、72h 真实长稳运行与更大规模
     压测、FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 外部托管化。
+- **P0/M12 第三批：传输驱动抽象、出站代理链、模块仓库/BOF-PE 底座（2026-12-30）**：
+  - 传输驱动与出站代理：`implant/workhorse/transport.go` 把 HTTP/WS/TCP/DoH/边缘/信标载体选择收口为 `transportDriver` 注册表；`internal/provision` 新增可选 `proxy_url`（`http`/`https` CONNECT 或 `socks5`/`socks5h`，支持 URL userinfo 认证，不写入构建 spec/日志），Workhorse `proxy.go` 统一出口 dialer 并接入 HTTP/DoH/Edge、WS、TCP 全部载体；`c2ctl build --proxy` 与 `c2ctl implant enroll --proxy` 可嵌入配置（内存配置用后清零凭据）。
+  - 模块仓库与插件 ABI：迁移 0025 新增 `module_packages` 表（二进制存内容寻址 Blob，按 `artifact_sha256` 关联）；`plugin.proto` 增量 `ModulePackage` 消息、`PLUGIN_UNIT_KIND_BOF_PE` 与 `PluginInvocation`（`job_id`/`zeroize_on_exit`/`deadline_unix_ms`）；新增 `internal/module`（严格 manifest、版本/入口/依赖/DLL 导入校验，artifact+manifest 联合 Ed25519 签名）与 `internal/plugin`（调用/结构化输出契约、边界校验与 `PluginOutcome` 转换）；`ListModulePackages`/`UpsertModulePackage`/`DeleteModulePackage` RPC（Connect-JSON、项目范围隔离、admin 写/auditor 读、`module.package.*` 审计与 outbox）；`c2ctl module sign/verify/publish(install)/list/delete(remove)`。
+  - BOF-PE 原型与 DLL 导入治理：`internal/bofpe` 实现 Windows amd64 PE32+ DLL 内存加载（DIR64 重定位、导入表解析、按页 W^X 保护、拒绝 RWX/转发导出、16 MiB 上限），新增 `linux.bof_pe`（`EXEC_UNIT_BOF_PE`，human-only、L3、`ai_allowed=false`、声明 `ExtraDLLImports`）；`ExtraDLLImports` 透传至策略上下文/证据，默认策略新增 `opsec.dll_imports.review`（priority 36，未包裹包络时要求人工审批）；修复 `BeaconUseToken(0)` 兼容性并补充 Beacon API 测试。
+  - 验证：`go test ./internal/bofpe ./internal/module ./internal/plugin ./internal/provision ./internal/server ./internal/task ./internal/policy ./internal/capability ./internal/beacon ./implant/workhorse`、`buf lint`/`buf breaking`、`go vet`、Linux/Windows/ghost/arm64 交叉构建与 `cd web && npm run typecheck && npm run build` 全部通过。
+  - 边界：仅 Workhorse 客户端驱动抽象，服务端 `ListenerDriver` 与 TLS 指纹/ClientHello 控制未重构；模块仓库当前不做包归档/安装执行/下载，也尚未接入任务派发与 Web 管理页；`internal/plugin` 目前是契约与边界助手，Workhorse 仍按能力 ID 分发；BOF-PE 仅支持无 TLS 回调/无转发导出的 PE32+ DLL，Go `recover` 无法隔离原生访问违例（SEH/VEH 隔离与 COFF 崩溃隔离仍属后续工作）；出站代理仅单跳无代理链/代理池。
 - **P0/M12 第二批：后渗透能力包 v3-1（2026-12-30）**：
   - 新增 8 个内置能力（总数 33→41）：`linux.process_control`（kill/force_kill/suspend/resume，Linux signal / Windows TerminateProcess + NtSuspend/NtResumeProcess）、`linux.service_enum`（Windows SCM `EnumServicesStatusEx` 只读枚举 / Linux systemd+init 文件枚举）、`linux.registry_write` 与 cleanup 配方 `linux.registry_delete`（HKCU/HKLM 字符串/expand_string/dword/qword、写入后回读核验、幂等删除与 absent 校验）、`linux.port_scan`（有界 CIDR/单 IP + 端口列表/范围，最多 64 主机/64 端口，IPv4 /16+、IPv6 /112+ 前缀护栏，并发/单次超时与 `cidr` 目标锁）、`linux.screenshot`（Windows GDI `CreateDIBSection`+BitBlt 截图、缩放并以 PNG base64 返回，Linux `supported:false`）、`linux.clipboard`（Windows CF_UNICODETEXT get/set，64KiB 上限，Linux `supported:false`）、`linux.token_impersonate`（Windows 打开目标进程令牌→DuplicateTokenEx→锁定 OS 线程 SetThreadToken→读取线程令牌账户/SID/提权/特权→立即恢复并返回 `reverted`，Linux `supported:false`；持久化跨任务模拟仍需专用工作线程设计）。
   - 治理：全部登记完整 manifest 并经 capability linter；7 个攻防能力 `noise_tier=3`、`AT_MOST_ONCE`、`ai_allowed=false`、`EXCLUSIVE_MUTATE`、`requires_clean_state` + EDRMatrix（MCP/AI 自动隐藏/硬拒），默认策略人工提交进入 `PENDING_APPROVAL`（`opsec.noise.high_hitl`）、AI 硬拒 `opsec.ai.not_allowed`；`service_enum` 为 L1 共享读 AI 允许；`registry_write` 为 `MutatesState` + `FootprintKind=REGISTRY` 绑定 `linux.registry_delete` 清理 recipe（参数模板 hive/path/name），`registry_delete` 为 `CLEANUP`；`process_control`/`token_impersonate` 带 pid 目标锁，`port_scan` 带 cidr 目标锁。
@@ -1796,6 +1802,32 @@ go test ./implant/workhorse -run 'TestOpenPTYConnWindowsConPTY|TestImplantRevers
 go test ./internal/task -run TestM12CapabilityPackV3GovernanceAndRegistryCleanup -count=1 -v
 go test ./internal/worldmodel -run TestProjectV3PostExCapabilities -count=1 -v
 go test ./implant/workhorse -run TestCapsV3 -count=1 -v
+```
+
+## M12/P0 模块仓库、出站代理与 BOF-PE 快速验证
+
+```bash
+# 出站代理：构建/登记时嵌入 HTTP CONNECT 或 SOCKS5 代理（凭据仅在 userinfo，不落日志/spec）
+./bin/c2ctl build --listener <listener_id> --out proxy-payload.exe --proxy http://user:pass@proxy.local:8080
+./bin/c2ctl implant enroll --listener <listener_id> --out implant.json --proxy socks5h://127.0.0.1:1080
+
+# 模块签名/校验/发布/列表/删除（--key 为离线冷端 Ed25519 私钥 PEM；--pubkey 为服务端校验公钥）
+./bin/c2ctl module sign --artifact module.dll --manifest module.json --key cold-root.pem --out module.dll.sig
+./bin/c2ctl module verify --artifact module.dll --manifest module.json --signature module.dll.sig --pubkey cold-root.pub.pem
+./bin/c2ctl module publish --name bof-pe-demo --artifact module.dll --manifest module.json --key cold-root.pem --vrf vrf-lab
+./bin/c2ctl module list
+./bin/c2ctl module delete <package_id>
+
+# BOF-PE 能力（human-only L3，默认需审批；ExtraDLLImports 策略规则 opsec.dll_imports.review）
+./bin/c2ctl policy list | grep dll_imports
+./bin/c2ctl run <session_id> linux.bof_pe '{"path":"C:\\temp\\module.dll","args":"hello"}'
+
+go test ./internal/bofpe ./internal/module ./internal/plugin ./internal/provision -count=1 -v
+go test ./internal/server -run TestModulePackage -count=1 -v
+go test ./internal/policy -run TestExtraDLLImports -count=1 -v
+go test ./internal/task -run TestBOFPECapabilityExtraDLLGovernance -count=1 -v
+go test ./implant/workhorse -run 'TestTransportDriverSelection|TestHTTPConnectProxy|TestSOCKS5Proxy|TestImplantClientCarrierUsesProxy|TestCapsBOFPE' -count=1 -v
+go test ./internal/beacon -count=1 -v
 ```
 
 ## M9 流量塑形金丝雀发布快速验证
