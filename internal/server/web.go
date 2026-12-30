@@ -371,6 +371,14 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.RunPlaybookRequest { return &pb.RunPlaybookRequest{} }, w.control.RunPlaybook)
 	case "ListPlaybookRuns":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListPlaybookRunsRequest { return &pb.ListPlaybookRunsRequest{} }, w.control.ListPlaybookRuns)
+	case "ListArsenalEntries":
+		handleJSONUnary(rw, r, ctx, func() *pb.ListArsenalEntriesRequest { return &pb.ListArsenalEntriesRequest{} }, w.control.ListArsenalEntries)
+	case "UpsertArsenalEntry":
+		handleJSONUnary(rw, r, ctx, func() *pb.UpsertArsenalEntryRequest { return &pb.UpsertArsenalEntryRequest{} }, w.control.UpsertArsenalEntry)
+	case "DeleteArsenalEntry":
+		handleJSONUnary(rw, r, ctx, func() *pb.DeleteArsenalEntryRequest { return &pb.DeleteArsenalEntryRequest{} }, w.control.DeleteArsenalEntry)
+	case "MatchArsenal":
+		handleJSONUnary(rw, r, ctx, func() *pb.MatchArsenalRequest { return &pb.MatchArsenalRequest{} }, w.control.MatchArsenal)
 	case "ListProjects":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListProjectsRequest { return &pb.ListProjectsRequest{} }, w.control.ListProjects)
 	case "UpsertProject":

@@ -3,6 +3,7 @@ syntax = "proto3";
 package cyberstrike.v1;
 
 import "cyberstrike/v1/analyzer.proto";
+import "cyberstrike/v1/arsenal.proto";
 import "cyberstrike/v1/edge.proto";
 import "cyberstrike/v1/policy.proto";
 import "cyberstrike/v1/task.proto";
@@ -123,6 +124,12 @@ service ControlService {
   rpc DeletePlaybook(DeletePlaybookRequest) returns (DeletePlaybookResponse);
   rpc RunPlaybook(RunPlaybookRequest) returns (RunPlaybookResponse);
   rpc ListPlaybookRuns(ListPlaybookRunsRequest) returns (ListPlaybookRunsResponse);
+
+  // M10 arsenal / private 0-day contract registry and deterministic matching.
+  rpc ListArsenalEntries(ListArsenalEntriesRequest) returns (ListArsenalEntriesResponse);
+  rpc UpsertArsenalEntry(UpsertArsenalEntryRequest) returns (UpsertArsenalEntryResponse);
+  rpc DeleteArsenalEntry(DeleteArsenalEntryRequest) returns (DeleteArsenalEntryResponse);
+  rpc MatchArsenal(MatchArsenalRequest) returns (MatchArsenalResponse);
 
   // M11 multi-project workspaces (VRF-scoped metadata + archive gate).
   rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);

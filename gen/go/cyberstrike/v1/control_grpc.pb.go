@@ -96,6 +96,10 @@ const (
 	ControlService_DeletePlaybook_FullMethodName            = "/cyberstrike.v1.ControlService/DeletePlaybook"
 	ControlService_RunPlaybook_FullMethodName               = "/cyberstrike.v1.ControlService/RunPlaybook"
 	ControlService_ListPlaybookRuns_FullMethodName          = "/cyberstrike.v1.ControlService/ListPlaybookRuns"
+	ControlService_ListArsenalEntries_FullMethodName        = "/cyberstrike.v1.ControlService/ListArsenalEntries"
+	ControlService_UpsertArsenalEntry_FullMethodName        = "/cyberstrike.v1.ControlService/UpsertArsenalEntry"
+	ControlService_DeleteArsenalEntry_FullMethodName        = "/cyberstrike.v1.ControlService/DeleteArsenalEntry"
+	ControlService_MatchArsenal_FullMethodName              = "/cyberstrike.v1.ControlService/MatchArsenal"
 	ControlService_ListProjects_FullMethodName              = "/cyberstrike.v1.ControlService/ListProjects"
 	ControlService_UpsertProject_FullMethodName             = "/cyberstrike.v1.ControlService/UpsertProject"
 	ControlService_ArchiveProject_FullMethodName            = "/cyberstrike.v1.ControlService/ArchiveProject"
@@ -231,6 +235,11 @@ type ControlServiceClient interface {
 	DeletePlaybook(ctx context.Context, in *DeletePlaybookRequest, opts ...grpc.CallOption) (*DeletePlaybookResponse, error)
 	RunPlaybook(ctx context.Context, in *RunPlaybookRequest, opts ...grpc.CallOption) (*RunPlaybookResponse, error)
 	ListPlaybookRuns(ctx context.Context, in *ListPlaybookRunsRequest, opts ...grpc.CallOption) (*ListPlaybookRunsResponse, error)
+	// M10 arsenal / private 0-day contract registry and deterministic matching.
+	ListArsenalEntries(ctx context.Context, in *ListArsenalEntriesRequest, opts ...grpc.CallOption) (*ListArsenalEntriesResponse, error)
+	UpsertArsenalEntry(ctx context.Context, in *UpsertArsenalEntryRequest, opts ...grpc.CallOption) (*UpsertArsenalEntryResponse, error)
+	DeleteArsenalEntry(ctx context.Context, in *DeleteArsenalEntryRequest, opts ...grpc.CallOption) (*DeleteArsenalEntryResponse, error)
+	MatchArsenal(ctx context.Context, in *MatchArsenalRequest, opts ...grpc.CallOption) (*MatchArsenalResponse, error)
 	// M11 multi-project workspaces (VRF-scoped metadata + archive gate).
 	ListProjects(ctx context.Context, in *ListProjectsRequest, opts ...grpc.CallOption) (*ListProjectsResponse, error)
 	UpsertProject(ctx context.Context, in *UpsertProjectRequest, opts ...grpc.CallOption) (*UpsertProjectResponse, error)
@@ -1060,6 +1069,46 @@ func (c *controlServiceClient) ListPlaybookRuns(ctx context.Context, in *ListPla
 	return out, nil
 }
 
+func (c *controlServiceClient) ListArsenalEntries(ctx context.Context, in *ListArsenalEntriesRequest, opts ...grpc.CallOption) (*ListArsenalEntriesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListArsenalEntriesResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListArsenalEntries_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) UpsertArsenalEntry(ctx context.Context, in *UpsertArsenalEntryRequest, opts ...grpc.CallOption) (*UpsertArsenalEntryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpsertArsenalEntryResponse)
+	err := c.cc.Invoke(ctx, ControlService_UpsertArsenalEntry_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) DeleteArsenalEntry(ctx context.Context, in *DeleteArsenalEntryRequest, opts ...grpc.CallOption) (*DeleteArsenalEntryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteArsenalEntryResponse)
+	err := c.cc.Invoke(ctx, ControlService_DeleteArsenalEntry_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) MatchArsenal(ctx context.Context, in *MatchArsenalRequest, opts ...grpc.CallOption) (*MatchArsenalResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MatchArsenalResponse)
+	err := c.cc.Invoke(ctx, ControlService_MatchArsenal_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *controlServiceClient) ListProjects(ctx context.Context, in *ListProjectsRequest, opts ...grpc.CallOption) (*ListProjectsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListProjectsResponse)
@@ -1427,6 +1476,11 @@ type ControlServiceServer interface {
 	DeletePlaybook(context.Context, *DeletePlaybookRequest) (*DeletePlaybookResponse, error)
 	RunPlaybook(context.Context, *RunPlaybookRequest) (*RunPlaybookResponse, error)
 	ListPlaybookRuns(context.Context, *ListPlaybookRunsRequest) (*ListPlaybookRunsResponse, error)
+	// M10 arsenal / private 0-day contract registry and deterministic matching.
+	ListArsenalEntries(context.Context, *ListArsenalEntriesRequest) (*ListArsenalEntriesResponse, error)
+	UpsertArsenalEntry(context.Context, *UpsertArsenalEntryRequest) (*UpsertArsenalEntryResponse, error)
+	DeleteArsenalEntry(context.Context, *DeleteArsenalEntryRequest) (*DeleteArsenalEntryResponse, error)
+	MatchArsenal(context.Context, *MatchArsenalRequest) (*MatchArsenalResponse, error)
 	// M11 multi-project workspaces (VRF-scoped metadata + archive gate).
 	ListProjects(context.Context, *ListProjectsRequest) (*ListProjectsResponse, error)
 	UpsertProject(context.Context, *UpsertProjectRequest) (*UpsertProjectResponse, error)
@@ -1701,6 +1755,18 @@ func (UnimplementedControlServiceServer) RunPlaybook(context.Context, *RunPlaybo
 }
 func (UnimplementedControlServiceServer) ListPlaybookRuns(context.Context, *ListPlaybookRunsRequest) (*ListPlaybookRunsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListPlaybookRuns not implemented")
+}
+func (UnimplementedControlServiceServer) ListArsenalEntries(context.Context, *ListArsenalEntriesRequest) (*ListArsenalEntriesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListArsenalEntries not implemented")
+}
+func (UnimplementedControlServiceServer) UpsertArsenalEntry(context.Context, *UpsertArsenalEntryRequest) (*UpsertArsenalEntryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpsertArsenalEntry not implemented")
+}
+func (UnimplementedControlServiceServer) DeleteArsenalEntry(context.Context, *DeleteArsenalEntryRequest) (*DeleteArsenalEntryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteArsenalEntry not implemented")
+}
+func (UnimplementedControlServiceServer) MatchArsenal(context.Context, *MatchArsenalRequest) (*MatchArsenalResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method MatchArsenal not implemented")
 }
 func (UnimplementedControlServiceServer) ListProjects(context.Context, *ListProjectsRequest) (*ListProjectsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListProjects not implemented")
@@ -3158,6 +3224,78 @@ func _ControlService_ListPlaybookRuns_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_ListArsenalEntries_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListArsenalEntriesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListArsenalEntries(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListArsenalEntries_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListArsenalEntries(ctx, req.(*ListArsenalEntriesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_UpsertArsenalEntry_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpsertArsenalEntryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).UpsertArsenalEntry(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_UpsertArsenalEntry_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).UpsertArsenalEntry(ctx, req.(*UpsertArsenalEntryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_DeleteArsenalEntry_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteArsenalEntryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).DeleteArsenalEntry(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_DeleteArsenalEntry_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).DeleteArsenalEntry(ctx, req.(*DeleteArsenalEntryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_MatchArsenal_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MatchArsenalRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).MatchArsenal(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_MatchArsenal_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).MatchArsenal(ctx, req.(*MatchArsenalRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ControlService_ListProjects_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListProjectsRequest)
 	if err := dec(in); err != nil {
@@ -3928,6 +4066,22 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListPlaybookRuns",
 			Handler:    _ControlService_ListPlaybookRuns_Handler,
+		},
+		{
+			MethodName: "ListArsenalEntries",
+			Handler:    _ControlService_ListArsenalEntries_Handler,
+		},
+		{
+			MethodName: "UpsertArsenalEntry",
+			Handler:    _ControlService_UpsertArsenalEntry_Handler,
+		},
+		{
+			MethodName: "DeleteArsenalEntry",
+			Handler:    _ControlService_DeleteArsenalEntry_Handler,
+		},
+		{
+			MethodName: "MatchArsenal",
+			Handler:    _ControlService_MatchArsenal_Handler,
 		},
 		{
 			MethodName: "ListProjects",

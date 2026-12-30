@@ -18,7 +18,7 @@ import type {
  *   #/world
  *   #/listeners/<listeners|profiles>
  *   #/payloads
- *   #/governance/<approvals|envelopes|leases|policy|access|ratelimits>
+ *   #/governance/<approvals|envelopes|leases|policy|access|ratelimits|arsenal>
  *   #/vault/<artifact|lineage|capabilities|credentials|footprints>
  *   #/infra/<edges|certs|diagnostics|flows|ops>
  *   ?inspect=task:<id> | ?inspect=entity:<id>
@@ -57,7 +57,7 @@ const VIEWS: readonly ViewKey[] = ['sessions', 'world', 'listeners', 'payloads',
 const WORKSPACE_TABS: readonly WorkspaceTab[] = ['console', 'terminal', 'files', 'tasks', 'overview'];
 const LISTENER_TABS: readonly ListenerTab[] = ['listeners', 'profiles'];
 const INFRA_TABS: readonly InfraTab[] = ['edges', 'certs', 'diagnostics', 'flows', 'ops'];
-const GOVERNANCE_TABS: readonly GovernanceTab[] = ['approvals', 'envelopes', 'leases', 'policy', 'access', 'ratelimits'];
+const GOVERNANCE_TABS: readonly GovernanceTab[] = ['approvals', 'envelopes', 'leases', 'policy', 'access', 'ratelimits', 'arsenal'];
 const VAULT_TABS: readonly VaultTab[] = ['artifact', 'lineage', 'capabilities', 'credentials', 'footprints'];
 
 const DEFAULT_ROUTE: Route = {
