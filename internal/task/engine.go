@@ -199,6 +199,14 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'application/json', ?, ?, 1, ?, ?
 			finalState = StateRejectedPolicy
 			transitionReason = "policy.invalid_verdict"
 		}
+		// Target rate locks declared by the capability are enforced atomically
+		// with task creation: active locks gate holder identity and the
+		// per-window request budget before the task is queued/awaiting HITL.
+		if finalState == StateQueued || finalState == StatePendingApproval {
+			if err := consumeTargetLocksTx(ctx, tx, capDesc, params, actorID, now.UnixMilli()); err != nil {
+				return err
+			}
+		}
 		if finalState == StatePendingApproval {
 			if _, err := tx.ExecContext(ctx, `
 INSERT INTO approvals (approval_id, task_id, session_id, capability_id, state, requested_by, requested_at)
@@ -417,10 +425,15 @@ UPDATE tasks SET state = ?, version = version + 1, updated_at = ? WHERE task_id 
 					return err
 				}
 			}
+			interactiveBoost := false
+			if capDesc, ok := capability.Lookup(r.capID); ok {
+				interactiveBoost = capDesc.Behaviors["requires_interactive_boost"]
+			}
 			out = append(out, &pb.TaskDispatch{
 				TaskId: r.taskID, CapabilityId: r.capID, CapabilityVersion: r.capVersion,
 				DeliverySemantics: deliveryFromShort(r.delivery), Params: r.params, ParamsType: r.paramsType,
 				Deadline: timestamppb.New(time.UnixMilli(r.deadline).UTC()), Cancellable: true,
+				InteractiveBoost: interactiveBoost,
 			})
 		}
 		return nil

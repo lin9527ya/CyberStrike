@@ -1700,8 +1700,12 @@ type SessionSummary struct {
 	HeartbeatPolicy           *HeartbeatPolicy `protobuf:"bytes,17,opt,name=heartbeat_policy,json=heartbeatPolicy,proto3" json:"heartbeat_policy,omitempty"`
 	HeartbeatPolicyGeneration uint32           `protobuf:"varint,18,opt,name=heartbeat_policy_generation,json=heartbeatPolicyGeneration,proto3" json:"heartbeat_policy_generation,omitempty"`
 	KeyEpoch                  uint32           `protobuf:"varint,19,opt,name=key_epoch,json=keyEpoch,proto3" json:"key_epoch,omitempty"`
-	unknownFields             protoimpl.UnknownFields
-	sizeCache                 protoimpl.SizeCache
+	// M11 rate governance: active traffic override (unset when unlimited) and
+	// its change generation.
+	TrafficPolicy           *TrafficPolicy `protobuf:"bytes,20,opt,name=traffic_policy,json=trafficPolicy,proto3" json:"traffic_policy,omitempty"`
+	TrafficPolicyGeneration uint32         `protobuf:"varint,21,opt,name=traffic_policy_generation,json=trafficPolicyGeneration,proto3" json:"traffic_policy_generation,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *SessionSummary) Reset() {
@@ -1863,6 +1867,20 @@ func (x *SessionSummary) GetHeartbeatPolicyGeneration() uint32 {
 func (x *SessionSummary) GetKeyEpoch() uint32 {
 	if x != nil {
 		return x.KeyEpoch
+	}
+	return 0
+}
+
+func (x *SessionSummary) GetTrafficPolicy() *TrafficPolicy {
+	if x != nil {
+		return x.TrafficPolicy
+	}
+	return nil
+}
+
+func (x *SessionSummary) GetTrafficPolicyGeneration() uint32 {
+	if x != nil {
+		return x.TrafficPolicyGeneration
 	}
 	return 0
 }
@@ -2079,6 +2097,145 @@ func (x *SetSessionHeartbeatPolicyResponse) GetLongTailPct() uint32 {
 	return 0
 }
 
+// M11 per-session traffic override. Both fields zero clears the override.
+type SetSessionTrafficPolicyRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// Soft upload budget in KiB/s for chunked Blob/OOB result transfer.
+	BlobKbps uint32 `protobuf:"varint,2,opt,name=blob_kbps,json=blobKbps,proto3" json:"blob_kbps,omitempty"`
+	// Maximum tasks the implant may start executing per minute.
+	TasksPerMin   uint32 `protobuf:"varint,3,opt,name=tasks_per_min,json=tasksPerMin,proto3" json:"tasks_per_min,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetSessionTrafficPolicyRequest) Reset() {
+	*x = SetSessionTrafficPolicyRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetSessionTrafficPolicyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetSessionTrafficPolicyRequest) ProtoMessage() {}
+
+func (x *SetSessionTrafficPolicyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetSessionTrafficPolicyRequest.ProtoReflect.Descriptor instead.
+func (*SetSessionTrafficPolicyRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *SetSessionTrafficPolicyRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SetSessionTrafficPolicyRequest) GetBlobKbps() uint32 {
+	if x != nil {
+		return x.BlobKbps
+	}
+	return 0
+}
+
+func (x *SetSessionTrafficPolicyRequest) GetTasksPerMin() uint32 {
+	if x != nil {
+		return x.TasksPerMin
+	}
+	return 0
+}
+
+type SetSessionTrafficPolicyResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	BlobKbps      uint32                 `protobuf:"varint,2,opt,name=blob_kbps,json=blobKbps,proto3" json:"blob_kbps,omitempty"`
+	TasksPerMin   uint32                 `protobuf:"varint,3,opt,name=tasks_per_min,json=tasksPerMin,proto3" json:"tasks_per_min,omitempty"`
+	Generation    uint32                 `protobuf:"varint,4,opt,name=generation,proto3" json:"generation,omitempty"`
+	Cleared       bool                   `protobuf:"varint,5,opt,name=cleared,proto3" json:"cleared,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetSessionTrafficPolicyResponse) Reset() {
+	*x = SetSessionTrafficPolicyResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetSessionTrafficPolicyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetSessionTrafficPolicyResponse) ProtoMessage() {}
+
+func (x *SetSessionTrafficPolicyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetSessionTrafficPolicyResponse.ProtoReflect.Descriptor instead.
+func (*SetSessionTrafficPolicyResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *SetSessionTrafficPolicyResponse) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SetSessionTrafficPolicyResponse) GetBlobKbps() uint32 {
+	if x != nil {
+		return x.BlobKbps
+	}
+	return 0
+}
+
+func (x *SetSessionTrafficPolicyResponse) GetTasksPerMin() uint32 {
+	if x != nil {
+		return x.TasksPerMin
+	}
+	return 0
+}
+
+func (x *SetSessionTrafficPolicyResponse) GetGeneration() uint32 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
+}
+
+func (x *SetSessionTrafficPolicyResponse) GetCleared() bool {
+	if x != nil {
+		return x.Cleared
+	}
+	return false
+}
+
 type CreateTaskRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	SessionId      string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -2095,7 +2252,7 @@ type CreateTaskRequest struct {
 
 func (x *CreateTaskRequest) Reset() {
 	*x = CreateTaskRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[32]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2107,7 +2264,7 @@ func (x *CreateTaskRequest) String() string {
 func (*CreateTaskRequest) ProtoMessage() {}
 
 func (x *CreateTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[32]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2120,7 +2277,7 @@ func (x *CreateTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTaskRequest.ProtoReflect.Descriptor instead.
 func (*CreateTaskRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{32}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *CreateTaskRequest) GetSessionId() string {
@@ -2188,7 +2345,7 @@ type CreateTaskResponse struct {
 
 func (x *CreateTaskResponse) Reset() {
 	*x = CreateTaskResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[33]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2200,7 +2357,7 @@ func (x *CreateTaskResponse) String() string {
 func (*CreateTaskResponse) ProtoMessage() {}
 
 func (x *CreateTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[33]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2213,7 +2370,7 @@ func (x *CreateTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTaskResponse.ProtoReflect.Descriptor instead.
 func (*CreateTaskResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{33}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *CreateTaskResponse) GetTask() *Task {
@@ -2232,7 +2389,7 @@ type GetTaskRequest struct {
 
 func (x *GetTaskRequest) Reset() {
 	*x = GetTaskRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[34]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2244,7 +2401,7 @@ func (x *GetTaskRequest) String() string {
 func (*GetTaskRequest) ProtoMessage() {}
 
 func (x *GetTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[34]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2257,7 +2414,7 @@ func (x *GetTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTaskRequest.ProtoReflect.Descriptor instead.
 func (*GetTaskRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{34}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *GetTaskRequest) GetTaskId() string {
@@ -2276,7 +2433,7 @@ type GetTaskResponse struct {
 
 func (x *GetTaskResponse) Reset() {
 	*x = GetTaskResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[35]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2288,7 +2445,7 @@ func (x *GetTaskResponse) String() string {
 func (*GetTaskResponse) ProtoMessage() {}
 
 func (x *GetTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[35]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2301,7 +2458,7 @@ func (x *GetTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTaskResponse.ProtoReflect.Descriptor instead.
 func (*GetTaskResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{35}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *GetTaskResponse) GetTask() *Task {
@@ -2321,7 +2478,7 @@ type ListTasksRequest struct {
 
 func (x *ListTasksRequest) Reset() {
 	*x = ListTasksRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[36]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2333,7 +2490,7 @@ func (x *ListTasksRequest) String() string {
 func (*ListTasksRequest) ProtoMessage() {}
 
 func (x *ListTasksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[36]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2346,7 +2503,7 @@ func (x *ListTasksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTasksRequest.ProtoReflect.Descriptor instead.
 func (*ListTasksRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{36}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ListTasksRequest) GetSessionId() string {
@@ -2372,7 +2529,7 @@ type ListTasksResponse struct {
 
 func (x *ListTasksResponse) Reset() {
 	*x = ListTasksResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[37]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2384,7 +2541,7 @@ func (x *ListTasksResponse) String() string {
 func (*ListTasksResponse) ProtoMessage() {}
 
 func (x *ListTasksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[37]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2397,7 +2554,7 @@ func (x *ListTasksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTasksResponse.ProtoReflect.Descriptor instead.
 func (*ListTasksResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{37}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ListTasksResponse) GetTasks() []*Task {
@@ -2422,7 +2579,7 @@ type CapabilityInfo struct {
 
 func (x *CapabilityInfo) Reset() {
 	*x = CapabilityInfo{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[38]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2434,7 +2591,7 @@ func (x *CapabilityInfo) String() string {
 func (*CapabilityInfo) ProtoMessage() {}
 
 func (x *CapabilityInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[38]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2447,7 +2604,7 @@ func (x *CapabilityInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CapabilityInfo.ProtoReflect.Descriptor instead.
 func (*CapabilityInfo) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{38}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *CapabilityInfo) GetId() string {
@@ -2507,7 +2664,7 @@ type ListCapabilitiesRequest struct {
 
 func (x *ListCapabilitiesRequest) Reset() {
 	*x = ListCapabilitiesRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[39]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2519,7 +2676,7 @@ func (x *ListCapabilitiesRequest) String() string {
 func (*ListCapabilitiesRequest) ProtoMessage() {}
 
 func (x *ListCapabilitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[39]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2532,7 +2689,7 @@ func (x *ListCapabilitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCapabilitiesRequest.ProtoReflect.Descriptor instead.
 func (*ListCapabilitiesRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{39}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{41}
 }
 
 type ListCapabilitiesResponse struct {
@@ -2544,7 +2701,7 @@ type ListCapabilitiesResponse struct {
 
 func (x *ListCapabilitiesResponse) Reset() {
 	*x = ListCapabilitiesResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[40]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2556,7 +2713,7 @@ func (x *ListCapabilitiesResponse) String() string {
 func (*ListCapabilitiesResponse) ProtoMessage() {}
 
 func (x *ListCapabilitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[40]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2569,7 +2726,7 @@ func (x *ListCapabilitiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCapabilitiesResponse.ProtoReflect.Descriptor instead.
 func (*ListCapabilitiesResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{40}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ListCapabilitiesResponse) GetCapabilities() []*CapabilityInfo {
@@ -2595,7 +2752,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[41]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2607,7 +2764,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[41]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2620,7 +2777,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{41}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *Event) GetSeq() uint64 {
@@ -2689,7 +2846,7 @@ type ListEventsRequest struct {
 
 func (x *ListEventsRequest) Reset() {
 	*x = ListEventsRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[42]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2701,7 +2858,7 @@ func (x *ListEventsRequest) String() string {
 func (*ListEventsRequest) ProtoMessage() {}
 
 func (x *ListEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[42]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2714,7 +2871,7 @@ func (x *ListEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEventsRequest.ProtoReflect.Descriptor instead.
 func (*ListEventsRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{42}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ListEventsRequest) GetSinceSeq() uint64 {
@@ -2740,7 +2897,7 @@ type ListEventsResponse struct {
 
 func (x *ListEventsResponse) Reset() {
 	*x = ListEventsResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[43]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2752,7 +2909,7 @@ func (x *ListEventsResponse) String() string {
 func (*ListEventsResponse) ProtoMessage() {}
 
 func (x *ListEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[43]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2765,7 +2922,7 @@ func (x *ListEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEventsResponse.ProtoReflect.Descriptor instead.
 func (*ListEventsResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{43}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *ListEventsResponse) GetEvents() []*Event {
@@ -2784,7 +2941,7 @@ type WatchEventsRequest struct {
 
 func (x *WatchEventsRequest) Reset() {
 	*x = WatchEventsRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[44]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2796,7 +2953,7 @@ func (x *WatchEventsRequest) String() string {
 func (*WatchEventsRequest) ProtoMessage() {}
 
 func (x *WatchEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[44]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2809,7 +2966,7 @@ func (x *WatchEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchEventsRequest.ProtoReflect.Descriptor instead.
 func (*WatchEventsRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{44}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *WatchEventsRequest) GetSinceSeq() uint64 {
@@ -2828,7 +2985,7 @@ type WatchEventsResponse struct {
 
 func (x *WatchEventsResponse) Reset() {
 	*x = WatchEventsResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[45]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2840,7 +2997,7 @@ func (x *WatchEventsResponse) String() string {
 func (*WatchEventsResponse) ProtoMessage() {}
 
 func (x *WatchEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[45]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2853,7 +3010,7 @@ func (x *WatchEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchEventsResponse.ProtoReflect.Descriptor instead.
 func (*WatchEventsResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{45}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *WatchEventsResponse) GetEvent() *Event {
@@ -2872,7 +3029,7 @@ type GetTraceRequest struct {
 
 func (x *GetTraceRequest) Reset() {
 	*x = GetTraceRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[46]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2884,7 +3041,7 @@ func (x *GetTraceRequest) String() string {
 func (*GetTraceRequest) ProtoMessage() {}
 
 func (x *GetTraceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[46]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2897,7 +3054,7 @@ func (x *GetTraceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTraceRequest.ProtoReflect.Descriptor instead.
 func (*GetTraceRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{46}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *GetTraceRequest) GetTraceId() string {
@@ -2919,7 +3076,7 @@ type GetTraceResponse struct {
 
 func (x *GetTraceResponse) Reset() {
 	*x = GetTraceResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[47]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2931,7 +3088,7 @@ func (x *GetTraceResponse) String() string {
 func (*GetTraceResponse) ProtoMessage() {}
 
 func (x *GetTraceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[47]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2944,7 +3101,7 @@ func (x *GetTraceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTraceResponse.ProtoReflect.Descriptor instead.
 func (*GetTraceResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{47}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *GetTraceResponse) GetTraceId() string {
@@ -2984,7 +3141,7 @@ type GetArtifactRequest struct {
 
 func (x *GetArtifactRequest) Reset() {
 	*x = GetArtifactRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[48]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2996,7 +3153,7 @@ func (x *GetArtifactRequest) String() string {
 func (*GetArtifactRequest) ProtoMessage() {}
 
 func (x *GetArtifactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[48]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3009,7 +3166,7 @@ func (x *GetArtifactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArtifactRequest.ProtoReflect.Descriptor instead.
 func (*GetArtifactRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{48}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *GetArtifactRequest) GetArtifactId() string {
@@ -3031,7 +3188,7 @@ type GetArtifactResponse struct {
 
 func (x *GetArtifactResponse) Reset() {
 	*x = GetArtifactResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[49]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3043,7 +3200,7 @@ func (x *GetArtifactResponse) String() string {
 func (*GetArtifactResponse) ProtoMessage() {}
 
 func (x *GetArtifactResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[49]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3056,7 +3213,7 @@ func (x *GetArtifactResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArtifactResponse.ProtoReflect.Descriptor instead.
 func (*GetArtifactResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{49}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *GetArtifactResponse) GetArtifactId() string {
@@ -3101,7 +3258,7 @@ type TunnelRequest struct {
 
 func (x *TunnelRequest) Reset() {
 	*x = TunnelRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[50]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3113,7 +3270,7 @@ func (x *TunnelRequest) String() string {
 func (*TunnelRequest) ProtoMessage() {}
 
 func (x *TunnelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[50]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3126,7 +3283,7 @@ func (x *TunnelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelRequest.ProtoReflect.Descriptor instead.
 func (*TunnelRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{50}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *TunnelRequest) GetBody() isTunnelRequest_Body {
@@ -3196,7 +3353,7 @@ type TunnelOpen struct {
 
 func (x *TunnelOpen) Reset() {
 	*x = TunnelOpen{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[51]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3208,7 +3365,7 @@ func (x *TunnelOpen) String() string {
 func (*TunnelOpen) ProtoMessage() {}
 
 func (x *TunnelOpen) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[51]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3221,7 +3378,7 @@ func (x *TunnelOpen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelOpen.ProtoReflect.Descriptor instead.
 func (*TunnelOpen) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{51}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *TunnelOpen) GetSessionId() string {
@@ -3254,7 +3411,7 @@ type TunnelData struct {
 
 func (x *TunnelData) Reset() {
 	*x = TunnelData{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[52]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3266,7 +3423,7 @@ func (x *TunnelData) String() string {
 func (*TunnelData) ProtoMessage() {}
 
 func (x *TunnelData) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[52]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3279,7 +3436,7 @@ func (x *TunnelData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelData.ProtoReflect.Descriptor instead.
 func (*TunnelData) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{52}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *TunnelData) GetData() []byte {
@@ -3298,7 +3455,7 @@ type TunnelClose struct {
 
 func (x *TunnelClose) Reset() {
 	*x = TunnelClose{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[53]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3310,7 +3467,7 @@ func (x *TunnelClose) String() string {
 func (*TunnelClose) ProtoMessage() {}
 
 func (x *TunnelClose) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[53]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3323,7 +3480,7 @@ func (x *TunnelClose) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelClose.ProtoReflect.Descriptor instead.
 func (*TunnelClose) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{53}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *TunnelClose) GetIsReset() bool {
@@ -3348,7 +3505,7 @@ type TunnelResponse struct {
 
 func (x *TunnelResponse) Reset() {
 	*x = TunnelResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[54]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3360,7 +3517,7 @@ func (x *TunnelResponse) String() string {
 func (*TunnelResponse) ProtoMessage() {}
 
 func (x *TunnelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[54]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3373,7 +3530,7 @@ func (x *TunnelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelResponse.ProtoReflect.Descriptor instead.
 func (*TunnelResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{54}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *TunnelResponse) GetBody() isTunnelResponse_Body {
@@ -3457,7 +3614,7 @@ type TunnelOpenResult struct {
 
 func (x *TunnelOpenResult) Reset() {
 	*x = TunnelOpenResult{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[55]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3469,7 +3626,7 @@ func (x *TunnelOpenResult) String() string {
 func (*TunnelOpenResult) ProtoMessage() {}
 
 func (x *TunnelOpenResult) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[55]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3482,7 +3639,7 @@ func (x *TunnelOpenResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelOpenResult.ProtoReflect.Descriptor instead.
 func (*TunnelOpenResult) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{55}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *TunnelOpenResult) GetOk() bool {
@@ -3509,7 +3666,7 @@ type TunnelError struct {
 
 func (x *TunnelError) Reset() {
 	*x = TunnelError{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[56]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3521,7 +3678,7 @@ func (x *TunnelError) String() string {
 func (*TunnelError) ProtoMessage() {}
 
 func (x *TunnelError) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[56]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3534,7 +3691,7 @@ func (x *TunnelError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelError.ProtoReflect.Descriptor instead.
 func (*TunnelError) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{56}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *TunnelError) GetCode() string {
@@ -3565,7 +3722,7 @@ type RecordPayloadRequest struct {
 
 func (x *RecordPayloadRequest) Reset() {
 	*x = RecordPayloadRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[57]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3577,7 +3734,7 @@ func (x *RecordPayloadRequest) String() string {
 func (*RecordPayloadRequest) ProtoMessage() {}
 
 func (x *RecordPayloadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[57]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3590,7 +3747,7 @@ func (x *RecordPayloadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordPayloadRequest.ProtoReflect.Descriptor instead.
 func (*RecordPayloadRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{57}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *RecordPayloadRequest) GetImplantUuid() string {
@@ -3651,7 +3808,7 @@ type PayloadRecord struct {
 
 func (x *PayloadRecord) Reset() {
 	*x = PayloadRecord{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[58]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3663,7 +3820,7 @@ func (x *PayloadRecord) String() string {
 func (*PayloadRecord) ProtoMessage() {}
 
 func (x *PayloadRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[58]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3676,7 +3833,7 @@ func (x *PayloadRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PayloadRecord.ProtoReflect.Descriptor instead.
 func (*PayloadRecord) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{58}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *PayloadRecord) GetPayloadId() string {
@@ -3744,7 +3901,7 @@ type RecordPayloadResponse struct {
 
 func (x *RecordPayloadResponse) Reset() {
 	*x = RecordPayloadResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[59]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3756,7 +3913,7 @@ func (x *RecordPayloadResponse) String() string {
 func (*RecordPayloadResponse) ProtoMessage() {}
 
 func (x *RecordPayloadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[59]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3769,7 +3926,7 @@ func (x *RecordPayloadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordPayloadResponse.ProtoReflect.Descriptor instead.
 func (*RecordPayloadResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{59}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *RecordPayloadResponse) GetPayload() *PayloadRecord {
@@ -3787,7 +3944,7 @@ type ListPayloadsRequest struct {
 
 func (x *ListPayloadsRequest) Reset() {
 	*x = ListPayloadsRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[60]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3799,7 +3956,7 @@ func (x *ListPayloadsRequest) String() string {
 func (*ListPayloadsRequest) ProtoMessage() {}
 
 func (x *ListPayloadsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[60]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3812,7 +3969,7 @@ func (x *ListPayloadsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPayloadsRequest.ProtoReflect.Descriptor instead.
 func (*ListPayloadsRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{60}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{62}
 }
 
 type ListPayloadsResponse struct {
@@ -3824,7 +3981,7 @@ type ListPayloadsResponse struct {
 
 func (x *ListPayloadsResponse) Reset() {
 	*x = ListPayloadsResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[61]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3836,7 +3993,7 @@ func (x *ListPayloadsResponse) String() string {
 func (*ListPayloadsResponse) ProtoMessage() {}
 
 func (x *ListPayloadsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[61]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3849,7 +4006,7 @@ func (x *ListPayloadsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPayloadsResponse.ProtoReflect.Descriptor instead.
 func (*ListPayloadsResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{61}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *ListPayloadsResponse) GetPayloads() []*PayloadRecord {
@@ -3878,7 +4035,7 @@ type FootprintRecord struct {
 
 func (x *FootprintRecord) Reset() {
 	*x = FootprintRecord{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[62]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3890,7 +4047,7 @@ func (x *FootprintRecord) String() string {
 func (*FootprintRecord) ProtoMessage() {}
 
 func (x *FootprintRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[62]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3903,7 +4060,7 @@ func (x *FootprintRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FootprintRecord.ProtoReflect.Descriptor instead.
 func (*FootprintRecord) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{62}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *FootprintRecord) GetFootprintId() string {
@@ -3993,7 +4150,7 @@ type ListFootprintsRequest struct {
 
 func (x *ListFootprintsRequest) Reset() {
 	*x = ListFootprintsRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[63]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4005,7 +4162,7 @@ func (x *ListFootprintsRequest) String() string {
 func (*ListFootprintsRequest) ProtoMessage() {}
 
 func (x *ListFootprintsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[63]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4018,7 +4175,7 @@ func (x *ListFootprintsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFootprintsRequest.ProtoReflect.Descriptor instead.
 func (*ListFootprintsRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{63}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ListFootprintsRequest) GetPendingOnly() bool {
@@ -4044,7 +4201,7 @@ type ListFootprintsResponse struct {
 
 func (x *ListFootprintsResponse) Reset() {
 	*x = ListFootprintsResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[64]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4056,7 +4213,7 @@ func (x *ListFootprintsResponse) String() string {
 func (*ListFootprintsResponse) ProtoMessage() {}
 
 func (x *ListFootprintsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[64]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4069,7 +4226,7 @@ func (x *ListFootprintsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFootprintsResponse.ProtoReflect.Descriptor instead.
 func (*ListFootprintsResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{64}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *ListFootprintsResponse) GetFootprints() []*FootprintRecord {
@@ -4088,7 +4245,7 @@ type RevokeImplantRequest struct {
 
 func (x *RevokeImplantRequest) Reset() {
 	*x = RevokeImplantRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[65]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4100,7 +4257,7 @@ func (x *RevokeImplantRequest) String() string {
 func (*RevokeImplantRequest) ProtoMessage() {}
 
 func (x *RevokeImplantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[65]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4113,7 +4270,7 @@ func (x *RevokeImplantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeImplantRequest.ProtoReflect.Descriptor instead.
 func (*RevokeImplantRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{65}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *RevokeImplantRequest) GetImplantUuid() string {
@@ -4132,7 +4289,7 @@ type RevokeImplantResponse struct {
 
 func (x *RevokeImplantResponse) Reset() {
 	*x = RevokeImplantResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[66]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4144,7 +4301,7 @@ func (x *RevokeImplantResponse) String() string {
 func (*RevokeImplantResponse) ProtoMessage() {}
 
 func (x *RevokeImplantResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[66]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4157,7 +4314,7 @@ func (x *RevokeImplantResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeImplantResponse.ProtoReflect.Descriptor instead.
 func (*RevokeImplantResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{66}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *RevokeImplantResponse) GetImplant() *ImplantIdentity {
@@ -4176,7 +4333,7 @@ type CloseSessionRequest struct {
 
 func (x *CloseSessionRequest) Reset() {
 	*x = CloseSessionRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[67]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4188,7 +4345,7 @@ func (x *CloseSessionRequest) String() string {
 func (*CloseSessionRequest) ProtoMessage() {}
 
 func (x *CloseSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[67]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4201,7 +4358,7 @@ func (x *CloseSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseSessionRequest.ProtoReflect.Descriptor instead.
 func (*CloseSessionRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{67}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *CloseSessionRequest) GetSessionId() string {
@@ -4221,7 +4378,7 @@ type CloseSessionResponse struct {
 
 func (x *CloseSessionResponse) Reset() {
 	*x = CloseSessionResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[68]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4233,7 +4390,7 @@ func (x *CloseSessionResponse) String() string {
 func (*CloseSessionResponse) ProtoMessage() {}
 
 func (x *CloseSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[68]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4246,7 +4403,7 @@ func (x *CloseSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseSessionResponse.ProtoReflect.Descriptor instead.
 func (*CloseSessionResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{68}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *CloseSessionResponse) GetSessionId() string {
@@ -4274,7 +4431,7 @@ type CancelSessionTasksRequest struct {
 
 func (x *CancelSessionTasksRequest) Reset() {
 	*x = CancelSessionTasksRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[69]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4286,7 +4443,7 @@ func (x *CancelSessionTasksRequest) String() string {
 func (*CancelSessionTasksRequest) ProtoMessage() {}
 
 func (x *CancelSessionTasksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[69]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4299,7 +4456,7 @@ func (x *CancelSessionTasksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelSessionTasksRequest.ProtoReflect.Descriptor instead.
 func (*CancelSessionTasksRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{69}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *CancelSessionTasksRequest) GetSessionId() string {
@@ -4333,7 +4490,7 @@ type CancelSessionTasksResponse struct {
 
 func (x *CancelSessionTasksResponse) Reset() {
 	*x = CancelSessionTasksResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[70]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4345,7 +4502,7 @@ func (x *CancelSessionTasksResponse) String() string {
 func (*CancelSessionTasksResponse) ProtoMessage() {}
 
 func (x *CancelSessionTasksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[70]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4358,7 +4515,7 @@ func (x *CancelSessionTasksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelSessionTasksResponse.ProtoReflect.Descriptor instead.
 func (*CancelSessionTasksResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{70}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *CancelSessionTasksResponse) GetSessionIds() []string {
@@ -4393,7 +4550,7 @@ type EdgeNode struct {
 
 func (x *EdgeNode) Reset() {
 	*x = EdgeNode{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[71]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4405,7 +4562,7 @@ func (x *EdgeNode) String() string {
 func (*EdgeNode) ProtoMessage() {}
 
 func (x *EdgeNode) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[71]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4418,7 +4575,7 @@ func (x *EdgeNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EdgeNode.ProtoReflect.Descriptor instead.
 func (*EdgeNode) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{71}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *EdgeNode) GetEdgeId() string {
@@ -4502,7 +4659,7 @@ type CreateEdgeNodeRequest struct {
 
 func (x *CreateEdgeNodeRequest) Reset() {
 	*x = CreateEdgeNodeRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[72]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4514,7 +4671,7 @@ func (x *CreateEdgeNodeRequest) String() string {
 func (*CreateEdgeNodeRequest) ProtoMessage() {}
 
 func (x *CreateEdgeNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[72]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4527,7 +4684,7 @@ func (x *CreateEdgeNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateEdgeNodeRequest.ProtoReflect.Descriptor instead.
 func (*CreateEdgeNodeRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{72}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *CreateEdgeNodeRequest) GetName() string {
@@ -4564,7 +4721,7 @@ type CreateEdgeNodeResponse struct {
 
 func (x *CreateEdgeNodeResponse) Reset() {
 	*x = CreateEdgeNodeResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[73]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4576,7 +4733,7 @@ func (x *CreateEdgeNodeResponse) String() string {
 func (*CreateEdgeNodeResponse) ProtoMessage() {}
 
 func (x *CreateEdgeNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[73]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4589,7 +4746,7 @@ func (x *CreateEdgeNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateEdgeNodeResponse.ProtoReflect.Descriptor instead.
 func (*CreateEdgeNodeResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{73}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *CreateEdgeNodeResponse) GetNode() *EdgeNode {
@@ -4638,7 +4795,7 @@ type UpdateEdgeNodeRequest struct {
 
 func (x *UpdateEdgeNodeRequest) Reset() {
 	*x = UpdateEdgeNodeRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[74]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4650,7 +4807,7 @@ func (x *UpdateEdgeNodeRequest) String() string {
 func (*UpdateEdgeNodeRequest) ProtoMessage() {}
 
 func (x *UpdateEdgeNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[74]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4663,7 +4820,7 @@ func (x *UpdateEdgeNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateEdgeNodeRequest.ProtoReflect.Descriptor instead.
 func (*UpdateEdgeNodeRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{74}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *UpdateEdgeNodeRequest) GetEdgeId() string {
@@ -4696,7 +4853,7 @@ type UpdateEdgeNodeResponse struct {
 
 func (x *UpdateEdgeNodeResponse) Reset() {
 	*x = UpdateEdgeNodeResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[75]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4708,7 +4865,7 @@ func (x *UpdateEdgeNodeResponse) String() string {
 func (*UpdateEdgeNodeResponse) ProtoMessage() {}
 
 func (x *UpdateEdgeNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[75]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4721,7 +4878,7 @@ func (x *UpdateEdgeNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateEdgeNodeResponse.ProtoReflect.Descriptor instead.
 func (*UpdateEdgeNodeResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{75}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *UpdateEdgeNodeResponse) GetNode() *EdgeNode {
@@ -4739,7 +4896,7 @@ type ListEdgeNodesRequest struct {
 
 func (x *ListEdgeNodesRequest) Reset() {
 	*x = ListEdgeNodesRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[76]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4751,7 +4908,7 @@ func (x *ListEdgeNodesRequest) String() string {
 func (*ListEdgeNodesRequest) ProtoMessage() {}
 
 func (x *ListEdgeNodesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[76]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4764,7 +4921,7 @@ func (x *ListEdgeNodesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEdgeNodesRequest.ProtoReflect.Descriptor instead.
 func (*ListEdgeNodesRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{76}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{78}
 }
 
 type ListEdgeNodesResponse struct {
@@ -4776,7 +4933,7 @@ type ListEdgeNodesResponse struct {
 
 func (x *ListEdgeNodesResponse) Reset() {
 	*x = ListEdgeNodesResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[77]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4788,7 +4945,7 @@ func (x *ListEdgeNodesResponse) String() string {
 func (*ListEdgeNodesResponse) ProtoMessage() {}
 
 func (x *ListEdgeNodesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[77]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4801,7 +4958,7 @@ func (x *ListEdgeNodesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEdgeNodesResponse.ProtoReflect.Descriptor instead.
 func (*ListEdgeNodesResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{77}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *ListEdgeNodesResponse) GetNodes() []*EdgeNode {
@@ -4820,7 +4977,7 @@ type RevokeEdgeNodeRequest struct {
 
 func (x *RevokeEdgeNodeRequest) Reset() {
 	*x = RevokeEdgeNodeRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[78]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4832,7 +4989,7 @@ func (x *RevokeEdgeNodeRequest) String() string {
 func (*RevokeEdgeNodeRequest) ProtoMessage() {}
 
 func (x *RevokeEdgeNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[78]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4845,7 +5002,7 @@ func (x *RevokeEdgeNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeEdgeNodeRequest.ProtoReflect.Descriptor instead.
 func (*RevokeEdgeNodeRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{78}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *RevokeEdgeNodeRequest) GetEdgeId() string {
@@ -4864,7 +5021,7 @@ type RevokeEdgeNodeResponse struct {
 
 func (x *RevokeEdgeNodeResponse) Reset() {
 	*x = RevokeEdgeNodeResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[79]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4876,7 +5033,7 @@ func (x *RevokeEdgeNodeResponse) String() string {
 func (*RevokeEdgeNodeResponse) ProtoMessage() {}
 
 func (x *RevokeEdgeNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[79]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4889,7 +5046,7 @@ func (x *RevokeEdgeNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeEdgeNodeResponse.ProtoReflect.Descriptor instead.
 func (*RevokeEdgeNodeResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{79}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *RevokeEdgeNodeResponse) GetNode() *EdgeNode {
@@ -4912,7 +5069,7 @@ type PublishShapingProfileRequest struct {
 
 func (x *PublishShapingProfileRequest) Reset() {
 	*x = PublishShapingProfileRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[80]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4924,7 +5081,7 @@ func (x *PublishShapingProfileRequest) String() string {
 func (*PublishShapingProfileRequest) ProtoMessage() {}
 
 func (x *PublishShapingProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[80]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4937,7 +5094,7 @@ func (x *PublishShapingProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishShapingProfileRequest.ProtoReflect.Descriptor instead.
 func (*PublishShapingProfileRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{80}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *PublishShapingProfileRequest) GetListenerId() string {
@@ -4984,7 +5141,7 @@ type PublishShapingProfileResponse struct {
 
 func (x *PublishShapingProfileResponse) Reset() {
 	*x = PublishShapingProfileResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[81]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4996,7 +5153,7 @@ func (x *PublishShapingProfileResponse) String() string {
 func (*PublishShapingProfileResponse) ProtoMessage() {}
 
 func (x *PublishShapingProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[81]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5009,7 +5166,7 @@ func (x *PublishShapingProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishShapingProfileResponse.ProtoReflect.Descriptor instead.
 func (*PublishShapingProfileResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{81}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *PublishShapingProfileResponse) GetProfile() *EdgeProfile {
@@ -5028,7 +5185,7 @@ type ListShapingProfilesRequest struct {
 
 func (x *ListShapingProfilesRequest) Reset() {
 	*x = ListShapingProfilesRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[82]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5040,7 +5197,7 @@ func (x *ListShapingProfilesRequest) String() string {
 func (*ListShapingProfilesRequest) ProtoMessage() {}
 
 func (x *ListShapingProfilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[82]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5053,7 +5210,7 @@ func (x *ListShapingProfilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListShapingProfilesRequest.ProtoReflect.Descriptor instead.
 func (*ListShapingProfilesRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{82}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *ListShapingProfilesRequest) GetListenerId() string {
@@ -5072,7 +5229,7 @@ type ListShapingProfilesResponse struct {
 
 func (x *ListShapingProfilesResponse) Reset() {
 	*x = ListShapingProfilesResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[83]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5084,7 +5241,7 @@ func (x *ListShapingProfilesResponse) String() string {
 func (*ListShapingProfilesResponse) ProtoMessage() {}
 
 func (x *ListShapingProfilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[83]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5097,7 +5254,7 @@ func (x *ListShapingProfilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListShapingProfilesResponse.ProtoReflect.Descriptor instead.
 func (*ListShapingProfilesResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{83}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *ListShapingProfilesResponse) GetProfiles() []*EdgeProfile {
@@ -5118,7 +5275,7 @@ type DeleteShapingProfileRequest struct {
 
 func (x *DeleteShapingProfileRequest) Reset() {
 	*x = DeleteShapingProfileRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[84]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5130,7 +5287,7 @@ func (x *DeleteShapingProfileRequest) String() string {
 func (*DeleteShapingProfileRequest) ProtoMessage() {}
 
 func (x *DeleteShapingProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[84]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5143,7 +5300,7 @@ func (x *DeleteShapingProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteShapingProfileRequest.ProtoReflect.Descriptor instead.
 func (*DeleteShapingProfileRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{84}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *DeleteShapingProfileRequest) GetListenerId() string {
@@ -5179,7 +5336,7 @@ type DeleteShapingProfileResponse struct {
 
 func (x *DeleteShapingProfileResponse) Reset() {
 	*x = DeleteShapingProfileResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[85]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5191,7 +5348,7 @@ func (x *DeleteShapingProfileResponse) String() string {
 func (*DeleteShapingProfileResponse) ProtoMessage() {}
 
 func (x *DeleteShapingProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[85]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5204,7 +5361,7 @@ func (x *DeleteShapingProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteShapingProfileResponse.ProtoReflect.Descriptor instead.
 func (*DeleteShapingProfileResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{85}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *DeleteShapingProfileResponse) GetListenerId() string {
@@ -5244,7 +5401,7 @@ type GetEdgeBundleRequest struct {
 
 func (x *GetEdgeBundleRequest) Reset() {
 	*x = GetEdgeBundleRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[86]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5256,7 +5413,7 @@ func (x *GetEdgeBundleRequest) String() string {
 func (*GetEdgeBundleRequest) ProtoMessage() {}
 
 func (x *GetEdgeBundleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[86]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5269,7 +5426,7 @@ func (x *GetEdgeBundleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEdgeBundleRequest.ProtoReflect.Descriptor instead.
 func (*GetEdgeBundleRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{86}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *GetEdgeBundleRequest) GetListenerId() string {
@@ -5289,7 +5446,7 @@ type GetEdgeBundleResponse struct {
 
 func (x *GetEdgeBundleResponse) Reset() {
 	*x = GetEdgeBundleResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[87]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5301,7 +5458,7 @@ func (x *GetEdgeBundleResponse) String() string {
 func (*GetEdgeBundleResponse) ProtoMessage() {}
 
 func (x *GetEdgeBundleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[87]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5314,7 +5471,7 @@ func (x *GetEdgeBundleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEdgeBundleResponse.ProtoReflect.Descriptor instead.
 func (*GetEdgeBundleResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{87}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *GetEdgeBundleResponse) GetListenerGateKey() []byte {
@@ -5341,7 +5498,7 @@ type SetListenerEndpointsRequest struct {
 
 func (x *SetListenerEndpointsRequest) Reset() {
 	*x = SetListenerEndpointsRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[88]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5353,7 +5510,7 @@ func (x *SetListenerEndpointsRequest) String() string {
 func (*SetListenerEndpointsRequest) ProtoMessage() {}
 
 func (x *SetListenerEndpointsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[88]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5366,7 +5523,7 @@ func (x *SetListenerEndpointsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetListenerEndpointsRequest.ProtoReflect.Descriptor instead.
 func (*SetListenerEndpointsRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{88}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *SetListenerEndpointsRequest) GetListenerId() string {
@@ -5393,7 +5550,7 @@ type SetListenerEndpointsResponse struct {
 
 func (x *SetListenerEndpointsResponse) Reset() {
 	*x = SetListenerEndpointsResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[89]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5405,7 +5562,7 @@ func (x *SetListenerEndpointsResponse) String() string {
 func (*SetListenerEndpointsResponse) ProtoMessage() {}
 
 func (x *SetListenerEndpointsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[89]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5418,7 +5575,7 @@ func (x *SetListenerEndpointsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetListenerEndpointsResponse.ProtoReflect.Descriptor instead.
 func (*SetListenerEndpointsResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{89}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *SetListenerEndpointsResponse) GetEndpoints() []*EndpointCandidate {
@@ -5446,7 +5603,7 @@ type IssueRoleCertificateRequest struct {
 
 func (x *IssueRoleCertificateRequest) Reset() {
 	*x = IssueRoleCertificateRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[90]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5458,7 +5615,7 @@ func (x *IssueRoleCertificateRequest) String() string {
 func (*IssueRoleCertificateRequest) ProtoMessage() {}
 
 func (x *IssueRoleCertificateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[90]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5471,7 +5628,7 @@ func (x *IssueRoleCertificateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueRoleCertificateRequest.ProtoReflect.Descriptor instead.
 func (*IssueRoleCertificateRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{90}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *IssueRoleCertificateRequest) GetRole() string {
@@ -5508,7 +5665,7 @@ type IssueRoleCertificateResponse struct {
 
 func (x *IssueRoleCertificateResponse) Reset() {
 	*x = IssueRoleCertificateResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[91]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5520,7 +5677,7 @@ func (x *IssueRoleCertificateResponse) String() string {
 func (*IssueRoleCertificateResponse) ProtoMessage() {}
 
 func (x *IssueRoleCertificateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[91]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5533,7 +5690,7 @@ func (x *IssueRoleCertificateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueRoleCertificateResponse.ProtoReflect.Descriptor instead.
 func (*IssueRoleCertificateResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{91}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *IssueRoleCertificateResponse) GetSerial() string {
@@ -5581,7 +5738,7 @@ type RevokeCertificateRequest struct {
 
 func (x *RevokeCertificateRequest) Reset() {
 	*x = RevokeCertificateRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[92]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5593,7 +5750,7 @@ func (x *RevokeCertificateRequest) String() string {
 func (*RevokeCertificateRequest) ProtoMessage() {}
 
 func (x *RevokeCertificateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[92]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5606,7 +5763,7 @@ func (x *RevokeCertificateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeCertificateRequest.ProtoReflect.Descriptor instead.
 func (*RevokeCertificateRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{92}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *RevokeCertificateRequest) GetSerial() string {
@@ -5633,7 +5790,7 @@ type RevokeCertificateResponse struct {
 
 func (x *RevokeCertificateResponse) Reset() {
 	*x = RevokeCertificateResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[93]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5645,7 +5802,7 @@ func (x *RevokeCertificateResponse) String() string {
 func (*RevokeCertificateResponse) ProtoMessage() {}
 
 func (x *RevokeCertificateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[93]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5658,7 +5815,7 @@ func (x *RevokeCertificateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeCertificateResponse.ProtoReflect.Descriptor instead.
 func (*RevokeCertificateResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{93}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *RevokeCertificateResponse) GetSerial() string {
@@ -5690,7 +5847,7 @@ type CertificateRecord struct {
 
 func (x *CertificateRecord) Reset() {
 	*x = CertificateRecord{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[94]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5702,7 +5859,7 @@ func (x *CertificateRecord) String() string {
 func (*CertificateRecord) ProtoMessage() {}
 
 func (x *CertificateRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[94]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5715,7 +5872,7 @@ func (x *CertificateRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertificateRecord.ProtoReflect.Descriptor instead.
 func (*CertificateRecord) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{94}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *CertificateRecord) GetSerial() string {
@@ -5776,7 +5933,7 @@ type ListCertificatesRequest struct {
 
 func (x *ListCertificatesRequest) Reset() {
 	*x = ListCertificatesRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[95]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5788,7 +5945,7 @@ func (x *ListCertificatesRequest) String() string {
 func (*ListCertificatesRequest) ProtoMessage() {}
 
 func (x *ListCertificatesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[95]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5801,7 +5958,7 @@ func (x *ListCertificatesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCertificatesRequest.ProtoReflect.Descriptor instead.
 func (*ListCertificatesRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{95}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *ListCertificatesRequest) GetDomain() string {
@@ -5820,7 +5977,7 @@ type ListCertificatesResponse struct {
 
 func (x *ListCertificatesResponse) Reset() {
 	*x = ListCertificatesResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[96]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5832,7 +5989,7 @@ func (x *ListCertificatesResponse) String() string {
 func (*ListCertificatesResponse) ProtoMessage() {}
 
 func (x *ListCertificatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[96]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5845,7 +6002,7 @@ func (x *ListCertificatesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCertificatesResponse.ProtoReflect.Descriptor instead.
 func (*ListCertificatesResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{96}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *ListCertificatesResponse) GetCertificates() []*CertificateRecord {
@@ -5868,7 +6025,7 @@ type ShredEnvelopeRequest struct {
 
 func (x *ShredEnvelopeRequest) Reset() {
 	*x = ShredEnvelopeRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[97]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5880,7 +6037,7 @@ func (x *ShredEnvelopeRequest) String() string {
 func (*ShredEnvelopeRequest) ProtoMessage() {}
 
 func (x *ShredEnvelopeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[97]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5893,7 +6050,7 @@ func (x *ShredEnvelopeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShredEnvelopeRequest.ProtoReflect.Descriptor instead.
 func (*ShredEnvelopeRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{97}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *ShredEnvelopeRequest) GetConfirm() bool {
@@ -5926,7 +6083,7 @@ type ShredEnvelopeResponse struct {
 
 func (x *ShredEnvelopeResponse) Reset() {
 	*x = ShredEnvelopeResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[98]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5938,7 +6095,7 @@ func (x *ShredEnvelopeResponse) String() string {
 func (*ShredEnvelopeResponse) ProtoMessage() {}
 
 func (x *ShredEnvelopeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[98]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5951,7 +6108,7 @@ func (x *ShredEnvelopeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShredEnvelopeResponse.ProtoReflect.Descriptor instead.
 func (*ShredEnvelopeResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{98}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *ShredEnvelopeResponse) GetAccepted() bool {
@@ -5969,7 +6126,7 @@ type KeepaliveRequest struct {
 
 func (x *KeepaliveRequest) Reset() {
 	*x = KeepaliveRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[99]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5981,7 +6138,7 @@ func (x *KeepaliveRequest) String() string {
 func (*KeepaliveRequest) ProtoMessage() {}
 
 func (x *KeepaliveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[99]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5994,7 +6151,7 @@ func (x *KeepaliveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeepaliveRequest.ProtoReflect.Descriptor instead.
 func (*KeepaliveRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{99}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{101}
 }
 
 type KeepaliveResponse struct {
@@ -6006,7 +6163,7 @@ type KeepaliveResponse struct {
 
 func (x *KeepaliveResponse) Reset() {
 	*x = KeepaliveResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[100]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6018,7 +6175,7 @@ func (x *KeepaliveResponse) String() string {
 func (*KeepaliveResponse) ProtoMessage() {}
 
 func (x *KeepaliveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[100]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6031,7 +6188,7 @@ func (x *KeepaliveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeepaliveResponse.ProtoReflect.Descriptor instead.
 func (*KeepaliveResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{100}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *KeepaliveResponse) GetServerTime() *timestamppb.Timestamp {
@@ -6056,7 +6213,7 @@ type SimulatePolicyRequest struct {
 
 func (x *SimulatePolicyRequest) Reset() {
 	*x = SimulatePolicyRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[101]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6068,7 +6225,7 @@ func (x *SimulatePolicyRequest) String() string {
 func (*SimulatePolicyRequest) ProtoMessage() {}
 
 func (x *SimulatePolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[101]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6081,7 +6238,7 @@ func (x *SimulatePolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SimulatePolicyRequest.ProtoReflect.Descriptor instead.
 func (*SimulatePolicyRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{101}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *SimulatePolicyRequest) GetSessionId() string {
@@ -6142,7 +6299,7 @@ type SimulatePolicyResponse struct {
 
 func (x *SimulatePolicyResponse) Reset() {
 	*x = SimulatePolicyResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[102]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6154,7 +6311,7 @@ func (x *SimulatePolicyResponse) String() string {
 func (*SimulatePolicyResponse) ProtoMessage() {}
 
 func (x *SimulatePolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[102]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6167,7 +6324,7 @@ func (x *SimulatePolicyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SimulatePolicyResponse.ProtoReflect.Descriptor instead.
 func (*SimulatePolicyResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{102}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *SimulatePolicyResponse) GetVerdict() *PolicyVerdict {
@@ -6186,7 +6343,7 @@ type ReloadPolicyRequest struct {
 
 func (x *ReloadPolicyRequest) Reset() {
 	*x = ReloadPolicyRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[103]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6198,7 +6355,7 @@ func (x *ReloadPolicyRequest) String() string {
 func (*ReloadPolicyRequest) ProtoMessage() {}
 
 func (x *ReloadPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[103]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6211,7 +6368,7 @@ func (x *ReloadPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReloadPolicyRequest.ProtoReflect.Descriptor instead.
 func (*ReloadPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{103}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *ReloadPolicyRequest) GetBundleYaml() string {
@@ -6233,7 +6390,7 @@ type ReloadPolicyResponse struct {
 
 func (x *ReloadPolicyResponse) Reset() {
 	*x = ReloadPolicyResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[104]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6245,7 +6402,7 @@ func (x *ReloadPolicyResponse) String() string {
 func (*ReloadPolicyResponse) ProtoMessage() {}
 
 func (x *ReloadPolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[104]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6258,7 +6415,7 @@ func (x *ReloadPolicyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReloadPolicyResponse.ProtoReflect.Descriptor instead.
 func (*ReloadPolicyResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{104}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *ReloadPolicyResponse) GetPolicyVersion() string {
@@ -6297,7 +6454,7 @@ type ListPolicyRulesRequest struct {
 
 func (x *ListPolicyRulesRequest) Reset() {
 	*x = ListPolicyRulesRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[105]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6309,7 +6466,7 @@ func (x *ListPolicyRulesRequest) String() string {
 func (*ListPolicyRulesRequest) ProtoMessage() {}
 
 func (x *ListPolicyRulesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[105]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6322,7 +6479,7 @@ func (x *ListPolicyRulesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPolicyRulesRequest.ProtoReflect.Descriptor instead.
 func (*ListPolicyRulesRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{105}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{107}
 }
 
 type ListPolicyRulesResponse struct {
@@ -6337,7 +6494,7 @@ type ListPolicyRulesResponse struct {
 
 func (x *ListPolicyRulesResponse) Reset() {
 	*x = ListPolicyRulesResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[106]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6349,7 +6506,7 @@ func (x *ListPolicyRulesResponse) String() string {
 func (*ListPolicyRulesResponse) ProtoMessage() {}
 
 func (x *ListPolicyRulesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[106]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6362,7 +6519,7 @@ func (x *ListPolicyRulesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPolicyRulesResponse.ProtoReflect.Descriptor instead.
 func (*ListPolicyRulesResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{106}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *ListPolicyRulesResponse) GetPolicyVersion() string {
@@ -6410,7 +6567,7 @@ type CreateEnvelopeRequest struct {
 
 func (x *CreateEnvelopeRequest) Reset() {
 	*x = CreateEnvelopeRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[107]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6422,7 +6579,7 @@ func (x *CreateEnvelopeRequest) String() string {
 func (*CreateEnvelopeRequest) ProtoMessage() {}
 
 func (x *CreateEnvelopeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[107]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6435,7 +6592,7 @@ func (x *CreateEnvelopeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateEnvelopeRequest.ProtoReflect.Descriptor instead.
 func (*CreateEnvelopeRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{107}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *CreateEnvelopeRequest) GetVrfId() string {
@@ -6510,7 +6667,7 @@ type CreateEnvelopeResponse struct {
 
 func (x *CreateEnvelopeResponse) Reset() {
 	*x = CreateEnvelopeResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[108]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6522,7 +6679,7 @@ func (x *CreateEnvelopeResponse) String() string {
 func (*CreateEnvelopeResponse) ProtoMessage() {}
 
 func (x *CreateEnvelopeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[108]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6535,7 +6692,7 @@ func (x *CreateEnvelopeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateEnvelopeResponse.ProtoReflect.Descriptor instead.
 func (*CreateEnvelopeResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{108}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *CreateEnvelopeResponse) GetEnvelope() *TacticalEnvelope {
@@ -6555,7 +6712,7 @@ type ListEnvelopesRequest struct {
 
 func (x *ListEnvelopesRequest) Reset() {
 	*x = ListEnvelopesRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[109]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6567,7 +6724,7 @@ func (x *ListEnvelopesRequest) String() string {
 func (*ListEnvelopesRequest) ProtoMessage() {}
 
 func (x *ListEnvelopesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[109]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6580,7 +6737,7 @@ func (x *ListEnvelopesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEnvelopesRequest.ProtoReflect.Descriptor instead.
 func (*ListEnvelopesRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{109}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *ListEnvelopesRequest) GetVrfId() string {
@@ -6606,7 +6763,7 @@ type ListEnvelopesResponse struct {
 
 func (x *ListEnvelopesResponse) Reset() {
 	*x = ListEnvelopesResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[110]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6618,7 +6775,7 @@ func (x *ListEnvelopesResponse) String() string {
 func (*ListEnvelopesResponse) ProtoMessage() {}
 
 func (x *ListEnvelopesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[110]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6631,7 +6788,7 @@ func (x *ListEnvelopesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEnvelopesResponse.ProtoReflect.Descriptor instead.
 func (*ListEnvelopesResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{110}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *ListEnvelopesResponse) GetEnvelopes() []*TacticalEnvelope {
@@ -6651,7 +6808,7 @@ type RevokeEnvelopeRequest struct {
 
 func (x *RevokeEnvelopeRequest) Reset() {
 	*x = RevokeEnvelopeRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[111]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6663,7 +6820,7 @@ func (x *RevokeEnvelopeRequest) String() string {
 func (*RevokeEnvelopeRequest) ProtoMessage() {}
 
 func (x *RevokeEnvelopeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[111]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6676,7 +6833,7 @@ func (x *RevokeEnvelopeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeEnvelopeRequest.ProtoReflect.Descriptor instead.
 func (*RevokeEnvelopeRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{111}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *RevokeEnvelopeRequest) GetEnvelopeId() string {
@@ -6702,7 +6859,7 @@ type RevokeEnvelopeResponse struct {
 
 func (x *RevokeEnvelopeResponse) Reset() {
 	*x = RevokeEnvelopeResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[112]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6714,7 +6871,7 @@ func (x *RevokeEnvelopeResponse) String() string {
 func (*RevokeEnvelopeResponse) ProtoMessage() {}
 
 func (x *RevokeEnvelopeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[112]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6727,7 +6884,7 @@ func (x *RevokeEnvelopeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeEnvelopeResponse.ProtoReflect.Descriptor instead.
 func (*RevokeEnvelopeResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{112}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *RevokeEnvelopeResponse) GetEnvelope() *TacticalEnvelope {
@@ -6755,7 +6912,7 @@ type Approval struct {
 
 func (x *Approval) Reset() {
 	*x = Approval{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[113]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6767,7 +6924,7 @@ func (x *Approval) String() string {
 func (*Approval) ProtoMessage() {}
 
 func (x *Approval) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[113]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6780,7 +6937,7 @@ func (x *Approval) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Approval.ProtoReflect.Descriptor instead.
 func (*Approval) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{113}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *Approval) GetApprovalId() string {
@@ -6862,7 +7019,7 @@ type ListApprovalsRequest struct {
 
 func (x *ListApprovalsRequest) Reset() {
 	*x = ListApprovalsRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[114]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6874,7 +7031,7 @@ func (x *ListApprovalsRequest) String() string {
 func (*ListApprovalsRequest) ProtoMessage() {}
 
 func (x *ListApprovalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[114]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6887,7 +7044,7 @@ func (x *ListApprovalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListApprovalsRequest.ProtoReflect.Descriptor instead.
 func (*ListApprovalsRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{114}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *ListApprovalsRequest) GetIncludeDecided() bool {
@@ -6906,7 +7063,7 @@ type ListApprovalsResponse struct {
 
 func (x *ListApprovalsResponse) Reset() {
 	*x = ListApprovalsResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[115]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6918,7 +7075,7 @@ func (x *ListApprovalsResponse) String() string {
 func (*ListApprovalsResponse) ProtoMessage() {}
 
 func (x *ListApprovalsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[115]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6931,7 +7088,7 @@ func (x *ListApprovalsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListApprovalsResponse.ProtoReflect.Descriptor instead.
 func (*ListApprovalsResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{115}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *ListApprovalsResponse) GetApprovals() []*Approval {
@@ -6952,7 +7109,7 @@ type DecideApprovalRequest struct {
 
 func (x *DecideApprovalRequest) Reset() {
 	*x = DecideApprovalRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[116]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6964,7 +7121,7 @@ func (x *DecideApprovalRequest) String() string {
 func (*DecideApprovalRequest) ProtoMessage() {}
 
 func (x *DecideApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[116]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6977,7 +7134,7 @@ func (x *DecideApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideApprovalRequest.ProtoReflect.Descriptor instead.
 func (*DecideApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{116}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *DecideApprovalRequest) GetTaskId() string {
@@ -7010,7 +7167,7 @@ type DecideApprovalResponse struct {
 
 func (x *DecideApprovalResponse) Reset() {
 	*x = DecideApprovalResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[117]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7022,7 +7179,7 @@ func (x *DecideApprovalResponse) String() string {
 func (*DecideApprovalResponse) ProtoMessage() {}
 
 func (x *DecideApprovalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[117]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7035,7 +7192,7 @@ func (x *DecideApprovalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideApprovalResponse.ProtoReflect.Descriptor instead.
 func (*DecideApprovalResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{117}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *DecideApprovalResponse) GetTask() *Task {
@@ -7057,7 +7214,7 @@ type AcquireLeaseRequest struct {
 
 func (x *AcquireLeaseRequest) Reset() {
 	*x = AcquireLeaseRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[118]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7069,7 +7226,7 @@ func (x *AcquireLeaseRequest) String() string {
 func (*AcquireLeaseRequest) ProtoMessage() {}
 
 func (x *AcquireLeaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[118]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7082,7 +7239,7 @@ func (x *AcquireLeaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcquireLeaseRequest.ProtoReflect.Descriptor instead.
 func (*AcquireLeaseRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{118}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *AcquireLeaseRequest) GetSessionId() string {
@@ -7122,7 +7279,7 @@ type AcquireLeaseResponse struct {
 
 func (x *AcquireLeaseResponse) Reset() {
 	*x = AcquireLeaseResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[119]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7134,7 +7291,7 @@ func (x *AcquireLeaseResponse) String() string {
 func (*AcquireLeaseResponse) ProtoMessage() {}
 
 func (x *AcquireLeaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[119]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7147,7 +7304,7 @@ func (x *AcquireLeaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcquireLeaseResponse.ProtoReflect.Descriptor instead.
 func (*AcquireLeaseResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{119}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *AcquireLeaseResponse) GetLease() *SessionLease {
@@ -7168,7 +7325,7 @@ type RenewLeaseRequest struct {
 
 func (x *RenewLeaseRequest) Reset() {
 	*x = RenewLeaseRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[120]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7180,7 +7337,7 @@ func (x *RenewLeaseRequest) String() string {
 func (*RenewLeaseRequest) ProtoMessage() {}
 
 func (x *RenewLeaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[120]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7193,7 +7350,7 @@ func (x *RenewLeaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenewLeaseRequest.ProtoReflect.Descriptor instead.
 func (*RenewLeaseRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{120}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *RenewLeaseRequest) GetSessionId() string {
@@ -7226,7 +7383,7 @@ type RenewLeaseResponse struct {
 
 func (x *RenewLeaseResponse) Reset() {
 	*x = RenewLeaseResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[121]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7238,7 +7395,7 @@ func (x *RenewLeaseResponse) String() string {
 func (*RenewLeaseResponse) ProtoMessage() {}
 
 func (x *RenewLeaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[121]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7251,7 +7408,7 @@ func (x *RenewLeaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenewLeaseResponse.ProtoReflect.Descriptor instead.
 func (*RenewLeaseResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{121}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *RenewLeaseResponse) GetLease() *SessionLease {
@@ -7271,7 +7428,7 @@ type ReleaseLeaseRequest struct {
 
 func (x *ReleaseLeaseRequest) Reset() {
 	*x = ReleaseLeaseRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[122]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7283,7 +7440,7 @@ func (x *ReleaseLeaseRequest) String() string {
 func (*ReleaseLeaseRequest) ProtoMessage() {}
 
 func (x *ReleaseLeaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[122]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7296,7 +7453,7 @@ func (x *ReleaseLeaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseLeaseRequest.ProtoReflect.Descriptor instead.
 func (*ReleaseLeaseRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{122}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *ReleaseLeaseRequest) GetSessionId() string {
@@ -7322,7 +7479,7 @@ type ReleaseLeaseResponse struct {
 
 func (x *ReleaseLeaseResponse) Reset() {
 	*x = ReleaseLeaseResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[123]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7334,7 +7491,7 @@ func (x *ReleaseLeaseResponse) String() string {
 func (*ReleaseLeaseResponse) ProtoMessage() {}
 
 func (x *ReleaseLeaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[123]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7347,7 +7504,7 @@ func (x *ReleaseLeaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseLeaseResponse.ProtoReflect.Descriptor instead.
 func (*ReleaseLeaseResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{123}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *ReleaseLeaseResponse) GetLease() *SessionLease {
@@ -7365,7 +7522,7 @@ type ListLeasesRequest struct {
 
 func (x *ListLeasesRequest) Reset() {
 	*x = ListLeasesRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[124]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7377,7 +7534,7 @@ func (x *ListLeasesRequest) String() string {
 func (*ListLeasesRequest) ProtoMessage() {}
 
 func (x *ListLeasesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[124]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7390,7 +7547,7 @@ func (x *ListLeasesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListLeasesRequest.ProtoReflect.Descriptor instead.
 func (*ListLeasesRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{124}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{126}
 }
 
 type ListLeasesResponse struct {
@@ -7402,7 +7559,7 @@ type ListLeasesResponse struct {
 
 func (x *ListLeasesResponse) Reset() {
 	*x = ListLeasesResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[125]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7414,7 +7571,7 @@ func (x *ListLeasesResponse) String() string {
 func (*ListLeasesResponse) ProtoMessage() {}
 
 func (x *ListLeasesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[125]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7427,7 +7584,7 @@ func (x *ListLeasesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListLeasesResponse.ProtoReflect.Descriptor instead.
 func (*ListLeasesResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{125}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *ListLeasesResponse) GetLeases() []*SessionLease {
@@ -7447,7 +7604,7 @@ type CancelTaskRequest struct {
 
 func (x *CancelTaskRequest) Reset() {
 	*x = CancelTaskRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[126]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7459,7 +7616,7 @@ func (x *CancelTaskRequest) String() string {
 func (*CancelTaskRequest) ProtoMessage() {}
 
 func (x *CancelTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[126]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7472,7 +7629,7 @@ func (x *CancelTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelTaskRequest.ProtoReflect.Descriptor instead.
 func (*CancelTaskRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{126}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *CancelTaskRequest) GetTaskId() string {
@@ -7498,7 +7655,7 @@ type CancelTaskResponse struct {
 
 func (x *CancelTaskResponse) Reset() {
 	*x = CancelTaskResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[127]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7510,7 +7667,7 @@ func (x *CancelTaskResponse) String() string {
 func (*CancelTaskResponse) ProtoMessage() {}
 
 func (x *CancelTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[127]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7523,7 +7680,7 @@ func (x *CancelTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelTaskResponse.ProtoReflect.Descriptor instead.
 func (*CancelTaskResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{127}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{129}
 }
 
 func (x *CancelTaskResponse) GetTask() *Task {
@@ -7543,7 +7700,7 @@ type PublishCapabilityRequest struct {
 
 func (x *PublishCapabilityRequest) Reset() {
 	*x = PublishCapabilityRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[128]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7555,7 +7712,7 @@ func (x *PublishCapabilityRequest) String() string {
 func (*PublishCapabilityRequest) ProtoMessage() {}
 
 func (x *PublishCapabilityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[128]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7568,7 +7725,7 @@ func (x *PublishCapabilityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishCapabilityRequest.ProtoReflect.Descriptor instead.
 func (*PublishCapabilityRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{128}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *PublishCapabilityRequest) GetManifestYaml() string {
@@ -7595,7 +7752,7 @@ type PublishCapabilityResponse struct {
 
 func (x *PublishCapabilityResponse) Reset() {
 	*x = PublishCapabilityResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[129]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7607,7 +7764,7 @@ func (x *PublishCapabilityResponse) String() string {
 func (*PublishCapabilityResponse) ProtoMessage() {}
 
 func (x *PublishCapabilityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[129]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7620,7 +7777,7 @@ func (x *PublishCapabilityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishCapabilityResponse.ProtoReflect.Descriptor instead.
 func (*PublishCapabilityResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{129}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{131}
 }
 
 func (x *PublishCapabilityResponse) GetCapability() *CapabilityInfo {
@@ -7655,7 +7812,7 @@ type GraphNode struct {
 
 func (x *GraphNode) Reset() {
 	*x = GraphNode{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[130]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7667,7 +7824,7 @@ func (x *GraphNode) String() string {
 func (*GraphNode) ProtoMessage() {}
 
 func (x *GraphNode) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[130]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7680,7 +7837,7 @@ func (x *GraphNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GraphNode.ProtoReflect.Descriptor instead.
 func (*GraphNode) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{130}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *GraphNode) GetEntityId() string {
@@ -7768,7 +7925,7 @@ type GraphEdge struct {
 
 func (x *GraphEdge) Reset() {
 	*x = GraphEdge{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[131]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7780,7 +7937,7 @@ func (x *GraphEdge) String() string {
 func (*GraphEdge) ProtoMessage() {}
 
 func (x *GraphEdge) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[131]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7793,7 +7950,7 @@ func (x *GraphEdge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GraphEdge.ProtoReflect.Descriptor instead.
 func (*GraphEdge) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{131}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *GraphEdge) GetEdgeId() string {
@@ -7854,7 +8011,7 @@ type GetWorldGraphRequest struct {
 
 func (x *GetWorldGraphRequest) Reset() {
 	*x = GetWorldGraphRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[132]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7866,7 +8023,7 @@ func (x *GetWorldGraphRequest) String() string {
 func (*GetWorldGraphRequest) ProtoMessage() {}
 
 func (x *GetWorldGraphRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[132]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7879,7 +8036,7 @@ func (x *GetWorldGraphRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWorldGraphRequest.ProtoReflect.Descriptor instead.
 func (*GetWorldGraphRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{132}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *GetWorldGraphRequest) GetVrfId() string {
@@ -7900,7 +8057,7 @@ type GetWorldGraphResponse struct {
 
 func (x *GetWorldGraphResponse) Reset() {
 	*x = GetWorldGraphResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[133]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7912,7 +8069,7 @@ func (x *GetWorldGraphResponse) String() string {
 func (*GetWorldGraphResponse) ProtoMessage() {}
 
 func (x *GetWorldGraphResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[133]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7925,7 +8082,7 @@ func (x *GetWorldGraphResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWorldGraphResponse.ProtoReflect.Descriptor instead.
 func (*GetWorldGraphResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{133}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{135}
 }
 
 func (x *GetWorldGraphResponse) GetNodes() []*GraphNode {
@@ -7958,7 +8115,7 @@ type ApplyGraphDiffRequest struct {
 
 func (x *ApplyGraphDiffRequest) Reset() {
 	*x = ApplyGraphDiffRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[134]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7970,7 +8127,7 @@ func (x *ApplyGraphDiffRequest) String() string {
 func (*ApplyGraphDiffRequest) ProtoMessage() {}
 
 func (x *ApplyGraphDiffRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[134]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7983,7 +8140,7 @@ func (x *ApplyGraphDiffRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyGraphDiffRequest.ProtoReflect.Descriptor instead.
 func (*ApplyGraphDiffRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{134}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{136}
 }
 
 func (x *ApplyGraphDiffRequest) GetDiff() *GraphDiff {
@@ -8005,7 +8162,7 @@ type ApplyGraphDiffResponse struct {
 
 func (x *ApplyGraphDiffResponse) Reset() {
 	*x = ApplyGraphDiffResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[135]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8017,7 +8174,7 @@ func (x *ApplyGraphDiffResponse) String() string {
 func (*ApplyGraphDiffResponse) ProtoMessage() {}
 
 func (x *ApplyGraphDiffResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[135]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8030,7 +8187,7 @@ func (x *ApplyGraphDiffResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyGraphDiffResponse.ProtoReflect.Descriptor instead.
 func (*ApplyGraphDiffResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{135}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *ApplyGraphDiffResponse) GetFactsApplied() uint32 {
@@ -8072,7 +8229,7 @@ type GetDiagnosticsRequest struct {
 
 func (x *GetDiagnosticsRequest) Reset() {
 	*x = GetDiagnosticsRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[136]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8084,7 +8241,7 @@ func (x *GetDiagnosticsRequest) String() string {
 func (*GetDiagnosticsRequest) ProtoMessage() {}
 
 func (x *GetDiagnosticsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[136]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8097,7 +8254,7 @@ func (x *GetDiagnosticsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDiagnosticsRequest.ProtoReflect.Descriptor instead.
 func (*GetDiagnosticsRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{136}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{138}
 }
 
 func (x *GetDiagnosticsRequest) GetTraceId() string {
@@ -8133,7 +8290,7 @@ type DiagnosticFinding struct {
 
 func (x *DiagnosticFinding) Reset() {
 	*x = DiagnosticFinding{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[137]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8145,7 +8302,7 @@ func (x *DiagnosticFinding) String() string {
 func (*DiagnosticFinding) ProtoMessage() {}
 
 func (x *DiagnosticFinding) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[137]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8158,7 +8315,7 @@ func (x *DiagnosticFinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnosticFinding.ProtoReflect.Descriptor instead.
 func (*DiagnosticFinding) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{137}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *DiagnosticFinding) GetLayer() string {
@@ -8204,7 +8361,7 @@ type DiagnosticEvent struct {
 
 func (x *DiagnosticEvent) Reset() {
 	*x = DiagnosticEvent{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[138]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8216,7 +8373,7 @@ func (x *DiagnosticEvent) String() string {
 func (*DiagnosticEvent) ProtoMessage() {}
 
 func (x *DiagnosticEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[138]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8229,7 +8386,7 @@ func (x *DiagnosticEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnosticEvent.ProtoReflect.Descriptor instead.
 func (*DiagnosticEvent) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{138}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{140}
 }
 
 func (x *DiagnosticEvent) GetSeq() uint64 {
@@ -8298,7 +8455,7 @@ type DiagnosticAudit struct {
 
 func (x *DiagnosticAudit) Reset() {
 	*x = DiagnosticAudit{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[139]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8310,7 +8467,7 @@ func (x *DiagnosticAudit) String() string {
 func (*DiagnosticAudit) ProtoMessage() {}
 
 func (x *DiagnosticAudit) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[139]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8323,7 +8480,7 @@ func (x *DiagnosticAudit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnosticAudit.ProtoReflect.Descriptor instead.
 func (*DiagnosticAudit) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{139}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{141}
 }
 
 func (x *DiagnosticAudit) GetAuditId() string {
@@ -8409,7 +8566,7 @@ type GetDiagnosticsResponse struct {
 
 func (x *GetDiagnosticsResponse) Reset() {
 	*x = GetDiagnosticsResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[140]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8421,7 +8578,7 @@ func (x *GetDiagnosticsResponse) String() string {
 func (*GetDiagnosticsResponse) ProtoMessage() {}
 
 func (x *GetDiagnosticsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[140]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8434,7 +8591,7 @@ func (x *GetDiagnosticsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDiagnosticsResponse.ProtoReflect.Descriptor instead.
 func (*GetDiagnosticsResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{140}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *GetDiagnosticsResponse) GetGeneratedAt() *timestamppb.Timestamp {
@@ -8531,7 +8688,7 @@ type FreezeServerRequest struct {
 
 func (x *FreezeServerRequest) Reset() {
 	*x = FreezeServerRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[141]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[143]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8543,7 +8700,7 @@ func (x *FreezeServerRequest) String() string {
 func (*FreezeServerRequest) ProtoMessage() {}
 
 func (x *FreezeServerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[141]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[143]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8556,7 +8713,7 @@ func (x *FreezeServerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FreezeServerRequest.ProtoReflect.Descriptor instead.
 func (*FreezeServerRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{141}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{143}
 }
 
 func (x *FreezeServerRequest) GetConfirm() bool {
@@ -8582,7 +8739,7 @@ type FreezeServerResponse struct {
 
 func (x *FreezeServerResponse) Reset() {
 	*x = FreezeServerResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[142]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[144]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8594,7 +8751,7 @@ func (x *FreezeServerResponse) String() string {
 func (*FreezeServerResponse) ProtoMessage() {}
 
 func (x *FreezeServerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[142]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[144]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8607,7 +8764,7 @@ func (x *FreezeServerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FreezeServerResponse.ProtoReflect.Descriptor instead.
 func (*FreezeServerResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{142}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{144}
 }
 
 func (x *FreezeServerResponse) GetAccepted() bool {
@@ -8634,7 +8791,7 @@ type PlaybookNode struct {
 
 func (x *PlaybookNode) Reset() {
 	*x = PlaybookNode{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[143]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[145]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8646,7 +8803,7 @@ func (x *PlaybookNode) String() string {
 func (*PlaybookNode) ProtoMessage() {}
 
 func (x *PlaybookNode) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[143]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[145]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8659,7 +8816,7 @@ func (x *PlaybookNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybookNode.ProtoReflect.Descriptor instead.
 func (*PlaybookNode) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{143}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{145}
 }
 
 func (x *PlaybookNode) GetId() string {
@@ -8721,7 +8878,7 @@ type PlaybookEdge struct {
 
 func (x *PlaybookEdge) Reset() {
 	*x = PlaybookEdge{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[144]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[146]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8733,7 +8890,7 @@ func (x *PlaybookEdge) String() string {
 func (*PlaybookEdge) ProtoMessage() {}
 
 func (x *PlaybookEdge) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[144]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[146]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8746,7 +8903,7 @@ func (x *PlaybookEdge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybookEdge.ProtoReflect.Descriptor instead.
 func (*PlaybookEdge) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{144}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{146}
 }
 
 func (x *PlaybookEdge) GetFromNode() string {
@@ -8780,7 +8937,7 @@ type Playbook struct {
 
 func (x *Playbook) Reset() {
 	*x = Playbook{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[145]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[147]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8792,7 +8949,7 @@ func (x *Playbook) String() string {
 func (*Playbook) ProtoMessage() {}
 
 func (x *Playbook) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[145]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[147]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8805,7 +8962,7 @@ func (x *Playbook) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Playbook.ProtoReflect.Descriptor instead.
 func (*Playbook) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{145}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{147}
 }
 
 func (x *Playbook) GetId() string {
@@ -8879,7 +9036,7 @@ type ListPlaybooksRequest struct {
 
 func (x *ListPlaybooksRequest) Reset() {
 	*x = ListPlaybooksRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[146]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[148]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8891,7 +9048,7 @@ func (x *ListPlaybooksRequest) String() string {
 func (*ListPlaybooksRequest) ProtoMessage() {}
 
 func (x *ListPlaybooksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[146]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[148]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8904,7 +9061,7 @@ func (x *ListPlaybooksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlaybooksRequest.ProtoReflect.Descriptor instead.
 func (*ListPlaybooksRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{146}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{148}
 }
 
 type ListPlaybooksResponse struct {
@@ -8916,7 +9073,7 @@ type ListPlaybooksResponse struct {
 
 func (x *ListPlaybooksResponse) Reset() {
 	*x = ListPlaybooksResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[147]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[149]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8928,7 +9085,7 @@ func (x *ListPlaybooksResponse) String() string {
 func (*ListPlaybooksResponse) ProtoMessage() {}
 
 func (x *ListPlaybooksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[147]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[149]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8941,7 +9098,7 @@ func (x *ListPlaybooksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlaybooksResponse.ProtoReflect.Descriptor instead.
 func (*ListPlaybooksResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{147}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{149}
 }
 
 func (x *ListPlaybooksResponse) GetPlaybooks() []*Playbook {
@@ -8960,7 +9117,7 @@ type GetPlaybookRequest struct {
 
 func (x *GetPlaybookRequest) Reset() {
 	*x = GetPlaybookRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[148]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[150]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8972,7 +9129,7 @@ func (x *GetPlaybookRequest) String() string {
 func (*GetPlaybookRequest) ProtoMessage() {}
 
 func (x *GetPlaybookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[148]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[150]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8985,7 +9142,7 @@ func (x *GetPlaybookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlaybookRequest.ProtoReflect.Descriptor instead.
 func (*GetPlaybookRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{148}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{150}
 }
 
 func (x *GetPlaybookRequest) GetPlaybookId() string {
@@ -9004,7 +9161,7 @@ type GetPlaybookResponse struct {
 
 func (x *GetPlaybookResponse) Reset() {
 	*x = GetPlaybookResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[149]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[151]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9016,7 +9173,7 @@ func (x *GetPlaybookResponse) String() string {
 func (*GetPlaybookResponse) ProtoMessage() {}
 
 func (x *GetPlaybookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[149]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[151]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9029,7 +9186,7 @@ func (x *GetPlaybookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlaybookResponse.ProtoReflect.Descriptor instead.
 func (*GetPlaybookResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{149}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{151}
 }
 
 func (x *GetPlaybookResponse) GetPlaybook() *Playbook {
@@ -9048,7 +9205,7 @@ type UpsertPlaybookRequest struct {
 
 func (x *UpsertPlaybookRequest) Reset() {
 	*x = UpsertPlaybookRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[150]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[152]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9060,7 +9217,7 @@ func (x *UpsertPlaybookRequest) String() string {
 func (*UpsertPlaybookRequest) ProtoMessage() {}
 
 func (x *UpsertPlaybookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[150]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[152]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9073,7 +9230,7 @@ func (x *UpsertPlaybookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertPlaybookRequest.ProtoReflect.Descriptor instead.
 func (*UpsertPlaybookRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{150}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{152}
 }
 
 func (x *UpsertPlaybookRequest) GetPlaybook() *Playbook {
@@ -9092,7 +9249,7 @@ type UpsertPlaybookResponse struct {
 
 func (x *UpsertPlaybookResponse) Reset() {
 	*x = UpsertPlaybookResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[151]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[153]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9104,7 +9261,7 @@ func (x *UpsertPlaybookResponse) String() string {
 func (*UpsertPlaybookResponse) ProtoMessage() {}
 
 func (x *UpsertPlaybookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[151]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[153]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9117,7 +9274,7 @@ func (x *UpsertPlaybookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertPlaybookResponse.ProtoReflect.Descriptor instead.
 func (*UpsertPlaybookResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{151}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{153}
 }
 
 func (x *UpsertPlaybookResponse) GetPlaybook() *Playbook {
@@ -9136,7 +9293,7 @@ type DeletePlaybookRequest struct {
 
 func (x *DeletePlaybookRequest) Reset() {
 	*x = DeletePlaybookRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[152]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[154]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9148,7 +9305,7 @@ func (x *DeletePlaybookRequest) String() string {
 func (*DeletePlaybookRequest) ProtoMessage() {}
 
 func (x *DeletePlaybookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[152]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[154]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9161,7 +9318,7 @@ func (x *DeletePlaybookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePlaybookRequest.ProtoReflect.Descriptor instead.
 func (*DeletePlaybookRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{152}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{154}
 }
 
 func (x *DeletePlaybookRequest) GetPlaybookId() string {
@@ -9179,7 +9336,7 @@ type DeletePlaybookResponse struct {
 
 func (x *DeletePlaybookResponse) Reset() {
 	*x = DeletePlaybookResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[153]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9191,7 +9348,7 @@ func (x *DeletePlaybookResponse) String() string {
 func (*DeletePlaybookResponse) ProtoMessage() {}
 
 func (x *DeletePlaybookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[153]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9204,7 +9361,7 @@ func (x *DeletePlaybookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePlaybookResponse.ProtoReflect.Descriptor instead.
 func (*DeletePlaybookResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{153}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{155}
 }
 
 type RunPlaybookRequest struct {
@@ -9221,7 +9378,7 @@ type RunPlaybookRequest struct {
 
 func (x *RunPlaybookRequest) Reset() {
 	*x = RunPlaybookRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[154]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[156]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9233,7 +9390,7 @@ func (x *RunPlaybookRequest) String() string {
 func (*RunPlaybookRequest) ProtoMessage() {}
 
 func (x *RunPlaybookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[154]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[156]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9246,7 +9403,7 @@ func (x *RunPlaybookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunPlaybookRequest.ProtoReflect.Descriptor instead.
 func (*RunPlaybookRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{154}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{156}
 }
 
 func (x *RunPlaybookRequest) GetPlaybookId() string {
@@ -9292,7 +9449,7 @@ type PlaybookNodeResult struct {
 
 func (x *PlaybookNodeResult) Reset() {
 	*x = PlaybookNodeResult{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[155]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[157]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9304,7 +9461,7 @@ func (x *PlaybookNodeResult) String() string {
 func (*PlaybookNodeResult) ProtoMessage() {}
 
 func (x *PlaybookNodeResult) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[155]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[157]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9317,7 +9474,7 @@ func (x *PlaybookNodeResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybookNodeResult.ProtoReflect.Descriptor instead.
 func (*PlaybookNodeResult) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{155}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{157}
 }
 
 func (x *PlaybookNodeResult) GetNodeId() string {
@@ -9390,7 +9547,7 @@ type PlaybookRun struct {
 
 func (x *PlaybookRun) Reset() {
 	*x = PlaybookRun{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[156]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[158]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9402,7 +9559,7 @@ func (x *PlaybookRun) String() string {
 func (*PlaybookRun) ProtoMessage() {}
 
 func (x *PlaybookRun) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[156]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[158]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9415,7 +9572,7 @@ func (x *PlaybookRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybookRun.ProtoReflect.Descriptor instead.
 func (*PlaybookRun) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{156}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{158}
 }
 
 func (x *PlaybookRun) GetRunId() string {
@@ -9519,7 +9676,7 @@ type RunPlaybookResponse struct {
 
 func (x *RunPlaybookResponse) Reset() {
 	*x = RunPlaybookResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[157]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9531,7 +9688,7 @@ func (x *RunPlaybookResponse) String() string {
 func (*RunPlaybookResponse) ProtoMessage() {}
 
 func (x *RunPlaybookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[157]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9544,7 +9701,7 @@ func (x *RunPlaybookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunPlaybookResponse.ProtoReflect.Descriptor instead.
 func (*RunPlaybookResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{157}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{159}
 }
 
 func (x *RunPlaybookResponse) GetPlaybookId() string {
@@ -9572,7 +9729,7 @@ type ListPlaybookRunsRequest struct {
 
 func (x *ListPlaybookRunsRequest) Reset() {
 	*x = ListPlaybookRunsRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[158]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[160]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9584,7 +9741,7 @@ func (x *ListPlaybookRunsRequest) String() string {
 func (*ListPlaybookRunsRequest) ProtoMessage() {}
 
 func (x *ListPlaybookRunsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[158]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[160]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9597,7 +9754,7 @@ func (x *ListPlaybookRunsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlaybookRunsRequest.ProtoReflect.Descriptor instead.
 func (*ListPlaybookRunsRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{158}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{160}
 }
 
 func (x *ListPlaybookRunsRequest) GetPlaybookId() string {
@@ -9630,7 +9787,7 @@ type ListPlaybookRunsResponse struct {
 
 func (x *ListPlaybookRunsResponse) Reset() {
 	*x = ListPlaybookRunsResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[159]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[161]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9642,7 +9799,7 @@ func (x *ListPlaybookRunsResponse) String() string {
 func (*ListPlaybookRunsResponse) ProtoMessage() {}
 
 func (x *ListPlaybookRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[159]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[161]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9655,7 +9812,7 @@ func (x *ListPlaybookRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlaybookRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListPlaybookRunsResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{159}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{161}
 }
 
 func (x *ListPlaybookRunsResponse) GetRuns() []*PlaybookRun {
@@ -9668,22 +9825,25 @@ func (x *ListPlaybookRunsResponse) GetRuns() []*PlaybookRun {
 type Project struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// project_id equals the VRF namespace id.
-	ProjectId     string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Description   string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	Color         string `protobuf:"bytes,4,opt,name=color,proto3" json:"color,omitempty"`
-	Status        string `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
-	Implicit      bool   `protobuf:"varint,6,opt,name=implicit,proto3" json:"implicit,omitempty"`
-	CreatedBy     string `protobuf:"bytes,7,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
-	CreatedAt     int64  `protobuf:"varint,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     int64  `protobuf:"varint,9,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	ProjectId   string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Name        string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Color       string `protobuf:"bytes,4,opt,name=color,proto3" json:"color,omitempty"`
+	Status      string `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
+	Implicit    bool   `protobuf:"varint,6,opt,name=implicit,proto3" json:"implicit,omitempty"`
+	CreatedBy   string `protobuf:"bytes,7,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	CreatedAt   int64  `protobuf:"varint,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt   int64  `protobuf:"varint,9,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	// M11 teams: optional owning team. Team members inherit access to the
+	// project's VRF in addition to directly assigned operator scopes.
+	TeamId        string `protobuf:"bytes,10,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Project) Reset() {
 	*x = Project{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[160]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[162]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9695,7 +9855,7 @@ func (x *Project) String() string {
 func (*Project) ProtoMessage() {}
 
 func (x *Project) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[160]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[162]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9708,7 +9868,7 @@ func (x *Project) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Project.ProtoReflect.Descriptor instead.
 func (*Project) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{160}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{162}
 }
 
 func (x *Project) GetProjectId() string {
@@ -9774,6 +9934,13 @@ func (x *Project) GetUpdatedAt() int64 {
 	return 0
 }
 
+func (x *Project) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
 type ListProjectsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -9782,7 +9949,7 @@ type ListProjectsRequest struct {
 
 func (x *ListProjectsRequest) Reset() {
 	*x = ListProjectsRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[161]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[163]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9794,7 +9961,7 @@ func (x *ListProjectsRequest) String() string {
 func (*ListProjectsRequest) ProtoMessage() {}
 
 func (x *ListProjectsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[161]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[163]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9807,7 +9974,7 @@ func (x *ListProjectsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProjectsRequest.ProtoReflect.Descriptor instead.
 func (*ListProjectsRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{161}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{163}
 }
 
 type ListProjectsResponse struct {
@@ -9819,7 +9986,7 @@ type ListProjectsResponse struct {
 
 func (x *ListProjectsResponse) Reset() {
 	*x = ListProjectsResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[162]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[164]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9831,7 +9998,7 @@ func (x *ListProjectsResponse) String() string {
 func (*ListProjectsResponse) ProtoMessage() {}
 
 func (x *ListProjectsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[162]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[164]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9844,7 +10011,7 @@ func (x *ListProjectsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProjectsResponse.ProtoReflect.Descriptor instead.
 func (*ListProjectsResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{162}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{164}
 }
 
 func (x *ListProjectsResponse) GetProjects() []*Project {
@@ -9863,7 +10030,7 @@ type UpsertProjectRequest struct {
 
 func (x *UpsertProjectRequest) Reset() {
 	*x = UpsertProjectRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[163]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[165]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9875,7 +10042,7 @@ func (x *UpsertProjectRequest) String() string {
 func (*UpsertProjectRequest) ProtoMessage() {}
 
 func (x *UpsertProjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[163]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[165]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9888,7 +10055,7 @@ func (x *UpsertProjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertProjectRequest.ProtoReflect.Descriptor instead.
 func (*UpsertProjectRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{163}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{165}
 }
 
 func (x *UpsertProjectRequest) GetProject() *Project {
@@ -9907,7 +10074,7 @@ type UpsertProjectResponse struct {
 
 func (x *UpsertProjectResponse) Reset() {
 	*x = UpsertProjectResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[164]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[166]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9919,7 +10086,7 @@ func (x *UpsertProjectResponse) String() string {
 func (*UpsertProjectResponse) ProtoMessage() {}
 
 func (x *UpsertProjectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[164]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[166]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9932,7 +10099,7 @@ func (x *UpsertProjectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertProjectResponse.ProtoReflect.Descriptor instead.
 func (*UpsertProjectResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{164}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{166}
 }
 
 func (x *UpsertProjectResponse) GetProject() *Project {
@@ -9952,7 +10119,7 @@ type ArchiveProjectRequest struct {
 
 func (x *ArchiveProjectRequest) Reset() {
 	*x = ArchiveProjectRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[165]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[167]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9964,7 +10131,7 @@ func (x *ArchiveProjectRequest) String() string {
 func (*ArchiveProjectRequest) ProtoMessage() {}
 
 func (x *ArchiveProjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[165]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[167]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9977,7 +10144,7 @@ func (x *ArchiveProjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchiveProjectRequest.ProtoReflect.Descriptor instead.
 func (*ArchiveProjectRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{165}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{167}
 }
 
 func (x *ArchiveProjectRequest) GetProjectId() string {
@@ -10003,7 +10170,7 @@ type ArchiveProjectResponse struct {
 
 func (x *ArchiveProjectResponse) Reset() {
 	*x = ArchiveProjectResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[166]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[168]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10015,7 +10182,7 @@ func (x *ArchiveProjectResponse) String() string {
 func (*ArchiveProjectResponse) ProtoMessage() {}
 
 func (x *ArchiveProjectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[166]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[168]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10028,7 +10195,7 @@ func (x *ArchiveProjectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchiveProjectResponse.ProtoReflect.Descriptor instead.
 func (*ArchiveProjectResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{166}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{168}
 }
 
 func (x *ArchiveProjectResponse) GetProject() *Project {
@@ -10055,7 +10222,7 @@ type OperatorAccount struct {
 
 func (x *OperatorAccount) Reset() {
 	*x = OperatorAccount{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[167]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[169]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10067,7 +10234,7 @@ func (x *OperatorAccount) String() string {
 func (*OperatorAccount) ProtoMessage() {}
 
 func (x *OperatorAccount) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[167]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[169]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10080,7 +10247,7 @@ func (x *OperatorAccount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OperatorAccount.ProtoReflect.Descriptor instead.
 func (*OperatorAccount) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{167}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{169}
 }
 
 func (x *OperatorAccount) GetOperatorId() string {
@@ -10150,7 +10317,7 @@ type CreateOperatorRequest struct {
 
 func (x *CreateOperatorRequest) Reset() {
 	*x = CreateOperatorRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[168]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[170]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10162,7 +10329,7 @@ func (x *CreateOperatorRequest) String() string {
 func (*CreateOperatorRequest) ProtoMessage() {}
 
 func (x *CreateOperatorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[168]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[170]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10175,7 +10342,7 @@ func (x *CreateOperatorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateOperatorRequest.ProtoReflect.Descriptor instead.
 func (*CreateOperatorRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{168}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{170}
 }
 
 func (x *CreateOperatorRequest) GetName() string {
@@ -10210,7 +10377,7 @@ type CreateOperatorResponse struct {
 
 func (x *CreateOperatorResponse) Reset() {
 	*x = CreateOperatorResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[169]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[171]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10222,7 +10389,7 @@ func (x *CreateOperatorResponse) String() string {
 func (*CreateOperatorResponse) ProtoMessage() {}
 
 func (x *CreateOperatorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[169]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[171]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10235,7 +10402,7 @@ func (x *CreateOperatorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateOperatorResponse.ProtoReflect.Descriptor instead.
 func (*CreateOperatorResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{169}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{171}
 }
 
 func (x *CreateOperatorResponse) GetOperator() *OperatorAccount {
@@ -10260,7 +10427,7 @@ type ListOperatorsRequest struct {
 
 func (x *ListOperatorsRequest) Reset() {
 	*x = ListOperatorsRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[170]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[172]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10272,7 +10439,7 @@ func (x *ListOperatorsRequest) String() string {
 func (*ListOperatorsRequest) ProtoMessage() {}
 
 func (x *ListOperatorsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[170]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[172]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10285,7 +10452,7 @@ func (x *ListOperatorsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOperatorsRequest.ProtoReflect.Descriptor instead.
 func (*ListOperatorsRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{170}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{172}
 }
 
 type ListOperatorsResponse struct {
@@ -10297,7 +10464,7 @@ type ListOperatorsResponse struct {
 
 func (x *ListOperatorsResponse) Reset() {
 	*x = ListOperatorsResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[171]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10309,7 +10476,7 @@ func (x *ListOperatorsResponse) String() string {
 func (*ListOperatorsResponse) ProtoMessage() {}
 
 func (x *ListOperatorsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[171]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10322,7 +10489,7 @@ func (x *ListOperatorsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOperatorsResponse.ProtoReflect.Descriptor instead.
 func (*ListOperatorsResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{171}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{173}
 }
 
 func (x *ListOperatorsResponse) GetOperators() []*OperatorAccount {
@@ -10346,7 +10513,7 @@ type UpdateOperatorRequest struct {
 
 func (x *UpdateOperatorRequest) Reset() {
 	*x = UpdateOperatorRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[172]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10358,7 +10525,7 @@ func (x *UpdateOperatorRequest) String() string {
 func (*UpdateOperatorRequest) ProtoMessage() {}
 
 func (x *UpdateOperatorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[172]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10371,7 +10538,7 @@ func (x *UpdateOperatorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateOperatorRequest.ProtoReflect.Descriptor instead.
 func (*UpdateOperatorRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{172}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{174}
 }
 
 func (x *UpdateOperatorRequest) GetOperatorId() string {
@@ -10425,7 +10592,7 @@ type UpdateOperatorResponse struct {
 
 func (x *UpdateOperatorResponse) Reset() {
 	*x = UpdateOperatorResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[173]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10437,7 +10604,7 @@ func (x *UpdateOperatorResponse) String() string {
 func (*UpdateOperatorResponse) ProtoMessage() {}
 
 func (x *UpdateOperatorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[173]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10450,7 +10617,7 @@ func (x *UpdateOperatorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateOperatorResponse.ProtoReflect.Descriptor instead.
 func (*UpdateOperatorResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{173}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{175}
 }
 
 func (x *UpdateOperatorResponse) GetOperator() *OperatorAccount {
@@ -10469,7 +10636,7 @@ type RotateOperatorTokenRequest struct {
 
 func (x *RotateOperatorTokenRequest) Reset() {
 	*x = RotateOperatorTokenRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[174]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10481,7 +10648,7 @@ func (x *RotateOperatorTokenRequest) String() string {
 func (*RotateOperatorTokenRequest) ProtoMessage() {}
 
 func (x *RotateOperatorTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[174]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10494,7 +10661,7 @@ func (x *RotateOperatorTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateOperatorTokenRequest.ProtoReflect.Descriptor instead.
 func (*RotateOperatorTokenRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{174}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *RotateOperatorTokenRequest) GetOperatorId() string {
@@ -10514,7 +10681,7 @@ type RotateOperatorTokenResponse struct {
 
 func (x *RotateOperatorTokenResponse) Reset() {
 	*x = RotateOperatorTokenResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[175]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10526,7 +10693,7 @@ func (x *RotateOperatorTokenResponse) String() string {
 func (*RotateOperatorTokenResponse) ProtoMessage() {}
 
 func (x *RotateOperatorTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[175]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10539,7 +10706,7 @@ func (x *RotateOperatorTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateOperatorTokenResponse.ProtoReflect.Descriptor instead.
 func (*RotateOperatorTokenResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{175}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *RotateOperatorTokenResponse) GetOperator() *OperatorAccount {
@@ -10565,7 +10732,7 @@ type DeleteOperatorRequest struct {
 
 func (x *DeleteOperatorRequest) Reset() {
 	*x = DeleteOperatorRequest{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[176]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10577,7 +10744,7 @@ func (x *DeleteOperatorRequest) String() string {
 func (*DeleteOperatorRequest) ProtoMessage() {}
 
 func (x *DeleteOperatorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[176]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10590,7 +10757,7 @@ func (x *DeleteOperatorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteOperatorRequest.ProtoReflect.Descriptor instead.
 func (*DeleteOperatorRequest) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{176}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{178}
 }
 
 func (x *DeleteOperatorRequest) GetOperatorId() string {
@@ -10608,7 +10775,7 @@ type DeleteOperatorResponse struct {
 
 func (x *DeleteOperatorResponse) Reset() {
 	*x = DeleteOperatorResponse{}
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[177]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10620,7 +10787,7 @@ func (x *DeleteOperatorResponse) String() string {
 func (*DeleteOperatorResponse) ProtoMessage() {}
 
 func (x *DeleteOperatorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cyberstrike_v1_control_proto_msgTypes[177]
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10633,7 +10800,1950 @@ func (x *DeleteOperatorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteOperatorResponse.ProtoReflect.Descriptor instead.
 func (*DeleteOperatorResponse) Descriptor() ([]byte, []int) {
-	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{177}
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{179}
+}
+
+type Team struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	TeamId      string                 `protobuf:"bytes,1,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	Name        string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Description string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	// ACTIVE | ARCHIVED
+	Status       string `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
+	CreatedBy    string `protobuf:"bytes,5,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	CreatedAt    int64  `protobuf:"varint,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt    int64  `protobuf:"varint,7,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	MemberCount  uint32 `protobuf:"varint,8,opt,name=member_count,json=memberCount,proto3" json:"member_count,omitempty"`
+	ProjectCount uint32 `protobuf:"varint,9,opt,name=project_count,json=projectCount,proto3" json:"project_count,omitempty"`
+	// Caller's membership role in this team (owner/admin/member); empty when
+	// the caller is an account admin who is not a member.
+	CallerRole    string `protobuf:"bytes,10,opt,name=caller_role,json=callerRole,proto3" json:"caller_role,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Team) Reset() {
+	*x = Team{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[180]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Team) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Team) ProtoMessage() {}
+
+func (x *Team) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[180]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Team.ProtoReflect.Descriptor instead.
+func (*Team) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{180}
+}
+
+func (x *Team) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
+func (x *Team) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Team) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *Team) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *Team) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+func (x *Team) GetCreatedAt() int64 {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return 0
+}
+
+func (x *Team) GetUpdatedAt() int64 {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return 0
+}
+
+func (x *Team) GetMemberCount() uint32 {
+	if x != nil {
+		return x.MemberCount
+	}
+	return 0
+}
+
+func (x *Team) GetProjectCount() uint32 {
+	if x != nil {
+		return x.ProjectCount
+	}
+	return 0
+}
+
+func (x *Team) GetCallerRole() string {
+	if x != nil {
+		return x.CallerRole
+	}
+	return ""
+}
+
+type TeamMember struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	TeamId       string                 `protobuf:"bytes,1,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	OperatorId   string                 `protobuf:"bytes,2,opt,name=operator_id,json=operatorId,proto3" json:"operator_id,omitempty"`
+	OperatorName string                 `protobuf:"bytes,3,opt,name=operator_name,json=operatorName,proto3" json:"operator_name,omitempty"`
+	// owner | admin | member
+	TeamRole      string `protobuf:"bytes,4,opt,name=team_role,json=teamRole,proto3" json:"team_role,omitempty"`
+	AddedBy       string `protobuf:"bytes,5,opt,name=added_by,json=addedBy,proto3" json:"added_by,omitempty"`
+	AddedAt       int64  `protobuf:"varint,6,opt,name=added_at,json=addedAt,proto3" json:"added_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TeamMember) Reset() {
+	*x = TeamMember{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[181]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TeamMember) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TeamMember) ProtoMessage() {}
+
+func (x *TeamMember) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[181]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TeamMember.ProtoReflect.Descriptor instead.
+func (*TeamMember) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{181}
+}
+
+func (x *TeamMember) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
+func (x *TeamMember) GetOperatorId() string {
+	if x != nil {
+		return x.OperatorId
+	}
+	return ""
+}
+
+func (x *TeamMember) GetOperatorName() string {
+	if x != nil {
+		return x.OperatorName
+	}
+	return ""
+}
+
+func (x *TeamMember) GetTeamRole() string {
+	if x != nil {
+		return x.TeamRole
+	}
+	return ""
+}
+
+func (x *TeamMember) GetAddedBy() string {
+	if x != nil {
+		return x.AddedBy
+	}
+	return ""
+}
+
+func (x *TeamMember) GetAddedAt() int64 {
+	if x != nil {
+		return x.AddedAt
+	}
+	return 0
+}
+
+type TeamInvite struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	InviteId      string                 `protobuf:"bytes,1,opt,name=invite_id,json=inviteId,proto3" json:"invite_id,omitempty"`
+	TeamId        string                 `protobuf:"bytes,2,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	OperatorId    string                 `protobuf:"bytes,3,opt,name=operator_id,json=operatorId,proto3" json:"operator_id,omitempty"`
+	OperatorName  string                 `protobuf:"bytes,4,opt,name=operator_name,json=operatorName,proto3" json:"operator_name,omitempty"`
+	TeamRole      string                 `protobuf:"bytes,5,opt,name=team_role,json=teamRole,proto3" json:"team_role,omitempty"`
+	ExpiresAt     int64                  `protobuf:"varint,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	CreatedBy     string                 `protobuf:"bytes,7,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	CreatedAt     int64                  `protobuf:"varint,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	AcceptedAt    int64                  `protobuf:"varint,9,opt,name=accepted_at,json=acceptedAt,proto3" json:"accepted_at,omitempty"`
+	RevokedAt     int64                  `protobuf:"varint,10,opt,name=revoked_at,json=revokedAt,proto3" json:"revoked_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TeamInvite) Reset() {
+	*x = TeamInvite{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[182]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TeamInvite) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TeamInvite) ProtoMessage() {}
+
+func (x *TeamInvite) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[182]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TeamInvite.ProtoReflect.Descriptor instead.
+func (*TeamInvite) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{182}
+}
+
+func (x *TeamInvite) GetInviteId() string {
+	if x != nil {
+		return x.InviteId
+	}
+	return ""
+}
+
+func (x *TeamInvite) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
+func (x *TeamInvite) GetOperatorId() string {
+	if x != nil {
+		return x.OperatorId
+	}
+	return ""
+}
+
+func (x *TeamInvite) GetOperatorName() string {
+	if x != nil {
+		return x.OperatorName
+	}
+	return ""
+}
+
+func (x *TeamInvite) GetTeamRole() string {
+	if x != nil {
+		return x.TeamRole
+	}
+	return ""
+}
+
+func (x *TeamInvite) GetExpiresAt() int64 {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return 0
+}
+
+func (x *TeamInvite) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+func (x *TeamInvite) GetCreatedAt() int64 {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return 0
+}
+
+func (x *TeamInvite) GetAcceptedAt() int64 {
+	if x != nil {
+		return x.AcceptedAt
+	}
+	return 0
+}
+
+func (x *TeamInvite) GetRevokedAt() int64 {
+	if x != nil {
+		return x.RevokedAt
+	}
+	return 0
+}
+
+type CreateTeamRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateTeamRequest) Reset() {
+	*x = CreateTeamRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[183]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateTeamRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateTeamRequest) ProtoMessage() {}
+
+func (x *CreateTeamRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[183]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateTeamRequest.ProtoReflect.Descriptor instead.
+func (*CreateTeamRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{183}
+}
+
+func (x *CreateTeamRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CreateTeamRequest) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+type CreateTeamResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Team          *Team                  `protobuf:"bytes,1,opt,name=team,proto3" json:"team,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateTeamResponse) Reset() {
+	*x = CreateTeamResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[184]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateTeamResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateTeamResponse) ProtoMessage() {}
+
+func (x *CreateTeamResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[184]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateTeamResponse.ProtoReflect.Descriptor instead.
+func (*CreateTeamResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{184}
+}
+
+func (x *CreateTeamResponse) GetTeam() *Team {
+	if x != nil {
+		return x.Team
+	}
+	return nil
+}
+
+type ListTeamsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTeamsRequest) Reset() {
+	*x = ListTeamsRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[185]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTeamsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTeamsRequest) ProtoMessage() {}
+
+func (x *ListTeamsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[185]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTeamsRequest.ProtoReflect.Descriptor instead.
+func (*ListTeamsRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{185}
+}
+
+type ListTeamsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Teams         []*Team                `protobuf:"bytes,1,rep,name=teams,proto3" json:"teams,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTeamsResponse) Reset() {
+	*x = ListTeamsResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[186]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTeamsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTeamsResponse) ProtoMessage() {}
+
+func (x *ListTeamsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[186]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTeamsResponse.ProtoReflect.Descriptor instead.
+func (*ListTeamsResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{186}
+}
+
+func (x *ListTeamsResponse) GetTeams() []*Team {
+	if x != nil {
+		return x.Teams
+	}
+	return nil
+}
+
+type UpdateTeamRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	TeamId         string                 `protobuf:"bytes,1,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	Name           string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Description    string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	DescriptionSet bool                   `protobuf:"varint,4,opt,name=description_set,json=descriptionSet,proto3" json:"description_set,omitempty"`
+	Status         string                 `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *UpdateTeamRequest) Reset() {
+	*x = UpdateTeamRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[187]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateTeamRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateTeamRequest) ProtoMessage() {}
+
+func (x *UpdateTeamRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[187]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateTeamRequest.ProtoReflect.Descriptor instead.
+func (*UpdateTeamRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{187}
+}
+
+func (x *UpdateTeamRequest) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
+func (x *UpdateTeamRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *UpdateTeamRequest) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *UpdateTeamRequest) GetDescriptionSet() bool {
+	if x != nil {
+		return x.DescriptionSet
+	}
+	return false
+}
+
+func (x *UpdateTeamRequest) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+type UpdateTeamResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Team          *Team                  `protobuf:"bytes,1,opt,name=team,proto3" json:"team,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateTeamResponse) Reset() {
+	*x = UpdateTeamResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[188]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateTeamResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateTeamResponse) ProtoMessage() {}
+
+func (x *UpdateTeamResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[188]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateTeamResponse.ProtoReflect.Descriptor instead.
+func (*UpdateTeamResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{188}
+}
+
+func (x *UpdateTeamResponse) GetTeam() *Team {
+	if x != nil {
+		return x.Team
+	}
+	return nil
+}
+
+type DeleteTeamRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TeamId        string                 `protobuf:"bytes,1,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteTeamRequest) Reset() {
+	*x = DeleteTeamRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[189]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteTeamRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteTeamRequest) ProtoMessage() {}
+
+func (x *DeleteTeamRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[189]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteTeamRequest.ProtoReflect.Descriptor instead.
+func (*DeleteTeamRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{189}
+}
+
+func (x *DeleteTeamRequest) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
+type DeleteTeamResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteTeamResponse) Reset() {
+	*x = DeleteTeamResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[190]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteTeamResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteTeamResponse) ProtoMessage() {}
+
+func (x *DeleteTeamResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[190]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteTeamResponse.ProtoReflect.Descriptor instead.
+func (*DeleteTeamResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{190}
+}
+
+type ListTeamMembersRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TeamId        string                 `protobuf:"bytes,1,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTeamMembersRequest) Reset() {
+	*x = ListTeamMembersRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[191]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTeamMembersRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTeamMembersRequest) ProtoMessage() {}
+
+func (x *ListTeamMembersRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[191]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTeamMembersRequest.ProtoReflect.Descriptor instead.
+func (*ListTeamMembersRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{191}
+}
+
+func (x *ListTeamMembersRequest) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
+type ListTeamMembersResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Members       []*TeamMember          `protobuf:"bytes,1,rep,name=members,proto3" json:"members,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTeamMembersResponse) Reset() {
+	*x = ListTeamMembersResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[192]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTeamMembersResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTeamMembersResponse) ProtoMessage() {}
+
+func (x *ListTeamMembersResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[192]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTeamMembersResponse.ProtoReflect.Descriptor instead.
+func (*ListTeamMembersResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{192}
+}
+
+func (x *ListTeamMembersResponse) GetMembers() []*TeamMember {
+	if x != nil {
+		return x.Members
+	}
+	return nil
+}
+
+type AddTeamMemberRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TeamId        string                 `protobuf:"bytes,1,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	OperatorId    string                 `protobuf:"bytes,2,opt,name=operator_id,json=operatorId,proto3" json:"operator_id,omitempty"`
+	TeamRole      string                 `protobuf:"bytes,3,opt,name=team_role,json=teamRole,proto3" json:"team_role,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AddTeamMemberRequest) Reset() {
+	*x = AddTeamMemberRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[193]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddTeamMemberRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddTeamMemberRequest) ProtoMessage() {}
+
+func (x *AddTeamMemberRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[193]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddTeamMemberRequest.ProtoReflect.Descriptor instead.
+func (*AddTeamMemberRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{193}
+}
+
+func (x *AddTeamMemberRequest) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
+func (x *AddTeamMemberRequest) GetOperatorId() string {
+	if x != nil {
+		return x.OperatorId
+	}
+	return ""
+}
+
+func (x *AddTeamMemberRequest) GetTeamRole() string {
+	if x != nil {
+		return x.TeamRole
+	}
+	return ""
+}
+
+type AddTeamMemberResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Member        *TeamMember            `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AddTeamMemberResponse) Reset() {
+	*x = AddTeamMemberResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[194]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddTeamMemberResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddTeamMemberResponse) ProtoMessage() {}
+
+func (x *AddTeamMemberResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[194]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddTeamMemberResponse.ProtoReflect.Descriptor instead.
+func (*AddTeamMemberResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{194}
+}
+
+func (x *AddTeamMemberResponse) GetMember() *TeamMember {
+	if x != nil {
+		return x.Member
+	}
+	return nil
+}
+
+type UpdateTeamMemberRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TeamId        string                 `protobuf:"bytes,1,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	OperatorId    string                 `protobuf:"bytes,2,opt,name=operator_id,json=operatorId,proto3" json:"operator_id,omitempty"`
+	TeamRole      string                 `protobuf:"bytes,3,opt,name=team_role,json=teamRole,proto3" json:"team_role,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateTeamMemberRequest) Reset() {
+	*x = UpdateTeamMemberRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[195]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateTeamMemberRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateTeamMemberRequest) ProtoMessage() {}
+
+func (x *UpdateTeamMemberRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[195]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateTeamMemberRequest.ProtoReflect.Descriptor instead.
+func (*UpdateTeamMemberRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{195}
+}
+
+func (x *UpdateTeamMemberRequest) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
+func (x *UpdateTeamMemberRequest) GetOperatorId() string {
+	if x != nil {
+		return x.OperatorId
+	}
+	return ""
+}
+
+func (x *UpdateTeamMemberRequest) GetTeamRole() string {
+	if x != nil {
+		return x.TeamRole
+	}
+	return ""
+}
+
+type UpdateTeamMemberResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Member        *TeamMember            `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateTeamMemberResponse) Reset() {
+	*x = UpdateTeamMemberResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[196]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateTeamMemberResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateTeamMemberResponse) ProtoMessage() {}
+
+func (x *UpdateTeamMemberResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[196]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateTeamMemberResponse.ProtoReflect.Descriptor instead.
+func (*UpdateTeamMemberResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{196}
+}
+
+func (x *UpdateTeamMemberResponse) GetMember() *TeamMember {
+	if x != nil {
+		return x.Member
+	}
+	return nil
+}
+
+type RemoveTeamMemberRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TeamId        string                 `protobuf:"bytes,1,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	OperatorId    string                 `protobuf:"bytes,2,opt,name=operator_id,json=operatorId,proto3" json:"operator_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveTeamMemberRequest) Reset() {
+	*x = RemoveTeamMemberRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[197]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveTeamMemberRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveTeamMemberRequest) ProtoMessage() {}
+
+func (x *RemoveTeamMemberRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[197]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveTeamMemberRequest.ProtoReflect.Descriptor instead.
+func (*RemoveTeamMemberRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{197}
+}
+
+func (x *RemoveTeamMemberRequest) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
+func (x *RemoveTeamMemberRequest) GetOperatorId() string {
+	if x != nil {
+		return x.OperatorId
+	}
+	return ""
+}
+
+type RemoveTeamMemberResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveTeamMemberResponse) Reset() {
+	*x = RemoveTeamMemberResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[198]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveTeamMemberResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveTeamMemberResponse) ProtoMessage() {}
+
+func (x *RemoveTeamMemberResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[198]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveTeamMemberResponse.ProtoReflect.Descriptor instead.
+func (*RemoveTeamMemberResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{198}
+}
+
+type CreateTeamInviteRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	TeamId     string                 `protobuf:"bytes,1,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	OperatorId string                 `protobuf:"bytes,2,opt,name=operator_id,json=operatorId,proto3" json:"operator_id,omitempty"`
+	TeamRole   string                 `protobuf:"bytes,3,opt,name=team_role,json=teamRole,proto3" json:"team_role,omitempty"`
+	// 0 selects the 24h default; allowed range is 300..604800 seconds.
+	TtlSeconds    uint32 `protobuf:"varint,4,opt,name=ttl_seconds,json=ttlSeconds,proto3" json:"ttl_seconds,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateTeamInviteRequest) Reset() {
+	*x = CreateTeamInviteRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[199]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateTeamInviteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateTeamInviteRequest) ProtoMessage() {}
+
+func (x *CreateTeamInviteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[199]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateTeamInviteRequest.ProtoReflect.Descriptor instead.
+func (*CreateTeamInviteRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{199}
+}
+
+func (x *CreateTeamInviteRequest) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
+func (x *CreateTeamInviteRequest) GetOperatorId() string {
+	if x != nil {
+		return x.OperatorId
+	}
+	return ""
+}
+
+func (x *CreateTeamInviteRequest) GetTeamRole() string {
+	if x != nil {
+		return x.TeamRole
+	}
+	return ""
+}
+
+func (x *CreateTeamInviteRequest) GetTtlSeconds() uint32 {
+	if x != nil {
+		return x.TtlSeconds
+	}
+	return 0
+}
+
+type CreateTeamInviteResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Invite *TeamInvite            `protobuf:"bytes,1,opt,name=invite,proto3" json:"invite,omitempty"`
+	// One-time plaintext invite token; only its SHA-256 hash is persisted.
+	Token         string `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateTeamInviteResponse) Reset() {
+	*x = CreateTeamInviteResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[200]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateTeamInviteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateTeamInviteResponse) ProtoMessage() {}
+
+func (x *CreateTeamInviteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[200]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateTeamInviteResponse.ProtoReflect.Descriptor instead.
+func (*CreateTeamInviteResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{200}
+}
+
+func (x *CreateTeamInviteResponse) GetInvite() *TeamInvite {
+	if x != nil {
+		return x.Invite
+	}
+	return nil
+}
+
+func (x *CreateTeamInviteResponse) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+type ListTeamInvitesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TeamId        string                 `protobuf:"bytes,1,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTeamInvitesRequest) Reset() {
+	*x = ListTeamInvitesRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[201]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTeamInvitesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTeamInvitesRequest) ProtoMessage() {}
+
+func (x *ListTeamInvitesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[201]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTeamInvitesRequest.ProtoReflect.Descriptor instead.
+func (*ListTeamInvitesRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{201}
+}
+
+func (x *ListTeamInvitesRequest) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
+type ListTeamInvitesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Invites       []*TeamInvite          `protobuf:"bytes,1,rep,name=invites,proto3" json:"invites,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTeamInvitesResponse) Reset() {
+	*x = ListTeamInvitesResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[202]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTeamInvitesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTeamInvitesResponse) ProtoMessage() {}
+
+func (x *ListTeamInvitesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[202]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTeamInvitesResponse.ProtoReflect.Descriptor instead.
+func (*ListTeamInvitesResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{202}
+}
+
+func (x *ListTeamInvitesResponse) GetInvites() []*TeamInvite {
+	if x != nil {
+		return x.Invites
+	}
+	return nil
+}
+
+type RevokeTeamInviteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	InviteId      string                 `protobuf:"bytes,1,opt,name=invite_id,json=inviteId,proto3" json:"invite_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RevokeTeamInviteRequest) Reset() {
+	*x = RevokeTeamInviteRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[203]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevokeTeamInviteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevokeTeamInviteRequest) ProtoMessage() {}
+
+func (x *RevokeTeamInviteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[203]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevokeTeamInviteRequest.ProtoReflect.Descriptor instead.
+func (*RevokeTeamInviteRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{203}
+}
+
+func (x *RevokeTeamInviteRequest) GetInviteId() string {
+	if x != nil {
+		return x.InviteId
+	}
+	return ""
+}
+
+type RevokeTeamInviteResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Invite        *TeamInvite            `protobuf:"bytes,1,opt,name=invite,proto3" json:"invite,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RevokeTeamInviteResponse) Reset() {
+	*x = RevokeTeamInviteResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[204]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevokeTeamInviteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevokeTeamInviteResponse) ProtoMessage() {}
+
+func (x *RevokeTeamInviteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[204]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevokeTeamInviteResponse.ProtoReflect.Descriptor instead.
+func (*RevokeTeamInviteResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{204}
+}
+
+func (x *RevokeTeamInviteResponse) GetInvite() *TeamInvite {
+	if x != nil {
+		return x.Invite
+	}
+	return nil
+}
+
+type AcceptTeamInviteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AcceptTeamInviteRequest) Reset() {
+	*x = AcceptTeamInviteRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[205]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AcceptTeamInviteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AcceptTeamInviteRequest) ProtoMessage() {}
+
+func (x *AcceptTeamInviteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[205]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AcceptTeamInviteRequest.ProtoReflect.Descriptor instead.
+func (*AcceptTeamInviteRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{205}
+}
+
+func (x *AcceptTeamInviteRequest) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+type AcceptTeamInviteResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Member        *TeamMember            `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
+	Team          *Team                  `protobuf:"bytes,2,opt,name=team,proto3" json:"team,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AcceptTeamInviteResponse) Reset() {
+	*x = AcceptTeamInviteResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[206]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AcceptTeamInviteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AcceptTeamInviteResponse) ProtoMessage() {}
+
+func (x *AcceptTeamInviteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[206]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AcceptTeamInviteResponse.ProtoReflect.Descriptor instead.
+func (*AcceptTeamInviteResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{206}
+}
+
+func (x *AcceptTeamInviteResponse) GetMember() *TeamMember {
+	if x != nil {
+		return x.Member
+	}
+	return nil
+}
+
+func (x *AcceptTeamInviteResponse) GetTeam() *Team {
+	if x != nil {
+		return x.Team
+	}
+	return nil
+}
+
+type SetProjectTeamRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// Empty clears the team assignment.
+	TeamId        string `protobuf:"bytes,2,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetProjectTeamRequest) Reset() {
+	*x = SetProjectTeamRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[207]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetProjectTeamRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetProjectTeamRequest) ProtoMessage() {}
+
+func (x *SetProjectTeamRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[207]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetProjectTeamRequest.ProtoReflect.Descriptor instead.
+func (*SetProjectTeamRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{207}
+}
+
+func (x *SetProjectTeamRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *SetProjectTeamRequest) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
+type SetProjectTeamResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Project       *Project               `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetProjectTeamResponse) Reset() {
+	*x = SetProjectTeamResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[208]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetProjectTeamResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetProjectTeamResponse) ProtoMessage() {}
+
+func (x *SetProjectTeamResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[208]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetProjectTeamResponse.ProtoReflect.Descriptor instead.
+func (*SetProjectTeamResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{208}
+}
+
+func (x *SetProjectTeamResponse) GetProject() *Project {
+	if x != nil {
+		return x.Project
+	}
+	return nil
+}
+
+type ListTargetRateLocksRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTargetRateLocksRequest) Reset() {
+	*x = ListTargetRateLocksRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[209]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTargetRateLocksRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTargetRateLocksRequest) ProtoMessage() {}
+
+func (x *ListTargetRateLocksRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[209]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTargetRateLocksRequest.ProtoReflect.Descriptor instead.
+func (*ListTargetRateLocksRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{209}
+}
+
+type ListTargetRateLocksResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Locks         []*TargetRateLock      `protobuf:"bytes,1,rep,name=locks,proto3" json:"locks,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTargetRateLocksResponse) Reset() {
+	*x = ListTargetRateLocksResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[210]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTargetRateLocksResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTargetRateLocksResponse) ProtoMessage() {}
+
+func (x *ListTargetRateLocksResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[210]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTargetRateLocksResponse.ProtoReflect.Descriptor instead.
+func (*ListTargetRateLocksResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{210}
+}
+
+func (x *ListTargetRateLocksResponse) GetLocks() []*TargetRateLock {
+	if x != nil {
+		return x.Locks
+	}
+	return nil
+}
+
+type AcquireTargetRateLockRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	LockKey string                 `protobuf:"bytes,1,opt,name=lock_key,json=lockKey,proto3" json:"lock_key,omitempty"`
+	// Maximum task requests allowed per window for the active holder (>= 1).
+	MaxReqPerWindow uint32 `protobuf:"varint,2,opt,name=max_req_per_window,json=maxReqPerWindow,proto3" json:"max_req_per_window,omitempty"`
+	// Window length in seconds; 0 selects the 60s default.
+	WindowSeconds uint32 `protobuf:"varint,3,opt,name=window_seconds,json=windowSeconds,proto3" json:"window_seconds,omitempty"`
+	// Lock lifetime in seconds; 0 selects the 600s default.
+	TtlSeconds    uint32 `protobuf:"varint,4,opt,name=ttl_seconds,json=ttlSeconds,proto3" json:"ttl_seconds,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AcquireTargetRateLockRequest) Reset() {
+	*x = AcquireTargetRateLockRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[211]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AcquireTargetRateLockRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AcquireTargetRateLockRequest) ProtoMessage() {}
+
+func (x *AcquireTargetRateLockRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[211]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AcquireTargetRateLockRequest.ProtoReflect.Descriptor instead.
+func (*AcquireTargetRateLockRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{211}
+}
+
+func (x *AcquireTargetRateLockRequest) GetLockKey() string {
+	if x != nil {
+		return x.LockKey
+	}
+	return ""
+}
+
+func (x *AcquireTargetRateLockRequest) GetMaxReqPerWindow() uint32 {
+	if x != nil {
+		return x.MaxReqPerWindow
+	}
+	return 0
+}
+
+func (x *AcquireTargetRateLockRequest) GetWindowSeconds() uint32 {
+	if x != nil {
+		return x.WindowSeconds
+	}
+	return 0
+}
+
+func (x *AcquireTargetRateLockRequest) GetTtlSeconds() uint32 {
+	if x != nil {
+		return x.TtlSeconds
+	}
+	return 0
+}
+
+type AcquireTargetRateLockResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Lock          *TargetRateLock        `protobuf:"bytes,1,opt,name=lock,proto3" json:"lock,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AcquireTargetRateLockResponse) Reset() {
+	*x = AcquireTargetRateLockResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[212]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AcquireTargetRateLockResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AcquireTargetRateLockResponse) ProtoMessage() {}
+
+func (x *AcquireTargetRateLockResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[212]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AcquireTargetRateLockResponse.ProtoReflect.Descriptor instead.
+func (*AcquireTargetRateLockResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{212}
+}
+
+func (x *AcquireTargetRateLockResponse) GetLock() *TargetRateLock {
+	if x != nil {
+		return x.Lock
+	}
+	return nil
+}
+
+type RenewTargetRateLockRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	LockKey string                 `protobuf:"bytes,1,opt,name=lock_key,json=lockKey,proto3" json:"lock_key,omitempty"`
+	// New lifetime in seconds; 0 selects the 600s default.
+	TtlSeconds    uint32 `protobuf:"varint,2,opt,name=ttl_seconds,json=ttlSeconds,proto3" json:"ttl_seconds,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenewTargetRateLockRequest) Reset() {
+	*x = RenewTargetRateLockRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[213]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenewTargetRateLockRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenewTargetRateLockRequest) ProtoMessage() {}
+
+func (x *RenewTargetRateLockRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[213]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenewTargetRateLockRequest.ProtoReflect.Descriptor instead.
+func (*RenewTargetRateLockRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{213}
+}
+
+func (x *RenewTargetRateLockRequest) GetLockKey() string {
+	if x != nil {
+		return x.LockKey
+	}
+	return ""
+}
+
+func (x *RenewTargetRateLockRequest) GetTtlSeconds() uint32 {
+	if x != nil {
+		return x.TtlSeconds
+	}
+	return 0
+}
+
+type RenewTargetRateLockResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Lock          *TargetRateLock        `protobuf:"bytes,1,opt,name=lock,proto3" json:"lock,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenewTargetRateLockResponse) Reset() {
+	*x = RenewTargetRateLockResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[214]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenewTargetRateLockResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenewTargetRateLockResponse) ProtoMessage() {}
+
+func (x *RenewTargetRateLockResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[214]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenewTargetRateLockResponse.ProtoReflect.Descriptor instead.
+func (*RenewTargetRateLockResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{214}
+}
+
+func (x *RenewTargetRateLockResponse) GetLock() *TargetRateLock {
+	if x != nil {
+		return x.Lock
+	}
+	return nil
+}
+
+type ReleaseTargetRateLockRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	LockKey       string                 `protobuf:"bytes,1,opt,name=lock_key,json=lockKey,proto3" json:"lock_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReleaseTargetRateLockRequest) Reset() {
+	*x = ReleaseTargetRateLockRequest{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[215]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReleaseTargetRateLockRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReleaseTargetRateLockRequest) ProtoMessage() {}
+
+func (x *ReleaseTargetRateLockRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[215]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReleaseTargetRateLockRequest.ProtoReflect.Descriptor instead.
+func (*ReleaseTargetRateLockRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{215}
+}
+
+func (x *ReleaseTargetRateLockRequest) GetLockKey() string {
+	if x != nil {
+		return x.LockKey
+	}
+	return ""
+}
+
+type ReleaseTargetRateLockResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReleaseTargetRateLockResponse) Reset() {
+	*x = ReleaseTargetRateLockResponse{}
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[216]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReleaseTargetRateLockResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReleaseTargetRateLockResponse) ProtoMessage() {}
+
+func (x *ReleaseTargetRateLockResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_control_proto_msgTypes[216]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReleaseTargetRateLockResponse.ProtoReflect.Descriptor instead.
+func (*ReleaseTargetRateLockResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_control_proto_rawDescGZIP(), []int{216}
 }
 
 var File_cyberstrike_v1_control_proto protoreflect.FileDescriptor
@@ -10763,7 +12873,7 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\x12GetImplantResponse\x129\n" +
 	"\aimplant\x18\x01 \x01(\v2\x1f.cyberstrike.v1.ImplantIdentityR\aimplant\"<\n" +
 	"\x13ListSessionsRequest\x12%\n" +
-	"\x0einclude_closed\x18\x01 \x01(\bR\rincludeClosed\"\xc9\x05\n" +
+	"\x0einclude_closed\x18\x01 \x01(\bR\rincludeClosed\"\xcb\x06\n" +
 	"\x0eSessionSummary\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12!\n" +
@@ -10789,7 +12899,9 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\x11parent_session_id\x18\x10 \x01(\tR\x0fparentSessionId\x12J\n" +
 	"\x10heartbeat_policy\x18\x11 \x01(\v2\x1f.cyberstrike.v1.HeartbeatPolicyR\x0fheartbeatPolicy\x12>\n" +
 	"\x1bheartbeat_policy_generation\x18\x12 \x01(\rR\x19heartbeatPolicyGeneration\x12\x1b\n" +
-	"\tkey_epoch\x18\x13 \x01(\rR\bkeyEpoch\"R\n" +
+	"\tkey_epoch\x18\x13 \x01(\rR\bkeyEpoch\x12D\n" +
+	"\x0etraffic_policy\x18\x14 \x01(\v2\x1d.cyberstrike.v1.TrafficPolicyR\rtrafficPolicy\x12:\n" +
+	"\x19traffic_policy_generation\x18\x15 \x01(\rR\x17trafficPolicyGeneration\"R\n" +
 	"\x14ListSessionsResponse\x12:\n" +
 	"\bsessions\x18\x01 \x03(\v2\x1e.cyberstrike.v1.SessionSummaryR\bsessions\"\xc2\x01\n" +
 	" SetSessionHeartbeatPolicyRequest\x12\x1d\n" +
@@ -10812,7 +12924,21 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\n" +
 	"generation\x18\x05 \x01(\rR\n" +
 	"generation\x12\"\n" +
-	"\rlong_tail_pct\x18\x06 \x01(\rR\vlongTailPct\"\x98\x02\n" +
+	"\rlong_tail_pct\x18\x06 \x01(\rR\vlongTailPct\"\x80\x01\n" +
+	"\x1eSetSessionTrafficPolicyRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1b\n" +
+	"\tblob_kbps\x18\x02 \x01(\rR\bblobKbps\x12\"\n" +
+	"\rtasks_per_min\x18\x03 \x01(\rR\vtasksPerMin\"\xbb\x01\n" +
+	"\x1fSetSessionTrafficPolicyResponse\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1b\n" +
+	"\tblob_kbps\x18\x02 \x01(\rR\bblobKbps\x12\"\n" +
+	"\rtasks_per_min\x18\x03 \x01(\rR\vtasksPerMin\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x04 \x01(\rR\n" +
+	"generation\x12\x18\n" +
+	"\acleared\x18\x05 \x01(\bR\acleared\"\x98\x02\n" +
 	"\x11CreateTaskRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12#\n" +
@@ -11418,7 +13544,7 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\x05R\x05limit\"K\n" +
 	"\x18ListPlaybookRunsResponse\x12/\n" +
-	"\x04runs\x18\x01 \x03(\v2\x1b.cyberstrike.v1.PlaybookRunR\x04runs\"\x85\x02\n" +
+	"\x04runs\x18\x01 \x03(\v2\x1b.cyberstrike.v1.PlaybookRunR\x04runs\"\x9e\x02\n" +
 	"\aProject\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
@@ -11432,7 +13558,9 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\b \x01(\x03R\tcreatedAt\x12\x1d\n" +
 	"\n" +
-	"updated_at\x18\t \x01(\x03R\tupdatedAt\"\x15\n" +
+	"updated_at\x18\t \x01(\x03R\tupdatedAt\x12\x17\n" +
+	"\ateam_id\x18\n" +
+	" \x01(\tR\x06teamId\"\x15\n" +
 	"\x13ListProjectsRequest\"K\n" +
 	"\x14ListProjectsResponse\x123\n" +
 	"\bprojects\x18\x01 \x03(\v2\x17.cyberstrike.v1.ProjectR\bprojects\"I\n" +
@@ -11488,7 +13616,142 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\x15DeleteOperatorRequest\x12\x1f\n" +
 	"\voperator_id\x18\x01 \x01(\tR\n" +
 	"operatorId\"\x18\n" +
-	"\x16DeleteOperatorResponse2\xd08\n" +
+	"\x16DeleteOperatorResponse\"\xb3\x02\n" +
+	"\x04Team\x12\x17\n" +
+	"\ateam_id\x18\x01 \x01(\tR\x06teamId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x16\n" +
+	"\x06status\x18\x04 \x01(\tR\x06status\x12\x1d\n" +
+	"\n" +
+	"created_by\x18\x05 \x01(\tR\tcreatedBy\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\x06 \x01(\x03R\tcreatedAt\x12\x1d\n" +
+	"\n" +
+	"updated_at\x18\a \x01(\x03R\tupdatedAt\x12!\n" +
+	"\fmember_count\x18\b \x01(\rR\vmemberCount\x12#\n" +
+	"\rproject_count\x18\t \x01(\rR\fprojectCount\x12\x1f\n" +
+	"\vcaller_role\x18\n" +
+	" \x01(\tR\n" +
+	"callerRole\"\xbe\x01\n" +
+	"\n" +
+	"TeamMember\x12\x17\n" +
+	"\ateam_id\x18\x01 \x01(\tR\x06teamId\x12\x1f\n" +
+	"\voperator_id\x18\x02 \x01(\tR\n" +
+	"operatorId\x12#\n" +
+	"\roperator_name\x18\x03 \x01(\tR\foperatorName\x12\x1b\n" +
+	"\tteam_role\x18\x04 \x01(\tR\bteamRole\x12\x19\n" +
+	"\badded_by\x18\x05 \x01(\tR\aaddedBy\x12\x19\n" +
+	"\badded_at\x18\x06 \x01(\x03R\aaddedAt\"\xc2\x02\n" +
+	"\n" +
+	"TeamInvite\x12\x1b\n" +
+	"\tinvite_id\x18\x01 \x01(\tR\binviteId\x12\x17\n" +
+	"\ateam_id\x18\x02 \x01(\tR\x06teamId\x12\x1f\n" +
+	"\voperator_id\x18\x03 \x01(\tR\n" +
+	"operatorId\x12#\n" +
+	"\roperator_name\x18\x04 \x01(\tR\foperatorName\x12\x1b\n" +
+	"\tteam_role\x18\x05 \x01(\tR\bteamRole\x12\x1d\n" +
+	"\n" +
+	"expires_at\x18\x06 \x01(\x03R\texpiresAt\x12\x1d\n" +
+	"\n" +
+	"created_by\x18\a \x01(\tR\tcreatedBy\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\b \x01(\x03R\tcreatedAt\x12\x1f\n" +
+	"\vaccepted_at\x18\t \x01(\x03R\n" +
+	"acceptedAt\x12\x1d\n" +
+	"\n" +
+	"revoked_at\x18\n" +
+	" \x01(\x03R\trevokedAt\"I\n" +
+	"\x11CreateTeamRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\">\n" +
+	"\x12CreateTeamResponse\x12(\n" +
+	"\x04team\x18\x01 \x01(\v2\x14.cyberstrike.v1.TeamR\x04team\"\x12\n" +
+	"\x10ListTeamsRequest\"?\n" +
+	"\x11ListTeamsResponse\x12*\n" +
+	"\x05teams\x18\x01 \x03(\v2\x14.cyberstrike.v1.TeamR\x05teams\"\xa3\x01\n" +
+	"\x11UpdateTeamRequest\x12\x17\n" +
+	"\ateam_id\x18\x01 \x01(\tR\x06teamId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12'\n" +
+	"\x0fdescription_set\x18\x04 \x01(\bR\x0edescriptionSet\x12\x16\n" +
+	"\x06status\x18\x05 \x01(\tR\x06status\">\n" +
+	"\x12UpdateTeamResponse\x12(\n" +
+	"\x04team\x18\x01 \x01(\v2\x14.cyberstrike.v1.TeamR\x04team\",\n" +
+	"\x11DeleteTeamRequest\x12\x17\n" +
+	"\ateam_id\x18\x01 \x01(\tR\x06teamId\"\x14\n" +
+	"\x12DeleteTeamResponse\"1\n" +
+	"\x16ListTeamMembersRequest\x12\x17\n" +
+	"\ateam_id\x18\x01 \x01(\tR\x06teamId\"O\n" +
+	"\x17ListTeamMembersResponse\x124\n" +
+	"\amembers\x18\x01 \x03(\v2\x1a.cyberstrike.v1.TeamMemberR\amembers\"m\n" +
+	"\x14AddTeamMemberRequest\x12\x17\n" +
+	"\ateam_id\x18\x01 \x01(\tR\x06teamId\x12\x1f\n" +
+	"\voperator_id\x18\x02 \x01(\tR\n" +
+	"operatorId\x12\x1b\n" +
+	"\tteam_role\x18\x03 \x01(\tR\bteamRole\"K\n" +
+	"\x15AddTeamMemberResponse\x122\n" +
+	"\x06member\x18\x01 \x01(\v2\x1a.cyberstrike.v1.TeamMemberR\x06member\"p\n" +
+	"\x17UpdateTeamMemberRequest\x12\x17\n" +
+	"\ateam_id\x18\x01 \x01(\tR\x06teamId\x12\x1f\n" +
+	"\voperator_id\x18\x02 \x01(\tR\n" +
+	"operatorId\x12\x1b\n" +
+	"\tteam_role\x18\x03 \x01(\tR\bteamRole\"N\n" +
+	"\x18UpdateTeamMemberResponse\x122\n" +
+	"\x06member\x18\x01 \x01(\v2\x1a.cyberstrike.v1.TeamMemberR\x06member\"S\n" +
+	"\x17RemoveTeamMemberRequest\x12\x17\n" +
+	"\ateam_id\x18\x01 \x01(\tR\x06teamId\x12\x1f\n" +
+	"\voperator_id\x18\x02 \x01(\tR\n" +
+	"operatorId\"\x1a\n" +
+	"\x18RemoveTeamMemberResponse\"\x91\x01\n" +
+	"\x17CreateTeamInviteRequest\x12\x17\n" +
+	"\ateam_id\x18\x01 \x01(\tR\x06teamId\x12\x1f\n" +
+	"\voperator_id\x18\x02 \x01(\tR\n" +
+	"operatorId\x12\x1b\n" +
+	"\tteam_role\x18\x03 \x01(\tR\bteamRole\x12\x1f\n" +
+	"\vttl_seconds\x18\x04 \x01(\rR\n" +
+	"ttlSeconds\"d\n" +
+	"\x18CreateTeamInviteResponse\x122\n" +
+	"\x06invite\x18\x01 \x01(\v2\x1a.cyberstrike.v1.TeamInviteR\x06invite\x12\x14\n" +
+	"\x05token\x18\x02 \x01(\tR\x05token\"1\n" +
+	"\x16ListTeamInvitesRequest\x12\x17\n" +
+	"\ateam_id\x18\x01 \x01(\tR\x06teamId\"O\n" +
+	"\x17ListTeamInvitesResponse\x124\n" +
+	"\ainvites\x18\x01 \x03(\v2\x1a.cyberstrike.v1.TeamInviteR\ainvites\"6\n" +
+	"\x17RevokeTeamInviteRequest\x12\x1b\n" +
+	"\tinvite_id\x18\x01 \x01(\tR\binviteId\"N\n" +
+	"\x18RevokeTeamInviteResponse\x122\n" +
+	"\x06invite\x18\x01 \x01(\v2\x1a.cyberstrike.v1.TeamInviteR\x06invite\"/\n" +
+	"\x17AcceptTeamInviteRequest\x12\x14\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\"x\n" +
+	"\x18AcceptTeamInviteResponse\x122\n" +
+	"\x06member\x18\x01 \x01(\v2\x1a.cyberstrike.v1.TeamMemberR\x06member\x12(\n" +
+	"\x04team\x18\x02 \x01(\v2\x14.cyberstrike.v1.TeamR\x04team\"O\n" +
+	"\x15SetProjectTeamRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x17\n" +
+	"\ateam_id\x18\x02 \x01(\tR\x06teamId\"K\n" +
+	"\x16SetProjectTeamResponse\x121\n" +
+	"\aproject\x18\x01 \x01(\v2\x17.cyberstrike.v1.ProjectR\aproject\"\x1c\n" +
+	"\x1aListTargetRateLocksRequest\"S\n" +
+	"\x1bListTargetRateLocksResponse\x124\n" +
+	"\x05locks\x18\x01 \x03(\v2\x1e.cyberstrike.v1.TargetRateLockR\x05locks\"\xae\x01\n" +
+	"\x1cAcquireTargetRateLockRequest\x12\x19\n" +
+	"\block_key\x18\x01 \x01(\tR\alockKey\x12+\n" +
+	"\x12max_req_per_window\x18\x02 \x01(\rR\x0fmaxReqPerWindow\x12%\n" +
+	"\x0ewindow_seconds\x18\x03 \x01(\rR\rwindowSeconds\x12\x1f\n" +
+	"\vttl_seconds\x18\x04 \x01(\rR\n" +
+	"ttlSeconds\"S\n" +
+	"\x1dAcquireTargetRateLockResponse\x122\n" +
+	"\x04lock\x18\x01 \x01(\v2\x1e.cyberstrike.v1.TargetRateLockR\x04lock\"X\n" +
+	"\x1aRenewTargetRateLockRequest\x12\x19\n" +
+	"\block_key\x18\x01 \x01(\tR\alockKey\x12\x1f\n" +
+	"\vttl_seconds\x18\x02 \x01(\rR\n" +
+	"ttlSeconds\"Q\n" +
+	"\x1bRenewTargetRateLockResponse\x122\n" +
+	"\x04lock\x18\x01 \x01(\v2\x1e.cyberstrike.v1.TargetRateLockR\x04lock\"9\n" +
+	"\x1cReleaseTargetRateLockRequest\x12\x19\n" +
+	"\block_key\x18\x01 \x01(\tR\alockKey\"\x1f\n" +
+	"\x1dReleaseTargetRateLockResponse2\xf3F\n" +
 	"\x0eControlService\x12D\n" +
 	"\x05Login\x12\x1c.cyberstrike.v1.LoginRequest\x1a\x1d.cyberstrike.v1.LoginResponse\x12\\\n" +
 	"\rGetServerInfo\x12$.cyberstrike.v1.GetServerInfoRequest\x1a%.cyberstrike.v1.GetServerInfoResponse\x12_\n" +
@@ -11570,7 +13833,28 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\rListOperators\x12$.cyberstrike.v1.ListOperatorsRequest\x1a%.cyberstrike.v1.ListOperatorsResponse\x12_\n" +
 	"\x0eUpdateOperator\x12%.cyberstrike.v1.UpdateOperatorRequest\x1a&.cyberstrike.v1.UpdateOperatorResponse\x12n\n" +
 	"\x13RotateOperatorToken\x12*.cyberstrike.v1.RotateOperatorTokenRequest\x1a+.cyberstrike.v1.RotateOperatorTokenResponse\x12_\n" +
-	"\x0eDeleteOperator\x12%.cyberstrike.v1.DeleteOperatorRequest\x1a&.cyberstrike.v1.DeleteOperatorResponseBHZFgithub.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1b\x06proto3"
+	"\x0eDeleteOperator\x12%.cyberstrike.v1.DeleteOperatorRequest\x1a&.cyberstrike.v1.DeleteOperatorResponse\x12S\n" +
+	"\n" +
+	"CreateTeam\x12!.cyberstrike.v1.CreateTeamRequest\x1a\".cyberstrike.v1.CreateTeamResponse\x12P\n" +
+	"\tListTeams\x12 .cyberstrike.v1.ListTeamsRequest\x1a!.cyberstrike.v1.ListTeamsResponse\x12S\n" +
+	"\n" +
+	"UpdateTeam\x12!.cyberstrike.v1.UpdateTeamRequest\x1a\".cyberstrike.v1.UpdateTeamResponse\x12S\n" +
+	"\n" +
+	"DeleteTeam\x12!.cyberstrike.v1.DeleteTeamRequest\x1a\".cyberstrike.v1.DeleteTeamResponse\x12b\n" +
+	"\x0fListTeamMembers\x12&.cyberstrike.v1.ListTeamMembersRequest\x1a'.cyberstrike.v1.ListTeamMembersResponse\x12\\\n" +
+	"\rAddTeamMember\x12$.cyberstrike.v1.AddTeamMemberRequest\x1a%.cyberstrike.v1.AddTeamMemberResponse\x12e\n" +
+	"\x10UpdateTeamMember\x12'.cyberstrike.v1.UpdateTeamMemberRequest\x1a(.cyberstrike.v1.UpdateTeamMemberResponse\x12e\n" +
+	"\x10RemoveTeamMember\x12'.cyberstrike.v1.RemoveTeamMemberRequest\x1a(.cyberstrike.v1.RemoveTeamMemberResponse\x12e\n" +
+	"\x10CreateTeamInvite\x12'.cyberstrike.v1.CreateTeamInviteRequest\x1a(.cyberstrike.v1.CreateTeamInviteResponse\x12b\n" +
+	"\x0fListTeamInvites\x12&.cyberstrike.v1.ListTeamInvitesRequest\x1a'.cyberstrike.v1.ListTeamInvitesResponse\x12e\n" +
+	"\x10RevokeTeamInvite\x12'.cyberstrike.v1.RevokeTeamInviteRequest\x1a(.cyberstrike.v1.RevokeTeamInviteResponse\x12e\n" +
+	"\x10AcceptTeamInvite\x12'.cyberstrike.v1.AcceptTeamInviteRequest\x1a(.cyberstrike.v1.AcceptTeamInviteResponse\x12_\n" +
+	"\x0eSetProjectTeam\x12%.cyberstrike.v1.SetProjectTeamRequest\x1a&.cyberstrike.v1.SetProjectTeamResponse\x12n\n" +
+	"\x13ListTargetRateLocks\x12*.cyberstrike.v1.ListTargetRateLocksRequest\x1a+.cyberstrike.v1.ListTargetRateLocksResponse\x12t\n" +
+	"\x15AcquireTargetRateLock\x12,.cyberstrike.v1.AcquireTargetRateLockRequest\x1a-.cyberstrike.v1.AcquireTargetRateLockResponse\x12n\n" +
+	"\x13RenewTargetRateLock\x12*.cyberstrike.v1.RenewTargetRateLockRequest\x1a+.cyberstrike.v1.RenewTargetRateLockResponse\x12t\n" +
+	"\x15ReleaseTargetRateLock\x12,.cyberstrike.v1.ReleaseTargetRateLockRequest\x1a-.cyberstrike.v1.ReleaseTargetRateLockResponse\x12z\n" +
+	"\x17SetSessionTrafficPolicy\x12..cyberstrike.v1.SetSessionTrafficPolicyRequest\x1a/.cyberstrike.v1.SetSessionTrafficPolicyResponseBHZFgithub.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1b\x06proto3"
 
 var (
 	file_cyberstrike_v1_control_proto_rawDescOnce sync.Once
@@ -11584,7 +13868,7 @@ func file_cyberstrike_v1_control_proto_rawDescGZIP() []byte {
 	return file_cyberstrike_v1_control_proto_rawDescData
 }
 
-var file_cyberstrike_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 180)
+var file_cyberstrike_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 219)
 var file_cyberstrike_v1_control_proto_goTypes = []any{
 	(*LoginRequest)(nil),                      // 0: cyberstrike.v1.LoginRequest
 	(*LoginResponse)(nil),                     // 1: cyberstrike.v1.LoginResponse
@@ -11618,437 +13902,530 @@ var file_cyberstrike_v1_control_proto_goTypes = []any{
 	(*ListSessionsResponse)(nil),              // 29: cyberstrike.v1.ListSessionsResponse
 	(*SetSessionHeartbeatPolicyRequest)(nil),  // 30: cyberstrike.v1.SetSessionHeartbeatPolicyRequest
 	(*SetSessionHeartbeatPolicyResponse)(nil), // 31: cyberstrike.v1.SetSessionHeartbeatPolicyResponse
-	(*CreateTaskRequest)(nil),                 // 32: cyberstrike.v1.CreateTaskRequest
-	(*CreateTaskResponse)(nil),                // 33: cyberstrike.v1.CreateTaskResponse
-	(*GetTaskRequest)(nil),                    // 34: cyberstrike.v1.GetTaskRequest
-	(*GetTaskResponse)(nil),                   // 35: cyberstrike.v1.GetTaskResponse
-	(*ListTasksRequest)(nil),                  // 36: cyberstrike.v1.ListTasksRequest
-	(*ListTasksResponse)(nil),                 // 37: cyberstrike.v1.ListTasksResponse
-	(*CapabilityInfo)(nil),                    // 38: cyberstrike.v1.CapabilityInfo
-	(*ListCapabilitiesRequest)(nil),           // 39: cyberstrike.v1.ListCapabilitiesRequest
-	(*ListCapabilitiesResponse)(nil),          // 40: cyberstrike.v1.ListCapabilitiesResponse
-	(*Event)(nil),                             // 41: cyberstrike.v1.Event
-	(*ListEventsRequest)(nil),                 // 42: cyberstrike.v1.ListEventsRequest
-	(*ListEventsResponse)(nil),                // 43: cyberstrike.v1.ListEventsResponse
-	(*WatchEventsRequest)(nil),                // 44: cyberstrike.v1.WatchEventsRequest
-	(*WatchEventsResponse)(nil),               // 45: cyberstrike.v1.WatchEventsResponse
-	(*GetTraceRequest)(nil),                   // 46: cyberstrike.v1.GetTraceRequest
-	(*GetTraceResponse)(nil),                  // 47: cyberstrike.v1.GetTraceResponse
-	(*GetArtifactRequest)(nil),                // 48: cyberstrike.v1.GetArtifactRequest
-	(*GetArtifactResponse)(nil),               // 49: cyberstrike.v1.GetArtifactResponse
-	(*TunnelRequest)(nil),                     // 50: cyberstrike.v1.TunnelRequest
-	(*TunnelOpen)(nil),                        // 51: cyberstrike.v1.TunnelOpen
-	(*TunnelData)(nil),                        // 52: cyberstrike.v1.TunnelData
-	(*TunnelClose)(nil),                       // 53: cyberstrike.v1.TunnelClose
-	(*TunnelResponse)(nil),                    // 54: cyberstrike.v1.TunnelResponse
-	(*TunnelOpenResult)(nil),                  // 55: cyberstrike.v1.TunnelOpenResult
-	(*TunnelError)(nil),                       // 56: cyberstrike.v1.TunnelError
-	(*RecordPayloadRequest)(nil),              // 57: cyberstrike.v1.RecordPayloadRequest
-	(*PayloadRecord)(nil),                     // 58: cyberstrike.v1.PayloadRecord
-	(*RecordPayloadResponse)(nil),             // 59: cyberstrike.v1.RecordPayloadResponse
-	(*ListPayloadsRequest)(nil),               // 60: cyberstrike.v1.ListPayloadsRequest
-	(*ListPayloadsResponse)(nil),              // 61: cyberstrike.v1.ListPayloadsResponse
-	(*FootprintRecord)(nil),                   // 62: cyberstrike.v1.FootprintRecord
-	(*ListFootprintsRequest)(nil),             // 63: cyberstrike.v1.ListFootprintsRequest
-	(*ListFootprintsResponse)(nil),            // 64: cyberstrike.v1.ListFootprintsResponse
-	(*RevokeImplantRequest)(nil),              // 65: cyberstrike.v1.RevokeImplantRequest
-	(*RevokeImplantResponse)(nil),             // 66: cyberstrike.v1.RevokeImplantResponse
-	(*CloseSessionRequest)(nil),               // 67: cyberstrike.v1.CloseSessionRequest
-	(*CloseSessionResponse)(nil),              // 68: cyberstrike.v1.CloseSessionResponse
-	(*CancelSessionTasksRequest)(nil),         // 69: cyberstrike.v1.CancelSessionTasksRequest
-	(*CancelSessionTasksResponse)(nil),        // 70: cyberstrike.v1.CancelSessionTasksResponse
-	(*EdgeNode)(nil),                          // 71: cyberstrike.v1.EdgeNode
-	(*CreateEdgeNodeRequest)(nil),             // 72: cyberstrike.v1.CreateEdgeNodeRequest
-	(*CreateEdgeNodeResponse)(nil),            // 73: cyberstrike.v1.CreateEdgeNodeResponse
-	(*UpdateEdgeNodeRequest)(nil),             // 74: cyberstrike.v1.UpdateEdgeNodeRequest
-	(*UpdateEdgeNodeResponse)(nil),            // 75: cyberstrike.v1.UpdateEdgeNodeResponse
-	(*ListEdgeNodesRequest)(nil),              // 76: cyberstrike.v1.ListEdgeNodesRequest
-	(*ListEdgeNodesResponse)(nil),             // 77: cyberstrike.v1.ListEdgeNodesResponse
-	(*RevokeEdgeNodeRequest)(nil),             // 78: cyberstrike.v1.RevokeEdgeNodeRequest
-	(*RevokeEdgeNodeResponse)(nil),            // 79: cyberstrike.v1.RevokeEdgeNodeResponse
-	(*PublishShapingProfileRequest)(nil),      // 80: cyberstrike.v1.PublishShapingProfileRequest
-	(*PublishShapingProfileResponse)(nil),     // 81: cyberstrike.v1.PublishShapingProfileResponse
-	(*ListShapingProfilesRequest)(nil),        // 82: cyberstrike.v1.ListShapingProfilesRequest
-	(*ListShapingProfilesResponse)(nil),       // 83: cyberstrike.v1.ListShapingProfilesResponse
-	(*DeleteShapingProfileRequest)(nil),       // 84: cyberstrike.v1.DeleteShapingProfileRequest
-	(*DeleteShapingProfileResponse)(nil),      // 85: cyberstrike.v1.DeleteShapingProfileResponse
-	(*GetEdgeBundleRequest)(nil),              // 86: cyberstrike.v1.GetEdgeBundleRequest
-	(*GetEdgeBundleResponse)(nil),             // 87: cyberstrike.v1.GetEdgeBundleResponse
-	(*SetListenerEndpointsRequest)(nil),       // 88: cyberstrike.v1.SetListenerEndpointsRequest
-	(*SetListenerEndpointsResponse)(nil),      // 89: cyberstrike.v1.SetListenerEndpointsResponse
-	(*IssueRoleCertificateRequest)(nil),       // 90: cyberstrike.v1.IssueRoleCertificateRequest
-	(*IssueRoleCertificateResponse)(nil),      // 91: cyberstrike.v1.IssueRoleCertificateResponse
-	(*RevokeCertificateRequest)(nil),          // 92: cyberstrike.v1.RevokeCertificateRequest
-	(*RevokeCertificateResponse)(nil),         // 93: cyberstrike.v1.RevokeCertificateResponse
-	(*CertificateRecord)(nil),                 // 94: cyberstrike.v1.CertificateRecord
-	(*ListCertificatesRequest)(nil),           // 95: cyberstrike.v1.ListCertificatesRequest
-	(*ListCertificatesResponse)(nil),          // 96: cyberstrike.v1.ListCertificatesResponse
-	(*ShredEnvelopeRequest)(nil),              // 97: cyberstrike.v1.ShredEnvelopeRequest
-	(*ShredEnvelopeResponse)(nil),             // 98: cyberstrike.v1.ShredEnvelopeResponse
-	(*KeepaliveRequest)(nil),                  // 99: cyberstrike.v1.KeepaliveRequest
-	(*KeepaliveResponse)(nil),                 // 100: cyberstrike.v1.KeepaliveResponse
-	(*SimulatePolicyRequest)(nil),             // 101: cyberstrike.v1.SimulatePolicyRequest
-	(*SimulatePolicyResponse)(nil),            // 102: cyberstrike.v1.SimulatePolicyResponse
-	(*ReloadPolicyRequest)(nil),               // 103: cyberstrike.v1.ReloadPolicyRequest
-	(*ReloadPolicyResponse)(nil),              // 104: cyberstrike.v1.ReloadPolicyResponse
-	(*ListPolicyRulesRequest)(nil),            // 105: cyberstrike.v1.ListPolicyRulesRequest
-	(*ListPolicyRulesResponse)(nil),           // 106: cyberstrike.v1.ListPolicyRulesResponse
-	(*CreateEnvelopeRequest)(nil),             // 107: cyberstrike.v1.CreateEnvelopeRequest
-	(*CreateEnvelopeResponse)(nil),            // 108: cyberstrike.v1.CreateEnvelopeResponse
-	(*ListEnvelopesRequest)(nil),              // 109: cyberstrike.v1.ListEnvelopesRequest
-	(*ListEnvelopesResponse)(nil),             // 110: cyberstrike.v1.ListEnvelopesResponse
-	(*RevokeEnvelopeRequest)(nil),             // 111: cyberstrike.v1.RevokeEnvelopeRequest
-	(*RevokeEnvelopeResponse)(nil),            // 112: cyberstrike.v1.RevokeEnvelopeResponse
-	(*Approval)(nil),                          // 113: cyberstrike.v1.Approval
-	(*ListApprovalsRequest)(nil),              // 114: cyberstrike.v1.ListApprovalsRequest
-	(*ListApprovalsResponse)(nil),             // 115: cyberstrike.v1.ListApprovalsResponse
-	(*DecideApprovalRequest)(nil),             // 116: cyberstrike.v1.DecideApprovalRequest
-	(*DecideApprovalResponse)(nil),            // 117: cyberstrike.v1.DecideApprovalResponse
-	(*AcquireLeaseRequest)(nil),               // 118: cyberstrike.v1.AcquireLeaseRequest
-	(*AcquireLeaseResponse)(nil),              // 119: cyberstrike.v1.AcquireLeaseResponse
-	(*RenewLeaseRequest)(nil),                 // 120: cyberstrike.v1.RenewLeaseRequest
-	(*RenewLeaseResponse)(nil),                // 121: cyberstrike.v1.RenewLeaseResponse
-	(*ReleaseLeaseRequest)(nil),               // 122: cyberstrike.v1.ReleaseLeaseRequest
-	(*ReleaseLeaseResponse)(nil),              // 123: cyberstrike.v1.ReleaseLeaseResponse
-	(*ListLeasesRequest)(nil),                 // 124: cyberstrike.v1.ListLeasesRequest
-	(*ListLeasesResponse)(nil),                // 125: cyberstrike.v1.ListLeasesResponse
-	(*CancelTaskRequest)(nil),                 // 126: cyberstrike.v1.CancelTaskRequest
-	(*CancelTaskResponse)(nil),                // 127: cyberstrike.v1.CancelTaskResponse
-	(*PublishCapabilityRequest)(nil),          // 128: cyberstrike.v1.PublishCapabilityRequest
-	(*PublishCapabilityResponse)(nil),         // 129: cyberstrike.v1.PublishCapabilityResponse
-	(*GraphNode)(nil),                         // 130: cyberstrike.v1.GraphNode
-	(*GraphEdge)(nil),                         // 131: cyberstrike.v1.GraphEdge
-	(*GetWorldGraphRequest)(nil),              // 132: cyberstrike.v1.GetWorldGraphRequest
-	(*GetWorldGraphResponse)(nil),             // 133: cyberstrike.v1.GetWorldGraphResponse
-	(*ApplyGraphDiffRequest)(nil),             // 134: cyberstrike.v1.ApplyGraphDiffRequest
-	(*ApplyGraphDiffResponse)(nil),            // 135: cyberstrike.v1.ApplyGraphDiffResponse
-	(*GetDiagnosticsRequest)(nil),             // 136: cyberstrike.v1.GetDiagnosticsRequest
-	(*DiagnosticFinding)(nil),                 // 137: cyberstrike.v1.DiagnosticFinding
-	(*DiagnosticEvent)(nil),                   // 138: cyberstrike.v1.DiagnosticEvent
-	(*DiagnosticAudit)(nil),                   // 139: cyberstrike.v1.DiagnosticAudit
-	(*GetDiagnosticsResponse)(nil),            // 140: cyberstrike.v1.GetDiagnosticsResponse
-	(*FreezeServerRequest)(nil),               // 141: cyberstrike.v1.FreezeServerRequest
-	(*FreezeServerResponse)(nil),              // 142: cyberstrike.v1.FreezeServerResponse
-	(*PlaybookNode)(nil),                      // 143: cyberstrike.v1.PlaybookNode
-	(*PlaybookEdge)(nil),                      // 144: cyberstrike.v1.PlaybookEdge
-	(*Playbook)(nil),                          // 145: cyberstrike.v1.Playbook
-	(*ListPlaybooksRequest)(nil),              // 146: cyberstrike.v1.ListPlaybooksRequest
-	(*ListPlaybooksResponse)(nil),             // 147: cyberstrike.v1.ListPlaybooksResponse
-	(*GetPlaybookRequest)(nil),                // 148: cyberstrike.v1.GetPlaybookRequest
-	(*GetPlaybookResponse)(nil),               // 149: cyberstrike.v1.GetPlaybookResponse
-	(*UpsertPlaybookRequest)(nil),             // 150: cyberstrike.v1.UpsertPlaybookRequest
-	(*UpsertPlaybookResponse)(nil),            // 151: cyberstrike.v1.UpsertPlaybookResponse
-	(*DeletePlaybookRequest)(nil),             // 152: cyberstrike.v1.DeletePlaybookRequest
-	(*DeletePlaybookResponse)(nil),            // 153: cyberstrike.v1.DeletePlaybookResponse
-	(*RunPlaybookRequest)(nil),                // 154: cyberstrike.v1.RunPlaybookRequest
-	(*PlaybookNodeResult)(nil),                // 155: cyberstrike.v1.PlaybookNodeResult
-	(*PlaybookRun)(nil),                       // 156: cyberstrike.v1.PlaybookRun
-	(*RunPlaybookResponse)(nil),               // 157: cyberstrike.v1.RunPlaybookResponse
-	(*ListPlaybookRunsRequest)(nil),           // 158: cyberstrike.v1.ListPlaybookRunsRequest
-	(*ListPlaybookRunsResponse)(nil),          // 159: cyberstrike.v1.ListPlaybookRunsResponse
-	(*Project)(nil),                           // 160: cyberstrike.v1.Project
-	(*ListProjectsRequest)(nil),               // 161: cyberstrike.v1.ListProjectsRequest
-	(*ListProjectsResponse)(nil),              // 162: cyberstrike.v1.ListProjectsResponse
-	(*UpsertProjectRequest)(nil),              // 163: cyberstrike.v1.UpsertProjectRequest
-	(*UpsertProjectResponse)(nil),             // 164: cyberstrike.v1.UpsertProjectResponse
-	(*ArchiveProjectRequest)(nil),             // 165: cyberstrike.v1.ArchiveProjectRequest
-	(*ArchiveProjectResponse)(nil),            // 166: cyberstrike.v1.ArchiveProjectResponse
-	(*OperatorAccount)(nil),                   // 167: cyberstrike.v1.OperatorAccount
-	(*CreateOperatorRequest)(nil),             // 168: cyberstrike.v1.CreateOperatorRequest
-	(*CreateOperatorResponse)(nil),            // 169: cyberstrike.v1.CreateOperatorResponse
-	(*ListOperatorsRequest)(nil),              // 170: cyberstrike.v1.ListOperatorsRequest
-	(*ListOperatorsResponse)(nil),             // 171: cyberstrike.v1.ListOperatorsResponse
-	(*UpdateOperatorRequest)(nil),             // 172: cyberstrike.v1.UpdateOperatorRequest
-	(*UpdateOperatorResponse)(nil),            // 173: cyberstrike.v1.UpdateOperatorResponse
-	(*RotateOperatorTokenRequest)(nil),        // 174: cyberstrike.v1.RotateOperatorTokenRequest
-	(*RotateOperatorTokenResponse)(nil),       // 175: cyberstrike.v1.RotateOperatorTokenResponse
-	(*DeleteOperatorRequest)(nil),             // 176: cyberstrike.v1.DeleteOperatorRequest
-	(*DeleteOperatorResponse)(nil),            // 177: cyberstrike.v1.DeleteOperatorResponse
-	nil,                                       // 178: cyberstrike.v1.DiagnosticFinding.EvidenceEntry
-	nil,                                       // 179: cyberstrike.v1.RunPlaybookRequest.ParamsJsonEntry
-	(*timestamppb.Timestamp)(nil),             // 180: google.protobuf.Timestamp
-	(*HeartbeatPolicy)(nil),                   // 181: cyberstrike.v1.HeartbeatPolicy
-	(*Task)(nil),                              // 182: cyberstrike.v1.Task
-	(DeliverySemantics)(0),                    // 183: cyberstrike.v1.DeliverySemantics
-	(*TaskTransition)(nil),                    // 184: cyberstrike.v1.TaskTransition
-	(*EdgeProfile)(nil),                       // 185: cyberstrike.v1.EdgeProfile
-	(*EndpointCandidate)(nil),                 // 186: cyberstrike.v1.EndpointCandidate
-	(*PolicyVerdict)(nil),                     // 187: cyberstrike.v1.PolicyVerdict
-	(*PolicyRuleInfo)(nil),                    // 188: cyberstrike.v1.PolicyRuleInfo
-	(*TacticalEnvelope)(nil),                  // 189: cyberstrike.v1.TacticalEnvelope
-	(LeaseMode)(0),                            // 190: cyberstrike.v1.LeaseMode
-	(LeasePhase)(0),                           // 191: cyberstrike.v1.LeasePhase
-	(*SessionLease)(nil),                      // 192: cyberstrike.v1.SessionLease
-	(*GraphDiff)(nil),                         // 193: cyberstrike.v1.GraphDiff
+	(*SetSessionTrafficPolicyRequest)(nil),    // 32: cyberstrike.v1.SetSessionTrafficPolicyRequest
+	(*SetSessionTrafficPolicyResponse)(nil),   // 33: cyberstrike.v1.SetSessionTrafficPolicyResponse
+	(*CreateTaskRequest)(nil),                 // 34: cyberstrike.v1.CreateTaskRequest
+	(*CreateTaskResponse)(nil),                // 35: cyberstrike.v1.CreateTaskResponse
+	(*GetTaskRequest)(nil),                    // 36: cyberstrike.v1.GetTaskRequest
+	(*GetTaskResponse)(nil),                   // 37: cyberstrike.v1.GetTaskResponse
+	(*ListTasksRequest)(nil),                  // 38: cyberstrike.v1.ListTasksRequest
+	(*ListTasksResponse)(nil),                 // 39: cyberstrike.v1.ListTasksResponse
+	(*CapabilityInfo)(nil),                    // 40: cyberstrike.v1.CapabilityInfo
+	(*ListCapabilitiesRequest)(nil),           // 41: cyberstrike.v1.ListCapabilitiesRequest
+	(*ListCapabilitiesResponse)(nil),          // 42: cyberstrike.v1.ListCapabilitiesResponse
+	(*Event)(nil),                             // 43: cyberstrike.v1.Event
+	(*ListEventsRequest)(nil),                 // 44: cyberstrike.v1.ListEventsRequest
+	(*ListEventsResponse)(nil),                // 45: cyberstrike.v1.ListEventsResponse
+	(*WatchEventsRequest)(nil),                // 46: cyberstrike.v1.WatchEventsRequest
+	(*WatchEventsResponse)(nil),               // 47: cyberstrike.v1.WatchEventsResponse
+	(*GetTraceRequest)(nil),                   // 48: cyberstrike.v1.GetTraceRequest
+	(*GetTraceResponse)(nil),                  // 49: cyberstrike.v1.GetTraceResponse
+	(*GetArtifactRequest)(nil),                // 50: cyberstrike.v1.GetArtifactRequest
+	(*GetArtifactResponse)(nil),               // 51: cyberstrike.v1.GetArtifactResponse
+	(*TunnelRequest)(nil),                     // 52: cyberstrike.v1.TunnelRequest
+	(*TunnelOpen)(nil),                        // 53: cyberstrike.v1.TunnelOpen
+	(*TunnelData)(nil),                        // 54: cyberstrike.v1.TunnelData
+	(*TunnelClose)(nil),                       // 55: cyberstrike.v1.TunnelClose
+	(*TunnelResponse)(nil),                    // 56: cyberstrike.v1.TunnelResponse
+	(*TunnelOpenResult)(nil),                  // 57: cyberstrike.v1.TunnelOpenResult
+	(*TunnelError)(nil),                       // 58: cyberstrike.v1.TunnelError
+	(*RecordPayloadRequest)(nil),              // 59: cyberstrike.v1.RecordPayloadRequest
+	(*PayloadRecord)(nil),                     // 60: cyberstrike.v1.PayloadRecord
+	(*RecordPayloadResponse)(nil),             // 61: cyberstrike.v1.RecordPayloadResponse
+	(*ListPayloadsRequest)(nil),               // 62: cyberstrike.v1.ListPayloadsRequest
+	(*ListPayloadsResponse)(nil),              // 63: cyberstrike.v1.ListPayloadsResponse
+	(*FootprintRecord)(nil),                   // 64: cyberstrike.v1.FootprintRecord
+	(*ListFootprintsRequest)(nil),             // 65: cyberstrike.v1.ListFootprintsRequest
+	(*ListFootprintsResponse)(nil),            // 66: cyberstrike.v1.ListFootprintsResponse
+	(*RevokeImplantRequest)(nil),              // 67: cyberstrike.v1.RevokeImplantRequest
+	(*RevokeImplantResponse)(nil),             // 68: cyberstrike.v1.RevokeImplantResponse
+	(*CloseSessionRequest)(nil),               // 69: cyberstrike.v1.CloseSessionRequest
+	(*CloseSessionResponse)(nil),              // 70: cyberstrike.v1.CloseSessionResponse
+	(*CancelSessionTasksRequest)(nil),         // 71: cyberstrike.v1.CancelSessionTasksRequest
+	(*CancelSessionTasksResponse)(nil),        // 72: cyberstrike.v1.CancelSessionTasksResponse
+	(*EdgeNode)(nil),                          // 73: cyberstrike.v1.EdgeNode
+	(*CreateEdgeNodeRequest)(nil),             // 74: cyberstrike.v1.CreateEdgeNodeRequest
+	(*CreateEdgeNodeResponse)(nil),            // 75: cyberstrike.v1.CreateEdgeNodeResponse
+	(*UpdateEdgeNodeRequest)(nil),             // 76: cyberstrike.v1.UpdateEdgeNodeRequest
+	(*UpdateEdgeNodeResponse)(nil),            // 77: cyberstrike.v1.UpdateEdgeNodeResponse
+	(*ListEdgeNodesRequest)(nil),              // 78: cyberstrike.v1.ListEdgeNodesRequest
+	(*ListEdgeNodesResponse)(nil),             // 79: cyberstrike.v1.ListEdgeNodesResponse
+	(*RevokeEdgeNodeRequest)(nil),             // 80: cyberstrike.v1.RevokeEdgeNodeRequest
+	(*RevokeEdgeNodeResponse)(nil),            // 81: cyberstrike.v1.RevokeEdgeNodeResponse
+	(*PublishShapingProfileRequest)(nil),      // 82: cyberstrike.v1.PublishShapingProfileRequest
+	(*PublishShapingProfileResponse)(nil),     // 83: cyberstrike.v1.PublishShapingProfileResponse
+	(*ListShapingProfilesRequest)(nil),        // 84: cyberstrike.v1.ListShapingProfilesRequest
+	(*ListShapingProfilesResponse)(nil),       // 85: cyberstrike.v1.ListShapingProfilesResponse
+	(*DeleteShapingProfileRequest)(nil),       // 86: cyberstrike.v1.DeleteShapingProfileRequest
+	(*DeleteShapingProfileResponse)(nil),      // 87: cyberstrike.v1.DeleteShapingProfileResponse
+	(*GetEdgeBundleRequest)(nil),              // 88: cyberstrike.v1.GetEdgeBundleRequest
+	(*GetEdgeBundleResponse)(nil),             // 89: cyberstrike.v1.GetEdgeBundleResponse
+	(*SetListenerEndpointsRequest)(nil),       // 90: cyberstrike.v1.SetListenerEndpointsRequest
+	(*SetListenerEndpointsResponse)(nil),      // 91: cyberstrike.v1.SetListenerEndpointsResponse
+	(*IssueRoleCertificateRequest)(nil),       // 92: cyberstrike.v1.IssueRoleCertificateRequest
+	(*IssueRoleCertificateResponse)(nil),      // 93: cyberstrike.v1.IssueRoleCertificateResponse
+	(*RevokeCertificateRequest)(nil),          // 94: cyberstrike.v1.RevokeCertificateRequest
+	(*RevokeCertificateResponse)(nil),         // 95: cyberstrike.v1.RevokeCertificateResponse
+	(*CertificateRecord)(nil),                 // 96: cyberstrike.v1.CertificateRecord
+	(*ListCertificatesRequest)(nil),           // 97: cyberstrike.v1.ListCertificatesRequest
+	(*ListCertificatesResponse)(nil),          // 98: cyberstrike.v1.ListCertificatesResponse
+	(*ShredEnvelopeRequest)(nil),              // 99: cyberstrike.v1.ShredEnvelopeRequest
+	(*ShredEnvelopeResponse)(nil),             // 100: cyberstrike.v1.ShredEnvelopeResponse
+	(*KeepaliveRequest)(nil),                  // 101: cyberstrike.v1.KeepaliveRequest
+	(*KeepaliveResponse)(nil),                 // 102: cyberstrike.v1.KeepaliveResponse
+	(*SimulatePolicyRequest)(nil),             // 103: cyberstrike.v1.SimulatePolicyRequest
+	(*SimulatePolicyResponse)(nil),            // 104: cyberstrike.v1.SimulatePolicyResponse
+	(*ReloadPolicyRequest)(nil),               // 105: cyberstrike.v1.ReloadPolicyRequest
+	(*ReloadPolicyResponse)(nil),              // 106: cyberstrike.v1.ReloadPolicyResponse
+	(*ListPolicyRulesRequest)(nil),            // 107: cyberstrike.v1.ListPolicyRulesRequest
+	(*ListPolicyRulesResponse)(nil),           // 108: cyberstrike.v1.ListPolicyRulesResponse
+	(*CreateEnvelopeRequest)(nil),             // 109: cyberstrike.v1.CreateEnvelopeRequest
+	(*CreateEnvelopeResponse)(nil),            // 110: cyberstrike.v1.CreateEnvelopeResponse
+	(*ListEnvelopesRequest)(nil),              // 111: cyberstrike.v1.ListEnvelopesRequest
+	(*ListEnvelopesResponse)(nil),             // 112: cyberstrike.v1.ListEnvelopesResponse
+	(*RevokeEnvelopeRequest)(nil),             // 113: cyberstrike.v1.RevokeEnvelopeRequest
+	(*RevokeEnvelopeResponse)(nil),            // 114: cyberstrike.v1.RevokeEnvelopeResponse
+	(*Approval)(nil),                          // 115: cyberstrike.v1.Approval
+	(*ListApprovalsRequest)(nil),              // 116: cyberstrike.v1.ListApprovalsRequest
+	(*ListApprovalsResponse)(nil),             // 117: cyberstrike.v1.ListApprovalsResponse
+	(*DecideApprovalRequest)(nil),             // 118: cyberstrike.v1.DecideApprovalRequest
+	(*DecideApprovalResponse)(nil),            // 119: cyberstrike.v1.DecideApprovalResponse
+	(*AcquireLeaseRequest)(nil),               // 120: cyberstrike.v1.AcquireLeaseRequest
+	(*AcquireLeaseResponse)(nil),              // 121: cyberstrike.v1.AcquireLeaseResponse
+	(*RenewLeaseRequest)(nil),                 // 122: cyberstrike.v1.RenewLeaseRequest
+	(*RenewLeaseResponse)(nil),                // 123: cyberstrike.v1.RenewLeaseResponse
+	(*ReleaseLeaseRequest)(nil),               // 124: cyberstrike.v1.ReleaseLeaseRequest
+	(*ReleaseLeaseResponse)(nil),              // 125: cyberstrike.v1.ReleaseLeaseResponse
+	(*ListLeasesRequest)(nil),                 // 126: cyberstrike.v1.ListLeasesRequest
+	(*ListLeasesResponse)(nil),                // 127: cyberstrike.v1.ListLeasesResponse
+	(*CancelTaskRequest)(nil),                 // 128: cyberstrike.v1.CancelTaskRequest
+	(*CancelTaskResponse)(nil),                // 129: cyberstrike.v1.CancelTaskResponse
+	(*PublishCapabilityRequest)(nil),          // 130: cyberstrike.v1.PublishCapabilityRequest
+	(*PublishCapabilityResponse)(nil),         // 131: cyberstrike.v1.PublishCapabilityResponse
+	(*GraphNode)(nil),                         // 132: cyberstrike.v1.GraphNode
+	(*GraphEdge)(nil),                         // 133: cyberstrike.v1.GraphEdge
+	(*GetWorldGraphRequest)(nil),              // 134: cyberstrike.v1.GetWorldGraphRequest
+	(*GetWorldGraphResponse)(nil),             // 135: cyberstrike.v1.GetWorldGraphResponse
+	(*ApplyGraphDiffRequest)(nil),             // 136: cyberstrike.v1.ApplyGraphDiffRequest
+	(*ApplyGraphDiffResponse)(nil),            // 137: cyberstrike.v1.ApplyGraphDiffResponse
+	(*GetDiagnosticsRequest)(nil),             // 138: cyberstrike.v1.GetDiagnosticsRequest
+	(*DiagnosticFinding)(nil),                 // 139: cyberstrike.v1.DiagnosticFinding
+	(*DiagnosticEvent)(nil),                   // 140: cyberstrike.v1.DiagnosticEvent
+	(*DiagnosticAudit)(nil),                   // 141: cyberstrike.v1.DiagnosticAudit
+	(*GetDiagnosticsResponse)(nil),            // 142: cyberstrike.v1.GetDiagnosticsResponse
+	(*FreezeServerRequest)(nil),               // 143: cyberstrike.v1.FreezeServerRequest
+	(*FreezeServerResponse)(nil),              // 144: cyberstrike.v1.FreezeServerResponse
+	(*PlaybookNode)(nil),                      // 145: cyberstrike.v1.PlaybookNode
+	(*PlaybookEdge)(nil),                      // 146: cyberstrike.v1.PlaybookEdge
+	(*Playbook)(nil),                          // 147: cyberstrike.v1.Playbook
+	(*ListPlaybooksRequest)(nil),              // 148: cyberstrike.v1.ListPlaybooksRequest
+	(*ListPlaybooksResponse)(nil),             // 149: cyberstrike.v1.ListPlaybooksResponse
+	(*GetPlaybookRequest)(nil),                // 150: cyberstrike.v1.GetPlaybookRequest
+	(*GetPlaybookResponse)(nil),               // 151: cyberstrike.v1.GetPlaybookResponse
+	(*UpsertPlaybookRequest)(nil),             // 152: cyberstrike.v1.UpsertPlaybookRequest
+	(*UpsertPlaybookResponse)(nil),            // 153: cyberstrike.v1.UpsertPlaybookResponse
+	(*DeletePlaybookRequest)(nil),             // 154: cyberstrike.v1.DeletePlaybookRequest
+	(*DeletePlaybookResponse)(nil),            // 155: cyberstrike.v1.DeletePlaybookResponse
+	(*RunPlaybookRequest)(nil),                // 156: cyberstrike.v1.RunPlaybookRequest
+	(*PlaybookNodeResult)(nil),                // 157: cyberstrike.v1.PlaybookNodeResult
+	(*PlaybookRun)(nil),                       // 158: cyberstrike.v1.PlaybookRun
+	(*RunPlaybookResponse)(nil),               // 159: cyberstrike.v1.RunPlaybookResponse
+	(*ListPlaybookRunsRequest)(nil),           // 160: cyberstrike.v1.ListPlaybookRunsRequest
+	(*ListPlaybookRunsResponse)(nil),          // 161: cyberstrike.v1.ListPlaybookRunsResponse
+	(*Project)(nil),                           // 162: cyberstrike.v1.Project
+	(*ListProjectsRequest)(nil),               // 163: cyberstrike.v1.ListProjectsRequest
+	(*ListProjectsResponse)(nil),              // 164: cyberstrike.v1.ListProjectsResponse
+	(*UpsertProjectRequest)(nil),              // 165: cyberstrike.v1.UpsertProjectRequest
+	(*UpsertProjectResponse)(nil),             // 166: cyberstrike.v1.UpsertProjectResponse
+	(*ArchiveProjectRequest)(nil),             // 167: cyberstrike.v1.ArchiveProjectRequest
+	(*ArchiveProjectResponse)(nil),            // 168: cyberstrike.v1.ArchiveProjectResponse
+	(*OperatorAccount)(nil),                   // 169: cyberstrike.v1.OperatorAccount
+	(*CreateOperatorRequest)(nil),             // 170: cyberstrike.v1.CreateOperatorRequest
+	(*CreateOperatorResponse)(nil),            // 171: cyberstrike.v1.CreateOperatorResponse
+	(*ListOperatorsRequest)(nil),              // 172: cyberstrike.v1.ListOperatorsRequest
+	(*ListOperatorsResponse)(nil),             // 173: cyberstrike.v1.ListOperatorsResponse
+	(*UpdateOperatorRequest)(nil),             // 174: cyberstrike.v1.UpdateOperatorRequest
+	(*UpdateOperatorResponse)(nil),            // 175: cyberstrike.v1.UpdateOperatorResponse
+	(*RotateOperatorTokenRequest)(nil),        // 176: cyberstrike.v1.RotateOperatorTokenRequest
+	(*RotateOperatorTokenResponse)(nil),       // 177: cyberstrike.v1.RotateOperatorTokenResponse
+	(*DeleteOperatorRequest)(nil),             // 178: cyberstrike.v1.DeleteOperatorRequest
+	(*DeleteOperatorResponse)(nil),            // 179: cyberstrike.v1.DeleteOperatorResponse
+	(*Team)(nil),                              // 180: cyberstrike.v1.Team
+	(*TeamMember)(nil),                        // 181: cyberstrike.v1.TeamMember
+	(*TeamInvite)(nil),                        // 182: cyberstrike.v1.TeamInvite
+	(*CreateTeamRequest)(nil),                 // 183: cyberstrike.v1.CreateTeamRequest
+	(*CreateTeamResponse)(nil),                // 184: cyberstrike.v1.CreateTeamResponse
+	(*ListTeamsRequest)(nil),                  // 185: cyberstrike.v1.ListTeamsRequest
+	(*ListTeamsResponse)(nil),                 // 186: cyberstrike.v1.ListTeamsResponse
+	(*UpdateTeamRequest)(nil),                 // 187: cyberstrike.v1.UpdateTeamRequest
+	(*UpdateTeamResponse)(nil),                // 188: cyberstrike.v1.UpdateTeamResponse
+	(*DeleteTeamRequest)(nil),                 // 189: cyberstrike.v1.DeleteTeamRequest
+	(*DeleteTeamResponse)(nil),                // 190: cyberstrike.v1.DeleteTeamResponse
+	(*ListTeamMembersRequest)(nil),            // 191: cyberstrike.v1.ListTeamMembersRequest
+	(*ListTeamMembersResponse)(nil),           // 192: cyberstrike.v1.ListTeamMembersResponse
+	(*AddTeamMemberRequest)(nil),              // 193: cyberstrike.v1.AddTeamMemberRequest
+	(*AddTeamMemberResponse)(nil),             // 194: cyberstrike.v1.AddTeamMemberResponse
+	(*UpdateTeamMemberRequest)(nil),           // 195: cyberstrike.v1.UpdateTeamMemberRequest
+	(*UpdateTeamMemberResponse)(nil),          // 196: cyberstrike.v1.UpdateTeamMemberResponse
+	(*RemoveTeamMemberRequest)(nil),           // 197: cyberstrike.v1.RemoveTeamMemberRequest
+	(*RemoveTeamMemberResponse)(nil),          // 198: cyberstrike.v1.RemoveTeamMemberResponse
+	(*CreateTeamInviteRequest)(nil),           // 199: cyberstrike.v1.CreateTeamInviteRequest
+	(*CreateTeamInviteResponse)(nil),          // 200: cyberstrike.v1.CreateTeamInviteResponse
+	(*ListTeamInvitesRequest)(nil),            // 201: cyberstrike.v1.ListTeamInvitesRequest
+	(*ListTeamInvitesResponse)(nil),           // 202: cyberstrike.v1.ListTeamInvitesResponse
+	(*RevokeTeamInviteRequest)(nil),           // 203: cyberstrike.v1.RevokeTeamInviteRequest
+	(*RevokeTeamInviteResponse)(nil),          // 204: cyberstrike.v1.RevokeTeamInviteResponse
+	(*AcceptTeamInviteRequest)(nil),           // 205: cyberstrike.v1.AcceptTeamInviteRequest
+	(*AcceptTeamInviteResponse)(nil),          // 206: cyberstrike.v1.AcceptTeamInviteResponse
+	(*SetProjectTeamRequest)(nil),             // 207: cyberstrike.v1.SetProjectTeamRequest
+	(*SetProjectTeamResponse)(nil),            // 208: cyberstrike.v1.SetProjectTeamResponse
+	(*ListTargetRateLocksRequest)(nil),        // 209: cyberstrike.v1.ListTargetRateLocksRequest
+	(*ListTargetRateLocksResponse)(nil),       // 210: cyberstrike.v1.ListTargetRateLocksResponse
+	(*AcquireTargetRateLockRequest)(nil),      // 211: cyberstrike.v1.AcquireTargetRateLockRequest
+	(*AcquireTargetRateLockResponse)(nil),     // 212: cyberstrike.v1.AcquireTargetRateLockResponse
+	(*RenewTargetRateLockRequest)(nil),        // 213: cyberstrike.v1.RenewTargetRateLockRequest
+	(*RenewTargetRateLockResponse)(nil),       // 214: cyberstrike.v1.RenewTargetRateLockResponse
+	(*ReleaseTargetRateLockRequest)(nil),      // 215: cyberstrike.v1.ReleaseTargetRateLockRequest
+	(*ReleaseTargetRateLockResponse)(nil),     // 216: cyberstrike.v1.ReleaseTargetRateLockResponse
+	nil,                                       // 217: cyberstrike.v1.DiagnosticFinding.EvidenceEntry
+	nil,                                       // 218: cyberstrike.v1.RunPlaybookRequest.ParamsJsonEntry
+	(*timestamppb.Timestamp)(nil),             // 219: google.protobuf.Timestamp
+	(*HeartbeatPolicy)(nil),                   // 220: cyberstrike.v1.HeartbeatPolicy
+	(*TrafficPolicy)(nil),                     // 221: cyberstrike.v1.TrafficPolicy
+	(*Task)(nil),                              // 222: cyberstrike.v1.Task
+	(DeliverySemantics)(0),                    // 223: cyberstrike.v1.DeliverySemantics
+	(*TaskTransition)(nil),                    // 224: cyberstrike.v1.TaskTransition
+	(*EdgeProfile)(nil),                       // 225: cyberstrike.v1.EdgeProfile
+	(*EndpointCandidate)(nil),                 // 226: cyberstrike.v1.EndpointCandidate
+	(*PolicyVerdict)(nil),                     // 227: cyberstrike.v1.PolicyVerdict
+	(*PolicyRuleInfo)(nil),                    // 228: cyberstrike.v1.PolicyRuleInfo
+	(*TacticalEnvelope)(nil),                  // 229: cyberstrike.v1.TacticalEnvelope
+	(LeaseMode)(0),                            // 230: cyberstrike.v1.LeaseMode
+	(LeasePhase)(0),                           // 231: cyberstrike.v1.LeasePhase
+	(*SessionLease)(nil),                      // 232: cyberstrike.v1.SessionLease
+	(*GraphDiff)(nil),                         // 233: cyberstrike.v1.GraphDiff
+	(*TargetRateLock)(nil),                    // 234: cyberstrike.v1.TargetRateLock
 }
 var file_cyberstrike_v1_control_proto_depIdxs = []int32{
-	180, // 0: cyberstrike.v1.LoginResponse.expires_at:type_name -> google.protobuf.Timestamp
-	180, // 1: cyberstrike.v1.GetServerInfoResponse.server_time:type_name -> google.protobuf.Timestamp
-	180, // 2: cyberstrike.v1.ServerKeySlotInfo.announced_at:type_name -> google.protobuf.Timestamp
-	180, // 3: cyberstrike.v1.ServerKeySlotInfo.retire_after:type_name -> google.protobuf.Timestamp
+	219, // 0: cyberstrike.v1.LoginResponse.expires_at:type_name -> google.protobuf.Timestamp
+	219, // 1: cyberstrike.v1.GetServerInfoResponse.server_time:type_name -> google.protobuf.Timestamp
+	219, // 2: cyberstrike.v1.ServerKeySlotInfo.announced_at:type_name -> google.protobuf.Timestamp
+	219, // 3: cyberstrike.v1.ServerKeySlotInfo.retire_after:type_name -> google.protobuf.Timestamp
 	4,   // 4: cyberstrike.v1.GetServerKeyStatusResponse.slots:type_name -> cyberstrike.v1.ServerKeySlotInfo
-	180, // 5: cyberstrike.v1.ActivateServerKeyRotationResponse.retire_after:type_name -> google.protobuf.Timestamp
-	180, // 6: cyberstrike.v1.Listener.created_at:type_name -> google.protobuf.Timestamp
+	219, // 5: cyberstrike.v1.ActivateServerKeyRotationResponse.retire_after:type_name -> google.protobuf.Timestamp
+	219, // 6: cyberstrike.v1.Listener.created_at:type_name -> google.protobuf.Timestamp
 	14,  // 7: cyberstrike.v1.CreateListenerResponse.listener:type_name -> cyberstrike.v1.Listener
 	14,  // 8: cyberstrike.v1.UpdateListenerResponse.listener:type_name -> cyberstrike.v1.Listener
 	14,  // 9: cyberstrike.v1.ListListenersResponse.listeners:type_name -> cyberstrike.v1.Listener
-	180, // 10: cyberstrike.v1.ImplantIdentity.created_at:type_name -> google.protobuf.Timestamp
+	219, // 10: cyberstrike.v1.ImplantIdentity.created_at:type_name -> google.protobuf.Timestamp
 	23,  // 11: cyberstrike.v1.EnrollImplantResponse.implant:type_name -> cyberstrike.v1.ImplantIdentity
 	23,  // 12: cyberstrike.v1.GetImplantResponse.implant:type_name -> cyberstrike.v1.ImplantIdentity
-	180, // 13: cyberstrike.v1.SessionSummary.last_seen_at:type_name -> google.protobuf.Timestamp
-	180, // 14: cyberstrike.v1.SessionSummary.created_at:type_name -> google.protobuf.Timestamp
-	181, // 15: cyberstrike.v1.SessionSummary.heartbeat_policy:type_name -> cyberstrike.v1.HeartbeatPolicy
-	28,  // 16: cyberstrike.v1.ListSessionsResponse.sessions:type_name -> cyberstrike.v1.SessionSummary
-	182, // 17: cyberstrike.v1.CreateTaskResponse.task:type_name -> cyberstrike.v1.Task
-	182, // 18: cyberstrike.v1.GetTaskResponse.task:type_name -> cyberstrike.v1.Task
-	182, // 19: cyberstrike.v1.ListTasksResponse.tasks:type_name -> cyberstrike.v1.Task
-	183, // 20: cyberstrike.v1.CapabilityInfo.delivery:type_name -> cyberstrike.v1.DeliverySemantics
-	38,  // 21: cyberstrike.v1.ListCapabilitiesResponse.capabilities:type_name -> cyberstrike.v1.CapabilityInfo
-	180, // 22: cyberstrike.v1.Event.occurred_at:type_name -> google.protobuf.Timestamp
-	41,  // 23: cyberstrike.v1.ListEventsResponse.events:type_name -> cyberstrike.v1.Event
-	41,  // 24: cyberstrike.v1.WatchEventsResponse.event:type_name -> cyberstrike.v1.Event
-	182, // 25: cyberstrike.v1.GetTraceResponse.tasks:type_name -> cyberstrike.v1.Task
-	184, // 26: cyberstrike.v1.GetTraceResponse.transitions:type_name -> cyberstrike.v1.TaskTransition
-	41,  // 27: cyberstrike.v1.GetTraceResponse.events:type_name -> cyberstrike.v1.Event
-	51,  // 28: cyberstrike.v1.TunnelRequest.open:type_name -> cyberstrike.v1.TunnelOpen
-	52,  // 29: cyberstrike.v1.TunnelRequest.data:type_name -> cyberstrike.v1.TunnelData
-	53,  // 30: cyberstrike.v1.TunnelRequest.close:type_name -> cyberstrike.v1.TunnelClose
-	55,  // 31: cyberstrike.v1.TunnelResponse.open:type_name -> cyberstrike.v1.TunnelOpenResult
-	52,  // 32: cyberstrike.v1.TunnelResponse.data:type_name -> cyberstrike.v1.TunnelData
-	53,  // 33: cyberstrike.v1.TunnelResponse.close:type_name -> cyberstrike.v1.TunnelClose
-	56,  // 34: cyberstrike.v1.TunnelResponse.error:type_name -> cyberstrike.v1.TunnelError
-	180, // 35: cyberstrike.v1.RecordPayloadRequest.kill_date:type_name -> google.protobuf.Timestamp
-	180, // 36: cyberstrike.v1.PayloadRecord.kill_date:type_name -> google.protobuf.Timestamp
-	180, // 37: cyberstrike.v1.PayloadRecord.created_at:type_name -> google.protobuf.Timestamp
-	58,  // 38: cyberstrike.v1.RecordPayloadResponse.payload:type_name -> cyberstrike.v1.PayloadRecord
-	58,  // 39: cyberstrike.v1.ListPayloadsResponse.payloads:type_name -> cyberstrike.v1.PayloadRecord
-	180, // 40: cyberstrike.v1.FootprintRecord.created_at:type_name -> google.protobuf.Timestamp
-	180, // 41: cyberstrike.v1.FootprintRecord.cleaned_at:type_name -> google.protobuf.Timestamp
-	62,  // 42: cyberstrike.v1.ListFootprintsResponse.footprints:type_name -> cyberstrike.v1.FootprintRecord
-	23,  // 43: cyberstrike.v1.RevokeImplantResponse.implant:type_name -> cyberstrike.v1.ImplantIdentity
-	182, // 44: cyberstrike.v1.CancelSessionTasksResponse.tasks:type_name -> cyberstrike.v1.Task
-	180, // 45: cyberstrike.v1.EdgeNode.cert_not_after:type_name -> google.protobuf.Timestamp
-	180, // 46: cyberstrike.v1.EdgeNode.created_at:type_name -> google.protobuf.Timestamp
-	180, // 47: cyberstrike.v1.EdgeNode.revoked_at:type_name -> google.protobuf.Timestamp
-	180, // 48: cyberstrike.v1.EdgeNode.last_seen_at:type_name -> google.protobuf.Timestamp
-	71,  // 49: cyberstrike.v1.CreateEdgeNodeResponse.node:type_name -> cyberstrike.v1.EdgeNode
-	71,  // 50: cyberstrike.v1.UpdateEdgeNodeResponse.node:type_name -> cyberstrike.v1.EdgeNode
-	71,  // 51: cyberstrike.v1.ListEdgeNodesResponse.nodes:type_name -> cyberstrike.v1.EdgeNode
-	71,  // 52: cyberstrike.v1.RevokeEdgeNodeResponse.node:type_name -> cyberstrike.v1.EdgeNode
-	185, // 53: cyberstrike.v1.PublishShapingProfileResponse.profile:type_name -> cyberstrike.v1.EdgeProfile
-	185, // 54: cyberstrike.v1.ListShapingProfilesResponse.profiles:type_name -> cyberstrike.v1.EdgeProfile
-	185, // 55: cyberstrike.v1.GetEdgeBundleResponse.profiles:type_name -> cyberstrike.v1.EdgeProfile
-	186, // 56: cyberstrike.v1.SetListenerEndpointsRequest.endpoints:type_name -> cyberstrike.v1.EndpointCandidate
-	186, // 57: cyberstrike.v1.SetListenerEndpointsResponse.endpoints:type_name -> cyberstrike.v1.EndpointCandidate
-	180, // 58: cyberstrike.v1.IssueRoleCertificateResponse.expires_at:type_name -> google.protobuf.Timestamp
-	180, // 59: cyberstrike.v1.CertificateRecord.expires_at:type_name -> google.protobuf.Timestamp
-	180, // 60: cyberstrike.v1.CertificateRecord.revoked_at:type_name -> google.protobuf.Timestamp
-	180, // 61: cyberstrike.v1.CertificateRecord.created_at:type_name -> google.protobuf.Timestamp
-	94,  // 62: cyberstrike.v1.ListCertificatesResponse.certificates:type_name -> cyberstrike.v1.CertificateRecord
-	180, // 63: cyberstrike.v1.KeepaliveResponse.server_time:type_name -> google.protobuf.Timestamp
-	187, // 64: cyberstrike.v1.SimulatePolicyResponse.verdict:type_name -> cyberstrike.v1.PolicyVerdict
-	188, // 65: cyberstrike.v1.ListPolicyRulesResponse.rules:type_name -> cyberstrike.v1.PolicyRuleInfo
-	189, // 66: cyberstrike.v1.CreateEnvelopeResponse.envelope:type_name -> cyberstrike.v1.TacticalEnvelope
-	189, // 67: cyberstrike.v1.ListEnvelopesResponse.envelopes:type_name -> cyberstrike.v1.TacticalEnvelope
-	189, // 68: cyberstrike.v1.RevokeEnvelopeResponse.envelope:type_name -> cyberstrike.v1.TacticalEnvelope
-	180, // 69: cyberstrike.v1.Approval.requested_at:type_name -> google.protobuf.Timestamp
-	180, // 70: cyberstrike.v1.Approval.decided_at:type_name -> google.protobuf.Timestamp
-	113, // 71: cyberstrike.v1.ListApprovalsResponse.approvals:type_name -> cyberstrike.v1.Approval
-	182, // 72: cyberstrike.v1.DecideApprovalResponse.task:type_name -> cyberstrike.v1.Task
-	190, // 73: cyberstrike.v1.AcquireLeaseRequest.lock_mode:type_name -> cyberstrike.v1.LeaseMode
-	191, // 74: cyberstrike.v1.AcquireLeaseRequest.phase:type_name -> cyberstrike.v1.LeasePhase
-	192, // 75: cyberstrike.v1.AcquireLeaseResponse.lease:type_name -> cyberstrike.v1.SessionLease
-	192, // 76: cyberstrike.v1.RenewLeaseResponse.lease:type_name -> cyberstrike.v1.SessionLease
-	192, // 77: cyberstrike.v1.ReleaseLeaseResponse.lease:type_name -> cyberstrike.v1.SessionLease
-	192, // 78: cyberstrike.v1.ListLeasesResponse.leases:type_name -> cyberstrike.v1.SessionLease
-	182, // 79: cyberstrike.v1.CancelTaskResponse.task:type_name -> cyberstrike.v1.Task
-	38,  // 80: cyberstrike.v1.PublishCapabilityResponse.capability:type_name -> cyberstrike.v1.CapabilityInfo
-	130, // 81: cyberstrike.v1.GetWorldGraphResponse.nodes:type_name -> cyberstrike.v1.GraphNode
-	131, // 82: cyberstrike.v1.GetWorldGraphResponse.edges:type_name -> cyberstrike.v1.GraphEdge
-	193, // 83: cyberstrike.v1.ApplyGraphDiffRequest.diff:type_name -> cyberstrike.v1.GraphDiff
-	178, // 84: cyberstrike.v1.DiagnosticFinding.evidence:type_name -> cyberstrike.v1.DiagnosticFinding.EvidenceEntry
-	180, // 85: cyberstrike.v1.GetDiagnosticsResponse.generated_at:type_name -> google.protobuf.Timestamp
-	137, // 86: cyberstrike.v1.GetDiagnosticsResponse.findings:type_name -> cyberstrike.v1.DiagnosticFinding
-	182, // 87: cyberstrike.v1.GetDiagnosticsResponse.tasks:type_name -> cyberstrike.v1.Task
-	184, // 88: cyberstrike.v1.GetDiagnosticsResponse.transitions:type_name -> cyberstrike.v1.TaskTransition
-	138, // 89: cyberstrike.v1.GetDiagnosticsResponse.events:type_name -> cyberstrike.v1.DiagnosticEvent
-	139, // 90: cyberstrike.v1.GetDiagnosticsResponse.audit:type_name -> cyberstrike.v1.DiagnosticAudit
-	192, // 91: cyberstrike.v1.GetDiagnosticsResponse.leases:type_name -> cyberstrike.v1.SessionLease
-	62,  // 92: cyberstrike.v1.GetDiagnosticsResponse.footprints:type_name -> cyberstrike.v1.FootprintRecord
-	28,  // 93: cyberstrike.v1.GetDiagnosticsResponse.sessions:type_name -> cyberstrike.v1.SessionSummary
-	143, // 94: cyberstrike.v1.Playbook.nodes:type_name -> cyberstrike.v1.PlaybookNode
-	144, // 95: cyberstrike.v1.Playbook.edges:type_name -> cyberstrike.v1.PlaybookEdge
-	145, // 96: cyberstrike.v1.ListPlaybooksResponse.playbooks:type_name -> cyberstrike.v1.Playbook
-	145, // 97: cyberstrike.v1.GetPlaybookResponse.playbook:type_name -> cyberstrike.v1.Playbook
-	145, // 98: cyberstrike.v1.UpsertPlaybookRequest.playbook:type_name -> cyberstrike.v1.Playbook
-	145, // 99: cyberstrike.v1.UpsertPlaybookResponse.playbook:type_name -> cyberstrike.v1.Playbook
-	179, // 100: cyberstrike.v1.RunPlaybookRequest.params_json:type_name -> cyberstrike.v1.RunPlaybookRequest.ParamsJsonEntry
-	155, // 101: cyberstrike.v1.PlaybookRun.results:type_name -> cyberstrike.v1.PlaybookNodeResult
-	156, // 102: cyberstrike.v1.RunPlaybookResponse.run:type_name -> cyberstrike.v1.PlaybookRun
-	156, // 103: cyberstrike.v1.ListPlaybookRunsResponse.runs:type_name -> cyberstrike.v1.PlaybookRun
-	160, // 104: cyberstrike.v1.ListProjectsResponse.projects:type_name -> cyberstrike.v1.Project
-	160, // 105: cyberstrike.v1.UpsertProjectRequest.project:type_name -> cyberstrike.v1.Project
-	160, // 106: cyberstrike.v1.UpsertProjectResponse.project:type_name -> cyberstrike.v1.Project
-	160, // 107: cyberstrike.v1.ArchiveProjectResponse.project:type_name -> cyberstrike.v1.Project
-	167, // 108: cyberstrike.v1.CreateOperatorResponse.operator:type_name -> cyberstrike.v1.OperatorAccount
-	167, // 109: cyberstrike.v1.ListOperatorsResponse.operators:type_name -> cyberstrike.v1.OperatorAccount
-	167, // 110: cyberstrike.v1.UpdateOperatorResponse.operator:type_name -> cyberstrike.v1.OperatorAccount
-	167, // 111: cyberstrike.v1.RotateOperatorTokenResponse.operator:type_name -> cyberstrike.v1.OperatorAccount
-	0,   // 112: cyberstrike.v1.ControlService.Login:input_type -> cyberstrike.v1.LoginRequest
-	2,   // 113: cyberstrike.v1.ControlService.GetServerInfo:input_type -> cyberstrike.v1.GetServerInfoRequest
-	13,  // 114: cyberstrike.v1.ControlService.CreateListener:input_type -> cyberstrike.v1.CreateListenerRequest
-	16,  // 115: cyberstrike.v1.ControlService.UpdateListener:input_type -> cyberstrike.v1.UpdateListenerRequest
-	18,  // 116: cyberstrike.v1.ControlService.DeleteListener:input_type -> cyberstrike.v1.DeleteListenerRequest
-	20,  // 117: cyberstrike.v1.ControlService.ListListeners:input_type -> cyberstrike.v1.ListListenersRequest
-	22,  // 118: cyberstrike.v1.ControlService.EnrollImplant:input_type -> cyberstrike.v1.EnrollImplantRequest
-	25,  // 119: cyberstrike.v1.ControlService.GetImplant:input_type -> cyberstrike.v1.GetImplantRequest
-	27,  // 120: cyberstrike.v1.ControlService.ListSessions:input_type -> cyberstrike.v1.ListSessionsRequest
-	32,  // 121: cyberstrike.v1.ControlService.CreateTask:input_type -> cyberstrike.v1.CreateTaskRequest
-	34,  // 122: cyberstrike.v1.ControlService.GetTask:input_type -> cyberstrike.v1.GetTaskRequest
-	36,  // 123: cyberstrike.v1.ControlService.ListTasks:input_type -> cyberstrike.v1.ListTasksRequest
-	39,  // 124: cyberstrike.v1.ControlService.ListCapabilities:input_type -> cyberstrike.v1.ListCapabilitiesRequest
-	42,  // 125: cyberstrike.v1.ControlService.ListEvents:input_type -> cyberstrike.v1.ListEventsRequest
-	44,  // 126: cyberstrike.v1.ControlService.WatchEvents:input_type -> cyberstrike.v1.WatchEventsRequest
-	46,  // 127: cyberstrike.v1.ControlService.GetTrace:input_type -> cyberstrike.v1.GetTraceRequest
-	48,  // 128: cyberstrike.v1.ControlService.GetArtifact:input_type -> cyberstrike.v1.GetArtifactRequest
-	50,  // 129: cyberstrike.v1.ControlService.Tunnel:input_type -> cyberstrike.v1.TunnelRequest
-	57,  // 130: cyberstrike.v1.ControlService.RecordPayload:input_type -> cyberstrike.v1.RecordPayloadRequest
-	60,  // 131: cyberstrike.v1.ControlService.ListPayloads:input_type -> cyberstrike.v1.ListPayloadsRequest
-	63,  // 132: cyberstrike.v1.ControlService.ListFootprints:input_type -> cyberstrike.v1.ListFootprintsRequest
-	65,  // 133: cyberstrike.v1.ControlService.RevokeImplant:input_type -> cyberstrike.v1.RevokeImplantRequest
-	67,  // 134: cyberstrike.v1.ControlService.CloseSession:input_type -> cyberstrike.v1.CloseSessionRequest
-	69,  // 135: cyberstrike.v1.ControlService.CancelSessionTasks:input_type -> cyberstrike.v1.CancelSessionTasksRequest
-	30,  // 136: cyberstrike.v1.ControlService.SetSessionHeartbeatPolicy:input_type -> cyberstrike.v1.SetSessionHeartbeatPolicyRequest
-	5,   // 137: cyberstrike.v1.ControlService.GetServerKeyStatus:input_type -> cyberstrike.v1.GetServerKeyStatusRequest
-	7,   // 138: cyberstrike.v1.ControlService.PrepareServerKeyRotation:input_type -> cyberstrike.v1.PrepareServerKeyRotationRequest
-	9,   // 139: cyberstrike.v1.ControlService.ActivateServerKeyRotation:input_type -> cyberstrike.v1.ActivateServerKeyRotationRequest
-	11,  // 140: cyberstrike.v1.ControlService.RetireServerKey:input_type -> cyberstrike.v1.RetireServerKeyRequest
-	72,  // 141: cyberstrike.v1.ControlService.CreateEdgeNode:input_type -> cyberstrike.v1.CreateEdgeNodeRequest
-	74,  // 142: cyberstrike.v1.ControlService.UpdateEdgeNode:input_type -> cyberstrike.v1.UpdateEdgeNodeRequest
-	76,  // 143: cyberstrike.v1.ControlService.ListEdgeNodes:input_type -> cyberstrike.v1.ListEdgeNodesRequest
-	78,  // 144: cyberstrike.v1.ControlService.RevokeEdgeNode:input_type -> cyberstrike.v1.RevokeEdgeNodeRequest
-	80,  // 145: cyberstrike.v1.ControlService.PublishShapingProfile:input_type -> cyberstrike.v1.PublishShapingProfileRequest
-	82,  // 146: cyberstrike.v1.ControlService.ListShapingProfiles:input_type -> cyberstrike.v1.ListShapingProfilesRequest
-	84,  // 147: cyberstrike.v1.ControlService.DeleteShapingProfile:input_type -> cyberstrike.v1.DeleteShapingProfileRequest
-	86,  // 148: cyberstrike.v1.ControlService.GetEdgeBundle:input_type -> cyberstrike.v1.GetEdgeBundleRequest
-	88,  // 149: cyberstrike.v1.ControlService.SetListenerEndpoints:input_type -> cyberstrike.v1.SetListenerEndpointsRequest
-	90,  // 150: cyberstrike.v1.ControlService.IssueRoleCertificate:input_type -> cyberstrike.v1.IssueRoleCertificateRequest
-	92,  // 151: cyberstrike.v1.ControlService.RevokeCertificate:input_type -> cyberstrike.v1.RevokeCertificateRequest
-	95,  // 152: cyberstrike.v1.ControlService.ListCertificates:input_type -> cyberstrike.v1.ListCertificatesRequest
-	97,  // 153: cyberstrike.v1.ControlService.ShredEnvelope:input_type -> cyberstrike.v1.ShredEnvelopeRequest
-	99,  // 154: cyberstrike.v1.ControlService.Keepalive:input_type -> cyberstrike.v1.KeepaliveRequest
-	101, // 155: cyberstrike.v1.ControlService.SimulatePolicy:input_type -> cyberstrike.v1.SimulatePolicyRequest
-	103, // 156: cyberstrike.v1.ControlService.ReloadPolicy:input_type -> cyberstrike.v1.ReloadPolicyRequest
-	105, // 157: cyberstrike.v1.ControlService.ListPolicyRules:input_type -> cyberstrike.v1.ListPolicyRulesRequest
-	107, // 158: cyberstrike.v1.ControlService.CreateEnvelope:input_type -> cyberstrike.v1.CreateEnvelopeRequest
-	109, // 159: cyberstrike.v1.ControlService.ListEnvelopes:input_type -> cyberstrike.v1.ListEnvelopesRequest
-	111, // 160: cyberstrike.v1.ControlService.RevokeEnvelope:input_type -> cyberstrike.v1.RevokeEnvelopeRequest
-	114, // 161: cyberstrike.v1.ControlService.ListApprovals:input_type -> cyberstrike.v1.ListApprovalsRequest
-	116, // 162: cyberstrike.v1.ControlService.DecideApproval:input_type -> cyberstrike.v1.DecideApprovalRequest
-	118, // 163: cyberstrike.v1.ControlService.AcquireLease:input_type -> cyberstrike.v1.AcquireLeaseRequest
-	120, // 164: cyberstrike.v1.ControlService.RenewLease:input_type -> cyberstrike.v1.RenewLeaseRequest
-	122, // 165: cyberstrike.v1.ControlService.ReleaseLease:input_type -> cyberstrike.v1.ReleaseLeaseRequest
-	124, // 166: cyberstrike.v1.ControlService.ListLeases:input_type -> cyberstrike.v1.ListLeasesRequest
-	126, // 167: cyberstrike.v1.ControlService.CancelTask:input_type -> cyberstrike.v1.CancelTaskRequest
-	128, // 168: cyberstrike.v1.ControlService.PublishCapability:input_type -> cyberstrike.v1.PublishCapabilityRequest
-	132, // 169: cyberstrike.v1.ControlService.GetWorldGraph:input_type -> cyberstrike.v1.GetWorldGraphRequest
-	134, // 170: cyberstrike.v1.ControlService.ApplyGraphDiff:input_type -> cyberstrike.v1.ApplyGraphDiffRequest
-	136, // 171: cyberstrike.v1.ControlService.GetDiagnostics:input_type -> cyberstrike.v1.GetDiagnosticsRequest
-	141, // 172: cyberstrike.v1.ControlService.FreezeServer:input_type -> cyberstrike.v1.FreezeServerRequest
-	146, // 173: cyberstrike.v1.ControlService.ListPlaybooks:input_type -> cyberstrike.v1.ListPlaybooksRequest
-	148, // 174: cyberstrike.v1.ControlService.GetPlaybook:input_type -> cyberstrike.v1.GetPlaybookRequest
-	150, // 175: cyberstrike.v1.ControlService.UpsertPlaybook:input_type -> cyberstrike.v1.UpsertPlaybookRequest
-	152, // 176: cyberstrike.v1.ControlService.DeletePlaybook:input_type -> cyberstrike.v1.DeletePlaybookRequest
-	154, // 177: cyberstrike.v1.ControlService.RunPlaybook:input_type -> cyberstrike.v1.RunPlaybookRequest
-	158, // 178: cyberstrike.v1.ControlService.ListPlaybookRuns:input_type -> cyberstrike.v1.ListPlaybookRunsRequest
-	161, // 179: cyberstrike.v1.ControlService.ListProjects:input_type -> cyberstrike.v1.ListProjectsRequest
-	163, // 180: cyberstrike.v1.ControlService.UpsertProject:input_type -> cyberstrike.v1.UpsertProjectRequest
-	165, // 181: cyberstrike.v1.ControlService.ArchiveProject:input_type -> cyberstrike.v1.ArchiveProjectRequest
-	168, // 182: cyberstrike.v1.ControlService.CreateOperator:input_type -> cyberstrike.v1.CreateOperatorRequest
-	170, // 183: cyberstrike.v1.ControlService.ListOperators:input_type -> cyberstrike.v1.ListOperatorsRequest
-	172, // 184: cyberstrike.v1.ControlService.UpdateOperator:input_type -> cyberstrike.v1.UpdateOperatorRequest
-	174, // 185: cyberstrike.v1.ControlService.RotateOperatorToken:input_type -> cyberstrike.v1.RotateOperatorTokenRequest
-	176, // 186: cyberstrike.v1.ControlService.DeleteOperator:input_type -> cyberstrike.v1.DeleteOperatorRequest
-	1,   // 187: cyberstrike.v1.ControlService.Login:output_type -> cyberstrike.v1.LoginResponse
-	3,   // 188: cyberstrike.v1.ControlService.GetServerInfo:output_type -> cyberstrike.v1.GetServerInfoResponse
-	15,  // 189: cyberstrike.v1.ControlService.CreateListener:output_type -> cyberstrike.v1.CreateListenerResponse
-	17,  // 190: cyberstrike.v1.ControlService.UpdateListener:output_type -> cyberstrike.v1.UpdateListenerResponse
-	19,  // 191: cyberstrike.v1.ControlService.DeleteListener:output_type -> cyberstrike.v1.DeleteListenerResponse
-	21,  // 192: cyberstrike.v1.ControlService.ListListeners:output_type -> cyberstrike.v1.ListListenersResponse
-	24,  // 193: cyberstrike.v1.ControlService.EnrollImplant:output_type -> cyberstrike.v1.EnrollImplantResponse
-	26,  // 194: cyberstrike.v1.ControlService.GetImplant:output_type -> cyberstrike.v1.GetImplantResponse
-	29,  // 195: cyberstrike.v1.ControlService.ListSessions:output_type -> cyberstrike.v1.ListSessionsResponse
-	33,  // 196: cyberstrike.v1.ControlService.CreateTask:output_type -> cyberstrike.v1.CreateTaskResponse
-	35,  // 197: cyberstrike.v1.ControlService.GetTask:output_type -> cyberstrike.v1.GetTaskResponse
-	37,  // 198: cyberstrike.v1.ControlService.ListTasks:output_type -> cyberstrike.v1.ListTasksResponse
-	40,  // 199: cyberstrike.v1.ControlService.ListCapabilities:output_type -> cyberstrike.v1.ListCapabilitiesResponse
-	43,  // 200: cyberstrike.v1.ControlService.ListEvents:output_type -> cyberstrike.v1.ListEventsResponse
-	45,  // 201: cyberstrike.v1.ControlService.WatchEvents:output_type -> cyberstrike.v1.WatchEventsResponse
-	47,  // 202: cyberstrike.v1.ControlService.GetTrace:output_type -> cyberstrike.v1.GetTraceResponse
-	49,  // 203: cyberstrike.v1.ControlService.GetArtifact:output_type -> cyberstrike.v1.GetArtifactResponse
-	54,  // 204: cyberstrike.v1.ControlService.Tunnel:output_type -> cyberstrike.v1.TunnelResponse
-	59,  // 205: cyberstrike.v1.ControlService.RecordPayload:output_type -> cyberstrike.v1.RecordPayloadResponse
-	61,  // 206: cyberstrike.v1.ControlService.ListPayloads:output_type -> cyberstrike.v1.ListPayloadsResponse
-	64,  // 207: cyberstrike.v1.ControlService.ListFootprints:output_type -> cyberstrike.v1.ListFootprintsResponse
-	66,  // 208: cyberstrike.v1.ControlService.RevokeImplant:output_type -> cyberstrike.v1.RevokeImplantResponse
-	68,  // 209: cyberstrike.v1.ControlService.CloseSession:output_type -> cyberstrike.v1.CloseSessionResponse
-	70,  // 210: cyberstrike.v1.ControlService.CancelSessionTasks:output_type -> cyberstrike.v1.CancelSessionTasksResponse
-	31,  // 211: cyberstrike.v1.ControlService.SetSessionHeartbeatPolicy:output_type -> cyberstrike.v1.SetSessionHeartbeatPolicyResponse
-	6,   // 212: cyberstrike.v1.ControlService.GetServerKeyStatus:output_type -> cyberstrike.v1.GetServerKeyStatusResponse
-	8,   // 213: cyberstrike.v1.ControlService.PrepareServerKeyRotation:output_type -> cyberstrike.v1.PrepareServerKeyRotationResponse
-	10,  // 214: cyberstrike.v1.ControlService.ActivateServerKeyRotation:output_type -> cyberstrike.v1.ActivateServerKeyRotationResponse
-	12,  // 215: cyberstrike.v1.ControlService.RetireServerKey:output_type -> cyberstrike.v1.RetireServerKeyResponse
-	73,  // 216: cyberstrike.v1.ControlService.CreateEdgeNode:output_type -> cyberstrike.v1.CreateEdgeNodeResponse
-	75,  // 217: cyberstrike.v1.ControlService.UpdateEdgeNode:output_type -> cyberstrike.v1.UpdateEdgeNodeResponse
-	77,  // 218: cyberstrike.v1.ControlService.ListEdgeNodes:output_type -> cyberstrike.v1.ListEdgeNodesResponse
-	79,  // 219: cyberstrike.v1.ControlService.RevokeEdgeNode:output_type -> cyberstrike.v1.RevokeEdgeNodeResponse
-	81,  // 220: cyberstrike.v1.ControlService.PublishShapingProfile:output_type -> cyberstrike.v1.PublishShapingProfileResponse
-	83,  // 221: cyberstrike.v1.ControlService.ListShapingProfiles:output_type -> cyberstrike.v1.ListShapingProfilesResponse
-	85,  // 222: cyberstrike.v1.ControlService.DeleteShapingProfile:output_type -> cyberstrike.v1.DeleteShapingProfileResponse
-	87,  // 223: cyberstrike.v1.ControlService.GetEdgeBundle:output_type -> cyberstrike.v1.GetEdgeBundleResponse
-	89,  // 224: cyberstrike.v1.ControlService.SetListenerEndpoints:output_type -> cyberstrike.v1.SetListenerEndpointsResponse
-	91,  // 225: cyberstrike.v1.ControlService.IssueRoleCertificate:output_type -> cyberstrike.v1.IssueRoleCertificateResponse
-	93,  // 226: cyberstrike.v1.ControlService.RevokeCertificate:output_type -> cyberstrike.v1.RevokeCertificateResponse
-	96,  // 227: cyberstrike.v1.ControlService.ListCertificates:output_type -> cyberstrike.v1.ListCertificatesResponse
-	98,  // 228: cyberstrike.v1.ControlService.ShredEnvelope:output_type -> cyberstrike.v1.ShredEnvelopeResponse
-	100, // 229: cyberstrike.v1.ControlService.Keepalive:output_type -> cyberstrike.v1.KeepaliveResponse
-	102, // 230: cyberstrike.v1.ControlService.SimulatePolicy:output_type -> cyberstrike.v1.SimulatePolicyResponse
-	104, // 231: cyberstrike.v1.ControlService.ReloadPolicy:output_type -> cyberstrike.v1.ReloadPolicyResponse
-	106, // 232: cyberstrike.v1.ControlService.ListPolicyRules:output_type -> cyberstrike.v1.ListPolicyRulesResponse
-	108, // 233: cyberstrike.v1.ControlService.CreateEnvelope:output_type -> cyberstrike.v1.CreateEnvelopeResponse
-	110, // 234: cyberstrike.v1.ControlService.ListEnvelopes:output_type -> cyberstrike.v1.ListEnvelopesResponse
-	112, // 235: cyberstrike.v1.ControlService.RevokeEnvelope:output_type -> cyberstrike.v1.RevokeEnvelopeResponse
-	115, // 236: cyberstrike.v1.ControlService.ListApprovals:output_type -> cyberstrike.v1.ListApprovalsResponse
-	117, // 237: cyberstrike.v1.ControlService.DecideApproval:output_type -> cyberstrike.v1.DecideApprovalResponse
-	119, // 238: cyberstrike.v1.ControlService.AcquireLease:output_type -> cyberstrike.v1.AcquireLeaseResponse
-	121, // 239: cyberstrike.v1.ControlService.RenewLease:output_type -> cyberstrike.v1.RenewLeaseResponse
-	123, // 240: cyberstrike.v1.ControlService.ReleaseLease:output_type -> cyberstrike.v1.ReleaseLeaseResponse
-	125, // 241: cyberstrike.v1.ControlService.ListLeases:output_type -> cyberstrike.v1.ListLeasesResponse
-	127, // 242: cyberstrike.v1.ControlService.CancelTask:output_type -> cyberstrike.v1.CancelTaskResponse
-	129, // 243: cyberstrike.v1.ControlService.PublishCapability:output_type -> cyberstrike.v1.PublishCapabilityResponse
-	133, // 244: cyberstrike.v1.ControlService.GetWorldGraph:output_type -> cyberstrike.v1.GetWorldGraphResponse
-	135, // 245: cyberstrike.v1.ControlService.ApplyGraphDiff:output_type -> cyberstrike.v1.ApplyGraphDiffResponse
-	140, // 246: cyberstrike.v1.ControlService.GetDiagnostics:output_type -> cyberstrike.v1.GetDiagnosticsResponse
-	142, // 247: cyberstrike.v1.ControlService.FreezeServer:output_type -> cyberstrike.v1.FreezeServerResponse
-	147, // 248: cyberstrike.v1.ControlService.ListPlaybooks:output_type -> cyberstrike.v1.ListPlaybooksResponse
-	149, // 249: cyberstrike.v1.ControlService.GetPlaybook:output_type -> cyberstrike.v1.GetPlaybookResponse
-	151, // 250: cyberstrike.v1.ControlService.UpsertPlaybook:output_type -> cyberstrike.v1.UpsertPlaybookResponse
-	153, // 251: cyberstrike.v1.ControlService.DeletePlaybook:output_type -> cyberstrike.v1.DeletePlaybookResponse
-	157, // 252: cyberstrike.v1.ControlService.RunPlaybook:output_type -> cyberstrike.v1.RunPlaybookResponse
-	159, // 253: cyberstrike.v1.ControlService.ListPlaybookRuns:output_type -> cyberstrike.v1.ListPlaybookRunsResponse
-	162, // 254: cyberstrike.v1.ControlService.ListProjects:output_type -> cyberstrike.v1.ListProjectsResponse
-	164, // 255: cyberstrike.v1.ControlService.UpsertProject:output_type -> cyberstrike.v1.UpsertProjectResponse
-	166, // 256: cyberstrike.v1.ControlService.ArchiveProject:output_type -> cyberstrike.v1.ArchiveProjectResponse
-	169, // 257: cyberstrike.v1.ControlService.CreateOperator:output_type -> cyberstrike.v1.CreateOperatorResponse
-	171, // 258: cyberstrike.v1.ControlService.ListOperators:output_type -> cyberstrike.v1.ListOperatorsResponse
-	173, // 259: cyberstrike.v1.ControlService.UpdateOperator:output_type -> cyberstrike.v1.UpdateOperatorResponse
-	175, // 260: cyberstrike.v1.ControlService.RotateOperatorToken:output_type -> cyberstrike.v1.RotateOperatorTokenResponse
-	177, // 261: cyberstrike.v1.ControlService.DeleteOperator:output_type -> cyberstrike.v1.DeleteOperatorResponse
-	187, // [187:262] is the sub-list for method output_type
-	112, // [112:187] is the sub-list for method input_type
-	112, // [112:112] is the sub-list for extension type_name
-	112, // [112:112] is the sub-list for extension extendee
-	0,   // [0:112] is the sub-list for field type_name
+	219, // 13: cyberstrike.v1.SessionSummary.last_seen_at:type_name -> google.protobuf.Timestamp
+	219, // 14: cyberstrike.v1.SessionSummary.created_at:type_name -> google.protobuf.Timestamp
+	220, // 15: cyberstrike.v1.SessionSummary.heartbeat_policy:type_name -> cyberstrike.v1.HeartbeatPolicy
+	221, // 16: cyberstrike.v1.SessionSummary.traffic_policy:type_name -> cyberstrike.v1.TrafficPolicy
+	28,  // 17: cyberstrike.v1.ListSessionsResponse.sessions:type_name -> cyberstrike.v1.SessionSummary
+	222, // 18: cyberstrike.v1.CreateTaskResponse.task:type_name -> cyberstrike.v1.Task
+	222, // 19: cyberstrike.v1.GetTaskResponse.task:type_name -> cyberstrike.v1.Task
+	222, // 20: cyberstrike.v1.ListTasksResponse.tasks:type_name -> cyberstrike.v1.Task
+	223, // 21: cyberstrike.v1.CapabilityInfo.delivery:type_name -> cyberstrike.v1.DeliverySemantics
+	40,  // 22: cyberstrike.v1.ListCapabilitiesResponse.capabilities:type_name -> cyberstrike.v1.CapabilityInfo
+	219, // 23: cyberstrike.v1.Event.occurred_at:type_name -> google.protobuf.Timestamp
+	43,  // 24: cyberstrike.v1.ListEventsResponse.events:type_name -> cyberstrike.v1.Event
+	43,  // 25: cyberstrike.v1.WatchEventsResponse.event:type_name -> cyberstrike.v1.Event
+	222, // 26: cyberstrike.v1.GetTraceResponse.tasks:type_name -> cyberstrike.v1.Task
+	224, // 27: cyberstrike.v1.GetTraceResponse.transitions:type_name -> cyberstrike.v1.TaskTransition
+	43,  // 28: cyberstrike.v1.GetTraceResponse.events:type_name -> cyberstrike.v1.Event
+	53,  // 29: cyberstrike.v1.TunnelRequest.open:type_name -> cyberstrike.v1.TunnelOpen
+	54,  // 30: cyberstrike.v1.TunnelRequest.data:type_name -> cyberstrike.v1.TunnelData
+	55,  // 31: cyberstrike.v1.TunnelRequest.close:type_name -> cyberstrike.v1.TunnelClose
+	57,  // 32: cyberstrike.v1.TunnelResponse.open:type_name -> cyberstrike.v1.TunnelOpenResult
+	54,  // 33: cyberstrike.v1.TunnelResponse.data:type_name -> cyberstrike.v1.TunnelData
+	55,  // 34: cyberstrike.v1.TunnelResponse.close:type_name -> cyberstrike.v1.TunnelClose
+	58,  // 35: cyberstrike.v1.TunnelResponse.error:type_name -> cyberstrike.v1.TunnelError
+	219, // 36: cyberstrike.v1.RecordPayloadRequest.kill_date:type_name -> google.protobuf.Timestamp
+	219, // 37: cyberstrike.v1.PayloadRecord.kill_date:type_name -> google.protobuf.Timestamp
+	219, // 38: cyberstrike.v1.PayloadRecord.created_at:type_name -> google.protobuf.Timestamp
+	60,  // 39: cyberstrike.v1.RecordPayloadResponse.payload:type_name -> cyberstrike.v1.PayloadRecord
+	60,  // 40: cyberstrike.v1.ListPayloadsResponse.payloads:type_name -> cyberstrike.v1.PayloadRecord
+	219, // 41: cyberstrike.v1.FootprintRecord.created_at:type_name -> google.protobuf.Timestamp
+	219, // 42: cyberstrike.v1.FootprintRecord.cleaned_at:type_name -> google.protobuf.Timestamp
+	64,  // 43: cyberstrike.v1.ListFootprintsResponse.footprints:type_name -> cyberstrike.v1.FootprintRecord
+	23,  // 44: cyberstrike.v1.RevokeImplantResponse.implant:type_name -> cyberstrike.v1.ImplantIdentity
+	222, // 45: cyberstrike.v1.CancelSessionTasksResponse.tasks:type_name -> cyberstrike.v1.Task
+	219, // 46: cyberstrike.v1.EdgeNode.cert_not_after:type_name -> google.protobuf.Timestamp
+	219, // 47: cyberstrike.v1.EdgeNode.created_at:type_name -> google.protobuf.Timestamp
+	219, // 48: cyberstrike.v1.EdgeNode.revoked_at:type_name -> google.protobuf.Timestamp
+	219, // 49: cyberstrike.v1.EdgeNode.last_seen_at:type_name -> google.protobuf.Timestamp
+	73,  // 50: cyberstrike.v1.CreateEdgeNodeResponse.node:type_name -> cyberstrike.v1.EdgeNode
+	73,  // 51: cyberstrike.v1.UpdateEdgeNodeResponse.node:type_name -> cyberstrike.v1.EdgeNode
+	73,  // 52: cyberstrike.v1.ListEdgeNodesResponse.nodes:type_name -> cyberstrike.v1.EdgeNode
+	73,  // 53: cyberstrike.v1.RevokeEdgeNodeResponse.node:type_name -> cyberstrike.v1.EdgeNode
+	225, // 54: cyberstrike.v1.PublishShapingProfileResponse.profile:type_name -> cyberstrike.v1.EdgeProfile
+	225, // 55: cyberstrike.v1.ListShapingProfilesResponse.profiles:type_name -> cyberstrike.v1.EdgeProfile
+	225, // 56: cyberstrike.v1.GetEdgeBundleResponse.profiles:type_name -> cyberstrike.v1.EdgeProfile
+	226, // 57: cyberstrike.v1.SetListenerEndpointsRequest.endpoints:type_name -> cyberstrike.v1.EndpointCandidate
+	226, // 58: cyberstrike.v1.SetListenerEndpointsResponse.endpoints:type_name -> cyberstrike.v1.EndpointCandidate
+	219, // 59: cyberstrike.v1.IssueRoleCertificateResponse.expires_at:type_name -> google.protobuf.Timestamp
+	219, // 60: cyberstrike.v1.CertificateRecord.expires_at:type_name -> google.protobuf.Timestamp
+	219, // 61: cyberstrike.v1.CertificateRecord.revoked_at:type_name -> google.protobuf.Timestamp
+	219, // 62: cyberstrike.v1.CertificateRecord.created_at:type_name -> google.protobuf.Timestamp
+	96,  // 63: cyberstrike.v1.ListCertificatesResponse.certificates:type_name -> cyberstrike.v1.CertificateRecord
+	219, // 64: cyberstrike.v1.KeepaliveResponse.server_time:type_name -> google.protobuf.Timestamp
+	227, // 65: cyberstrike.v1.SimulatePolicyResponse.verdict:type_name -> cyberstrike.v1.PolicyVerdict
+	228, // 66: cyberstrike.v1.ListPolicyRulesResponse.rules:type_name -> cyberstrike.v1.PolicyRuleInfo
+	229, // 67: cyberstrike.v1.CreateEnvelopeResponse.envelope:type_name -> cyberstrike.v1.TacticalEnvelope
+	229, // 68: cyberstrike.v1.ListEnvelopesResponse.envelopes:type_name -> cyberstrike.v1.TacticalEnvelope
+	229, // 69: cyberstrike.v1.RevokeEnvelopeResponse.envelope:type_name -> cyberstrike.v1.TacticalEnvelope
+	219, // 70: cyberstrike.v1.Approval.requested_at:type_name -> google.protobuf.Timestamp
+	219, // 71: cyberstrike.v1.Approval.decided_at:type_name -> google.protobuf.Timestamp
+	115, // 72: cyberstrike.v1.ListApprovalsResponse.approvals:type_name -> cyberstrike.v1.Approval
+	222, // 73: cyberstrike.v1.DecideApprovalResponse.task:type_name -> cyberstrike.v1.Task
+	230, // 74: cyberstrike.v1.AcquireLeaseRequest.lock_mode:type_name -> cyberstrike.v1.LeaseMode
+	231, // 75: cyberstrike.v1.AcquireLeaseRequest.phase:type_name -> cyberstrike.v1.LeasePhase
+	232, // 76: cyberstrike.v1.AcquireLeaseResponse.lease:type_name -> cyberstrike.v1.SessionLease
+	232, // 77: cyberstrike.v1.RenewLeaseResponse.lease:type_name -> cyberstrike.v1.SessionLease
+	232, // 78: cyberstrike.v1.ReleaseLeaseResponse.lease:type_name -> cyberstrike.v1.SessionLease
+	232, // 79: cyberstrike.v1.ListLeasesResponse.leases:type_name -> cyberstrike.v1.SessionLease
+	222, // 80: cyberstrike.v1.CancelTaskResponse.task:type_name -> cyberstrike.v1.Task
+	40,  // 81: cyberstrike.v1.PublishCapabilityResponse.capability:type_name -> cyberstrike.v1.CapabilityInfo
+	132, // 82: cyberstrike.v1.GetWorldGraphResponse.nodes:type_name -> cyberstrike.v1.GraphNode
+	133, // 83: cyberstrike.v1.GetWorldGraphResponse.edges:type_name -> cyberstrike.v1.GraphEdge
+	233, // 84: cyberstrike.v1.ApplyGraphDiffRequest.diff:type_name -> cyberstrike.v1.GraphDiff
+	217, // 85: cyberstrike.v1.DiagnosticFinding.evidence:type_name -> cyberstrike.v1.DiagnosticFinding.EvidenceEntry
+	219, // 86: cyberstrike.v1.GetDiagnosticsResponse.generated_at:type_name -> google.protobuf.Timestamp
+	139, // 87: cyberstrike.v1.GetDiagnosticsResponse.findings:type_name -> cyberstrike.v1.DiagnosticFinding
+	222, // 88: cyberstrike.v1.GetDiagnosticsResponse.tasks:type_name -> cyberstrike.v1.Task
+	224, // 89: cyberstrike.v1.GetDiagnosticsResponse.transitions:type_name -> cyberstrike.v1.TaskTransition
+	140, // 90: cyberstrike.v1.GetDiagnosticsResponse.events:type_name -> cyberstrike.v1.DiagnosticEvent
+	141, // 91: cyberstrike.v1.GetDiagnosticsResponse.audit:type_name -> cyberstrike.v1.DiagnosticAudit
+	232, // 92: cyberstrike.v1.GetDiagnosticsResponse.leases:type_name -> cyberstrike.v1.SessionLease
+	64,  // 93: cyberstrike.v1.GetDiagnosticsResponse.footprints:type_name -> cyberstrike.v1.FootprintRecord
+	28,  // 94: cyberstrike.v1.GetDiagnosticsResponse.sessions:type_name -> cyberstrike.v1.SessionSummary
+	145, // 95: cyberstrike.v1.Playbook.nodes:type_name -> cyberstrike.v1.PlaybookNode
+	146, // 96: cyberstrike.v1.Playbook.edges:type_name -> cyberstrike.v1.PlaybookEdge
+	147, // 97: cyberstrike.v1.ListPlaybooksResponse.playbooks:type_name -> cyberstrike.v1.Playbook
+	147, // 98: cyberstrike.v1.GetPlaybookResponse.playbook:type_name -> cyberstrike.v1.Playbook
+	147, // 99: cyberstrike.v1.UpsertPlaybookRequest.playbook:type_name -> cyberstrike.v1.Playbook
+	147, // 100: cyberstrike.v1.UpsertPlaybookResponse.playbook:type_name -> cyberstrike.v1.Playbook
+	218, // 101: cyberstrike.v1.RunPlaybookRequest.params_json:type_name -> cyberstrike.v1.RunPlaybookRequest.ParamsJsonEntry
+	157, // 102: cyberstrike.v1.PlaybookRun.results:type_name -> cyberstrike.v1.PlaybookNodeResult
+	158, // 103: cyberstrike.v1.RunPlaybookResponse.run:type_name -> cyberstrike.v1.PlaybookRun
+	158, // 104: cyberstrike.v1.ListPlaybookRunsResponse.runs:type_name -> cyberstrike.v1.PlaybookRun
+	162, // 105: cyberstrike.v1.ListProjectsResponse.projects:type_name -> cyberstrike.v1.Project
+	162, // 106: cyberstrike.v1.UpsertProjectRequest.project:type_name -> cyberstrike.v1.Project
+	162, // 107: cyberstrike.v1.UpsertProjectResponse.project:type_name -> cyberstrike.v1.Project
+	162, // 108: cyberstrike.v1.ArchiveProjectResponse.project:type_name -> cyberstrike.v1.Project
+	169, // 109: cyberstrike.v1.CreateOperatorResponse.operator:type_name -> cyberstrike.v1.OperatorAccount
+	169, // 110: cyberstrike.v1.ListOperatorsResponse.operators:type_name -> cyberstrike.v1.OperatorAccount
+	169, // 111: cyberstrike.v1.UpdateOperatorResponse.operator:type_name -> cyberstrike.v1.OperatorAccount
+	169, // 112: cyberstrike.v1.RotateOperatorTokenResponse.operator:type_name -> cyberstrike.v1.OperatorAccount
+	180, // 113: cyberstrike.v1.CreateTeamResponse.team:type_name -> cyberstrike.v1.Team
+	180, // 114: cyberstrike.v1.ListTeamsResponse.teams:type_name -> cyberstrike.v1.Team
+	180, // 115: cyberstrike.v1.UpdateTeamResponse.team:type_name -> cyberstrike.v1.Team
+	181, // 116: cyberstrike.v1.ListTeamMembersResponse.members:type_name -> cyberstrike.v1.TeamMember
+	181, // 117: cyberstrike.v1.AddTeamMemberResponse.member:type_name -> cyberstrike.v1.TeamMember
+	181, // 118: cyberstrike.v1.UpdateTeamMemberResponse.member:type_name -> cyberstrike.v1.TeamMember
+	182, // 119: cyberstrike.v1.CreateTeamInviteResponse.invite:type_name -> cyberstrike.v1.TeamInvite
+	182, // 120: cyberstrike.v1.ListTeamInvitesResponse.invites:type_name -> cyberstrike.v1.TeamInvite
+	182, // 121: cyberstrike.v1.RevokeTeamInviteResponse.invite:type_name -> cyberstrike.v1.TeamInvite
+	181, // 122: cyberstrike.v1.AcceptTeamInviteResponse.member:type_name -> cyberstrike.v1.TeamMember
+	180, // 123: cyberstrike.v1.AcceptTeamInviteResponse.team:type_name -> cyberstrike.v1.Team
+	162, // 124: cyberstrike.v1.SetProjectTeamResponse.project:type_name -> cyberstrike.v1.Project
+	234, // 125: cyberstrike.v1.ListTargetRateLocksResponse.locks:type_name -> cyberstrike.v1.TargetRateLock
+	234, // 126: cyberstrike.v1.AcquireTargetRateLockResponse.lock:type_name -> cyberstrike.v1.TargetRateLock
+	234, // 127: cyberstrike.v1.RenewTargetRateLockResponse.lock:type_name -> cyberstrike.v1.TargetRateLock
+	0,   // 128: cyberstrike.v1.ControlService.Login:input_type -> cyberstrike.v1.LoginRequest
+	2,   // 129: cyberstrike.v1.ControlService.GetServerInfo:input_type -> cyberstrike.v1.GetServerInfoRequest
+	13,  // 130: cyberstrike.v1.ControlService.CreateListener:input_type -> cyberstrike.v1.CreateListenerRequest
+	16,  // 131: cyberstrike.v1.ControlService.UpdateListener:input_type -> cyberstrike.v1.UpdateListenerRequest
+	18,  // 132: cyberstrike.v1.ControlService.DeleteListener:input_type -> cyberstrike.v1.DeleteListenerRequest
+	20,  // 133: cyberstrike.v1.ControlService.ListListeners:input_type -> cyberstrike.v1.ListListenersRequest
+	22,  // 134: cyberstrike.v1.ControlService.EnrollImplant:input_type -> cyberstrike.v1.EnrollImplantRequest
+	25,  // 135: cyberstrike.v1.ControlService.GetImplant:input_type -> cyberstrike.v1.GetImplantRequest
+	27,  // 136: cyberstrike.v1.ControlService.ListSessions:input_type -> cyberstrike.v1.ListSessionsRequest
+	34,  // 137: cyberstrike.v1.ControlService.CreateTask:input_type -> cyberstrike.v1.CreateTaskRequest
+	36,  // 138: cyberstrike.v1.ControlService.GetTask:input_type -> cyberstrike.v1.GetTaskRequest
+	38,  // 139: cyberstrike.v1.ControlService.ListTasks:input_type -> cyberstrike.v1.ListTasksRequest
+	41,  // 140: cyberstrike.v1.ControlService.ListCapabilities:input_type -> cyberstrike.v1.ListCapabilitiesRequest
+	44,  // 141: cyberstrike.v1.ControlService.ListEvents:input_type -> cyberstrike.v1.ListEventsRequest
+	46,  // 142: cyberstrike.v1.ControlService.WatchEvents:input_type -> cyberstrike.v1.WatchEventsRequest
+	48,  // 143: cyberstrike.v1.ControlService.GetTrace:input_type -> cyberstrike.v1.GetTraceRequest
+	50,  // 144: cyberstrike.v1.ControlService.GetArtifact:input_type -> cyberstrike.v1.GetArtifactRequest
+	52,  // 145: cyberstrike.v1.ControlService.Tunnel:input_type -> cyberstrike.v1.TunnelRequest
+	59,  // 146: cyberstrike.v1.ControlService.RecordPayload:input_type -> cyberstrike.v1.RecordPayloadRequest
+	62,  // 147: cyberstrike.v1.ControlService.ListPayloads:input_type -> cyberstrike.v1.ListPayloadsRequest
+	65,  // 148: cyberstrike.v1.ControlService.ListFootprints:input_type -> cyberstrike.v1.ListFootprintsRequest
+	67,  // 149: cyberstrike.v1.ControlService.RevokeImplant:input_type -> cyberstrike.v1.RevokeImplantRequest
+	69,  // 150: cyberstrike.v1.ControlService.CloseSession:input_type -> cyberstrike.v1.CloseSessionRequest
+	71,  // 151: cyberstrike.v1.ControlService.CancelSessionTasks:input_type -> cyberstrike.v1.CancelSessionTasksRequest
+	30,  // 152: cyberstrike.v1.ControlService.SetSessionHeartbeatPolicy:input_type -> cyberstrike.v1.SetSessionHeartbeatPolicyRequest
+	5,   // 153: cyberstrike.v1.ControlService.GetServerKeyStatus:input_type -> cyberstrike.v1.GetServerKeyStatusRequest
+	7,   // 154: cyberstrike.v1.ControlService.PrepareServerKeyRotation:input_type -> cyberstrike.v1.PrepareServerKeyRotationRequest
+	9,   // 155: cyberstrike.v1.ControlService.ActivateServerKeyRotation:input_type -> cyberstrike.v1.ActivateServerKeyRotationRequest
+	11,  // 156: cyberstrike.v1.ControlService.RetireServerKey:input_type -> cyberstrike.v1.RetireServerKeyRequest
+	74,  // 157: cyberstrike.v1.ControlService.CreateEdgeNode:input_type -> cyberstrike.v1.CreateEdgeNodeRequest
+	76,  // 158: cyberstrike.v1.ControlService.UpdateEdgeNode:input_type -> cyberstrike.v1.UpdateEdgeNodeRequest
+	78,  // 159: cyberstrike.v1.ControlService.ListEdgeNodes:input_type -> cyberstrike.v1.ListEdgeNodesRequest
+	80,  // 160: cyberstrike.v1.ControlService.RevokeEdgeNode:input_type -> cyberstrike.v1.RevokeEdgeNodeRequest
+	82,  // 161: cyberstrike.v1.ControlService.PublishShapingProfile:input_type -> cyberstrike.v1.PublishShapingProfileRequest
+	84,  // 162: cyberstrike.v1.ControlService.ListShapingProfiles:input_type -> cyberstrike.v1.ListShapingProfilesRequest
+	86,  // 163: cyberstrike.v1.ControlService.DeleteShapingProfile:input_type -> cyberstrike.v1.DeleteShapingProfileRequest
+	88,  // 164: cyberstrike.v1.ControlService.GetEdgeBundle:input_type -> cyberstrike.v1.GetEdgeBundleRequest
+	90,  // 165: cyberstrike.v1.ControlService.SetListenerEndpoints:input_type -> cyberstrike.v1.SetListenerEndpointsRequest
+	92,  // 166: cyberstrike.v1.ControlService.IssueRoleCertificate:input_type -> cyberstrike.v1.IssueRoleCertificateRequest
+	94,  // 167: cyberstrike.v1.ControlService.RevokeCertificate:input_type -> cyberstrike.v1.RevokeCertificateRequest
+	97,  // 168: cyberstrike.v1.ControlService.ListCertificates:input_type -> cyberstrike.v1.ListCertificatesRequest
+	99,  // 169: cyberstrike.v1.ControlService.ShredEnvelope:input_type -> cyberstrike.v1.ShredEnvelopeRequest
+	101, // 170: cyberstrike.v1.ControlService.Keepalive:input_type -> cyberstrike.v1.KeepaliveRequest
+	103, // 171: cyberstrike.v1.ControlService.SimulatePolicy:input_type -> cyberstrike.v1.SimulatePolicyRequest
+	105, // 172: cyberstrike.v1.ControlService.ReloadPolicy:input_type -> cyberstrike.v1.ReloadPolicyRequest
+	107, // 173: cyberstrike.v1.ControlService.ListPolicyRules:input_type -> cyberstrike.v1.ListPolicyRulesRequest
+	109, // 174: cyberstrike.v1.ControlService.CreateEnvelope:input_type -> cyberstrike.v1.CreateEnvelopeRequest
+	111, // 175: cyberstrike.v1.ControlService.ListEnvelopes:input_type -> cyberstrike.v1.ListEnvelopesRequest
+	113, // 176: cyberstrike.v1.ControlService.RevokeEnvelope:input_type -> cyberstrike.v1.RevokeEnvelopeRequest
+	116, // 177: cyberstrike.v1.ControlService.ListApprovals:input_type -> cyberstrike.v1.ListApprovalsRequest
+	118, // 178: cyberstrike.v1.ControlService.DecideApproval:input_type -> cyberstrike.v1.DecideApprovalRequest
+	120, // 179: cyberstrike.v1.ControlService.AcquireLease:input_type -> cyberstrike.v1.AcquireLeaseRequest
+	122, // 180: cyberstrike.v1.ControlService.RenewLease:input_type -> cyberstrike.v1.RenewLeaseRequest
+	124, // 181: cyberstrike.v1.ControlService.ReleaseLease:input_type -> cyberstrike.v1.ReleaseLeaseRequest
+	126, // 182: cyberstrike.v1.ControlService.ListLeases:input_type -> cyberstrike.v1.ListLeasesRequest
+	128, // 183: cyberstrike.v1.ControlService.CancelTask:input_type -> cyberstrike.v1.CancelTaskRequest
+	130, // 184: cyberstrike.v1.ControlService.PublishCapability:input_type -> cyberstrike.v1.PublishCapabilityRequest
+	134, // 185: cyberstrike.v1.ControlService.GetWorldGraph:input_type -> cyberstrike.v1.GetWorldGraphRequest
+	136, // 186: cyberstrike.v1.ControlService.ApplyGraphDiff:input_type -> cyberstrike.v1.ApplyGraphDiffRequest
+	138, // 187: cyberstrike.v1.ControlService.GetDiagnostics:input_type -> cyberstrike.v1.GetDiagnosticsRequest
+	143, // 188: cyberstrike.v1.ControlService.FreezeServer:input_type -> cyberstrike.v1.FreezeServerRequest
+	148, // 189: cyberstrike.v1.ControlService.ListPlaybooks:input_type -> cyberstrike.v1.ListPlaybooksRequest
+	150, // 190: cyberstrike.v1.ControlService.GetPlaybook:input_type -> cyberstrike.v1.GetPlaybookRequest
+	152, // 191: cyberstrike.v1.ControlService.UpsertPlaybook:input_type -> cyberstrike.v1.UpsertPlaybookRequest
+	154, // 192: cyberstrike.v1.ControlService.DeletePlaybook:input_type -> cyberstrike.v1.DeletePlaybookRequest
+	156, // 193: cyberstrike.v1.ControlService.RunPlaybook:input_type -> cyberstrike.v1.RunPlaybookRequest
+	160, // 194: cyberstrike.v1.ControlService.ListPlaybookRuns:input_type -> cyberstrike.v1.ListPlaybookRunsRequest
+	163, // 195: cyberstrike.v1.ControlService.ListProjects:input_type -> cyberstrike.v1.ListProjectsRequest
+	165, // 196: cyberstrike.v1.ControlService.UpsertProject:input_type -> cyberstrike.v1.UpsertProjectRequest
+	167, // 197: cyberstrike.v1.ControlService.ArchiveProject:input_type -> cyberstrike.v1.ArchiveProjectRequest
+	170, // 198: cyberstrike.v1.ControlService.CreateOperator:input_type -> cyberstrike.v1.CreateOperatorRequest
+	172, // 199: cyberstrike.v1.ControlService.ListOperators:input_type -> cyberstrike.v1.ListOperatorsRequest
+	174, // 200: cyberstrike.v1.ControlService.UpdateOperator:input_type -> cyberstrike.v1.UpdateOperatorRequest
+	176, // 201: cyberstrike.v1.ControlService.RotateOperatorToken:input_type -> cyberstrike.v1.RotateOperatorTokenRequest
+	178, // 202: cyberstrike.v1.ControlService.DeleteOperator:input_type -> cyberstrike.v1.DeleteOperatorRequest
+	183, // 203: cyberstrike.v1.ControlService.CreateTeam:input_type -> cyberstrike.v1.CreateTeamRequest
+	185, // 204: cyberstrike.v1.ControlService.ListTeams:input_type -> cyberstrike.v1.ListTeamsRequest
+	187, // 205: cyberstrike.v1.ControlService.UpdateTeam:input_type -> cyberstrike.v1.UpdateTeamRequest
+	189, // 206: cyberstrike.v1.ControlService.DeleteTeam:input_type -> cyberstrike.v1.DeleteTeamRequest
+	191, // 207: cyberstrike.v1.ControlService.ListTeamMembers:input_type -> cyberstrike.v1.ListTeamMembersRequest
+	193, // 208: cyberstrike.v1.ControlService.AddTeamMember:input_type -> cyberstrike.v1.AddTeamMemberRequest
+	195, // 209: cyberstrike.v1.ControlService.UpdateTeamMember:input_type -> cyberstrike.v1.UpdateTeamMemberRequest
+	197, // 210: cyberstrike.v1.ControlService.RemoveTeamMember:input_type -> cyberstrike.v1.RemoveTeamMemberRequest
+	199, // 211: cyberstrike.v1.ControlService.CreateTeamInvite:input_type -> cyberstrike.v1.CreateTeamInviteRequest
+	201, // 212: cyberstrike.v1.ControlService.ListTeamInvites:input_type -> cyberstrike.v1.ListTeamInvitesRequest
+	203, // 213: cyberstrike.v1.ControlService.RevokeTeamInvite:input_type -> cyberstrike.v1.RevokeTeamInviteRequest
+	205, // 214: cyberstrike.v1.ControlService.AcceptTeamInvite:input_type -> cyberstrike.v1.AcceptTeamInviteRequest
+	207, // 215: cyberstrike.v1.ControlService.SetProjectTeam:input_type -> cyberstrike.v1.SetProjectTeamRequest
+	209, // 216: cyberstrike.v1.ControlService.ListTargetRateLocks:input_type -> cyberstrike.v1.ListTargetRateLocksRequest
+	211, // 217: cyberstrike.v1.ControlService.AcquireTargetRateLock:input_type -> cyberstrike.v1.AcquireTargetRateLockRequest
+	213, // 218: cyberstrike.v1.ControlService.RenewTargetRateLock:input_type -> cyberstrike.v1.RenewTargetRateLockRequest
+	215, // 219: cyberstrike.v1.ControlService.ReleaseTargetRateLock:input_type -> cyberstrike.v1.ReleaseTargetRateLockRequest
+	32,  // 220: cyberstrike.v1.ControlService.SetSessionTrafficPolicy:input_type -> cyberstrike.v1.SetSessionTrafficPolicyRequest
+	1,   // 221: cyberstrike.v1.ControlService.Login:output_type -> cyberstrike.v1.LoginResponse
+	3,   // 222: cyberstrike.v1.ControlService.GetServerInfo:output_type -> cyberstrike.v1.GetServerInfoResponse
+	15,  // 223: cyberstrike.v1.ControlService.CreateListener:output_type -> cyberstrike.v1.CreateListenerResponse
+	17,  // 224: cyberstrike.v1.ControlService.UpdateListener:output_type -> cyberstrike.v1.UpdateListenerResponse
+	19,  // 225: cyberstrike.v1.ControlService.DeleteListener:output_type -> cyberstrike.v1.DeleteListenerResponse
+	21,  // 226: cyberstrike.v1.ControlService.ListListeners:output_type -> cyberstrike.v1.ListListenersResponse
+	24,  // 227: cyberstrike.v1.ControlService.EnrollImplant:output_type -> cyberstrike.v1.EnrollImplantResponse
+	26,  // 228: cyberstrike.v1.ControlService.GetImplant:output_type -> cyberstrike.v1.GetImplantResponse
+	29,  // 229: cyberstrike.v1.ControlService.ListSessions:output_type -> cyberstrike.v1.ListSessionsResponse
+	35,  // 230: cyberstrike.v1.ControlService.CreateTask:output_type -> cyberstrike.v1.CreateTaskResponse
+	37,  // 231: cyberstrike.v1.ControlService.GetTask:output_type -> cyberstrike.v1.GetTaskResponse
+	39,  // 232: cyberstrike.v1.ControlService.ListTasks:output_type -> cyberstrike.v1.ListTasksResponse
+	42,  // 233: cyberstrike.v1.ControlService.ListCapabilities:output_type -> cyberstrike.v1.ListCapabilitiesResponse
+	45,  // 234: cyberstrike.v1.ControlService.ListEvents:output_type -> cyberstrike.v1.ListEventsResponse
+	47,  // 235: cyberstrike.v1.ControlService.WatchEvents:output_type -> cyberstrike.v1.WatchEventsResponse
+	49,  // 236: cyberstrike.v1.ControlService.GetTrace:output_type -> cyberstrike.v1.GetTraceResponse
+	51,  // 237: cyberstrike.v1.ControlService.GetArtifact:output_type -> cyberstrike.v1.GetArtifactResponse
+	56,  // 238: cyberstrike.v1.ControlService.Tunnel:output_type -> cyberstrike.v1.TunnelResponse
+	61,  // 239: cyberstrike.v1.ControlService.RecordPayload:output_type -> cyberstrike.v1.RecordPayloadResponse
+	63,  // 240: cyberstrike.v1.ControlService.ListPayloads:output_type -> cyberstrike.v1.ListPayloadsResponse
+	66,  // 241: cyberstrike.v1.ControlService.ListFootprints:output_type -> cyberstrike.v1.ListFootprintsResponse
+	68,  // 242: cyberstrike.v1.ControlService.RevokeImplant:output_type -> cyberstrike.v1.RevokeImplantResponse
+	70,  // 243: cyberstrike.v1.ControlService.CloseSession:output_type -> cyberstrike.v1.CloseSessionResponse
+	72,  // 244: cyberstrike.v1.ControlService.CancelSessionTasks:output_type -> cyberstrike.v1.CancelSessionTasksResponse
+	31,  // 245: cyberstrike.v1.ControlService.SetSessionHeartbeatPolicy:output_type -> cyberstrike.v1.SetSessionHeartbeatPolicyResponse
+	6,   // 246: cyberstrike.v1.ControlService.GetServerKeyStatus:output_type -> cyberstrike.v1.GetServerKeyStatusResponse
+	8,   // 247: cyberstrike.v1.ControlService.PrepareServerKeyRotation:output_type -> cyberstrike.v1.PrepareServerKeyRotationResponse
+	10,  // 248: cyberstrike.v1.ControlService.ActivateServerKeyRotation:output_type -> cyberstrike.v1.ActivateServerKeyRotationResponse
+	12,  // 249: cyberstrike.v1.ControlService.RetireServerKey:output_type -> cyberstrike.v1.RetireServerKeyResponse
+	75,  // 250: cyberstrike.v1.ControlService.CreateEdgeNode:output_type -> cyberstrike.v1.CreateEdgeNodeResponse
+	77,  // 251: cyberstrike.v1.ControlService.UpdateEdgeNode:output_type -> cyberstrike.v1.UpdateEdgeNodeResponse
+	79,  // 252: cyberstrike.v1.ControlService.ListEdgeNodes:output_type -> cyberstrike.v1.ListEdgeNodesResponse
+	81,  // 253: cyberstrike.v1.ControlService.RevokeEdgeNode:output_type -> cyberstrike.v1.RevokeEdgeNodeResponse
+	83,  // 254: cyberstrike.v1.ControlService.PublishShapingProfile:output_type -> cyberstrike.v1.PublishShapingProfileResponse
+	85,  // 255: cyberstrike.v1.ControlService.ListShapingProfiles:output_type -> cyberstrike.v1.ListShapingProfilesResponse
+	87,  // 256: cyberstrike.v1.ControlService.DeleteShapingProfile:output_type -> cyberstrike.v1.DeleteShapingProfileResponse
+	89,  // 257: cyberstrike.v1.ControlService.GetEdgeBundle:output_type -> cyberstrike.v1.GetEdgeBundleResponse
+	91,  // 258: cyberstrike.v1.ControlService.SetListenerEndpoints:output_type -> cyberstrike.v1.SetListenerEndpointsResponse
+	93,  // 259: cyberstrike.v1.ControlService.IssueRoleCertificate:output_type -> cyberstrike.v1.IssueRoleCertificateResponse
+	95,  // 260: cyberstrike.v1.ControlService.RevokeCertificate:output_type -> cyberstrike.v1.RevokeCertificateResponse
+	98,  // 261: cyberstrike.v1.ControlService.ListCertificates:output_type -> cyberstrike.v1.ListCertificatesResponse
+	100, // 262: cyberstrike.v1.ControlService.ShredEnvelope:output_type -> cyberstrike.v1.ShredEnvelopeResponse
+	102, // 263: cyberstrike.v1.ControlService.Keepalive:output_type -> cyberstrike.v1.KeepaliveResponse
+	104, // 264: cyberstrike.v1.ControlService.SimulatePolicy:output_type -> cyberstrike.v1.SimulatePolicyResponse
+	106, // 265: cyberstrike.v1.ControlService.ReloadPolicy:output_type -> cyberstrike.v1.ReloadPolicyResponse
+	108, // 266: cyberstrike.v1.ControlService.ListPolicyRules:output_type -> cyberstrike.v1.ListPolicyRulesResponse
+	110, // 267: cyberstrike.v1.ControlService.CreateEnvelope:output_type -> cyberstrike.v1.CreateEnvelopeResponse
+	112, // 268: cyberstrike.v1.ControlService.ListEnvelopes:output_type -> cyberstrike.v1.ListEnvelopesResponse
+	114, // 269: cyberstrike.v1.ControlService.RevokeEnvelope:output_type -> cyberstrike.v1.RevokeEnvelopeResponse
+	117, // 270: cyberstrike.v1.ControlService.ListApprovals:output_type -> cyberstrike.v1.ListApprovalsResponse
+	119, // 271: cyberstrike.v1.ControlService.DecideApproval:output_type -> cyberstrike.v1.DecideApprovalResponse
+	121, // 272: cyberstrike.v1.ControlService.AcquireLease:output_type -> cyberstrike.v1.AcquireLeaseResponse
+	123, // 273: cyberstrike.v1.ControlService.RenewLease:output_type -> cyberstrike.v1.RenewLeaseResponse
+	125, // 274: cyberstrike.v1.ControlService.ReleaseLease:output_type -> cyberstrike.v1.ReleaseLeaseResponse
+	127, // 275: cyberstrike.v1.ControlService.ListLeases:output_type -> cyberstrike.v1.ListLeasesResponse
+	129, // 276: cyberstrike.v1.ControlService.CancelTask:output_type -> cyberstrike.v1.CancelTaskResponse
+	131, // 277: cyberstrike.v1.ControlService.PublishCapability:output_type -> cyberstrike.v1.PublishCapabilityResponse
+	135, // 278: cyberstrike.v1.ControlService.GetWorldGraph:output_type -> cyberstrike.v1.GetWorldGraphResponse
+	137, // 279: cyberstrike.v1.ControlService.ApplyGraphDiff:output_type -> cyberstrike.v1.ApplyGraphDiffResponse
+	142, // 280: cyberstrike.v1.ControlService.GetDiagnostics:output_type -> cyberstrike.v1.GetDiagnosticsResponse
+	144, // 281: cyberstrike.v1.ControlService.FreezeServer:output_type -> cyberstrike.v1.FreezeServerResponse
+	149, // 282: cyberstrike.v1.ControlService.ListPlaybooks:output_type -> cyberstrike.v1.ListPlaybooksResponse
+	151, // 283: cyberstrike.v1.ControlService.GetPlaybook:output_type -> cyberstrike.v1.GetPlaybookResponse
+	153, // 284: cyberstrike.v1.ControlService.UpsertPlaybook:output_type -> cyberstrike.v1.UpsertPlaybookResponse
+	155, // 285: cyberstrike.v1.ControlService.DeletePlaybook:output_type -> cyberstrike.v1.DeletePlaybookResponse
+	159, // 286: cyberstrike.v1.ControlService.RunPlaybook:output_type -> cyberstrike.v1.RunPlaybookResponse
+	161, // 287: cyberstrike.v1.ControlService.ListPlaybookRuns:output_type -> cyberstrike.v1.ListPlaybookRunsResponse
+	164, // 288: cyberstrike.v1.ControlService.ListProjects:output_type -> cyberstrike.v1.ListProjectsResponse
+	166, // 289: cyberstrike.v1.ControlService.UpsertProject:output_type -> cyberstrike.v1.UpsertProjectResponse
+	168, // 290: cyberstrike.v1.ControlService.ArchiveProject:output_type -> cyberstrike.v1.ArchiveProjectResponse
+	171, // 291: cyberstrike.v1.ControlService.CreateOperator:output_type -> cyberstrike.v1.CreateOperatorResponse
+	173, // 292: cyberstrike.v1.ControlService.ListOperators:output_type -> cyberstrike.v1.ListOperatorsResponse
+	175, // 293: cyberstrike.v1.ControlService.UpdateOperator:output_type -> cyberstrike.v1.UpdateOperatorResponse
+	177, // 294: cyberstrike.v1.ControlService.RotateOperatorToken:output_type -> cyberstrike.v1.RotateOperatorTokenResponse
+	179, // 295: cyberstrike.v1.ControlService.DeleteOperator:output_type -> cyberstrike.v1.DeleteOperatorResponse
+	184, // 296: cyberstrike.v1.ControlService.CreateTeam:output_type -> cyberstrike.v1.CreateTeamResponse
+	186, // 297: cyberstrike.v1.ControlService.ListTeams:output_type -> cyberstrike.v1.ListTeamsResponse
+	188, // 298: cyberstrike.v1.ControlService.UpdateTeam:output_type -> cyberstrike.v1.UpdateTeamResponse
+	190, // 299: cyberstrike.v1.ControlService.DeleteTeam:output_type -> cyberstrike.v1.DeleteTeamResponse
+	192, // 300: cyberstrike.v1.ControlService.ListTeamMembers:output_type -> cyberstrike.v1.ListTeamMembersResponse
+	194, // 301: cyberstrike.v1.ControlService.AddTeamMember:output_type -> cyberstrike.v1.AddTeamMemberResponse
+	196, // 302: cyberstrike.v1.ControlService.UpdateTeamMember:output_type -> cyberstrike.v1.UpdateTeamMemberResponse
+	198, // 303: cyberstrike.v1.ControlService.RemoveTeamMember:output_type -> cyberstrike.v1.RemoveTeamMemberResponse
+	200, // 304: cyberstrike.v1.ControlService.CreateTeamInvite:output_type -> cyberstrike.v1.CreateTeamInviteResponse
+	202, // 305: cyberstrike.v1.ControlService.ListTeamInvites:output_type -> cyberstrike.v1.ListTeamInvitesResponse
+	204, // 306: cyberstrike.v1.ControlService.RevokeTeamInvite:output_type -> cyberstrike.v1.RevokeTeamInviteResponse
+	206, // 307: cyberstrike.v1.ControlService.AcceptTeamInvite:output_type -> cyberstrike.v1.AcceptTeamInviteResponse
+	208, // 308: cyberstrike.v1.ControlService.SetProjectTeam:output_type -> cyberstrike.v1.SetProjectTeamResponse
+	210, // 309: cyberstrike.v1.ControlService.ListTargetRateLocks:output_type -> cyberstrike.v1.ListTargetRateLocksResponse
+	212, // 310: cyberstrike.v1.ControlService.AcquireTargetRateLock:output_type -> cyberstrike.v1.AcquireTargetRateLockResponse
+	214, // 311: cyberstrike.v1.ControlService.RenewTargetRateLock:output_type -> cyberstrike.v1.RenewTargetRateLockResponse
+	216, // 312: cyberstrike.v1.ControlService.ReleaseTargetRateLock:output_type -> cyberstrike.v1.ReleaseTargetRateLockResponse
+	33,  // 313: cyberstrike.v1.ControlService.SetSessionTrafficPolicy:output_type -> cyberstrike.v1.SetSessionTrafficPolicyResponse
+	221, // [221:314] is the sub-list for method output_type
+	128, // [128:221] is the sub-list for method input_type
+	128, // [128:128] is the sub-list for extension type_name
+	128, // [128:128] is the sub-list for extension extendee
+	0,   // [0:128] is the sub-list for field type_name
 }
 
 func init() { file_cyberstrike_v1_control_proto_init() }
@@ -12061,12 +14438,12 @@ func file_cyberstrike_v1_control_proto_init() {
 	file_cyberstrike_v1_policy_proto_init()
 	file_cyberstrike_v1_task_proto_init()
 	file_cyberstrike_v1_wire_proto_init()
-	file_cyberstrike_v1_control_proto_msgTypes[50].OneofWrappers = []any{
+	file_cyberstrike_v1_control_proto_msgTypes[52].OneofWrappers = []any{
 		(*TunnelRequest_Open)(nil),
 		(*TunnelRequest_Data)(nil),
 		(*TunnelRequest_Close)(nil),
 	}
-	file_cyberstrike_v1_control_proto_msgTypes[54].OneofWrappers = []any{
+	file_cyberstrike_v1_control_proto_msgTypes[56].OneofWrappers = []any{
 		(*TunnelResponse_Open)(nil),
 		(*TunnelResponse_Data)(nil),
 		(*TunnelResponse_Close)(nil),
@@ -12078,7 +14455,7 @@ func file_cyberstrike_v1_control_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cyberstrike_v1_control_proto_rawDesc), len(file_cyberstrike_v1_control_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   180,
+			NumMessages:   219,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

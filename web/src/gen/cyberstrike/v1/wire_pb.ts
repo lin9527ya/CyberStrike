@@ -16,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file cyberstrike/v1/wire.proto.
  */
 export const file_cyberstrike_v1_wire: GenFile = /*@__PURE__*/
-  fileDesc("ChljeWJlcnN0cmlrZS92MS93aXJlLnByb3RvEg5jeWJlcnN0cmlrZS52MSJyCgxFZGdlRW52ZWxvcGUSEwoLbGlzdGVuZXJfaWQYASABKAkSFwoPcHJvZmlsZV92ZXJzaW9uGAIgASgNEhIKCmdhdGVfdG9rZW4YAyABKAwSEgoKdGltZV9zbGljZRgEIAEoDRIMCgRib2R5GAUgASgMIlYKEEhhbmRzaGFrZU1lc3NhZ2USFQoNbm9pc2VfbWVzc2FnZRgBIAEoDBIRCglrZXlfZXBvY2gYAiABKA0SGAoQc2VydmVyX2tleV9lcG9jaBgDIAEoDSJJCg5TZWFsZWRFbnZlbG9wZRIRCglrZXlfZXBvY2gYASABKA0SEAoIc2VxdWVuY2UYAiABKAQSEgoKY2lwaGVydGV4dBgDIAEoDCKAAgoLRnJhbWVIZWFkZXISDwoHdmVyc2lvbhgBIAEoDRInCgR0eXBlGAIgASgOMhkuY3liZXJzdHJpa2UudjEuRnJhbWVUeXBlEi8KCHByaW9yaXR5GAMgASgOMh0uY3liZXJzdHJpa2UudjEuRnJhbWVQcmlvcml0eRIRCglzdHJlYW1faWQYBCABKAQSEAoIc2VxdWVuY2UYBSABKAQSDwoHdGFza19pZBgGIAEoCRIrCgV0cmFjZRgHIAEoCzIcLmN5YmVyc3RyaWtlLnYxLlRyYWNlQ29udGV4dBIUCgxwYXlsb2FkX3NpemUYCCABKA0SDQoFZmxhZ3MYCSABKA0iRQoFRnJhbWUSKwoGaGVhZGVyGAEgASgLMhsuY3liZXJzdHJpa2UudjEuRnJhbWVIZWFkZXISDwoHcGF5bG9hZBgCIAEoDCJFCgtGcmFtZUJ1bmRsZRIPCgd2ZXJzaW9uGAEgASgNEiUKBmZyYW1lcxgCIAMoCzIVLmN5YmVyc3RyaWtlLnYxLkZyYW1lIooBCglIZWFydGJlYXQSEgoKc2Vzc2lvbl9pZBgBIAEoCRIRCglzbGVlcF9zZWMYAiABKA0SEgoKaml0dGVyX3BjdBgDIAEoDRIrCgdzZW50X2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIVCg1hZ2VudF92ZXJzaW9uGAUgASgJIvkBCgxUYXNrRGlzcGF0Y2gSDwoHdGFza19pZBgBIAEoCRIVCg1jYXBhYmlsaXR5X2lkGAIgASgJEhoKEmNhcGFiaWxpdHlfdmVyc2lvbhgDIAEoCRI9ChJkZWxpdmVyeV9zZW1hbnRpY3MYBCABKA4yIS5jeWJlcnN0cmlrZS52MS5EZWxpdmVyeVNlbWFudGljcxIOCgZwYXJhbXMYBSABKAwSEwoLcGFyYW1zX3R5cGUYBiABKAkSLAoIZGVhZGxpbmUYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhMKC2NhbmNlbGxhYmxlGAggASgIItkBCgpUYXNrUmVzdWx0Eg8KB3Rhc2tfaWQYASABKAkSNQoKZXJyb3JfY29kZRgCIAEoDjIhLmN5YmVyc3RyaWtlLnYxLlNlbWFudGljRXJyb3JDb2RlEg8KB3BheWxvYWQYAyABKAwSFAoMcGF5bG9hZF90eXBlGAQgASgJEhoKEnJlc3VsdF9hcnRpZmFjdF9pZBgFIAEoCRIwCgxjb21wbGV0ZWRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBmRldGFpbBgHIAEoCSItCgpDYW5jZWxUYXNrEg8KB3Rhc2tfaWQYASABKAkSDgoGcmVhc29uGAIgASgJIjMKDVRhc2tDYW5jZWxsZWQSDwoHdGFza19pZBgBIAEoCRIRCgljYW5jZWxsZWQYAiABKAgiIQoOUHJvYmVUYXNrU3RhdGUSDwoHdGFza19pZBgBIAEoCSKEAQoOVGFza1N0YXRlUmVwbHkSDwoHdGFza19pZBgBIAEoCRIuCgVzdGF0ZRgCIAEoDjIfLmN5YmVyc3RyaWtlLnYxLlRhcmdldFRhc2tTdGF0ZRIxCg1jYWNoZWRfcmVzdWx0GAMgASgLMhouY3liZXJzdHJpa2UudjEuVGFza1Jlc3VsdCKlAQoRRW5kcG9pbnRDYW5kaWRhdGUSCwoDdXJpGAEgASgJEhEKCXRyYW5zcG9ydBgCIAEoCRIQCghwcmlvcml0eRgDIAEoDRIuCgpub3RfYmVmb3JlGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpleHBpcmVzX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJjCg9VcGRhdGVFbmRwb2ludHMSNAoJZW5kcG9pbnRzGAEgAygLMiEuY3liZXJzdHJpa2UudjEuRW5kcG9pbnRDYW5kaWRhdGUSGgoScm9sbG91dF9nZW5lcmF0aW9uGAIgASgNImQKD0hlYXJ0YmVhdFBvbGljeRIRCglzbGVlcF9zZWMYASABKA0SEgoKaml0dGVyX3BjdBgCIAEoDRITCgt3b3JrX3dpbmRvdxgDIAEoCRIVCg1sb25nX3RhaWxfcGN0GAQgASgNIiMKDktleUVwb2NoTm90aWNlEhEKCWtleV9lcG9jaBgBIAEoDSJHCg9TZXJ2ZXJLZXlVcGRhdGUSDQoFZXBvY2gYASABKA0SEgoKcHVibGljX2tleRgCIAEoDBIRCglzaWduYXR1cmUYAyABKAwiIAoMU2VsZkRlc3RydWN0EhAKCG9yZGVyX2lkGAEgASgJIsABCgdCbG9iQWNrEhMKC2FydGlmYWN0X2lkGAEgASgJEhMKC25leHRfb2Zmc2V0GAIgASgEEhYKDnJlY2VpdmVkX2J5dGVzGAMgASgNEhAKCGNvbXBsZXRlGAQgASgIEhMKC3NhY2tfYml0bWFwGAUgASgMEhIKCmNodW5rX3NpemUYBiABKA0SFAoMdG90YWxfY2h1bmtzGAcgASgNEhMKC3RyYW5zZmVyX2lkGAggASgJEg0KBWVycm9yGAkgASgJItQBCghCbG9iSW5pdBITCgt0cmFuc2Zlcl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEgwKBGtpbmQYAyABKAkSEwoLdG90YWxfYnl0ZXMYBCABKAMSEgoKY2h1bmtfc2l6ZRgFIAEoDRIUCgxwYXlsb2FkX3R5cGUYBiABKAkSDgoGc2hhMjU2GAcgASgJEg4KBmRldGFpbBgIIAEoCRI1CgplcnJvcl9jb2RlGAkgASgOMiEuY3liZXJzdHJpa2UudjEuU2VtYW50aWNFcnJvckNvZGUisgIKC0Jsb2JJbml0QWNrEhMKC3RyYW5zZmVyX2lkGAEgASgJEhIKCmNodW5rX3NpemUYAiABKA0SEQoJZGVkdXBfaGl0GAMgASgIEhMKC2FydGlmYWN0X2lkGAQgASgJEg0KBWVycm9yGAUgASgJEhQKDHRvdGFsX2NodW5rcxgGIAEoDRITCgtzYWNrX2JpdG1hcBgHIAEoDBIWCg5yZWNlaXZlZF9ieXRlcxgIIAEoDRINCgVzdGF0ZRgJIAEoCRIUCgxvb2JfZW5kcG9pbnQYCiABKAkSEQoJb29iX3Rva2VuGAsgASgJEhYKDm9vYl9jaHVua19zaXplGAwgASgNEhcKD29vYl9jaHVua19jb3VudBgNIAEoDRIXCg9vb2JfdHJhbnNmZXJfaWQYDiABKAkiRAoMQmxvYkZpbmFsaXplEhMKC3RyYW5zZmVyX2lkGAEgASgJEg4KBnNoYTI1NhgCIAEoCRIPCgdvb2Jfa2V5GAMgASgMImwKD0Jsb2JGaW5hbGl6ZUFjaxITCgt0cmFuc2Zlcl9pZBgBIAEoCRIRCgljb21taXR0ZWQYAiABKAgSEwoLYXJ0aWZhY3RfaWQYAyABKAkSDQoFZXJyb3IYBCABKAkSDQoFc3RhdGUYBSABKAkiyAcKDkNvbnRyb2xNZXNzYWdlEi4KCWhlYXJ0YmVhdBgBIAEoCzIZLmN5YmVyc3RyaWtlLnYxLkhlYXJ0YmVhdEgAEjUKDXRhc2tfZGlzcGF0Y2gYAiABKAsyHC5jeWJlcnN0cmlrZS52MS5UYXNrRGlzcGF0Y2hIABIxCgt0YXNrX3Jlc3VsdBgDIAEoCzIaLmN5YmVyc3RyaWtlLnYxLlRhc2tSZXN1bHRIABIxCgtjYW5jZWxfdGFzaxgEIAEoCzIaLmN5YmVyc3RyaWtlLnYxLkNhbmNlbFRhc2tIABI3Cg50YXNrX2NhbmNlbGxlZBgFIAEoCzIdLmN5YmVyc3RyaWtlLnYxLlRhc2tDYW5jZWxsZWRIABI6ChBwcm9iZV90YXNrX3N0YXRlGAYgASgLMh4uY3liZXJzdHJpa2UudjEuUHJvYmVUYXNrU3RhdGVIABI6ChB0YXNrX3N0YXRlX3JlcGx5GAcgASgLMh4uY3liZXJzdHJpa2UudjEuVGFza1N0YXRlUmVwbHlIABI7ChB1cGRhdGVfZW5kcG9pbnRzGAggASgLMh8uY3liZXJzdHJpa2UudjEuVXBkYXRlRW5kcG9pbnRzSAASOwoQaGVhcnRiZWF0X3BvbGljeRgJIAEoCzIfLmN5YmVyc3RyaWtlLnYxLkhlYXJ0YmVhdFBvbGljeUgAEjoKEGtleV9lcG9jaF9ub3RpY2UYCiABKAsyHi5jeWJlcnN0cmlrZS52MS5LZXlFcG9jaE5vdGljZUgAEjUKDXNlbGZfZGVzdHJ1Y3QYCyABKAsyHC5jeWJlcnN0cmlrZS52MS5TZWxmRGVzdHJ1Y3RIABIrCghibG9iX2FjaxgMIAEoCzIXLmN5YmVyc3RyaWtlLnYxLkJsb2JBY2tIABItCglibG9iX2luaXQYDSABKAsyGC5jeWJlcnN0cmlrZS52MS5CbG9iSW5pdEgAEjQKDWJsb2JfaW5pdF9hY2sYDiABKAsyGy5jeWJlcnN0cmlrZS52MS5CbG9iSW5pdEFja0gAEjUKDWJsb2JfZmluYWxpemUYDyABKAsyHC5jeWJlcnN0cmlrZS52MS5CbG9iRmluYWxpemVIABI8ChFibG9iX2ZpbmFsaXplX2FjaxgQIAEoCzIfLmN5YmVyc3RyaWtlLnYxLkJsb2JGaW5hbGl6ZUFja0gAEjwKEXNlcnZlcl9rZXlfdXBkYXRlGBEgASgLMh8uY3liZXJzdHJpa2UudjEuU2VydmVyS2V5VXBkYXRlSABCBgoEYm9keSIsCg9QaXZvdE9wZW5SZXN1bHQSCgoCb2sYASABKAgSDQoFZXJyb3IYAiABKAkiIwoLUGl2b3RDcmVkaXQSFAoMY3JlZGl0X2J5dGVzGAEgASgNIoACCgxQaXZvdE1lc3NhZ2USKQoEb3BlbhgBIAEoCzIZLmN5YmVyc3RyaWtlLnYxLlBpdm90T3BlbkgAEikKBGRhdGEYAiABKAsyGS5jeWJlcnN0cmlrZS52MS5QaXZvdERhdGFIABIrCgVjbG9zZRgDIAEoCzIaLmN5YmVyc3RyaWtlLnYxLlBpdm90Q2xvc2VIABI2CgtvcGVuX3Jlc3VsdBgEIAEoCzIfLmN5YmVyc3RyaWtlLnYxLlBpdm90T3BlblJlc3VsdEgAEi0KBmNyZWRpdBgFIAEoCzIbLmN5YmVyc3RyaWtlLnYxLlBpdm90Q3JlZGl0SABCBgoEYm9keSI5CglQaXZvdE9wZW4SEAoIcHJvdG9jb2wYASABKAkSDAoEaG9zdBgCIAEoCRIMCgRwb3J0GAMgASgNIhkKCVBpdm90RGF0YRIMCgRkYXRhGAEgASgMIjIKClBpdm90Q2xvc2USEgoKaGFsZl9jbG9zZRgBIAEoCBIQCghpc19yZXNldBgCIAEoCCKFAQoJQmxvYkNodW5rEhMKC2FydGlmYWN0X2lkGAEgASgJEg4KBm9mZnNldBgCIAEoBBIMCgRkYXRhGAMgASgMEg0KBWNyYzMyGAQgASgNEgwKBGxhc3QYBSABKAgSEwoLdHJhbnNmZXJfaWQYBiABKAkSEwoLY2h1bmtfaW5kZXgYByABKA0iwgEKEFJlbGF5SFRUUFJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoBBIOCgZtZXRob2QYAiABKAkSDAoEcGF0aBgDIAEoCRI+CgdoZWFkZXJzGAQgAygLMi0uY3liZXJzdHJpa2UudjEuUmVsYXlIVFRQUmVxdWVzdC5IZWFkZXJzRW50cnkSDAoEYm9keRgFIAEoDBouCgxIZWFkZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASLKAQoRUmVsYXlIVFRQUmVzcG9uc2USEgoKcmVxdWVzdF9pZBgBIAEoBBITCgtzdGF0dXNfY29kZRgCIAEoBRI/CgdoZWFkZXJzGAMgAygLMi4uY3liZXJzdHJpa2UudjEuUmVsYXlIVFRQUmVzcG9uc2UuSGVhZGVyc0VudHJ5EgwKBGJvZHkYBCABKAwSDQoFZXJyb3IYBSABKAkaLgoMSGVhZGVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiggEKDFJlbGF5TWVzc2FnZRIzCgdyZXF1ZXN0GAEgASgLMiAuY3liZXJzdHJpa2UudjEuUmVsYXlIVFRQUmVxdWVzdEgAEjUKCHJlc3BvbnNlGAIgASgLMiEuY3liZXJzdHJpa2UudjEuUmVsYXlIVFRQUmVzcG9uc2VIAEIGCgRib2R5Kq8BCglGcmFtZVR5cGUSGgoWRlJBTUVfVFlQRV9VTlNQRUNJRklFRBAAEhYKEkZSQU1FX1RZUEVfQ09OVFJPTBABEhMKD0ZSQU1FX1RZUEVfVEFTSxACEhgKFEZSQU1FX1RZUEVfVEVMRU1FVFJZEAMSFAoQRlJBTUVfVFlQRV9QSVZPVBAEEhMKD0ZSQU1FX1RZUEVfQkxPQhAFEhQKEEZSQU1FX1RZUEVfUkVMQVkQBiqZAQoNRnJhbWVQcmlvcml0eRIeChpGUkFNRV9QUklPUklUWV9VTlNQRUNJRklFRBAAEhUKEUZSQU1FX1BSSU9SSVRZX1AwEAESHgoaRlJBTUVfUFJJT1JJVFlfVEFTS19SRVNVTFQQAhIYChRGUkFNRV9QUklPUklUWV9QSVZPVBADEhcKE0ZSQU1FX1BSSU9SSVRZX0JMT0IQBCrGAQoPVGFyZ2V0VGFza1N0YXRlEiEKHVRBUkdFVF9UQVNLX1NUQVRFX1VOU1BFQ0lGSUVEEAASJgoiVEFSR0VUX1RBU0tfU1RBVEVfQUxSRUFEWV9FWEVDVVRFRBABEiIKHlRBUkdFVF9UQVNLX1NUQVRFX05PVF9SRUNFSVZFRBACEiUKIVRBUkdFVF9UQVNLX1NUQVRFX1VOS05PV05fRVZJQ1RFRBADEh0KGVRBUkdFVF9UQVNLX1NUQVRFX1JVTk5JTkcQBEJIWkZnaXRodWIuY29tL2N5YmVyc3RyaWtlL2N5YmVyc3RyaWtlL2dlbi9nby9jeWJlcnN0cmlrZS92MTtjeWJlcnN0cmlrZXYxYgZwcm90bzM", [file_cyberstrike_v1_common, file_cyberstrike_v1_task, file_google_protobuf_timestamp]);
+  fileDesc("ChljeWJlcnN0cmlrZS92MS93aXJlLnByb3RvEg5jeWJlcnN0cmlrZS52MSJyCgxFZGdlRW52ZWxvcGUSEwoLbGlzdGVuZXJfaWQYASABKAkSFwoPcHJvZmlsZV92ZXJzaW9uGAIgASgNEhIKCmdhdGVfdG9rZW4YAyABKAwSEgoKdGltZV9zbGljZRgEIAEoDRIMCgRib2R5GAUgASgMIlYKEEhhbmRzaGFrZU1lc3NhZ2USFQoNbm9pc2VfbWVzc2FnZRgBIAEoDBIRCglrZXlfZXBvY2gYAiABKA0SGAoQc2VydmVyX2tleV9lcG9jaBgDIAEoDSJJCg5TZWFsZWRFbnZlbG9wZRIRCglrZXlfZXBvY2gYASABKA0SEAoIc2VxdWVuY2UYAiABKAQSEgoKY2lwaGVydGV4dBgDIAEoDCKAAgoLRnJhbWVIZWFkZXISDwoHdmVyc2lvbhgBIAEoDRInCgR0eXBlGAIgASgOMhkuY3liZXJzdHJpa2UudjEuRnJhbWVUeXBlEi8KCHByaW9yaXR5GAMgASgOMh0uY3liZXJzdHJpa2UudjEuRnJhbWVQcmlvcml0eRIRCglzdHJlYW1faWQYBCABKAQSEAoIc2VxdWVuY2UYBSABKAQSDwoHdGFza19pZBgGIAEoCRIrCgV0cmFjZRgHIAEoCzIcLmN5YmVyc3RyaWtlLnYxLlRyYWNlQ29udGV4dBIUCgxwYXlsb2FkX3NpemUYCCABKA0SDQoFZmxhZ3MYCSABKA0iRQoFRnJhbWUSKwoGaGVhZGVyGAEgASgLMhsuY3liZXJzdHJpa2UudjEuRnJhbWVIZWFkZXISDwoHcGF5bG9hZBgCIAEoDCJFCgtGcmFtZUJ1bmRsZRIPCgd2ZXJzaW9uGAEgASgNEiUKBmZyYW1lcxgCIAMoCzIVLmN5YmVyc3RyaWtlLnYxLkZyYW1lIooBCglIZWFydGJlYXQSEgoKc2Vzc2lvbl9pZBgBIAEoCRIRCglzbGVlcF9zZWMYAiABKA0SEgoKaml0dGVyX3BjdBgDIAEoDRIrCgdzZW50X2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIVCg1hZ2VudF92ZXJzaW9uGAUgASgJIpQCCgxUYXNrRGlzcGF0Y2gSDwoHdGFza19pZBgBIAEoCRIVCg1jYXBhYmlsaXR5X2lkGAIgASgJEhoKEmNhcGFiaWxpdHlfdmVyc2lvbhgDIAEoCRI9ChJkZWxpdmVyeV9zZW1hbnRpY3MYBCABKA4yIS5jeWJlcnN0cmlrZS52MS5EZWxpdmVyeVNlbWFudGljcxIOCgZwYXJhbXMYBSABKAwSEwoLcGFyYW1zX3R5cGUYBiABKAkSLAoIZGVhZGxpbmUYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhMKC2NhbmNlbGxhYmxlGAggASgIEhkKEWludGVyYWN0aXZlX2Jvb3N0GAkgASgIItkBCgpUYXNrUmVzdWx0Eg8KB3Rhc2tfaWQYASABKAkSNQoKZXJyb3JfY29kZRgCIAEoDjIhLmN5YmVyc3RyaWtlLnYxLlNlbWFudGljRXJyb3JDb2RlEg8KB3BheWxvYWQYAyABKAwSFAoMcGF5bG9hZF90eXBlGAQgASgJEhoKEnJlc3VsdF9hcnRpZmFjdF9pZBgFIAEoCRIwCgxjb21wbGV0ZWRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBmRldGFpbBgHIAEoCSItCgpDYW5jZWxUYXNrEg8KB3Rhc2tfaWQYASABKAkSDgoGcmVhc29uGAIgASgJIjMKDVRhc2tDYW5jZWxsZWQSDwoHdGFza19pZBgBIAEoCRIRCgljYW5jZWxsZWQYAiABKAgiIQoOUHJvYmVUYXNrU3RhdGUSDwoHdGFza19pZBgBIAEoCSKEAQoOVGFza1N0YXRlUmVwbHkSDwoHdGFza19pZBgBIAEoCRIuCgVzdGF0ZRgCIAEoDjIfLmN5YmVyc3RyaWtlLnYxLlRhcmdldFRhc2tTdGF0ZRIxCg1jYWNoZWRfcmVzdWx0GAMgASgLMhouY3liZXJzdHJpa2UudjEuVGFza1Jlc3VsdCKlAQoRRW5kcG9pbnRDYW5kaWRhdGUSCwoDdXJpGAEgASgJEhEKCXRyYW5zcG9ydBgCIAEoCRIQCghwcmlvcml0eRgDIAEoDRIuCgpub3RfYmVmb3JlGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpleHBpcmVzX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJjCg9VcGRhdGVFbmRwb2ludHMSNAoJZW5kcG9pbnRzGAEgAygLMiEuY3liZXJzdHJpa2UudjEuRW5kcG9pbnRDYW5kaWRhdGUSGgoScm9sbG91dF9nZW5lcmF0aW9uGAIgASgNIjkKDVRyYWZmaWNQb2xpY3kSEQoJYmxvYl9rYnBzGAEgASgNEhUKDXRhc2tzX3Blcl9taW4YAiABKA0iZAoPSGVhcnRiZWF0UG9saWN5EhEKCXNsZWVwX3NlYxgBIAEoDRISCgpqaXR0ZXJfcGN0GAIgASgNEhMKC3dvcmtfd2luZG93GAMgASgJEhUKDWxvbmdfdGFpbF9wY3QYBCABKA0iIwoOS2V5RXBvY2hOb3RpY2USEQoJa2V5X2Vwb2NoGAEgASgNIkcKD1NlcnZlcktleVVwZGF0ZRINCgVlcG9jaBgBIAEoDRISCgpwdWJsaWNfa2V5GAIgASgMEhEKCXNpZ25hdHVyZRgDIAEoDCIgCgxTZWxmRGVzdHJ1Y3QSEAoIb3JkZXJfaWQYASABKAkiwAEKB0Jsb2JBY2sSEwoLYXJ0aWZhY3RfaWQYASABKAkSEwoLbmV4dF9vZmZzZXQYAiABKAQSFgoOcmVjZWl2ZWRfYnl0ZXMYAyABKA0SEAoIY29tcGxldGUYBCABKAgSEwoLc2Fja19iaXRtYXAYBSABKAwSEgoKY2h1bmtfc2l6ZRgGIAEoDRIUCgx0b3RhbF9jaHVua3MYByABKA0SEwoLdHJhbnNmZXJfaWQYCCABKAkSDQoFZXJyb3IYCSABKAki1AEKCEJsb2JJbml0EhMKC3RyYW5zZmVyX2lkGAEgASgJEg8KB3Rhc2tfaWQYAiABKAkSDAoEa2luZBgDIAEoCRITCgt0b3RhbF9ieXRlcxgEIAEoAxISCgpjaHVua19zaXplGAUgASgNEhQKDHBheWxvYWRfdHlwZRgGIAEoCRIOCgZzaGEyNTYYByABKAkSDgoGZGV0YWlsGAggASgJEjUKCmVycm9yX2NvZGUYCSABKA4yIS5jeWJlcnN0cmlrZS52MS5TZW1hbnRpY0Vycm9yQ29kZSKyAgoLQmxvYkluaXRBY2sSEwoLdHJhbnNmZXJfaWQYASABKAkSEgoKY2h1bmtfc2l6ZRgCIAEoDRIRCglkZWR1cF9oaXQYAyABKAgSEwoLYXJ0aWZhY3RfaWQYBCABKAkSDQoFZXJyb3IYBSABKAkSFAoMdG90YWxfY2h1bmtzGAYgASgNEhMKC3NhY2tfYml0bWFwGAcgASgMEhYKDnJlY2VpdmVkX2J5dGVzGAggASgNEg0KBXN0YXRlGAkgASgJEhQKDG9vYl9lbmRwb2ludBgKIAEoCRIRCglvb2JfdG9rZW4YCyABKAkSFgoOb29iX2NodW5rX3NpemUYDCABKA0SFwoPb29iX2NodW5rX2NvdW50GA0gASgNEhcKD29vYl90cmFuc2Zlcl9pZBgOIAEoCSJECgxCbG9iRmluYWxpemUSEwoLdHJhbnNmZXJfaWQYASABKAkSDgoGc2hhMjU2GAIgASgJEg8KB29vYl9rZXkYAyABKAwibAoPQmxvYkZpbmFsaXplQWNrEhMKC3RyYW5zZmVyX2lkGAEgASgJEhEKCWNvbW1pdHRlZBgCIAEoCBITCgthcnRpZmFjdF9pZBgDIAEoCRINCgVlcnJvchgEIAEoCRINCgVzdGF0ZRgFIAEoCSKBCAoOQ29udHJvbE1lc3NhZ2USLgoJaGVhcnRiZWF0GAEgASgLMhkuY3liZXJzdHJpa2UudjEuSGVhcnRiZWF0SAASNQoNdGFza19kaXNwYXRjaBgCIAEoCzIcLmN5YmVyc3RyaWtlLnYxLlRhc2tEaXNwYXRjaEgAEjEKC3Rhc2tfcmVzdWx0GAMgASgLMhouY3liZXJzdHJpa2UudjEuVGFza1Jlc3VsdEgAEjEKC2NhbmNlbF90YXNrGAQgASgLMhouY3liZXJzdHJpa2UudjEuQ2FuY2VsVGFza0gAEjcKDnRhc2tfY2FuY2VsbGVkGAUgASgLMh0uY3liZXJzdHJpa2UudjEuVGFza0NhbmNlbGxlZEgAEjoKEHByb2JlX3Rhc2tfc3RhdGUYBiABKAsyHi5jeWJlcnN0cmlrZS52MS5Qcm9iZVRhc2tTdGF0ZUgAEjoKEHRhc2tfc3RhdGVfcmVwbHkYByABKAsyHi5jeWJlcnN0cmlrZS52MS5UYXNrU3RhdGVSZXBseUgAEjsKEHVwZGF0ZV9lbmRwb2ludHMYCCABKAsyHy5jeWJlcnN0cmlrZS52MS5VcGRhdGVFbmRwb2ludHNIABI7ChBoZWFydGJlYXRfcG9saWN5GAkgASgLMh8uY3liZXJzdHJpa2UudjEuSGVhcnRiZWF0UG9saWN5SAASOgoQa2V5X2Vwb2NoX25vdGljZRgKIAEoCzIeLmN5YmVyc3RyaWtlLnYxLktleUVwb2NoTm90aWNlSAASNQoNc2VsZl9kZXN0cnVjdBgLIAEoCzIcLmN5YmVyc3RyaWtlLnYxLlNlbGZEZXN0cnVjdEgAEisKCGJsb2JfYWNrGAwgASgLMhcuY3liZXJzdHJpa2UudjEuQmxvYkFja0gAEi0KCWJsb2JfaW5pdBgNIAEoCzIYLmN5YmVyc3RyaWtlLnYxLkJsb2JJbml0SAASNAoNYmxvYl9pbml0X2FjaxgOIAEoCzIbLmN5YmVyc3RyaWtlLnYxLkJsb2JJbml0QWNrSAASNQoNYmxvYl9maW5hbGl6ZRgPIAEoCzIcLmN5YmVyc3RyaWtlLnYxLkJsb2JGaW5hbGl6ZUgAEjwKEWJsb2JfZmluYWxpemVfYWNrGBAgASgLMh8uY3liZXJzdHJpa2UudjEuQmxvYkZpbmFsaXplQWNrSAASPAoRc2VydmVyX2tleV91cGRhdGUYESABKAsyHy5jeWJlcnN0cmlrZS52MS5TZXJ2ZXJLZXlVcGRhdGVIABI3Cg50cmFmZmljX3BvbGljeRgSIAEoCzIdLmN5YmVyc3RyaWtlLnYxLlRyYWZmaWNQb2xpY3lIAEIGCgRib2R5IiwKD1Bpdm90T3BlblJlc3VsdBIKCgJvaxgBIAEoCBINCgVlcnJvchgCIAEoCSIjCgtQaXZvdENyZWRpdBIUCgxjcmVkaXRfYnl0ZXMYASABKA0igAIKDFBpdm90TWVzc2FnZRIpCgRvcGVuGAEgASgLMhkuY3liZXJzdHJpa2UudjEuUGl2b3RPcGVuSAASKQoEZGF0YRgCIAEoCzIZLmN5YmVyc3RyaWtlLnYxLlBpdm90RGF0YUgAEisKBWNsb3NlGAMgASgLMhouY3liZXJzdHJpa2UudjEuUGl2b3RDbG9zZUgAEjYKC29wZW5fcmVzdWx0GAQgASgLMh8uY3liZXJzdHJpa2UudjEuUGl2b3RPcGVuUmVzdWx0SAASLQoGY3JlZGl0GAUgASgLMhsuY3liZXJzdHJpa2UudjEuUGl2b3RDcmVkaXRIAEIGCgRib2R5IjkKCVBpdm90T3BlbhIQCghwcm90b2NvbBgBIAEoCRIMCgRob3N0GAIgASgJEgwKBHBvcnQYAyABKA0iGQoJUGl2b3REYXRhEgwKBGRhdGEYASABKAwiMgoKUGl2b3RDbG9zZRISCgpoYWxmX2Nsb3NlGAEgASgIEhAKCGlzX3Jlc2V0GAIgASgIIoUBCglCbG9iQ2h1bmsSEwoLYXJ0aWZhY3RfaWQYASABKAkSDgoGb2Zmc2V0GAIgASgEEgwKBGRhdGEYAyABKAwSDQoFY3JjMzIYBCABKA0SDAoEbGFzdBgFIAEoCBITCgt0cmFuc2Zlcl9pZBgGIAEoCRITCgtjaHVua19pbmRleBgHIAEoDSLCAQoQUmVsYXlIVFRQUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgEEg4KBm1ldGhvZBgCIAEoCRIMCgRwYXRoGAMgASgJEj4KB2hlYWRlcnMYBCADKAsyLS5jeWJlcnN0cmlrZS52MS5SZWxheUhUVFBSZXF1ZXN0LkhlYWRlcnNFbnRyeRIMCgRib2R5GAUgASgMGi4KDEhlYWRlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIsoBChFSZWxheUhUVFBSZXNwb25zZRISCgpyZXF1ZXN0X2lkGAEgASgEEhMKC3N0YXR1c19jb2RlGAIgASgFEj8KB2hlYWRlcnMYAyADKAsyLi5jeWJlcnN0cmlrZS52MS5SZWxheUhUVFBSZXNwb25zZS5IZWFkZXJzRW50cnkSDAoEYm9keRgEIAEoDBINCgVlcnJvchgFIAEoCRouCgxIZWFkZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKCAQoMUmVsYXlNZXNzYWdlEjMKB3JlcXVlc3QYASABKAsyIC5jeWJlcnN0cmlrZS52MS5SZWxheUhUVFBSZXF1ZXN0SAASNQoIcmVzcG9uc2UYAiABKAsyIS5jeWJlcnN0cmlrZS52MS5SZWxheUhUVFBSZXNwb25zZUgAQgYKBGJvZHkqrwEKCUZyYW1lVHlwZRIaChZGUkFNRV9UWVBFX1VOU1BFQ0lGSUVEEAASFgoSRlJBTUVfVFlQRV9DT05UUk9MEAESEwoPRlJBTUVfVFlQRV9UQVNLEAISGAoURlJBTUVfVFlQRV9URUxFTUVUUlkQAxIUChBGUkFNRV9UWVBFX1BJVk9UEAQSEwoPRlJBTUVfVFlQRV9CTE9CEAUSFAoQRlJBTUVfVFlQRV9SRUxBWRAGKpkBCg1GcmFtZVByaW9yaXR5Eh4KGkZSQU1FX1BSSU9SSVRZX1VOU1BFQ0lGSUVEEAASFQoRRlJBTUVfUFJJT1JJVFlfUDAQARIeChpGUkFNRV9QUklPUklUWV9UQVNLX1JFU1VMVBACEhgKFEZSQU1FX1BSSU9SSVRZX1BJVk9UEAMSFwoTRlJBTUVfUFJJT1JJVFlfQkxPQhAEKsYBCg9UYXJnZXRUYXNrU3RhdGUSIQodVEFSR0VUX1RBU0tfU1RBVEVfVU5TUEVDSUZJRUQQABImCiJUQVJHRVRfVEFTS19TVEFURV9BTFJFQURZX0VYRUNVVEVEEAESIgoeVEFSR0VUX1RBU0tfU1RBVEVfTk9UX1JFQ0VJVkVEEAISJQohVEFSR0VUX1RBU0tfU1RBVEVfVU5LTk9XTl9FVklDVEVEEAMSHQoZVEFSR0VUX1RBU0tfU1RBVEVfUlVOTklORxAEQkhaRmdpdGh1Yi5jb20vY3liZXJzdHJpa2UvY3liZXJzdHJpa2UvZ2VuL2dvL2N5YmVyc3RyaWtlL3YxO2N5YmVyc3RyaWtldjFiBnByb3RvMw", [file_cyberstrike_v1_common, file_cyberstrike_v1_task, file_google_protobuf_timestamp]);
 
 /**
  * L1 ---------------------------------------------------------------
@@ -313,6 +313,15 @@ export type TaskDispatch = Message<"cyberstrike.v1.TaskDispatch"> & {
    * @generated from field: bool cancellable = 8;
    */
   cancellable: boolean;
+
+  /**
+   * M11 rate governance: capability metadata requires_interactive_boost asks
+   * the implant to poll faster while this task runs and decay back to the
+   * configured heartbeat afterwards.
+   *
+   * @generated from field: bool interactive_boost = 9;
+   */
+  interactiveBoost: boolean;
 };
 
 /**
@@ -519,6 +528,36 @@ export const UpdateEndpointsSchema: GenMessage<UpdateEndpoints> = /*@__PURE__*/
   messageDesc(file_cyberstrike_v1_wire, 14);
 
 /**
+ * TrafficPolicy bounds one session's upload and task-dispatch rate. Zero
+ * values mean unlimited; both zero (with a newer generation) clears the
+ * override so the implant reverts to unthrottled behavior.
+ *
+ * @generated from message cyberstrike.v1.TrafficPolicy
+ */
+export type TrafficPolicy = Message<"cyberstrike.v1.TrafficPolicy"> & {
+  /**
+   * Soft upload budget for chunked Blob and OOB result transfer, in KiB/s.
+   *
+   * @generated from field: uint32 blob_kbps = 1;
+   */
+  blobKbps: number;
+
+  /**
+   * Maximum number of tasks the implant may begin executing per minute.
+   *
+   * @generated from field: uint32 tasks_per_min = 2;
+   */
+  tasksPerMin: number;
+};
+
+/**
+ * Describes the message cyberstrike.v1.TrafficPolicy.
+ * Use `create(TrafficPolicySchema)` to create a new message.
+ */
+export const TrafficPolicySchema: GenMessage<TrafficPolicy> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_wire, 15);
+
+/**
  * HeartbeatPolicy overrides the implant's sleep/jitter and, optionally,
  * constrains polling to a work window. sleep_sec == 0 clears the override and
  * reverts to the compiled-in sleep/jitter with no work window. The work
@@ -558,7 +597,7 @@ export type HeartbeatPolicy = Message<"cyberstrike.v1.HeartbeatPolicy"> & {
  * Use `create(HeartbeatPolicySchema)` to create a new message.
  */
 export const HeartbeatPolicySchema: GenMessage<HeartbeatPolicy> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 15);
+  messageDesc(file_cyberstrike_v1_wire, 16);
 
 /**
  * KeyEpochNotice asks the implant to rekey its session transport by
@@ -578,7 +617,7 @@ export type KeyEpochNotice = Message<"cyberstrike.v1.KeyEpochNotice"> & {
  * Use `create(KeyEpochNoticeSchema)` to create a new message.
  */
 export const KeyEpochNoticeSchema: GenMessage<KeyEpochNotice> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 16);
+  messageDesc(file_cyberstrike_v1_wire, 17);
 
 /**
  * ServerKeyUpdate announces the server's new static X25519 Noise key for
@@ -611,7 +650,7 @@ export type ServerKeyUpdate = Message<"cyberstrike.v1.ServerKeyUpdate"> & {
  * Use `create(ServerKeyUpdateSchema)` to create a new message.
  */
 export const ServerKeyUpdateSchema: GenMessage<ServerKeyUpdate> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 17);
+  messageDesc(file_cyberstrike_v1_wire, 18);
 
 /**
  * SelfDestruct is only valid when accompanied by an order signed by the
@@ -631,7 +670,7 @@ export type SelfDestruct = Message<"cyberstrike.v1.SelfDestruct"> & {
  * Use `create(SelfDestructSchema)` to create a new message.
  */
 export const SelfDestructSchema: GenMessage<SelfDestruct> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 18);
+  messageDesc(file_cyberstrike_v1_wire, 19);
 
 /**
  * @generated from message cyberstrike.v1.BlobAck
@@ -693,7 +732,7 @@ export type BlobAck = Message<"cyberstrike.v1.BlobAck"> & {
  * Use `create(BlobAckSchema)` to create a new message.
  */
 export const BlobAckSchema: GenMessage<BlobAck> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 19);
+  messageDesc(file_cyberstrike_v1_wire, 20);
 
 /**
  * BlobInit opens (or resumes) an uplink transfer. Re-sending it for an
@@ -755,7 +794,7 @@ export type BlobInit = Message<"cyberstrike.v1.BlobInit"> & {
  * Use `create(BlobInitSchema)` to create a new message.
  */
 export const BlobInitSchema: GenMessage<BlobInit> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 20);
+  messageDesc(file_cyberstrike_v1_wire, 21);
 
 /**
  * @generated from message cyberstrike.v1.BlobInitAck
@@ -844,7 +883,7 @@ export type BlobInitAck = Message<"cyberstrike.v1.BlobInitAck"> & {
  * Use `create(BlobInitAckSchema)` to create a new message.
  */
 export const BlobInitAckSchema: GenMessage<BlobInitAck> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 21);
+  messageDesc(file_cyberstrike_v1_wire, 22);
 
 /**
  * BlobFinalize asks the receiver to verify the staged payload (size + sha256)
@@ -877,7 +916,7 @@ export type BlobFinalize = Message<"cyberstrike.v1.BlobFinalize"> & {
  * Use `create(BlobFinalizeSchema)` to create a new message.
  */
 export const BlobFinalizeSchema: GenMessage<BlobFinalize> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 22);
+  messageDesc(file_cyberstrike_v1_wire, 23);
 
 /**
  * @generated from message cyberstrike.v1.BlobFinalizeAck
@@ -914,7 +953,7 @@ export type BlobFinalizeAck = Message<"cyberstrike.v1.BlobFinalizeAck"> & {
  * Use `create(BlobFinalizeAckSchema)` to create a new message.
  */
 export const BlobFinalizeAckSchema: GenMessage<BlobFinalizeAck> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 23);
+  messageDesc(file_cyberstrike_v1_wire, 24);
 
 /**
  * @generated from message cyberstrike.v1.ControlMessage
@@ -1025,6 +1064,12 @@ export type ControlMessage = Message<"cyberstrike.v1.ControlMessage"> & {
      */
     value: ServerKeyUpdate;
     case: "serverKeyUpdate";
+  } | {
+    /**
+     * @generated from field: cyberstrike.v1.TrafficPolicy traffic_policy = 18;
+     */
+    value: TrafficPolicy;
+    case: "trafficPolicy";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1033,7 +1078,7 @@ export type ControlMessage = Message<"cyberstrike.v1.ControlMessage"> & {
  * Use `create(ControlMessageSchema)` to create a new message.
  */
 export const ControlMessageSchema: GenMessage<ControlMessage> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 24);
+  messageDesc(file_cyberstrike_v1_wire, 25);
 
 /**
  * @generated from message cyberstrike.v1.PivotOpenResult
@@ -1055,7 +1100,7 @@ export type PivotOpenResult = Message<"cyberstrike.v1.PivotOpenResult"> & {
  * Use `create(PivotOpenResultSchema)` to create a new message.
  */
 export const PivotOpenResultSchema: GenMessage<PivotOpenResult> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 25);
+  messageDesc(file_cyberstrike_v1_wire, 26);
 
 /**
  * @generated from message cyberstrike.v1.PivotCredit
@@ -1074,7 +1119,7 @@ export type PivotCredit = Message<"cyberstrike.v1.PivotCredit"> & {
  * Use `create(PivotCreditSchema)` to create a new message.
  */
 export const PivotCreditSchema: GenMessage<PivotCredit> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 26);
+  messageDesc(file_cyberstrike_v1_wire, 27);
 
 /**
  * @generated from message cyberstrike.v1.PivotMessage
@@ -1121,7 +1166,7 @@ export type PivotMessage = Message<"cyberstrike.v1.PivotMessage"> & {
  * Use `create(PivotMessageSchema)` to create a new message.
  */
 export const PivotMessageSchema: GenMessage<PivotMessage> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 27);
+  messageDesc(file_cyberstrike_v1_wire, 28);
 
 /**
  * @generated from message cyberstrike.v1.PivotOpen
@@ -1148,7 +1193,7 @@ export type PivotOpen = Message<"cyberstrike.v1.PivotOpen"> & {
  * Use `create(PivotOpenSchema)` to create a new message.
  */
 export const PivotOpenSchema: GenMessage<PivotOpen> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 28);
+  messageDesc(file_cyberstrike_v1_wire, 29);
 
 /**
  * @generated from message cyberstrike.v1.PivotData
@@ -1165,7 +1210,7 @@ export type PivotData = Message<"cyberstrike.v1.PivotData"> & {
  * Use `create(PivotDataSchema)` to create a new message.
  */
 export const PivotDataSchema: GenMessage<PivotData> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 29);
+  messageDesc(file_cyberstrike_v1_wire, 30);
 
 /**
  * @generated from message cyberstrike.v1.PivotClose
@@ -1187,7 +1232,7 @@ export type PivotClose = Message<"cyberstrike.v1.PivotClose"> & {
  * Use `create(PivotCloseSchema)` to create a new message.
  */
 export const PivotCloseSchema: GenMessage<PivotClose> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 30);
+  messageDesc(file_cyberstrike_v1_wire, 31);
 
 /**
  * @generated from message cyberstrike.v1.BlobChunk
@@ -1237,7 +1282,7 @@ export type BlobChunk = Message<"cyberstrike.v1.BlobChunk"> & {
  * Use `create(BlobChunkSchema)` to create a new message.
  */
 export const BlobChunkSchema: GenMessage<BlobChunk> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 31);
+  messageDesc(file_cyberstrike_v1_wire, 32);
 
 /**
  * L3 RELAY: isolated P2P HTTP bridge -----------------------------------------
@@ -1280,7 +1325,7 @@ export type RelayHTTPRequest = Message<"cyberstrike.v1.RelayHTTPRequest"> & {
  * Use `create(RelayHTTPRequestSchema)` to create a new message.
  */
 export const RelayHTTPRequestSchema: GenMessage<RelayHTTPRequest> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 32);
+  messageDesc(file_cyberstrike_v1_wire, 33);
 
 /**
  * @generated from message cyberstrike.v1.RelayHTTPResponse
@@ -1317,7 +1362,7 @@ export type RelayHTTPResponse = Message<"cyberstrike.v1.RelayHTTPResponse"> & {
  * Use `create(RelayHTTPResponseSchema)` to create a new message.
  */
 export const RelayHTTPResponseSchema: GenMessage<RelayHTTPResponse> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 33);
+  messageDesc(file_cyberstrike_v1_wire, 34);
 
 /**
  * @generated from message cyberstrike.v1.RelayMessage
@@ -1346,7 +1391,7 @@ export type RelayMessage = Message<"cyberstrike.v1.RelayMessage"> & {
  * Use `create(RelayMessageSchema)` to create a new message.
  */
 export const RelayMessageSchema: GenMessage<RelayMessage> = /*@__PURE__*/
-  messageDesc(file_cyberstrike_v1_wire, 34);
+  messageDesc(file_cyberstrike_v1_wire, 35);
 
 /**
  * L3 ---------------------------------------------------------------

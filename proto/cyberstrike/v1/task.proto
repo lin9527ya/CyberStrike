@@ -168,4 +168,6 @@ message TargetRateLock {
   uint32 window_req_count = 4;
   uint32 max_req_per_window = 5;
   google.protobuf.Timestamp expires_at = 6;
+  // M11 rate governance: sliding window length in seconds (default 60).
+  uint32 window_seconds = 7;
 }

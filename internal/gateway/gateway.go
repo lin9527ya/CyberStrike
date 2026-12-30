@@ -60,6 +60,7 @@ type transport struct {
 
 	lastEndpointGen uint32
 	lastPolicyGen   uint32
+	lastTrafficGen  uint32
 	controlSeq      uint64
 	recv            *noise.CipherState
 	send            *noise.CipherState
@@ -708,6 +709,13 @@ func (g *Gateway) processPoll(ctx context.Context, transportID string, body []by
 	}
 	if policyFrame != nil {
 		extraFrames = append(extraFrames, policyFrame)
+	}
+	trafficFrame, err := g.trafficPolicyFrame(ctx, t)
+	if err != nil {
+		g.logger.Warn("traffic policy lookup failed", "session_id", t.sessionID, "err", err)
+	}
+	if trafficFrame != nil {
+		extraFrames = append(extraFrames, trafficFrame)
 	}
 	if keyUpdate := g.serverKeyUpdateFrame(t); keyUpdate != nil {
 		extraFrames = append(extraFrames, keyUpdate)

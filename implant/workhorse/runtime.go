@@ -38,6 +38,7 @@ type taskEntry struct {
 	cancel    context.CancelFunc
 	cancelled bool // operator Cancel won; drop the result and report cancelled
 	aborted   bool // transport loss / shutdown won; drop the result
+	boosted   bool // interactive_boost counted in rt.boosted until finish
 }
 
 // submitOutcome describes how Submit treated a TaskDispatch.
@@ -81,14 +82,18 @@ type taskRuntime struct {
 	queueLimit int
 	hardLimit  time.Duration
 
-	mu      sync.Mutex
-	closed  bool
-	running int
-	queue   []string
-	entries map[string]*taskEntry
-	done    []*pb.TaskResult
-	doneMap map[string]*pb.TaskResult
-	wake    chan struct{}
+	mu           sync.Mutex
+	closed       bool
+	running      int
+	boosted      int
+	queue        []string
+	entries      map[string]*taskEntry
+	done         []*pb.TaskResult
+	doneMap      map[string]*pb.TaskResult
+	wake         chan struct{}
+	startLimiter *taskStartLimiter
+	startTimer   *time.Timer
+	now          func() time.Time
 }
 
 func newTaskRuntime(parent context.Context, exec taskExecutor, cancelled *boundedIDSet, maxWorkers int) *taskRuntime {
@@ -104,17 +109,22 @@ func newTaskRuntime(parent context.Context, exec taskExecutor, cancelled *bounde
 	if cancelled == nil {
 		cancelled = newBoundedIDSet(256)
 	}
-	return &taskRuntime{
-		exec:       exec,
-		cancelled:  cancelled,
-		parent:     parent,
-		maxWorkers: maxWorkers,
-		queueLimit: maxQueuedTasks,
-		hardLimit:  taskHardTimeoutCap,
-		entries:    make(map[string]*taskEntry),
-		doneMap:    make(map[string]*pb.TaskResult),
-		wake:       make(chan struct{}, 1),
+	limiter := newTaskStartLimiter()
+	rt := &taskRuntime{
+		exec:         exec,
+		cancelled:    cancelled,
+		parent:       parent,
+		maxWorkers:   maxWorkers,
+		queueLimit:   maxQueuedTasks,
+		hardLimit:    taskHardTimeoutCap,
+		entries:      make(map[string]*taskEntry),
+		doneMap:      make(map[string]*pb.TaskResult),
+		wake:         make(chan struct{}, 1),
+		startLimiter: limiter,
+		now:          time.Now,
 	}
+	limiter.now = rt.now
+	return rt
 }
 
 // Wake is signalled whenever a task finishes or the runtime is aborted so the
@@ -140,6 +150,36 @@ func (rt *taskRuntime) Active() bool {
 	return rt.running > 0 || len(rt.queue) > 0
 }
 
+// InteractiveBoosted reports whether any running task requested the short
+// interactive poll cadence (requires_interactive_boost capability metadata).
+func (rt *taskRuntime) InteractiveBoosted() bool {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.boosted > 0
+}
+
+// Snapshot returns current running and queued task counts for telemetry.
+func (rt *taskRuntime) Snapshot() (running, queued int) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.running, len(rt.queue)
+}
+
+// SetTasksPerMin updates the task start rate limit. Zero disables pacing; a
+// fresh bucket lets the next task start immediately.
+func (rt *taskRuntime) SetTasksPerMin(perMin int) {
+	rt.mu.Lock()
+	if rt.startLimiter == nil {
+		rt.startLimiter = newTaskStartLimiter()
+	}
+	rt.startLimiter.now = rt.now
+	rt.startLimiter.set(perMin)
+	rt.stopStartTimerLocked()
+	rt.startNextLocked()
+	rt.mu.Unlock()
+	rt.signal()
+}
+
 // Submit schedules dispatch for execution without blocking the poll loop.
 // When the queue is full it returns an immediate INTERNAL result; the poll
 // loop must cache it in the executed ring and include it in the next bundle.
@@ -159,7 +199,7 @@ func (rt *taskRuntime) Submit(dispatch *pb.TaskDispatch) (submitOutcome, *pb.Tas
 	if _, exists := rt.entries[id]; exists {
 		return submitDuplicate, nil
 	}
-	if len(rt.queue) >= rt.queueLimit && rt.running >= rt.maxWorkers {
+	if len(rt.queue) >= rt.queueLimit {
 		return submitQueueFull, &pb.TaskResult{
 			TaskId: id, ErrorCode: pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_INTERNAL,
 			Detail: "task queue full", CompletedAt: timestamppb.Now(),
@@ -167,11 +207,8 @@ func (rt *taskRuntime) Submit(dispatch *pb.TaskDispatch) (submitOutcome, *pb.Tas
 	}
 	entry := &taskEntry{dispatch: dispatch, state: taskEntryQueued}
 	rt.entries[id] = entry
-	if rt.running < rt.maxWorkers {
-		rt.startLocked(entry)
-		return submitQueued, nil
-	}
 	rt.queue = append(rt.queue, id)
+	rt.startNextLocked()
 	return submitQueued, nil
 }
 
@@ -185,6 +222,10 @@ func (rt *taskRuntime) startLocked(entry *taskEntry) {
 	ctx, cancel := context.WithDeadline(rt.parent, deadline)
 	entry.state = taskEntryRunning
 	entry.cancel = cancel
+	if entry.dispatch.GetInteractiveBoost() {
+		entry.boosted = true
+		rt.boosted++
+	}
 	rt.running++
 	go rt.run(ctx, entry)
 }
@@ -238,6 +279,13 @@ func (rt *taskRuntime) finish(entry *taskEntry, res *pb.TaskResult) {
 	if rt.running < 0 {
 		rt.running = 0
 	}
+	if entry.boosted {
+		entry.boosted = false
+		rt.boosted--
+		if rt.boosted < 0 {
+			rt.boosted = 0
+		}
+	}
 	rt.startNextLocked()
 	rt.mu.Unlock()
 	rt.signal()
@@ -249,12 +297,45 @@ func (rt *taskRuntime) startNextLocked() {
 	}
 	for rt.running < rt.maxWorkers && len(rt.queue) > 0 {
 		id := rt.queue[0]
-		rt.queue = rt.queue[1:]
 		entry := rt.entries[id]
 		if entry == nil || entry.state != taskEntryQueued || entry.cancelled || entry.aborted {
+			rt.queue = rt.queue[1:]
 			continue
 		}
+		if rt.startLimiter != nil {
+			ok, wait := rt.startLimiter.allow(rt.now())
+			if !ok {
+				rt.scheduleStartLocked(wait)
+				return
+			}
+		}
+		rt.queue = rt.queue[1:]
 		rt.startLocked(entry)
+	}
+}
+
+// scheduleStartLocked arranges a wakeup when the task-start rate limiter has
+// refilled one token. The poll loop remains unblocked in the meantime.
+func (rt *taskRuntime) scheduleStartLocked(wait time.Duration) {
+	if rt.closed || rt.startTimer != nil {
+		return
+	}
+	if wait <= 0 {
+		wait = 10 * time.Millisecond
+	}
+	rt.startTimer = time.AfterFunc(wait, func() {
+		rt.mu.Lock()
+		rt.startTimer = nil
+		rt.startNextLocked()
+		rt.mu.Unlock()
+		rt.signal()
+	})
+}
+
+func (rt *taskRuntime) stopStartTimerLocked() {
+	if rt.startTimer != nil {
+		rt.startTimer.Stop()
+		rt.startTimer = nil
 	}
 }
 
@@ -360,6 +441,7 @@ func (rt *taskRuntime) AbortAll() {
 		}
 	}
 	rt.queue = nil
+	rt.stopStartTimerLocked()
 	rt.mu.Unlock()
 	rt.signal()
 }
@@ -369,6 +451,7 @@ func (rt *taskRuntime) Close() {
 	rt.mu.Lock()
 	rt.closed = true
 	rt.queue = nil
+	rt.stopStartTimerLocked()
 	for _, entry := range rt.entries {
 		if entry.state == taskEntryRunning {
 			entry.aborted = true

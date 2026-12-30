@@ -368,6 +368,42 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.RotateOperatorTokenRequest { return &pb.RotateOperatorTokenRequest{} }, w.control.RotateOperatorToken)
 	case "DeleteOperator":
 		handleJSONUnary(rw, r, ctx, func() *pb.DeleteOperatorRequest { return &pb.DeleteOperatorRequest{} }, w.control.DeleteOperator)
+	case "CreateTeam":
+		handleJSONUnary(rw, r, ctx, func() *pb.CreateTeamRequest { return &pb.CreateTeamRequest{} }, w.control.CreateTeam)
+	case "ListTeams":
+		handleJSONUnary(rw, r, ctx, func() *pb.ListTeamsRequest { return &pb.ListTeamsRequest{} }, w.control.ListTeams)
+	case "UpdateTeam":
+		handleJSONUnary(rw, r, ctx, func() *pb.UpdateTeamRequest { return &pb.UpdateTeamRequest{} }, w.control.UpdateTeam)
+	case "DeleteTeam":
+		handleJSONUnary(rw, r, ctx, func() *pb.DeleteTeamRequest { return &pb.DeleteTeamRequest{} }, w.control.DeleteTeam)
+	case "ListTeamMembers":
+		handleJSONUnary(rw, r, ctx, func() *pb.ListTeamMembersRequest { return &pb.ListTeamMembersRequest{} }, w.control.ListTeamMembers)
+	case "AddTeamMember":
+		handleJSONUnary(rw, r, ctx, func() *pb.AddTeamMemberRequest { return &pb.AddTeamMemberRequest{} }, w.control.AddTeamMember)
+	case "UpdateTeamMember":
+		handleJSONUnary(rw, r, ctx, func() *pb.UpdateTeamMemberRequest { return &pb.UpdateTeamMemberRequest{} }, w.control.UpdateTeamMember)
+	case "RemoveTeamMember":
+		handleJSONUnary(rw, r, ctx, func() *pb.RemoveTeamMemberRequest { return &pb.RemoveTeamMemberRequest{} }, w.control.RemoveTeamMember)
+	case "CreateTeamInvite":
+		handleJSONUnary(rw, r, ctx, func() *pb.CreateTeamInviteRequest { return &pb.CreateTeamInviteRequest{} }, w.control.CreateTeamInvite)
+	case "ListTeamInvites":
+		handleJSONUnary(rw, r, ctx, func() *pb.ListTeamInvitesRequest { return &pb.ListTeamInvitesRequest{} }, w.control.ListTeamInvites)
+	case "RevokeTeamInvite":
+		handleJSONUnary(rw, r, ctx, func() *pb.RevokeTeamInviteRequest { return &pb.RevokeTeamInviteRequest{} }, w.control.RevokeTeamInvite)
+	case "AcceptTeamInvite":
+		handleJSONUnary(rw, r, ctx, func() *pb.AcceptTeamInviteRequest { return &pb.AcceptTeamInviteRequest{} }, w.control.AcceptTeamInvite)
+	case "SetProjectTeam":
+		handleJSONUnary(rw, r, ctx, func() *pb.SetProjectTeamRequest { return &pb.SetProjectTeamRequest{} }, w.control.SetProjectTeam)
+	case "ListTargetRateLocks":
+		handleJSONUnary(rw, r, ctx, func() *pb.ListTargetRateLocksRequest { return &pb.ListTargetRateLocksRequest{} }, w.control.ListTargetRateLocks)
+	case "AcquireTargetRateLock":
+		handleJSONUnary(rw, r, ctx, func() *pb.AcquireTargetRateLockRequest { return &pb.AcquireTargetRateLockRequest{} }, w.control.AcquireTargetRateLock)
+	case "RenewTargetRateLock":
+		handleJSONUnary(rw, r, ctx, func() *pb.RenewTargetRateLockRequest { return &pb.RenewTargetRateLockRequest{} }, w.control.RenewTargetRateLock)
+	case "ReleaseTargetRateLock":
+		handleJSONUnary(rw, r, ctx, func() *pb.ReleaseTargetRateLockRequest { return &pb.ReleaseTargetRateLockRequest{} }, w.control.ReleaseTargetRateLock)
+	case "SetSessionTrafficPolicy":
+		handleJSONUnary(rw, r, ctx, func() *pb.SetSessionTrafficPolicyRequest { return &pb.SetSessionTrafficPolicyRequest{} }, w.control.SetSessionTrafficPolicy)
 	default:
 		writeConnectError(rw, status.Errorf(codes.Unimplemented, "method %s is not exposed over web JSON", method))
 	}

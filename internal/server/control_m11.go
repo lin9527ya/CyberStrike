@@ -88,14 +88,14 @@ func (c *ControlServer) ListProjects(ctx context.Context, _ *pb.ListProjectsRequ
 func (c *ControlServer) listProjects(ctx context.Context) (*pb.ListProjectsResponse, error) {
 	projects := map[string]*pb.Project{}
 	rows, err := c.app.store.DB().QueryContext(ctx, `
-SELECT project_id, name, description, color, status, created_by, created_at, updated_at
+SELECT project_id, name, description, color, status, team_id, created_by, created_at, updated_at
 FROM projects ORDER BY project_id`)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	for rows.Next() {
 		var p pb.Project
-		if err := rows.Scan(&p.ProjectId, &p.Name, &p.Description, &p.Color, &p.Status, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		if err := rows.Scan(&p.ProjectId, &p.Name, &p.Description, &p.Color, &p.Status, &p.TeamId, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt); err != nil {
 			rows.Close()
 			return nil, status.Error(codes.Internal, err.Error())
 		}
@@ -232,9 +232,13 @@ ON CONFLICT(project_id) DO UPDATE SET
 		if _, err := store.AppendOutbox(ctx, tx, "project.upsert", "project", id, traceID, detail, now); err != nil {
 			return err
 		}
+		teamID := ""
+		if existing != nil {
+			teamID = existing.GetTeamId()
+		}
 		saved = &pb.Project{
 			ProjectId: id, Name: name, Description: desc, Color: color, Status: projectStatus,
-			CreatedBy: createdBy, CreatedAt: createdAt, UpdatedAt: now,
+			TeamId: teamID, CreatedBy: createdBy, CreatedAt: createdAt, UpdatedAt: now,
 		}
 		return nil
 	})
@@ -295,9 +299,13 @@ ON CONFLICT(project_id) DO UPDATE SET status = excluded.status, updated_at = exc
 		if _, err := store.AppendOutbox(ctx, tx, topic, "project", id, traceID, detail, now); err != nil {
 			return err
 		}
+		teamID := ""
+		if existing != nil {
+			teamID = existing.GetTeamId()
+		}
 		saved = &pb.Project{
 			ProjectId: id, Name: name, Description: desc, Color: color, Status: nextStatus,
-			CreatedBy: actorID, CreatedAt: createdAt, UpdatedAt: now,
+			TeamId: teamID, CreatedBy: actorID, CreatedAt: createdAt, UpdatedAt: now,
 		}
 		return nil
 	})
@@ -310,9 +318,9 @@ ON CONFLICT(project_id) DO UPDATE SET status = excluded.status, updated_at = exc
 func (c *ControlServer) loadProject(ctx context.Context, id string) (*pb.Project, error) {
 	var p pb.Project
 	err := c.app.store.DB().QueryRowContext(ctx, `
-SELECT project_id, name, description, color, status, created_by, created_at, updated_at
+SELECT project_id, name, description, color, status, team_id, created_by, created_at, updated_at
 FROM projects WHERE project_id = ?`, id).
-		Scan(&p.ProjectId, &p.Name, &p.Description, &p.Color, &p.Status, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt)
+		Scan(&p.ProjectId, &p.Name, &p.Description, &p.Color, &p.Status, &p.TeamId, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

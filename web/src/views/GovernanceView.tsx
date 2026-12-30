@@ -26,6 +26,8 @@ import { Page, PageBody, PageHeader } from '../components/page';
 import { fmtTime, leaseTokenForActor, shortId } from '../lib/format';
 import { labelFor } from '../lib/labels';
 import { sessionHostOf, useAppStore } from '../store';
+import { AccessTab } from './GovernanceAccessTab';
+import { RateLimitsTab } from './GovernanceRateLimitsTab';
 
 function splitList(text: string): string[] {
   return text
@@ -918,6 +920,8 @@ export function GovernanceView() {
       { key: 'envelopes' as const, label: '战术包络', badge: activeEnvelopes || undefined },
       { key: 'leases' as const, label: '租约', badge: activeLeases || undefined },
       { key: 'policy' as const, label: '策略' },
+      { key: 'access' as const, label: '访问控制' },
+      { key: 'ratelimits' as const, label: '速率锁' },
     ],
     [pendingApprovals, activeEnvelopes, activeLeases],
   );
@@ -926,7 +930,7 @@ export function GovernanceView() {
     <Page>
       <PageHeader
         title="治理"
-        subtitle="人工审批、战术包络、会话租约与确定性策略边界"
+        subtitle="人工审批、战术包络、会话租约、确定性策略边界与访问控制"
         actions={
           aiRuntime?.available ? (
             <button type="button" className="btn btn-sm" onClick={() => { setAiDrawerOpen(true); void loadAIRuntime(); }}>
@@ -943,6 +947,8 @@ export function GovernanceView() {
         {tab === 'envelopes' ? <EnvelopesTab /> : null}
         {tab === 'leases' ? <LeasesTab /> : null}
         {tab === 'policy' ? <PolicyTab /> : null}
+        {tab === 'access' ? <AccessTab /> : null}
+        {tab === 'ratelimits' ? <RateLimitsTab /> : null}
       </PageBody>
       {aiDrawerOpen && aiRuntime?.available ? (
         <AIRuntimeDrawer

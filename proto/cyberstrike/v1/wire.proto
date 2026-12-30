@@ -107,6 +107,10 @@ message TaskDispatch {
   string params_type = 6;
   google.protobuf.Timestamp deadline = 7;
   bool cancellable = 8;
+  // M11 rate governance: capability metadata requires_interactive_boost asks
+  // the implant to poll faster while this task runs and decay back to the
+  // configured heartbeat afterwards.
+  bool interactive_boost = 9;
 }
 
 message TaskResult {
@@ -159,6 +163,16 @@ message EndpointCandidate {
 message UpdateEndpoints {
   repeated EndpointCandidate endpoints = 1;
   uint32 rollout_generation = 2;
+}
+
+// TrafficPolicy bounds one session's upload and task-dispatch rate. Zero
+// values mean unlimited; both zero (with a newer generation) clears the
+// override so the implant reverts to unthrottled behavior.
+message TrafficPolicy {
+  // Soft upload budget for chunked Blob and OOB result transfer, in KiB/s.
+  uint32 blob_kbps = 1;
+  // Maximum number of tasks the implant may begin executing per minute.
+  uint32 tasks_per_min = 2;
 }
 
 // HeartbeatPolicy overrides the implant's sleep/jitter and, optionally,
@@ -289,6 +303,7 @@ message ControlMessage {
     BlobFinalize blob_finalize = 15;
     BlobFinalizeAck blob_finalize_ack = 16;
     ServerKeyUpdate server_key_update = 17;
+    TrafficPolicy traffic_policy = 18;
   }
 }
 

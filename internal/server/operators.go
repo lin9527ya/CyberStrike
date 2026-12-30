@@ -59,6 +59,8 @@ var auditorReadMethods = map[string]bool{
 	"GetServerKeyStatus": true, "ListCertificates": true,
 	"ListEdgeNodes": true, "ListShapingProfiles": true, "GetEdgeBundle": true,
 	"ListProjects": true,
+	"ListTeams":    true, "ListTeamMembers": true, "ListTeamInvites": true,
+	"ListTargetRateLocks": true,
 }
 
 // controlAccountMethodAllowed enforces named-account RBAC at the RPC boundary.
@@ -383,8 +385,12 @@ func (c *ControlServer) authenticateAccountToken(ctx context.Context, token, cli
 	if rerr != nil {
 		return tokenPrincipal{}, false
 	}
+	projects, perr := c.resolveOperatorProjects(ctx, acct)
+	if perr != nil {
+		projects = append([]string{}, acct.Projects...)
+	}
 	return tokenPrincipal{
-		Operator: acct.Name, Role: role, Projects: append([]string{}, acct.Projects...), OperatorID: acct.OperatorID,
+		Operator: acct.Name, Role: role, Projects: projects, OperatorID: acct.OperatorID,
 	}, true
 }
 
@@ -649,6 +655,12 @@ func (c *ControlServer) DeleteOperator(ctx context.Context, req *pb.DeleteOperat
 	}
 	err = c.app.store.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM operators WHERE operator_id = ?`, opID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM team_members WHERE operator_id = ?`, opID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE team_invites SET revoked_at = ? WHERE operator_id = ? AND accepted_at = 0 AND revoked_at = 0`, now, opID); err != nil {
 			return err
 		}
 		detail, _ := json.Marshal(map[string]any{"operator_id": opID, "name": existing.Name})

@@ -81,6 +81,10 @@ type implantClient struct {
 	longTailPct     uint32
 	workWindow      string
 	window          *hbpolicy.Window
+	// Session traffic policy (M11 rate governance): soft upload budget for
+	// chunked Blob/OOB results and task start rate; zero means unlimited.
+	blobKbps    uint32
+	tasksPerMin uint32
 	// serverKeyEpoch is the Teamserver static Noise key epoch currently used
 	// by peerStatic. coldRootPubKey verifies ServerKeyUpdate control frames;
 	// rejectedServerKeyEpoch suppresses duplicate warnings for a bad epoch.

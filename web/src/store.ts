@@ -52,7 +52,7 @@ export type ViewKey = 'sessions' | 'world' | 'listeners' | 'payloads' | 'governa
 export type WorkspaceTab = 'console' | 'files' | 'tasks' | 'overview';
 export type ListenerTab = 'listeners' | 'profiles';
 export type InfraTab = 'edges' | 'certs' | 'diagnostics' | 'flows' | 'ops';
-export type GovernanceTab = 'approvals' | 'envelopes' | 'leases' | 'policy';
+export type GovernanceTab = 'approvals' | 'envelopes' | 'leases' | 'policy' | 'access' | 'ratelimits';
 export type VaultTab = 'artifact' | 'lineage' | 'capabilities' | 'credentials' | 'footprints';
 export type SessionViewMode = 'table' | 'tree' | 'graph';
 export type WorkbenchTab = 'events' | 'tasks' | string;
@@ -194,6 +194,7 @@ export interface AppState {
   // auth / runtime
   token: string;
   operator: string;
+  role: string;
   authMode: '' | 'token' | 'mtls';
   sessionActive: boolean;
   booting: boolean;
@@ -372,6 +373,10 @@ export interface AppState {
   setSessionHeartbeatPolicy: (
     sessionId: string,
     policy: { sleepSec: number; jitterPct: number; workWindow: string; longTailPct?: number },
+  ) => Promise<boolean>;
+  setSessionTrafficPolicy: (
+    sessionId: string,
+    policy: { blobKbps: number; tasksPerMin: number },
   ) => Promise<boolean>;
   acquireLease: (input: { sessionId: string; lockMode: string; ttlSeconds: number; phase: string }) => Promise<void>;
   renewLease: (sessionId: string, ttlSeconds?: number) => Promise<void>;
@@ -639,6 +644,8 @@ async function flushDirtyTopics(): Promise<void> {
       case 'project':
         run(state.loadProjects);
         break;
+      case 'team':
+        break;
       case 'edge':
         run(state.loadEdges);
         break;
@@ -809,6 +816,7 @@ function patchFileState(
 export const useAppStore = create<AppState>()((set, get) => ({
   token: '',
   operator: '',
+  role: '',
   authMode: '',
   sessionActive: false,
   booting: true,
@@ -902,11 +910,22 @@ export const useAppStore = create<AppState>()((set, get) => ({
       setAuthToken(savedToken);
       set({ token: savedToken, operator: savedOperator, authMode: 'token' });
       try {
+        const sess = await webSession();
+        if (sess.authenticated) {
+          set({
+            role: String(sess.role || ''),
+            operator: String(sess.name || savedOperator || '操作员'),
+          });
+        }
+      } catch {
+        // The session probe is best-effort; enterApp validates the token.
+      }
+      try {
         await get().enterApp();
       } catch {
         setAuthToken('');
         clearSessionStorage();
-        set({ token: '', operator: '', authMode: '', sessionActive: false });
+        set({ token: '', operator: '', role: '', authMode: '', sessionActive: false });
       }
       set({ booting: false });
       return;
@@ -917,6 +936,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         set({
           authMode: sess.mode === 'mtls' ? 'mtls' : 'token',
           operator: String(sess.name || sess.role || '操作员'),
+          role: String(sess.role || ''),
         });
         await get().enterApp();
       }
@@ -930,15 +950,25 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ loginError: '' });
     try {
       const resp = await rpc<{ accessToken: string }>('Login', { token, client_name: name || 'web-operator' });
-      const opName = name || '操作员';
+      let opName = name || '操作员';
+      let role = '';
       setAuthToken(resp.accessToken);
+      try {
+        const sess = await webSession();
+        if (sess.authenticated) {
+          role = String(sess.role || '');
+          opName = String(sess.name || opName);
+        }
+      } catch {
+        // fall back to the client-supplied display name
+      }
       try {
         sessionStorage.setItem('cs_token', resp.accessToken);
         sessionStorage.setItem('cs_operator', opName);
       } catch {
         // ignore storage errors
       }
-      set({ token: resp.accessToken, operator: opName, authMode: 'token' });
+      set({ token: resp.accessToken, operator: opName, role, authMode: 'token' });
       await get().enterApp();
     } catch (err) {
       set({ loginError: errorMessage(err) || '登录失败' });
@@ -953,6 +983,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({
       token: '',
       operator: '',
+      role: '',
       authMode: '',
       sessionActive: false,
       streamOpen: false,
@@ -1781,6 +1812,30 @@ export const useAppStore = create<AppState>()((set, get) => ({
       return true;
     } catch (err) {
       get().toast(`心跳策略设置失败：${errorMessage(err)}`, 'error');
+      return false;
+    }
+  },
+
+  setSessionTrafficPolicy: async (sessionId, policy) => {
+    try {
+      await rpc('SetSessionTrafficPolicy', {
+        session_id: sessionId,
+        blob_kbps: policy.blobKbps,
+        tasks_per_min: policy.tasksPerMin,
+      });
+      await get().loadSessions();
+      const cleared = policy.blobKbps === 0 && policy.tasksPerMin === 0;
+      get().toast(
+        cleared
+          ? '速率策略已清除，植入体将恢复不限速'
+          : `速率策略已下发：Blob/OOB 上限 ${policy.blobKbps || '不限'} KiB/s · 任务启动上限 ${
+              policy.tasksPerMin || '不限'
+            } 次/分`,
+        'ok',
+      );
+      return true;
+    } catch (err) {
+      get().toast(`速率策略设置失败：${errorMessage(err)}`, 'error');
       return false;
     }
   },

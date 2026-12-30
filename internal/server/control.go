@@ -505,7 +505,8 @@ func (c *ControlServer) ListSessions(ctx context.Context, req *pb.ListSessionsRe
 	}
 	query := `SELECT session_id, implant_uuid, listener_id, vrf_id, host_entity_id, state,
                      sleep_sec, jitter_pct, last_seen_at, created_at, metadata_json, parent_session_id,
-                     hb_sleep_sec, hb_jitter_pct, hb_work_window, hb_generation, hb_long_tail_pct, key_epoch
+                     hb_sleep_sec, hb_jitter_pct, hb_work_window, hb_generation, hb_long_tail_pct, key_epoch,
+                     traffic_blob_kbps, traffic_tasks_per_min, traffic_generation
 FROM sessions`
 	if !req.GetIncludeClosed() {
 		query += ` WHERE state != 'CLOSED'`
@@ -520,11 +521,13 @@ FROM sessions`
 	for rows.Next() {
 		var s pb.SessionSummary
 		var sleep, jitter, hbSleep, hbJitter, hbGen, hbTail uint32
+		var trafficBlobKbps, trafficTasksPerMin, trafficGen uint32
 		var lastSeen, created int64
 		var metaJSON, hbWindow string
 		if err := rows.Scan(&s.SessionId, &s.ImplantUuid, &s.ListenerId, &s.VrfId, &s.HostEntityId, &s.State,
 			&sleep, &jitter, &lastSeen, &created, &metaJSON, &s.ParentSessionId,
-			&hbSleep, &hbJitter, &hbWindow, &hbGen, &hbTail, &s.KeyEpoch); err != nil {
+			&hbSleep, &hbJitter, &hbWindow, &hbGen, &hbTail, &s.KeyEpoch,
+			&trafficBlobKbps, &trafficTasksPerMin, &trafficGen); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
 		var meta sessionMetadata
@@ -534,6 +537,10 @@ FROM sessions`
 		s.HeartbeatPolicyGeneration = hbGen
 		if override.Active() {
 			s.HeartbeatPolicy = &pb.HeartbeatPolicy{SleepSec: hbSleep, JitterPct: hbJitter, WorkWindow: hbWindow, LongTailPct: hbTail}
+		}
+		s.TrafficPolicyGeneration = trafficGen
+		if trafficBlobKbps > 0 || trafficTasksPerMin > 0 {
+			s.TrafficPolicy = &pb.TrafficPolicy{BlobKbps: trafficBlobKbps, TasksPerMin: trafficTasksPerMin}
 		}
 		s.Hostname, s.Username, s.OsBuild, s.Arch, s.Ips = meta.Hostname, meta.Username, meta.OSBuild, meta.Arch, meta.IPs
 		s.LastSeenAt = timestamppb.New(time.UnixMilli(lastSeen).UTC())
@@ -604,8 +611,10 @@ func mapTaskError(err error) error {
 	switch {
 	case errors.Is(err, task.ErrStaleFencingToken):
 		return status.Error(codes.Aborted, msg)
-	case errors.Is(err, task.ErrLeaseHeld):
+	case errors.Is(err, task.ErrLeaseHeld), errors.Is(err, task.ErrTargetRateLockHeld):
 		return status.Error(codes.FailedPrecondition, msg)
+	case errors.Is(err, task.ErrTargetRateLockExceeded):
+		return status.Error(codes.ResourceExhausted, msg)
 	case strings.Contains(msg, "outside the listener RoE scope"),
 		strings.Contains(msg, "no recorded IP"),
 		strings.Contains(msg, "no allowed CIDRs"),

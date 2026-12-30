@@ -115,6 +115,8 @@ export async function downloadAuthenticated(path: string, fallbackFilename: stri
 }
 
 export async function webSession(): Promise<Record<string, any>> {
-  const resp = await fetch('/api/web/session');
+  const headers: Record<string, string> = {};
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+  const resp = await fetch('/api/web/session', { headers });
   return readJSON(resp);
 }

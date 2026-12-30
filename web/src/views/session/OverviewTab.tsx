@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { SessionSummary, Task } from '../../api/types';
 import { HeartbeatPolicyDialog } from '../../components/HeartbeatPolicyDialog';
+import { TrafficPolicyDialog } from '../../components/TrafficPolicyDialog';
 import { Badge, CopyButton, KeyValue, SectionCard, StateBadge } from '../../components/ui';
 import { findActiveLease, fmtAgo, fmtTime, leaseTokenForActor, shortId } from '../../lib/format';
 import { isTerminalTask, labelFor } from '../../lib/labels';
@@ -8,6 +9,7 @@ import { useAppStore } from '../../store';
 
 export function OverviewTab({ session }: { session: SessionSummary }) {
   const [heartbeatOpen, setHeartbeatOpen] = useState(false);
+  const [trafficOpen, setTrafficOpen] = useState(false);
   const leases = useAppStore((s) => s.leases);
   const operator = useAppStore((s) => s.operator);
   const tasks = useAppStore((s) => s.tasks);
@@ -48,9 +50,14 @@ export function OverviewTab({ session }: { session: SessionSummary }) {
         <SectionCard
           title="主机与会话态势"
           actions={
-            <button type="button" className="btn btn-xs" onClick={() => setHeartbeatOpen(true)}>
-              心跳策略…
-            </button>
+            <span className="inline-flex items-center gap-1">
+              <button type="button" className="btn btn-xs" onClick={() => setHeartbeatOpen(true)}>
+                心跳策略…
+              </button>
+              <button type="button" className="btn btn-xs" onClick={() => setTrafficOpen(true)}>
+                速率策略…
+              </button>
+            </span>
           }
         >
           <div className="p-3">
@@ -81,6 +88,12 @@ export function OverviewTab({ session }: { session: SessionSummary }) {
                   ? [['长尾心跳', `+${session.heartbeatPolicy.longTailPct}%`] as [string, string]]
                   : []),
                 ['密钥代次', <code className="font-mono">#{session.keyEpoch ?? 1}</code>],
+                [
+                  '速率策略',
+                  session.trafficPolicy
+                    ? `Blob/OOB ${session.trafficPolicy.blobKbps || '不限'} KiB/s · 任务 ${session.trafficPolicy.tasksPerMin || '不限'} 次/分（代次 #${session.trafficPolicyGeneration ?? 0}）`
+                    : '不限速（未设置覆盖）',
+                ],
                 ['最近在线', `${fmtTime(session.lastSeenAt)}（${fmtAgo(session.lastSeenAt)}）`],
                 [
                   '父会话',
@@ -123,6 +136,9 @@ export function OverviewTab({ session }: { session: SessionSummary }) {
             />
             {heartbeatOpen ? (
               <HeartbeatPolicyDialog session={session} onClose={() => setHeartbeatOpen(false)} />
+            ) : null}
+            {trafficOpen ? (
+              <TrafficPolicyDialog session={session} onClose={() => setTrafficOpen(false)} />
             ) : null}
           </div>
         </SectionCard>

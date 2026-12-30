@@ -94,6 +94,24 @@ const (
 	ControlService_UpdateOperator_FullMethodName            = "/cyberstrike.v1.ControlService/UpdateOperator"
 	ControlService_RotateOperatorToken_FullMethodName       = "/cyberstrike.v1.ControlService/RotateOperatorToken"
 	ControlService_DeleteOperator_FullMethodName            = "/cyberstrike.v1.ControlService/DeleteOperator"
+	ControlService_CreateTeam_FullMethodName                = "/cyberstrike.v1.ControlService/CreateTeam"
+	ControlService_ListTeams_FullMethodName                 = "/cyberstrike.v1.ControlService/ListTeams"
+	ControlService_UpdateTeam_FullMethodName                = "/cyberstrike.v1.ControlService/UpdateTeam"
+	ControlService_DeleteTeam_FullMethodName                = "/cyberstrike.v1.ControlService/DeleteTeam"
+	ControlService_ListTeamMembers_FullMethodName           = "/cyberstrike.v1.ControlService/ListTeamMembers"
+	ControlService_AddTeamMember_FullMethodName             = "/cyberstrike.v1.ControlService/AddTeamMember"
+	ControlService_UpdateTeamMember_FullMethodName          = "/cyberstrike.v1.ControlService/UpdateTeamMember"
+	ControlService_RemoveTeamMember_FullMethodName          = "/cyberstrike.v1.ControlService/RemoveTeamMember"
+	ControlService_CreateTeamInvite_FullMethodName          = "/cyberstrike.v1.ControlService/CreateTeamInvite"
+	ControlService_ListTeamInvites_FullMethodName           = "/cyberstrike.v1.ControlService/ListTeamInvites"
+	ControlService_RevokeTeamInvite_FullMethodName          = "/cyberstrike.v1.ControlService/RevokeTeamInvite"
+	ControlService_AcceptTeamInvite_FullMethodName          = "/cyberstrike.v1.ControlService/AcceptTeamInvite"
+	ControlService_SetProjectTeam_FullMethodName            = "/cyberstrike.v1.ControlService/SetProjectTeam"
+	ControlService_ListTargetRateLocks_FullMethodName       = "/cyberstrike.v1.ControlService/ListTargetRateLocks"
+	ControlService_AcquireTargetRateLock_FullMethodName     = "/cyberstrike.v1.ControlService/AcquireTargetRateLock"
+	ControlService_RenewTargetRateLock_FullMethodName       = "/cyberstrike.v1.ControlService/RenewTargetRateLock"
+	ControlService_ReleaseTargetRateLock_FullMethodName     = "/cyberstrike.v1.ControlService/ReleaseTargetRateLock"
+	ControlService_SetSessionTrafficPolicy_FullMethodName   = "/cyberstrike.v1.ControlService/SetSessionTrafficPolicy"
 )
 
 // ControlServiceClient is the client API for ControlService service.
@@ -197,6 +215,30 @@ type ControlServiceClient interface {
 	UpdateOperator(ctx context.Context, in *UpdateOperatorRequest, opts ...grpc.CallOption) (*UpdateOperatorResponse, error)
 	RotateOperatorToken(ctx context.Context, in *RotateOperatorTokenRequest, opts ...grpc.CallOption) (*RotateOperatorTokenResponse, error)
 	DeleteOperator(ctx context.Context, in *DeleteOperatorRequest, opts ...grpc.CallOption) (*DeleteOperatorResponse, error)
+	// M11 teams: independent team entities own projects and grant project scope
+	// to their members. Team owners/admins manage members and one-time invites;
+	// account admins can manage every team. Project assignment is explicit.
+	CreateTeam(ctx context.Context, in *CreateTeamRequest, opts ...grpc.CallOption) (*CreateTeamResponse, error)
+	ListTeams(ctx context.Context, in *ListTeamsRequest, opts ...grpc.CallOption) (*ListTeamsResponse, error)
+	UpdateTeam(ctx context.Context, in *UpdateTeamRequest, opts ...grpc.CallOption) (*UpdateTeamResponse, error)
+	DeleteTeam(ctx context.Context, in *DeleteTeamRequest, opts ...grpc.CallOption) (*DeleteTeamResponse, error)
+	ListTeamMembers(ctx context.Context, in *ListTeamMembersRequest, opts ...grpc.CallOption) (*ListTeamMembersResponse, error)
+	AddTeamMember(ctx context.Context, in *AddTeamMemberRequest, opts ...grpc.CallOption) (*AddTeamMemberResponse, error)
+	UpdateTeamMember(ctx context.Context, in *UpdateTeamMemberRequest, opts ...grpc.CallOption) (*UpdateTeamMemberResponse, error)
+	RemoveTeamMember(ctx context.Context, in *RemoveTeamMemberRequest, opts ...grpc.CallOption) (*RemoveTeamMemberResponse, error)
+	CreateTeamInvite(ctx context.Context, in *CreateTeamInviteRequest, opts ...grpc.CallOption) (*CreateTeamInviteResponse, error)
+	ListTeamInvites(ctx context.Context, in *ListTeamInvitesRequest, opts ...grpc.CallOption) (*ListTeamInvitesResponse, error)
+	RevokeTeamInvite(ctx context.Context, in *RevokeTeamInviteRequest, opts ...grpc.CallOption) (*RevokeTeamInviteResponse, error)
+	AcceptTeamInvite(ctx context.Context, in *AcceptTeamInviteRequest, opts ...grpc.CallOption) (*AcceptTeamInviteResponse, error)
+	SetProjectTeam(ctx context.Context, in *SetProjectTeamRequest, opts ...grpc.CallOption) (*SetProjectTeamResponse, error)
+	// M11 rate governance: operator-managed target rate locks (mutual exclusion
+	// plus request budget per window for capabilities declaring target_locks)
+	// and per-session Blob/OOB/task-dispatch soft rate policies.
+	ListTargetRateLocks(ctx context.Context, in *ListTargetRateLocksRequest, opts ...grpc.CallOption) (*ListTargetRateLocksResponse, error)
+	AcquireTargetRateLock(ctx context.Context, in *AcquireTargetRateLockRequest, opts ...grpc.CallOption) (*AcquireTargetRateLockResponse, error)
+	RenewTargetRateLock(ctx context.Context, in *RenewTargetRateLockRequest, opts ...grpc.CallOption) (*RenewTargetRateLockResponse, error)
+	ReleaseTargetRateLock(ctx context.Context, in *ReleaseTargetRateLockRequest, opts ...grpc.CallOption) (*ReleaseTargetRateLockResponse, error)
+	SetSessionTrafficPolicy(ctx context.Context, in *SetSessionTrafficPolicyRequest, opts ...grpc.CallOption) (*SetSessionTrafficPolicyResponse, error)
 }
 
 type controlServiceClient struct {
@@ -969,6 +1011,186 @@ func (c *controlServiceClient) DeleteOperator(ctx context.Context, in *DeleteOpe
 	return out, nil
 }
 
+func (c *controlServiceClient) CreateTeam(ctx context.Context, in *CreateTeamRequest, opts ...grpc.CallOption) (*CreateTeamResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateTeamResponse)
+	err := c.cc.Invoke(ctx, ControlService_CreateTeam_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListTeams(ctx context.Context, in *ListTeamsRequest, opts ...grpc.CallOption) (*ListTeamsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListTeamsResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListTeams_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) UpdateTeam(ctx context.Context, in *UpdateTeamRequest, opts ...grpc.CallOption) (*UpdateTeamResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateTeamResponse)
+	err := c.cc.Invoke(ctx, ControlService_UpdateTeam_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) DeleteTeam(ctx context.Context, in *DeleteTeamRequest, opts ...grpc.CallOption) (*DeleteTeamResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteTeamResponse)
+	err := c.cc.Invoke(ctx, ControlService_DeleteTeam_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListTeamMembers(ctx context.Context, in *ListTeamMembersRequest, opts ...grpc.CallOption) (*ListTeamMembersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListTeamMembersResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListTeamMembers_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) AddTeamMember(ctx context.Context, in *AddTeamMemberRequest, opts ...grpc.CallOption) (*AddTeamMemberResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AddTeamMemberResponse)
+	err := c.cc.Invoke(ctx, ControlService_AddTeamMember_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) UpdateTeamMember(ctx context.Context, in *UpdateTeamMemberRequest, opts ...grpc.CallOption) (*UpdateTeamMemberResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateTeamMemberResponse)
+	err := c.cc.Invoke(ctx, ControlService_UpdateTeamMember_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) RemoveTeamMember(ctx context.Context, in *RemoveTeamMemberRequest, opts ...grpc.CallOption) (*RemoveTeamMemberResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveTeamMemberResponse)
+	err := c.cc.Invoke(ctx, ControlService_RemoveTeamMember_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) CreateTeamInvite(ctx context.Context, in *CreateTeamInviteRequest, opts ...grpc.CallOption) (*CreateTeamInviteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateTeamInviteResponse)
+	err := c.cc.Invoke(ctx, ControlService_CreateTeamInvite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListTeamInvites(ctx context.Context, in *ListTeamInvitesRequest, opts ...grpc.CallOption) (*ListTeamInvitesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListTeamInvitesResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListTeamInvites_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) RevokeTeamInvite(ctx context.Context, in *RevokeTeamInviteRequest, opts ...grpc.CallOption) (*RevokeTeamInviteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RevokeTeamInviteResponse)
+	err := c.cc.Invoke(ctx, ControlService_RevokeTeamInvite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) AcceptTeamInvite(ctx context.Context, in *AcceptTeamInviteRequest, opts ...grpc.CallOption) (*AcceptTeamInviteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AcceptTeamInviteResponse)
+	err := c.cc.Invoke(ctx, ControlService_AcceptTeamInvite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) SetProjectTeam(ctx context.Context, in *SetProjectTeamRequest, opts ...grpc.CallOption) (*SetProjectTeamResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetProjectTeamResponse)
+	err := c.cc.Invoke(ctx, ControlService_SetProjectTeam_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListTargetRateLocks(ctx context.Context, in *ListTargetRateLocksRequest, opts ...grpc.CallOption) (*ListTargetRateLocksResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListTargetRateLocksResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListTargetRateLocks_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) AcquireTargetRateLock(ctx context.Context, in *AcquireTargetRateLockRequest, opts ...grpc.CallOption) (*AcquireTargetRateLockResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AcquireTargetRateLockResponse)
+	err := c.cc.Invoke(ctx, ControlService_AcquireTargetRateLock_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) RenewTargetRateLock(ctx context.Context, in *RenewTargetRateLockRequest, opts ...grpc.CallOption) (*RenewTargetRateLockResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RenewTargetRateLockResponse)
+	err := c.cc.Invoke(ctx, ControlService_RenewTargetRateLock_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ReleaseTargetRateLock(ctx context.Context, in *ReleaseTargetRateLockRequest, opts ...grpc.CallOption) (*ReleaseTargetRateLockResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReleaseTargetRateLockResponse)
+	err := c.cc.Invoke(ctx, ControlService_ReleaseTargetRateLock_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) SetSessionTrafficPolicy(ctx context.Context, in *SetSessionTrafficPolicyRequest, opts ...grpc.CallOption) (*SetSessionTrafficPolicyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetSessionTrafficPolicyResponse)
+	err := c.cc.Invoke(ctx, ControlService_SetSessionTrafficPolicy_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ControlServiceServer is the server API for ControlService service.
 // All implementations must embed UnimplementedControlServiceServer
 // for forward compatibility.
@@ -1070,6 +1292,30 @@ type ControlServiceServer interface {
 	UpdateOperator(context.Context, *UpdateOperatorRequest) (*UpdateOperatorResponse, error)
 	RotateOperatorToken(context.Context, *RotateOperatorTokenRequest) (*RotateOperatorTokenResponse, error)
 	DeleteOperator(context.Context, *DeleteOperatorRequest) (*DeleteOperatorResponse, error)
+	// M11 teams: independent team entities own projects and grant project scope
+	// to their members. Team owners/admins manage members and one-time invites;
+	// account admins can manage every team. Project assignment is explicit.
+	CreateTeam(context.Context, *CreateTeamRequest) (*CreateTeamResponse, error)
+	ListTeams(context.Context, *ListTeamsRequest) (*ListTeamsResponse, error)
+	UpdateTeam(context.Context, *UpdateTeamRequest) (*UpdateTeamResponse, error)
+	DeleteTeam(context.Context, *DeleteTeamRequest) (*DeleteTeamResponse, error)
+	ListTeamMembers(context.Context, *ListTeamMembersRequest) (*ListTeamMembersResponse, error)
+	AddTeamMember(context.Context, *AddTeamMemberRequest) (*AddTeamMemberResponse, error)
+	UpdateTeamMember(context.Context, *UpdateTeamMemberRequest) (*UpdateTeamMemberResponse, error)
+	RemoveTeamMember(context.Context, *RemoveTeamMemberRequest) (*RemoveTeamMemberResponse, error)
+	CreateTeamInvite(context.Context, *CreateTeamInviteRequest) (*CreateTeamInviteResponse, error)
+	ListTeamInvites(context.Context, *ListTeamInvitesRequest) (*ListTeamInvitesResponse, error)
+	RevokeTeamInvite(context.Context, *RevokeTeamInviteRequest) (*RevokeTeamInviteResponse, error)
+	AcceptTeamInvite(context.Context, *AcceptTeamInviteRequest) (*AcceptTeamInviteResponse, error)
+	SetProjectTeam(context.Context, *SetProjectTeamRequest) (*SetProjectTeamResponse, error)
+	// M11 rate governance: operator-managed target rate locks (mutual exclusion
+	// plus request budget per window for capabilities declaring target_locks)
+	// and per-session Blob/OOB/task-dispatch soft rate policies.
+	ListTargetRateLocks(context.Context, *ListTargetRateLocksRequest) (*ListTargetRateLocksResponse, error)
+	AcquireTargetRateLock(context.Context, *AcquireTargetRateLockRequest) (*AcquireTargetRateLockResponse, error)
+	RenewTargetRateLock(context.Context, *RenewTargetRateLockRequest) (*RenewTargetRateLockResponse, error)
+	ReleaseTargetRateLock(context.Context, *ReleaseTargetRateLockRequest) (*ReleaseTargetRateLockResponse, error)
+	SetSessionTrafficPolicy(context.Context, *SetSessionTrafficPolicyRequest) (*SetSessionTrafficPolicyResponse, error)
 	mustEmbedUnimplementedControlServiceServer()
 }
 
@@ -1304,6 +1550,60 @@ func (UnimplementedControlServiceServer) RotateOperatorToken(context.Context, *R
 }
 func (UnimplementedControlServiceServer) DeleteOperator(context.Context, *DeleteOperatorRequest) (*DeleteOperatorResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteOperator not implemented")
+}
+func (UnimplementedControlServiceServer) CreateTeam(context.Context, *CreateTeamRequest) (*CreateTeamResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateTeam not implemented")
+}
+func (UnimplementedControlServiceServer) ListTeams(context.Context, *ListTeamsRequest) (*ListTeamsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListTeams not implemented")
+}
+func (UnimplementedControlServiceServer) UpdateTeam(context.Context, *UpdateTeamRequest) (*UpdateTeamResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateTeam not implemented")
+}
+func (UnimplementedControlServiceServer) DeleteTeam(context.Context, *DeleteTeamRequest) (*DeleteTeamResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteTeam not implemented")
+}
+func (UnimplementedControlServiceServer) ListTeamMembers(context.Context, *ListTeamMembersRequest) (*ListTeamMembersResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListTeamMembers not implemented")
+}
+func (UnimplementedControlServiceServer) AddTeamMember(context.Context, *AddTeamMemberRequest) (*AddTeamMemberResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AddTeamMember not implemented")
+}
+func (UnimplementedControlServiceServer) UpdateTeamMember(context.Context, *UpdateTeamMemberRequest) (*UpdateTeamMemberResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateTeamMember not implemented")
+}
+func (UnimplementedControlServiceServer) RemoveTeamMember(context.Context, *RemoveTeamMemberRequest) (*RemoveTeamMemberResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveTeamMember not implemented")
+}
+func (UnimplementedControlServiceServer) CreateTeamInvite(context.Context, *CreateTeamInviteRequest) (*CreateTeamInviteResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateTeamInvite not implemented")
+}
+func (UnimplementedControlServiceServer) ListTeamInvites(context.Context, *ListTeamInvitesRequest) (*ListTeamInvitesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListTeamInvites not implemented")
+}
+func (UnimplementedControlServiceServer) RevokeTeamInvite(context.Context, *RevokeTeamInviteRequest) (*RevokeTeamInviteResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RevokeTeamInvite not implemented")
+}
+func (UnimplementedControlServiceServer) AcceptTeamInvite(context.Context, *AcceptTeamInviteRequest) (*AcceptTeamInviteResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AcceptTeamInvite not implemented")
+}
+func (UnimplementedControlServiceServer) SetProjectTeam(context.Context, *SetProjectTeamRequest) (*SetProjectTeamResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetProjectTeam not implemented")
+}
+func (UnimplementedControlServiceServer) ListTargetRateLocks(context.Context, *ListTargetRateLocksRequest) (*ListTargetRateLocksResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListTargetRateLocks not implemented")
+}
+func (UnimplementedControlServiceServer) AcquireTargetRateLock(context.Context, *AcquireTargetRateLockRequest) (*AcquireTargetRateLockResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AcquireTargetRateLock not implemented")
+}
+func (UnimplementedControlServiceServer) RenewTargetRateLock(context.Context, *RenewTargetRateLockRequest) (*RenewTargetRateLockResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RenewTargetRateLock not implemented")
+}
+func (UnimplementedControlServiceServer) ReleaseTargetRateLock(context.Context, *ReleaseTargetRateLockRequest) (*ReleaseTargetRateLockResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReleaseTargetRateLock not implemented")
+}
+func (UnimplementedControlServiceServer) SetSessionTrafficPolicy(context.Context, *SetSessionTrafficPolicyRequest) (*SetSessionTrafficPolicyResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetSessionTrafficPolicy not implemented")
 }
 func (UnimplementedControlServiceServer) mustEmbedUnimplementedControlServiceServer() {}
 func (UnimplementedControlServiceServer) testEmbeddedByValue()                        {}
@@ -2658,6 +2958,330 @@ func _ControlService_DeleteOperator_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_CreateTeam_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateTeamRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).CreateTeam(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_CreateTeam_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).CreateTeam(ctx, req.(*CreateTeamRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListTeams_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListTeamsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListTeams(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListTeams_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListTeams(ctx, req.(*ListTeamsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_UpdateTeam_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateTeamRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).UpdateTeam(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_UpdateTeam_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).UpdateTeam(ctx, req.(*UpdateTeamRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_DeleteTeam_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteTeamRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).DeleteTeam(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_DeleteTeam_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).DeleteTeam(ctx, req.(*DeleteTeamRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListTeamMembers_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListTeamMembersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListTeamMembers(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListTeamMembers_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListTeamMembers(ctx, req.(*ListTeamMembersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_AddTeamMember_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AddTeamMemberRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).AddTeamMember(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_AddTeamMember_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).AddTeamMember(ctx, req.(*AddTeamMemberRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_UpdateTeamMember_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateTeamMemberRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).UpdateTeamMember(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_UpdateTeamMember_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).UpdateTeamMember(ctx, req.(*UpdateTeamMemberRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_RemoveTeamMember_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveTeamMemberRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).RemoveTeamMember(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_RemoveTeamMember_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).RemoveTeamMember(ctx, req.(*RemoveTeamMemberRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_CreateTeamInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateTeamInviteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).CreateTeamInvite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_CreateTeamInvite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).CreateTeamInvite(ctx, req.(*CreateTeamInviteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListTeamInvites_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListTeamInvitesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListTeamInvites(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListTeamInvites_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListTeamInvites(ctx, req.(*ListTeamInvitesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_RevokeTeamInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RevokeTeamInviteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).RevokeTeamInvite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_RevokeTeamInvite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).RevokeTeamInvite(ctx, req.(*RevokeTeamInviteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_AcceptTeamInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AcceptTeamInviteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).AcceptTeamInvite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_AcceptTeamInvite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).AcceptTeamInvite(ctx, req.(*AcceptTeamInviteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_SetProjectTeam_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetProjectTeamRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).SetProjectTeam(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_SetProjectTeam_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).SetProjectTeam(ctx, req.(*SetProjectTeamRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListTargetRateLocks_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListTargetRateLocksRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListTargetRateLocks(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListTargetRateLocks_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListTargetRateLocks(ctx, req.(*ListTargetRateLocksRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_AcquireTargetRateLock_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AcquireTargetRateLockRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).AcquireTargetRateLock(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_AcquireTargetRateLock_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).AcquireTargetRateLock(ctx, req.(*AcquireTargetRateLockRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_RenewTargetRateLock_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RenewTargetRateLockRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).RenewTargetRateLock(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_RenewTargetRateLock_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).RenewTargetRateLock(ctx, req.(*RenewTargetRateLockRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ReleaseTargetRateLock_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReleaseTargetRateLockRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ReleaseTargetRateLock(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ReleaseTargetRateLock_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ReleaseTargetRateLock(ctx, req.(*ReleaseTargetRateLockRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_SetSessionTrafficPolicy_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetSessionTrafficPolicyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).SetSessionTrafficPolicy(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_SetSessionTrafficPolicy_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).SetSessionTrafficPolicy(ctx, req.(*SetSessionTrafficPolicyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ControlService_ServiceDesc is the grpc.ServiceDesc for ControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -2956,6 +3580,78 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteOperator",
 			Handler:    _ControlService_DeleteOperator_Handler,
+		},
+		{
+			MethodName: "CreateTeam",
+			Handler:    _ControlService_CreateTeam_Handler,
+		},
+		{
+			MethodName: "ListTeams",
+			Handler:    _ControlService_ListTeams_Handler,
+		},
+		{
+			MethodName: "UpdateTeam",
+			Handler:    _ControlService_UpdateTeam_Handler,
+		},
+		{
+			MethodName: "DeleteTeam",
+			Handler:    _ControlService_DeleteTeam_Handler,
+		},
+		{
+			MethodName: "ListTeamMembers",
+			Handler:    _ControlService_ListTeamMembers_Handler,
+		},
+		{
+			MethodName: "AddTeamMember",
+			Handler:    _ControlService_AddTeamMember_Handler,
+		},
+		{
+			MethodName: "UpdateTeamMember",
+			Handler:    _ControlService_UpdateTeamMember_Handler,
+		},
+		{
+			MethodName: "RemoveTeamMember",
+			Handler:    _ControlService_RemoveTeamMember_Handler,
+		},
+		{
+			MethodName: "CreateTeamInvite",
+			Handler:    _ControlService_CreateTeamInvite_Handler,
+		},
+		{
+			MethodName: "ListTeamInvites",
+			Handler:    _ControlService_ListTeamInvites_Handler,
+		},
+		{
+			MethodName: "RevokeTeamInvite",
+			Handler:    _ControlService_RevokeTeamInvite_Handler,
+		},
+		{
+			MethodName: "AcceptTeamInvite",
+			Handler:    _ControlService_AcceptTeamInvite_Handler,
+		},
+		{
+			MethodName: "SetProjectTeam",
+			Handler:    _ControlService_SetProjectTeam_Handler,
+		},
+		{
+			MethodName: "ListTargetRateLocks",
+			Handler:    _ControlService_ListTargetRateLocks_Handler,
+		},
+		{
+			MethodName: "AcquireTargetRateLock",
+			Handler:    _ControlService_AcquireTargetRateLock_Handler,
+		},
+		{
+			MethodName: "RenewTargetRateLock",
+			Handler:    _ControlService_RenewTargetRateLock_Handler,
+		},
+		{
+			MethodName: "ReleaseTargetRateLock",
+			Handler:    _ControlService_ReleaseTargetRateLock_Handler,
+		},
+		{
+			MethodName: "SetSessionTrafficPolicy",
+			Handler:    _ControlService_SetSessionTrafficPolicy_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

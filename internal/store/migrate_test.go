@@ -28,7 +28,8 @@ func TestMigrateAppliesAndIsIdempotent(t *testing.T) {
 		"world_meta", "sessions", "tasks", "task_transitions", "session_leases",
 		"target_rate_locks", "outbox", "audit_ledger", "blobs",
 		"capability_manifests", "policy_bundles", "listeners", "implants",
-		"payloads", "footprints", "blob_transfers",
+		"payloads", "footprints", "blob_transfers", "projects", "operators",
+		"teams", "team_members", "team_invites",
 	} {
 		var name string
 		err := db.QueryRowContext(ctx,

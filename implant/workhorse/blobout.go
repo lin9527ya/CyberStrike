@@ -64,6 +64,7 @@ type outboundBlob struct {
 	oobActive     bool
 	oobUploaded   bool
 	oobDisabled   bool
+	oobNextChunk  int
 }
 
 // blobOutbox is owned by the poll loop (no locking) and decides how big task
@@ -78,6 +79,7 @@ type blobOutbox struct {
 	timeout       time.Duration
 	now           func() time.Time
 	newID         func() string
+	limiter       *byteLimiter
 }
 
 func newBlobOutbox() *blobOutbox {
@@ -91,6 +93,34 @@ func newBlobOutbox() *blobOutbox {
 		now:           time.Now,
 		newID:         newTransferID,
 	}
+}
+
+// SetBlobKbps applies a soft upload budget (KiB/s) shared by in-band blob
+// chunks and OOB chunk PUTs. Zero removes the limit.
+func (o *blobOutbox) SetBlobKbps(kbps uint32) {
+	if kbps == 0 {
+		o.limiter = nil
+		return
+	}
+	chunk := o.chunkSize
+	if chunk <= 0 {
+		chunk = blobChunkSize
+	}
+	// One second of budget, rounded up to at least one chunk and capped at
+	// one poll's worth of chunks so a high limit preserves the normal
+	// chunksPerPoll cadence instead of draining in one burst.
+	burst := int(float64(kbps) * 1024)
+	if burst < chunk {
+		burst = chunk
+	}
+	maxBurst := chunk * o.chunksPerPoll
+	if maxBurst < chunk {
+		maxBurst = chunk
+	}
+	if burst > maxBurst {
+		burst = maxBurst
+	}
+	o.limiter = newByteLimiter(kbps, burst, o.now)
 }
 
 func newTransferID() string {
@@ -244,6 +274,11 @@ func (o *blobOutbox) Collect() (controls []*pb.ControlMessage, frames []*pb.Fram
 			if b.isAcked(i) {
 				continue
 			}
+			if o.limiter != nil && !o.limiter.Allow(int64(b.chunkLen(i))) {
+				// No upload budget right now: return what fits and keep the
+				// remaining chunks for a later poll (the poll loop stays live).
+				return controls, frames
+			}
 			if f := b.chunkFrame(i); f != nil {
 				frames = append(frames, f)
 				sent++
@@ -251,6 +286,19 @@ func (o *blobOutbox) Collect() (controls []*pb.ControlMessage, frames []*pb.Fram
 		}
 	}
 	return controls, frames
+}
+
+// chunkLen returns the plaintext byte count for chunk index i.
+func (b *outboundBlob) chunkLen(index int) int {
+	start := index * b.chunkSize
+	if start < 0 || start >= len(b.payload) {
+		return 0
+	}
+	end := start + b.chunkSize
+	if end > len(b.payload) {
+		end = len(b.payload)
+	}
+	return end - start
 }
 
 func (b *outboundBlob) timeoutExceeded(now time.Time, timeout time.Duration) bool {
@@ -320,7 +368,10 @@ func (o *blobOutbox) UploadOOB(ctx context.Context, client *http.Client) {
 		if b.committed || b.failed || !b.oobActive || b.oobUploaded || b.oobDisabled {
 			continue
 		}
-		if err := b.uploadOOB(ctx, client); err != nil {
+		done, err := b.uploadOOB(ctx, client, o.limiter)
+		if err != nil {
+			// Keep the sealed-segment progress only on transient rate limits;
+			// a real HTTP failure falls back to in-band chunks on this transfer.
 			b.lastError = err.Error()
 			b.oobDisabled = true
 			b.oobActive = false
@@ -328,55 +379,64 @@ func (o *blobOutbox) UploadOOB(ctx context.Context, client *http.Client) {
 			b.oobEndpoint, b.oobToken, b.oobTransferID = "", "", ""
 			continue
 		}
-		b.oobUploaded = true
+		if done {
+			b.oobUploaded = true
+		}
 	}
 }
 
-func (b *outboundBlob) uploadOOB(ctx context.Context, client *http.Client) error {
+func (b *outboundBlob) uploadOOB(ctx context.Context, client *http.Client, limiter *byteLimiter) (bool, error) {
 	if len(b.oobKey) != 32 {
-		return fmt.Errorf("oob key missing")
+		return false, fmt.Errorf("oob key missing")
 	}
 	chunkSize := b.oobChunkSize
 	if chunkSize <= 0 {
 		chunkSize = oob.ChunkSize
 	}
 	if b.oobChunkCount <= 0 {
-		return fmt.Errorf("oob chunk count missing")
+		return false, fmt.Errorf("oob chunk count missing")
 	}
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
-	for i := 0; i < b.oobChunkCount; i++ {
+	if b.oobNextChunk < 0 {
+		b.oobNextChunk = 0
+	}
+	for i := b.oobNextChunk; i < b.oobChunkCount; i++ {
 		start := i * chunkSize
 		if start >= len(b.payload) {
-			return fmt.Errorf("oob chunk %d beyond payload", i)
+			return false, fmt.Errorf("oob chunk %d beyond payload", i)
 		}
 		end := start + chunkSize
 		if end > len(b.payload) {
 			end = len(b.payload)
 		}
+		if limiter != nil && !limiter.Allow(int64(end-start)) {
+			return false, nil
+		}
 		sealed, err := oob.SealChunk(b.oobKey, b.oobTransferID, uint32(i), b.payload[start:end])
 		if err != nil {
-			return fmt.Errorf("oob seal chunk %d: %w", i, err)
+			return false, fmt.Errorf("oob seal chunk %d: %w", i, err)
 		}
 		url := strings.TrimRight(b.oobEndpoint, "/") + "/" + strconv.Itoa(i)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, bytes.NewReader(sealed))
 		if err != nil {
-			return fmt.Errorf("oob put request: %w", err)
+			return false, fmt.Errorf("oob put request: %w", err)
 		}
 		req.Header.Set("Authorization", "Bearer "+b.oobToken)
 		req.Header.Set("Content-Type", "application/octet-stream")
 		resp, err := client.Do(req)
 		if err != nil {
-			return fmt.Errorf("oob PUT %d: %w", i, err)
+			return false, fmt.Errorf("oob PUT %d: %w", i, err)
 		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
 		_ = resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("oob PUT %d status %d", i, resp.StatusCode)
+			return false, fmt.Errorf("oob PUT %d status %d", i, resp.StatusCode)
 		}
+		b.oobNextChunk = i + 1
 	}
-	return nil
+	return true, nil
 }
 
 func (o *blobOutbox) findByID(transferID string) *outboundBlob {
@@ -433,6 +493,7 @@ func (o *blobOutbox) HandleControl(cm *pb.ControlMessage) {
 				b.oobChunkSize = oob.ChunkSize
 			}
 			b.oobChunkCount = int(ack.GetOobChunkCount())
+			b.oobNextChunk = 0
 			if len(b.oobKey) == 0 {
 				key, err := oob.NewTransferKey()
 				if err != nil {

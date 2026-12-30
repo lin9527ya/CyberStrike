@@ -9,6 +9,7 @@ export interface Project {
   color?: string;
   status?: string;
   implicit?: boolean;
+  teamId?: string;
   createdBy?: string;
   createdAt?: string | number;
   updatedAt?: string | number;
@@ -45,6 +46,23 @@ export interface SessionSummary {
   heartbeatPolicy?: { sleepSec?: number; jitterPct?: number; workWindow?: string; longTailPct?: number };
   heartbeatPolicyGeneration?: number;
   keyEpoch?: number;
+  trafficPolicy?: TrafficPolicy;
+  trafficPolicyGeneration?: number;
+}
+
+export interface TrafficPolicy {
+  blobKbps?: number;
+  tasksPerMin?: number;
+}
+
+export interface TargetRateLock {
+  lockKey: string;
+  activeHolderId?: string;
+  windowStartAt?: string | number;
+  windowReqCount?: number;
+  maxReqPerWindow?: number;
+  expiresAt?: string | number;
+  windowSeconds?: number;
 }
 
 export interface PolicyAlternative {
@@ -408,6 +426,53 @@ export interface WebSessionResponse {
   name?: string;
   role?: string;
   serial?: string;
+  projects?: string[];
+}
+
+export interface OperatorAccount {
+  operatorId: string;
+  name: string;
+  role: string;
+  projects?: string[];
+  status?: string;
+  createdBy?: string;
+  createdAt?: string | number;
+  updatedAt?: string | number;
+}
+
+export interface Team {
+  teamId: string;
+  name: string;
+  description?: string;
+  status?: string;
+  createdBy?: string;
+  createdAt?: string | number;
+  updatedAt?: string | number;
+  memberCount?: number;
+  projectCount?: number;
+  callerRole?: string;
+}
+
+export interface TeamMember {
+  teamId: string;
+  operatorId: string;
+  operatorName?: string;
+  teamRole: string;
+  addedBy?: string;
+  addedAt?: string | number;
+}
+
+export interface TeamInvite {
+  inviteId: string;
+  teamId: string;
+  operatorId: string;
+  operatorName?: string;
+  teamRole: string;
+  expiresAt?: string | number;
+  createdBy?: string;
+  createdAt?: string | number;
+  acceptedAt?: string | number;
+  revokedAt?: string | number;
 }
 
 export interface ServerKeySlotInfo {

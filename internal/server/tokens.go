@@ -77,6 +77,27 @@ func (t *tokenStore) Validate(token string) (string, bool) {
 	return p.Operator, true
 }
 
+// SetProjects updates the resolved project scope of every live session that
+// belongs to operatorID. Team membership/project ownership changes call this
+// so scoped accounts observe the new union without a forced re-login.
+func (t *tokenStore) SetProjects(operatorID string, projects []string) int {
+	if operatorID == "" {
+		return 0
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	updated := 0
+	for tok, info := range t.tokens {
+		if info.principal.Bootstrap || info.principal.OperatorID == "" || info.principal.OperatorID != operatorID {
+			continue
+		}
+		info.principal.Projects = append([]string(nil), projects...)
+		t.tokens[tok] = info
+		updated++
+	}
+	return updated
+}
+
 // RevokeOperator invalidates every live session issued to the named account.
 func (t *tokenStore) RevokeOperator(operator string) int {
 	t.mu.Lock()

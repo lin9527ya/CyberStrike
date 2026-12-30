@@ -35,10 +35,10 @@ var listProjectsCmd = &cobra.Command{
 			return err
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "PROJECT\tNAME\tSTATUS\tCOLOR\tIMPLICIT\tDESCRIPTION")
+		fmt.Fprintln(w, "PROJECT\tNAME\tSTATUS\tTEAM\tCOLOR\tIMPLICIT\tDESCRIPTION")
 		for _, p := range resp.GetProjects() {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%v\t%s\n", p.GetProjectId(), p.GetName(), p.GetStatus(),
-				p.GetColor(), p.GetImplicit(), p.GetDescription())
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%v\t%s\n", p.GetProjectId(), p.GetName(), p.GetStatus(),
+				p.GetTeamId(), p.GetColor(), p.GetImplicit(), p.GetDescription())
 		}
 		return w.Flush()
 	},
@@ -108,9 +108,53 @@ var unarchiveProjectCmd = &cobra.Command{
 	RunE:  setProjectArchived(false),
 }
 
+var assignProjectCmd = &cobra.Command{
+	Use:   "assign <project_id> <team_id>",
+	Short: "Assign a project workspace to a team (team members inherit its VRF scope)",
+	Args:  cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
+		defer cancel()
+		resp, err := client.SetProjectTeam(ctx, &pb.SetProjectTeamRequest{ProjectId: args[0], TeamId: args[1]})
+		if err != nil {
+			return err
+		}
+		p := resp.GetProject()
+		fmt.Printf("project %s assigned team=%s\n", p.GetProjectId(), p.GetTeamId())
+		return nil
+	},
+}
+
+var unassignProjectCmd = &cobra.Command{
+	Use:   "unassign <project_id>",
+	Short: "Remove a project workspace from its team",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
+		defer cancel()
+		resp, err := client.SetProjectTeam(ctx, &pb.SetProjectTeamRequest{ProjectId: args[0], TeamId: ""})
+		if err != nil {
+			return err
+		}
+		p := resp.GetProject()
+		fmt.Printf("project %s unassigned (team=%s)\n", p.GetProjectId(), p.GetTeamId())
+		return nil
+	},
+}
+
 func init() {
 	rootCmd.AddCommand(projectCmd)
-	projectCmd.AddCommand(listProjectsCmd, upsertProjectCmd, archiveProjectCmd, unarchiveProjectCmd)
+	projectCmd.AddCommand(listProjectsCmd, upsertProjectCmd, archiveProjectCmd, unarchiveProjectCmd, assignProjectCmd, unassignProjectCmd)
 	upsertProjectCmd.Flags().StringVar(&upsertProjectFlags.id, "id", "", "project/VRF id (required)")
 	upsertProjectCmd.Flags().StringVar(&upsertProjectFlags.name, "name", "", "display name (default: project id)")
 	upsertProjectCmd.Flags().StringVar(&upsertProjectFlags.description, "description", "", "description")

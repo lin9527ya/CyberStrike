@@ -16,6 +16,7 @@ func projectToWebMap(p *pb.Project) map[string]any {
 	return map[string]any{
 		"projectId": p.GetProjectId(), "name": p.GetName(), "description": p.GetDescription(),
 		"color": p.GetColor(), "status": p.GetStatus(), "implicit": p.GetImplicit(),
+		"teamId":    p.GetTeamId(),
 		"createdBy": p.GetCreatedBy(), "createdAt": p.GetCreatedAt(), "updatedAt": p.GetUpdatedAt(),
 	}
 }

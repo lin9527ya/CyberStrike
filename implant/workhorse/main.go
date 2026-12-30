@@ -81,6 +81,9 @@ func run(ctx context.Context, c *implantClient, logger *slog.Logger) error {
 	var pendingControls []*pb.ControlMessage
 	backoff := time.Second
 	const maxBackoff = 15 * time.Second
+	statsStart := time.Now()
+	var completedTasks, failedTasks, pollCount uint64
+	var nextTelemetryAt time.Time // zero: emit telemetry on the first successful poll
 
 	// queueResult records a finished result in the dedupe ring. Small results
 	// ride inline in the next poll bundle; large ones start a chunked blob
@@ -99,6 +102,11 @@ func run(ctx context.Context, c *implantClient, logger *slog.Logger) error {
 	// poll loop's own ring/pending state (single writer: the poll loop).
 	drainCompleted := func() {
 		for _, res := range rt.Drain() {
+			if res.GetErrorCode() == pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_OK {
+				completedTasks++
+			} else {
+				failedTasks++
+			}
 			queueResult(res)
 			logger.Info("task completed", "task_id", res.GetTaskId(), "error_code", res.GetErrorCode().String())
 		}
@@ -169,6 +177,23 @@ func run(ctx context.Context, c *implantClient, logger *slog.Logger) error {
 			controls = append(controls, blobControls...)
 		}
 		outFrames = append(outFrames, blobFrames...)
+		telemetryDue := nextTelemetryAt.IsZero() || !time.Now().Before(nextTelemetryAt)
+		if telemetryDue {
+			running, queued := rt.Snapshot()
+			tf, terr := buildTelemetryFrame(telemetrySnapshot{
+				UptimeSec: int64(time.Since(statsStart).Seconds()), SleepSec: c.sleepSec,
+				JitterPct: c.jitterPct, KeyEpoch: c.epoch, PollCount: pollCount,
+				TasksCompleted: completedTasks, TasksFailed: failedTasks,
+				TasksRunning: running, TasksQueued: queued, BlobPending: blobOut.Pending(),
+				PivotsActive: pivots.Active(), TrafficBlobKbps: c.blobKbps,
+				TrafficTasksMin: c.tasksPerMin, InteractiveBoost: rt.InteractiveBoosted(),
+			})
+			if terr != nil {
+				logger.Warn("telemetry frame encode failed", "err", terr)
+			} else {
+				outFrames = append(outFrames, tf)
+			}
+		}
 		bundle, err := buildPollBundle(c, pending, controls, outFrames)
 		if err != nil {
 			return err
@@ -195,6 +220,10 @@ func run(ctx context.Context, c *implantClient, logger *slog.Logger) error {
 		}
 		pending = nil
 		pendingControls = nil
+		pollCount++
+		if telemetryDue {
+			nextTelemetryAt = time.Now().Add(telemetryInterval)
+		}
 		drainCompleted()
 
 		for _, frame := range resp.GetFrames() {
@@ -239,6 +268,14 @@ func run(ctx context.Context, c *implantClient, logger *slog.Logger) error {
 						logger.Info("server key update adopted", "server_key_epoch", c.serverKeyEpoch,
 							"rekey_target", c.rekeyTo)
 					}
+					continue
+				}
+				if tp := cm.GetTrafficPolicy(); tp != nil {
+					c.blobKbps = tp.GetBlobKbps()
+					c.tasksPerMin = tp.GetTasksPerMin()
+					blobOut.SetBlobKbps(c.blobKbps)
+					rt.SetTasksPerMin(int(c.tasksPerMin))
+					logger.Info("traffic policy applied", "blob_kbps", c.blobKbps, "tasks_per_min", c.tasksPerMin)
 					continue
 				}
 				if replies := handleTaskControl(&cm, ring, cancelled, rt); len(replies) > 0 {
@@ -296,8 +333,13 @@ func run(ctx context.Context, c *implantClient, logger *slog.Logger) error {
 			}
 		} else if rt.Active() {
 			// Work is in progress: keep polling so cancellation and probes
-			// reach the target promptly without busy-looping.
-			if !sleepCtxOrWake(ctx, rt.Wake(), 500*time.Millisecond) {
+			// reach the target promptly without busy-looping. Capabilities
+			// with requires_interactive_boost accelerate the cadence.
+			delay := 500 * time.Millisecond
+			if rt.InteractiveBoosted() {
+				delay = 100 * time.Millisecond
+			}
+			if !sleepCtxOrWake(ctx, rt.Wake(), delay) {
 				return nil
 			}
 		} else {

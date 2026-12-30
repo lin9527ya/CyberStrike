@@ -1139,8 +1139,10 @@ type TargetRateLock struct {
 	WindowReqCount  uint32                 `protobuf:"varint,4,opt,name=window_req_count,json=windowReqCount,proto3" json:"window_req_count,omitempty"`
 	MaxReqPerWindow uint32                 `protobuf:"varint,5,opt,name=max_req_per_window,json=maxReqPerWindow,proto3" json:"max_req_per_window,omitempty"`
 	ExpiresAt       *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// M11 rate governance: sliding window length in seconds (default 60).
+	WindowSeconds uint32 `protobuf:"varint,7,opt,name=window_seconds,json=windowSeconds,proto3" json:"window_seconds,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TargetRateLock) Reset() {
@@ -1213,6 +1215,13 @@ func (x *TargetRateLock) GetExpiresAt() *timestamppb.Timestamp {
 		return x.ExpiresAt
 	}
 	return nil
+}
+
+func (x *TargetRateLock) GetWindowSeconds() uint32 {
+	if x != nil {
+		return x.WindowSeconds
+	}
+	return 0
 }
 
 var File_cyberstrike_v1_task_proto protoreflect.FileDescriptor
@@ -1313,7 +1322,7 @@ const file_cyberstrike_v1_task_proto_rawDesc = "" +
 	"\vholder_kind\x18\n" +
 	" \x01(\tR\n" +
 	"holderKind\x125\n" +
-	"\aholders\x18\v \x03(\v2\x1b.cyberstrike.v1.LeaseHolderR\aholders\"\xab\x02\n" +
+	"\aholders\x18\v \x03(\v2\x1b.cyberstrike.v1.LeaseHolderR\aholders\"\xd2\x02\n" +
 	"\x0eTargetRateLock\x12\x19\n" +
 	"\block_key\x18\x01 \x01(\tR\alockKey\x12(\n" +
 	"\x10active_holder_id\x18\x02 \x01(\tR\x0eactiveHolderId\x12B\n" +
@@ -1321,7 +1330,8 @@ const file_cyberstrike_v1_task_proto_rawDesc = "" +
 	"\x10window_req_count\x18\x04 \x01(\rR\x0ewindowReqCount\x12+\n" +
 	"\x12max_req_per_window\x18\x05 \x01(\rR\x0fmaxReqPerWindow\x129\n" +
 	"\n" +
-	"expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt*\x82\x01\n" +
+	"expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12%\n" +
+	"\x0ewindow_seconds\x18\a \x01(\rR\rwindowSeconds*\x82\x01\n" +
 	"\x11DeliverySemantics\x12\"\n" +
 	"\x1eDELIVERY_SEMANTICS_UNSPECIFIED\x10\x00\x12$\n" +
 	" DELIVERY_SEMANTICS_AT_LEAST_ONCE\x10\x01\x12#\n" +

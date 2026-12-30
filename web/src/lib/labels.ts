@@ -60,6 +60,13 @@ const ZH_LABELS: Record<string, string> = {
   THINKING: '思考中',
   AWAITING_TASK: '等待任务',
   HUMAN_CLAIM: '人工接管',
+  // teams / accounts
+  owner: '所有者',
+  admin: '管理员',
+  member: '成员',
+  DISABLED: '已禁用',
+  ARCHIVED: '已归档',
+  PENDING_INVITE: '待接受',
   // approvals / envelopes / footprints
   ACTIVE: '生效中',
   PENDING: '待处理',

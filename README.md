@@ -760,8 +760,9 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     需覆盖离线回连窗口；植入体把采纳的新静态公钥持久化到 `<config>.peerkey`
     （并保留上一公钥回退）；Windows 睡眠保护基于进程内 VirtualLock + 临时
     加密，不等同于全代码段 Ekko/Foliage 定时器加密，原生 C Stage-0 仍为实验
-    原型；`FRAME_TYPE_TELEMETRY` 仍无 Workhorse 生产端；`doh+http://` 仅用于
-    实验/测试（生产应使用 `doh://`/`dohs://` 经 HTTPS）。
+    原型；`FRAME_TYPE_TELEMETRY` Workhorse 生产端与任务级限速/速率锁已在 M11
+    第五批补齐；`doh+http://` 仅用于实验/测试（生产应使用 `doh://`/`dohs://`
+    经 HTTPS）。
 - **M10 治理化 Playbook、AI 运行态、凭据金库与工厂/解析深化（2026-12-29，部分完成）**：
   - Playbook 持久化与治理：`internal/playbook` 新增持久化仓库（迁移 0016
     `playbooks`/`playbook_runs`，内置不可变、自定义可 Upsert/Delete，启动加载校验）；
@@ -806,7 +807,7 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     行为评分卡）、`internal/analyzer/parsers_ad_cloud_test.go`。M10 其余项
     （WebGL 拓扑、PTY、多操作员、真实云 API 采集、武器库/0-day 指纹、KVM 回归
     等）仍待后续。
-- **M11 规模与运维（2026-12-29，第一批）**：
+- **M11 规模与运维（2026-12-29，第一批至第四批）**：
   - 备份与恢复：新增 `internal/backup` 与 `c2ctl backup create/verify/restore`。
     明文数据目录在线通过 SQLite `VACUUM INTO` 生成一致快照（与运行中的 Teamserver
     并存）；启用 `--passphrase-file` 信封加密的数据目录可用信封 DB DEK 打开加密
@@ -859,7 +860,71 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     操作员/服务端/保险库/Playbook 定义事件对受限账户隐藏，游标仍前进避免重复补发）；
     `GetArtifact` 按 `blobs.created_by_task_id → tasks → sessions.vrf_id` 校验项目
     归属，越界返回 `PermissionDenied`；Web 任务结果接口复用 `GetTask` 范围校验。
-  - M11 后续仍待：独立团队实体/成员邀请与多团队运营、72h 长稳浸泡与更大规模压测、
+  - 团队实体、成员邀请与访问控制（M11 第四批）：迁移 0020 新增 `teams`、
+    `team_members`、`team_invites` 表并为 `projects` 增加 `team_id`。团队
+    `owner/admin/member` 角色中 owner/admin 可管理成员与邀请（仅 owner 或 admin
+    账户可删除团队/授予 owner），最后一名 owner 不可移除或降级；`ARCHIVED` 团队
+    拒绝新增成员、邀请与项目归属；删除团队要求无归属项目并清理成员/邀请。
+    `control.proto` 增量新增 `CreateTeam`/`ListTeams`/`UpdateTeam`/`DeleteTeam`、
+    `ListTeamMembers`/`AddTeamMember`/`UpdateTeamMember`/`RemoveTeamMember`、
+    `CreateTeamInvite`/`ListTeamInvites`/`RevokeTeamInvite`/`AcceptTeamInvite`、
+    `SetProjectTeam` 与 `Project.team_id`；Connect-JSON 桥全部映射。项目归属写审计 `project.team_assign` 与 outbox `project.team_changed`。邀请令牌
+    `csinv_<64hex>` 仅在创建时返回一次（库内只存 SHA-256 哈希），默认 24h TTL、
+    允许 300..604800 秒、绑定目标活跃操作员账户且一次性接受；`UpdateTeamMember`/
+    `RemoveTeamMember` 与 `AcceptTeamInvite` 维护成员与项目访问并刷新在线会话。
+    账户有效项目范围改为“直接项目范围 ∪ 所属团队拥有的项目”：`Login` 解析并集，
+    `tokens.SetProjects` 在成员/邀请/项目归属变化后即时更新该账户在线会话，无需
+    重新登录；移除成员或解除项目归属即立即收缩权限。`auditor` 仅可读
+    `ListTeams`/`ListTeamMembers`/`ListTeamInvites`；团队变更处理器对只读角色再做
+    一次防御性拒绝；mTLS/MCP 角色矩阵保持默认拒绝。CLI 新增 `c2ctl team
+    list/create/update/delete`、`team member add/update/remove/list`、`team invite
+    create/list/revoke/accept`，以及 `c2ctl project assign/unassign`（`project list`
+    增加 `TEAM` 列）。Web 治理页新增「访问控制」页签（`#/governance/access`，系统
+    菜单同步入口）：操作员创建/编辑/角色与项目范围/启禁用/轮换令牌/删除（一次性
+    `csop_` 令牌只展示一次）、团队/成员/一次性邀请/邀请接受、项目工作区归属团队；
+    `webSession` 现在返回实际账户名、角色与有效项目范围。测试覆盖
+    `internal/server/control_m11_teams_test.go`（团队 CRUD/审计 outbox、成员/邀请
+    哈希与一次性/过期/绑定/撤销、最后 owner 保护、项目归属授权与防越权、并集范围
+    即时刷新、跨团队列表拒绝、auditor/mcp RBAC、Connect-JSON 与 Web 项目 `teamId`）。
+  - 速率治理与遥测接线（M11 第五批）：迁移 0021 为 `sessions` 增加
+    `traffic_blob_kbps`/`traffic_tasks_per_min`/`traffic_generation`，为
+    `target_rate_locks` 增加 `window_seconds`。`wire.proto` 增量新增 `TrafficPolicy`
+    消息、`ControlMessage.traffic_policy=18` 与 `TaskDispatch.interactive_boost=9`；
+    `task.proto` 的 `TargetRateLock` 增加 `window_seconds=7`；`control.proto` 新增
+    `ListTargetRateLocks`/`AcquireTargetRateLock`/`RenewTargetRateLock`/
+    `ReleaseTargetRateLock`/`SetSessionTrafficPolicy`，`SessionSummary` 增加
+    `traffic_policy=20`/`traffic_policy_generation=21`。控制面 `rate_governance.go`
+    实现目标速率锁（holder 为操作员身份，密码学无关互斥；同一持有者可重取更新参数，
+    其他持有者 `FailedPrecondition`，窗口预算耗尽 `ResourceExhausted`；默认窗口
+    60s、TTL 600s，窗口上限 24h、TTL 上限 7d；持有者或账户管理员可续期/释放；
+    审计/outbox `target_ratelock.acquire|renew|release`）。任务引擎在 `Create`
+    事务内对 `capability.runtime_semantics.target_locks` 提取的 `参数名=值` 键执行
+    原子校验与窗口扣减（`linux.port_check` 的 `target`、`linux.inject` 的 `pid`
+    已声明 `RuntimeTargetLocks`）：存在有效锁时仅持有者可提交并计数，无锁行不受
+    限制，过期锁惰性清理；幂等重放与策略拒绝不扣减；错误映射为
+    `FailedPrecondition`/`ResourceExhausted`。`SetSessionTrafficPolicy` 设置/清除
+    会话 Blob/OOB 上传上限（KiB/s，最大 1048576）与任务启动上限（次/分，最大
+    60000），双零清除且 generation 递增，写 `session.traffic_policy` 审计/outbox；
+    `ListSessions` 返回当前策略与 generation。网关新增 P0 `TrafficPolicy` 帧按
+    generation 增量下发（新 transport 重发，清除下发零值）；`DispatchForSession`
+    按能力 `requires_interactive_boost` 填充 `TaskDispatch.interactive_boost`。
+    Workhorse 新增 `ratelimit.go`/`telemetry.go`：字节令牌桶共享限速带内 Blob 分片
+    与 OOB PUT（OOB 上传保存 `oobNextChunk` 进度跨 poll 续传，限速不再阻塞轮询与
+    心跳）；有界任务队列按 `tasks_per_min` 令牌桶节拍启动并定时唤醒；带
+    interactive boost 的任务运行期间轮询间隔降到 100ms、结束后恢复 500ms；首个
+    成功 poll 及每 15 分钟发送一次 `FRAME_TYPE_TELEMETRY` JSON（uptime/sleep/
+    key_epoch/poll_count/task 完成与失败/运行与排队数/blob 待发/pivot/流量策略/
+    boost），由网关既有 `persistTelemetryObservation` 写入世界模型观测。
+    `auditor` 仅新增只读 `ListTargetRateLocks`，写操作处理器内再次拒绝只读角色；
+    MCP/AI/builder/analyzer 保持默认拒绝；Connect-JSON 桥全部映射。CLI 新增
+    `c2ctl ratelock list/acquire/renew/release` 与 `c2ctl sessions traffic`；Web
+    治理页新增「速率锁」页签（`#/governance/ratelimits`，系统菜单入口），会话
+    概览新增「速率策略」显示与 `TrafficPolicyDialog.tsx` 下发/清除。测试新增
+    `internal/task/ratelock_test.go`、`internal/server/control_m11_rates_test.go`、
+    `internal/gateway/traffic_test.go`、`implant/workhorse/ratelimit_test.go`，
+    覆盖键提取、窗口/持有者/过期/幂等、会话策略 generation 与权限、Connect-JSON、
+    网关 generation 重发与清除、字节/任务令牌桶、OOB/Blob 限速与遥测帧。
+  - M11 后续仍待：SSO/外部身份、团队级数据库分区、72h 长稳浸泡与更大规模压测、
     进程内解冻与 FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 配额/托管。
 
 ## 目录

@@ -149,3 +149,43 @@ func (g *Gateway) serverKeyUpdateFrame(t *transport) *pb.Frame {
 		Payload: payload,
 	}
 }
+
+// trafficPolicyFrame returns a P0 TrafficPolicy control frame when the
+// session's stored traffic policy generation is newer than what this transport
+// has already received. A zero policy clears the override (unlimited) and the
+// frame is re-sent automatically after reconnect or rekey.
+func (g *Gateway) trafficPolicyFrame(ctx context.Context, t *transport) (*pb.Frame, error) {
+	if t == nil || t.sessionID == "" {
+		return nil, nil
+	}
+	var blobKbps, tasksPerMin, gen uint32
+	err := g.store.DB().QueryRowContext(ctx, `
+SELECT traffic_blob_kbps, traffic_tasks_per_min, traffic_generation
+FROM sessions WHERE session_id = ?`, t.sessionID).Scan(&blobKbps, &tasksPerMin, &gen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if gen <= t.lastTrafficGen {
+		return nil, nil
+	}
+	t.lastTrafficGen = gen
+	policy := &pb.TrafficPolicy{}
+	if blobKbps > 0 || tasksPerMin > 0 {
+		policy.BlobKbps, policy.TasksPerMin = blobKbps, tasksPerMin
+	}
+	msg := &pb.ControlMessage{Body: &pb.ControlMessage_TrafficPolicy{TrafficPolicy: policy}}
+	payload, err := wire.MarshalDeterministic(msg)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.Frame{
+		Header: &pb.FrameHeader{
+			Version: wire.FrameVersion, Type: pb.FrameType_FRAME_TYPE_CONTROL,
+			Priority: pb.FramePriority_FRAME_PRIORITY_P0, PayloadSize: uint32(len(payload)),
+		},
+		Payload: payload,
+	}, nil
+}

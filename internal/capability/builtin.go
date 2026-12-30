@@ -332,8 +332,9 @@ var builtins = []Builtin{
 		OutputNormalizer: "norm.linux.port_check.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
 		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
 		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
-		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
-		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		ImplantClasses:     []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:       pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		RuntimeTargetLocks: []string{"target"},
 	},
 	{
 		ID: "linux.token_enum", Version: "0.1.0",
@@ -415,10 +416,11 @@ var builtins = []Builtin{
 		EDRMatrix:          map[string]string{"crowdstrike_falcon": "HIGH_DETECTION", "windows_defender": "HIGH_DETECTION"},
 		LeaseMode:          pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
 		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
-		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
-		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
-		Behaviors:         map[string]bool{"requires_interactive_boost": true},
-		DefaultTimeoutSec: 30,
+		ImplantClasses:     []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:       pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		Behaviors:          map[string]bool{"requires_interactive_boost": true},
+		RuntimeTargetLocks: []string{"pid"},
+		DefaultTimeoutSec:  30,
 	},
 }
 
