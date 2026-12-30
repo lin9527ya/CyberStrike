@@ -1039,6 +1039,12 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     与 `internal/server/inproc_restart_test.go`（死手锁后同进程口令重启）。
   - M11 后续仍待：SSO/外部身份、团队级数据库分区、72h 真实长稳运行与更大规模
     压测、FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 外部托管化。
+- **P0/M12 第二批：后渗透能力包 v3-1（2026-12-30）**：
+  - 新增 8 个内置能力（总数 33→41）：`linux.process_control`（kill/force_kill/suspend/resume，Linux signal / Windows TerminateProcess + NtSuspend/NtResumeProcess）、`linux.service_enum`（Windows SCM `EnumServicesStatusEx` 只读枚举 / Linux systemd+init 文件枚举）、`linux.registry_write` 与 cleanup 配方 `linux.registry_delete`（HKCU/HKLM 字符串/expand_string/dword/qword、写入后回读核验、幂等删除与 absent 校验）、`linux.port_scan`（有界 CIDR/单 IP + 端口列表/范围，最多 64 主机/64 端口，IPv4 /16+、IPv6 /112+ 前缀护栏，并发/单次超时与 `cidr` 目标锁）、`linux.screenshot`（Windows GDI `CreateDIBSection`+BitBlt 截图、缩放并以 PNG base64 返回，Linux `supported:false`）、`linux.clipboard`（Windows CF_UNICODETEXT get/set，64KiB 上限，Linux `supported:false`）、`linux.token_impersonate`（Windows 打开目标进程令牌→DuplicateTokenEx→锁定 OS 线程 SetThreadToken→读取线程令牌账户/SID/提权/特权→立即恢复并返回 `reverted`，Linux `supported:false`；持久化跨任务模拟仍需专用工作线程设计）。
+  - 治理：全部登记完整 manifest 并经 capability linter；7 个攻防能力 `noise_tier=3`、`AT_MOST_ONCE`、`ai_allowed=false`、`EXCLUSIVE_MUTATE`、`requires_clean_state` + EDRMatrix（MCP/AI 自动隐藏/硬拒），默认策略人工提交进入 `PENDING_APPROVAL`（`opsec.noise.high_hitl`）、AI 硬拒 `opsec.ai.not_allowed`；`service_enum` 为 L1 共享读 AI 允许；`registry_write` 为 `MutatesState` + `FootprintKind=REGISTRY` 绑定 `linux.registry_delete` 清理 recipe（参数模板 hive/path/name），`registry_delete` 为 `CLEANUP`；`process_control`/`token_impersonate` 带 pid 目标锁，`port_scan` 带 cidr 目标锁。
+  - 世界模型投影：`linux.port_scan` 开放端口生成 ENDPOINT（`endpoint_port`）及 `CAN_REACH`/`EXPOSES` 边与观测；`linux.service_enum` 对 Defender/CrowdStrike 等服务名生成 SECURITY_CONTROL；`linux.registry_write` 生成 ARTIFACT `persistence_item` + `EVIDENCED_BY` + 脱敏观测；`linux.token_impersonate` 按 Windows SID 生成 IDENTITY + `CONTROLS` + 观测；`screenshot`/`clipboard` 不在世界模型保存原始内容（仅 TaintOutput 结果）。
+  - 测试：`internal/capability/capscan_test.go`（端口/目标展开与越界拒绝）、`internal/task/caps_v3_governance_test.go`（人工 HITL/AI 硬拒、service_enum 低噪直通、registry_write→footprint→registry_delete→VERIFIED_CLEANED 闭环）、`internal/worldmodel/capability_projection_v3_test.go`、`implant/workhorse/caps_v3_test.go`（真机端口扫描、真实进程 suspend/resume/force_kill、服务枚举、注册表写入/回读/两阶段删除、剪贴板往返、真实 GDI 截图 PNG 校验、自身令牌 one-shot 模拟与自动恢复）。
+  - 边界：Windows-only 能力在 Linux 上返回 `supported:false`；`token_impersonate` 为 one-shot（返回前自动 revert）且需目标进程令牌权限，未提供跨任务的持久化线程模拟；`screenshot`/`clipboard` 需交互桌面/剪贴板访问，无持久化副作用；`registry_write` 要求有效清理配方审批流，删除值后不递归删除空键；`port_scan` 仅 TCP connect 扫描、无 UDP/服务识别/结果持久化。
 - **P0/M12 第一批：Windows ConPTY 与端口转发/反向 SOCKS（2026-12-30）**：
   - Windows ConPTY 玻璃柜终端：`implant/workhorse/pty_windows.go` 通过
     `CreatePseudoConsole` / `ResizePseudoConsole` / `ClosePseudoConsole` 与
@@ -1774,6 +1780,22 @@ go test ./internal/mcp -run TestMCPPlaybook -count=1 -v
 # 自动检查
 go test ./internal/pivot ./internal/server -run 'TestReverse|TestTunnelReverse' -count=1 -v
 go test ./implant/workhorse -run 'TestOpenPTYConnWindowsConPTY|TestImplantReverseListenerAcceptsAndRelays' -count=1 -v
+```
+
+## M12/P0 后渗透能力包 v3-1 快速验证
+
+```bash
+# 能力清单/别名（新能力自动出现在 Web 运行对话框与 MCP 角色裁剪中）
+./bin/c2ctl capabilities | grep -E 'process_control|service_enum|registry_|port_scan|screenshot|clipboard|token_impersonate'
+./bin/c2ctl run <session_id> linux.service_enum '{}'        # 低噪只读，可直接提交
+./bin/c2ctl run <session_id> linux.port_scan '{"cidr":"127.0.0.1","ports":"80,443,8000-8010"}'
+./bin/c2ctl run <session_id> linux.process_control '{"action":"suspend","pid":1234}'
+./bin/c2ctl run <session_id> linux.registry_write '{"hive":"HKCU","path":"Software\\CyberStrike","name":"Run","value":"cmd.exe","value_type":"string"}'
+# 上述 L3 能力默认进入 PENDING_APPROVAL；批准后执行；registry_write 执行成功自动登记 PENDING_CLEANUP 足迹
+#   （cleanup_capability_id=linux.registry_delete），清理执行并核销后 footprint 变为 VERIFIED_CLEANED。
+go test ./internal/task -run TestM12CapabilityPackV3GovernanceAndRegistryCleanup -count=1 -v
+go test ./internal/worldmodel -run TestProjectV3PostExCapabilities -count=1 -v
+go test ./implant/workhorse -run TestCapsV3 -count=1 -v
 ```
 
 ## M9 流量塑形金丝雀发布快速验证
