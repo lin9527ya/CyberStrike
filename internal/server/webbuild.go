@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -304,10 +303,11 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	if serverURL == "" {
 		serverURL = listenerURL
 	} else {
-		u, parseErr := url.ParseRequestURI(serverURL)
-		if parseErr != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-			return nil, http.StatusBadRequest, errors.New("服务器地址必须是 http(s) URL")
+		normalized, _, parseErr := normalizeListenerURL(serverURL)
+		if parseErr != nil {
+			return nil, http.StatusBadRequest, fmt.Errorf("服务器地址必须是受支持的载体 URL（%v）", parseErr)
 		}
+		serverURL = normalized
 	}
 	serverURL = strings.TrimRight(serverURL, "/")
 	killDate := time.Now().UTC().Add(7 * 24 * time.Hour)

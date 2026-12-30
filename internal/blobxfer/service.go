@@ -235,8 +235,8 @@ WHERE s.session_id = ?`, sessionID).Scan(&listenerURL, &prefer); err != nil {
 	if chunkCount <= 0 || chunkCount > 4096 {
 		return nil
 	}
-	base := strings.TrimRight(strings.TrimSpace(listenerURL), "/")
-	if base == "" {
+	base, ok := oob.HTTPBaseURL(listenerURL)
+	if !ok {
 		return nil
 	}
 	ttl := s.oobTTL

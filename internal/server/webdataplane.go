@@ -209,13 +209,20 @@ func (w *connectWeb) oobBaseURL(r *http.Request, requested string) (string, erro
 		return strings.TrimRight(raw, "/"), nil
 	}
 	if w.app != nil && w.app.store != nil {
-		var listenerURL string
-		if qerr := w.app.store.DB().QueryRowContext(r.Context(),
-			`SELECT url FROM listeners WHERE status = 'ACTIVE' ORDER BY updated_at DESC LIMIT 1`).Scan(&listenerURL); qerr == nil {
-			trimmed := strings.TrimRight(strings.TrimSpace(listenerURL), "/")
-			if u, perr := url.Parse(trimmed); perr == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https") {
-				return trimmed, nil
+		rows, qerr := w.app.store.DB().QueryContext(r.Context(),
+			`SELECT url FROM listeners WHERE status = 'ACTIVE' ORDER BY updated_at DESC LIMIT 64`)
+		if qerr == nil {
+			for rows.Next() {
+				var listenerURL string
+				if rows.Scan(&listenerURL) != nil {
+					continue
+				}
+				if base, ok := oob.HTTPBaseURL(listenerURL); ok {
+					rows.Close()
+					return base, nil
+				}
 			}
+			rows.Close()
 		}
 	}
 	scheme := "http"

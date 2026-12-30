@@ -124,10 +124,46 @@ var loginCmd = &cobra.Command{
 }
 
 var listenerCmd = &cobra.Command{Use: "listener", Short: "Manage listeners"}
+
+func normalizeListenerProtocol(protocol string) (string, error) {
+	p := strings.ToLower(strings.TrimSpace(protocol))
+	switch p {
+	case "http", "https", "ws", "wss", "tcp", "doh", "dohs", "doh+http":
+		return p, nil
+	default:
+		return "", fmt.Errorf("invalid --protocol %q (want http, https, ws, wss, tcp, doh, dohs, or doh+http)", protocol)
+	}
+}
+
+// applyListenerProtocol prefixes or replaces the scheme of rawURL using the
+// explicit --protocol flag. When replace is false an existing URL scheme must
+// already match the requested protocol.
+func applyListenerProtocol(protocol, rawURL string, replace bool) (string, error) {
+	raw := strings.TrimSpace(rawURL)
+	if strings.TrimSpace(protocol) == "" {
+		return raw, nil
+	}
+	proto, err := normalizeListenerProtocol(protocol)
+	if err != nil {
+		return "", err
+	}
+	if raw == "" {
+		return "", errors.New("--url is required")
+	}
+	if idx := strings.Index(raw, "://"); idx >= 0 {
+		existing := strings.ToLower(raw[:idx])
+		if existing != proto && !replace {
+			return "", fmt.Errorf("--url scheme %q conflicts with --protocol %q", existing, proto)
+		}
+		return proto + raw[idx:], nil
+	}
+	return proto + "://" + raw, nil
+}
+
 var createListenerFlags struct {
-	name, url, vrf string
-	scopes         []string
-	preferOOB      bool
+	name, url, protocol, vrf string
+	scopes                   []string
+	preferOOB                bool
 }
 
 var createListenerCmd = &cobra.Command{
@@ -139,17 +175,21 @@ var createListenerCmd = &cobra.Command{
 			return err
 		}
 		defer conn.Close()
+		listenerURL, err := applyListenerProtocol(createListenerFlags.protocol, createListenerFlags.url, !cmd.Flags().Changed("url"))
+		if err != nil {
+			return err
+		}
 		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
 		defer cancel()
 		resp, err := client.CreateListener(ctx, &pb.CreateListenerRequest{
-			Name: createListenerFlags.name, Url: createListenerFlags.url, VrfId: createListenerFlags.vrf,
+			Name: createListenerFlags.name, Url: listenerURL, VrfId: createListenerFlags.vrf,
 			AllowedCidrs: createListenerFlags.scopes, PreferOob: createListenerFlags.preferOOB,
 		})
 		if err != nil {
 			return err
 		}
-		fmt.Printf("listener %s created (%s, vrf=%s)\n", resp.GetListener().GetListenerId(),
-			resp.GetListener().GetUrl(), resp.GetListener().GetVrfId())
+		fmt.Printf("listener %s created (%s, kind=%s, vrf=%s)\n", resp.GetListener().GetListenerId(),
+			resp.GetListener().GetUrl(), resp.GetListener().GetKind(), resp.GetListener().GetVrfId())
 		return nil
 	},
 }
@@ -170,9 +210,9 @@ var listListenersCmd = &cobra.Command{
 			return err
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "LISTENER\tNAME\tURL\tVRF\tSCOPE\tSTATUS")
+		fmt.Fprintln(w, "LISTENER\tNAME\tKIND\tURL\tVRF\tSCOPE\tSTATUS")
 		for _, l := range resp.GetListeners() {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", l.GetListenerId(), l.GetName(), l.GetUrl(),
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", l.GetListenerId(), l.GetName(), l.GetKind(), l.GetUrl(),
 				l.GetVrfId(), strings.Join(l.GetAllowedCidrs(), ","), l.GetStatus())
 		}
 		return w.Flush()
@@ -180,9 +220,9 @@ var listListenersCmd = &cobra.Command{
 }
 
 var updateListenerFlags struct {
-	id, name, url string
-	scopes        []string
-	preferOOB     bool
+	id, name, url, protocol string
+	scopes                  []string
+	preferOOB               bool
 }
 
 var updateListenerCmd = &cobra.Command{
@@ -220,6 +260,12 @@ var updateListenerCmd = &cobra.Command{
 		if cmd.Flags().Changed("url") {
 			rawURL = updateListenerFlags.url
 		}
+		if cmd.Flags().Changed("protocol") {
+			rawURL, err = applyListenerProtocol(updateListenerFlags.protocol, rawURL, !cmd.Flags().Changed("url"))
+			if err != nil {
+				return err
+			}
+		}
 		if cmd.Flags().Changed("scope") {
 			scopes = updateListenerFlags.scopes
 		}
@@ -234,9 +280,9 @@ var updateListenerCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		fmt.Printf("listener %s updated (name=%s, url=%s, vrf=%s, scope=%s)\n",
-			resp.GetListener().GetListenerId(), resp.GetListener().GetName(), resp.GetListener().GetUrl(),
-			resp.GetListener().GetVrfId(), strings.Join(resp.GetListener().GetAllowedCidrs(), ","))
+		fmt.Printf("listener %s updated (name=%s, kind=%s, url=%s, vrf=%s, scope=%s)\n",
+			resp.GetListener().GetListenerId(), resp.GetListener().GetName(), resp.GetListener().GetKind(),
+			resp.GetListener().GetUrl(), resp.GetListener().GetVrfId(), strings.Join(resp.GetListener().GetAllowedCidrs(), ","))
 		return nil
 	},
 }
@@ -704,13 +750,15 @@ func init() {
 
 	listenerCmd.AddCommand(createListenerCmd, updateListenerCmd, deleteListenerCmd, listListenersCmd)
 	createListenerCmd.Flags().StringVar(&createListenerFlags.name, "name", "", "listener name")
-	createListenerCmd.Flags().StringVar(&createListenerFlags.url, "url", "http://127.0.0.1:8080", "public implant-facing base URL")
+	createListenerCmd.Flags().StringVar(&createListenerFlags.url, "url", "http://127.0.0.1:8080", "public implant-facing base URL (or host:port with --protocol)")
+	createListenerCmd.Flags().StringVar(&createListenerFlags.protocol, "protocol", "", "listener carrier protocol: http, https, ws, wss, tcp, doh, dohs, doh+http")
 	createListenerCmd.Flags().StringVar(&createListenerFlags.vrf, "vrf", "vrf-lab", "network namespace (VRF) id")
 	createListenerCmd.Flags().StringArrayVar(&createListenerFlags.scopes, "scope", nil, "allowed CIDR (repeatable, required)")
 	createListenerCmd.Flags().BoolVar(&createListenerFlags.preferOOB, "prefer-oob", false, "offer OOB upload handoff for this listener's blob results")
 	updateListenerCmd.Flags().StringVar(&updateListenerFlags.id, "id", "", "listener id (required)")
 	updateListenerCmd.Flags().StringVar(&updateListenerFlags.name, "name", "", "new listener name")
 	updateListenerCmd.Flags().StringVar(&updateListenerFlags.url, "url", "", "new public implant-facing base URL")
+	updateListenerCmd.Flags().StringVar(&updateListenerFlags.protocol, "protocol", "", "new listener carrier protocol: http, https, ws, wss, tcp, doh, dohs, doh+http")
 	updateListenerCmd.Flags().StringArrayVar(&updateListenerFlags.scopes, "scope", nil, "replacement allowed CIDR set (repeatable; RoE default deny)")
 	updateListenerCmd.Flags().BoolVar(&updateListenerFlags.preferOOB, "prefer-oob", false, "offer OOB upload handoff for this listener's blob results")
 	deleteListenerCmd.Flags().StringVar(&deleteListenerFlags.id, "id", "", "listener id (required)")

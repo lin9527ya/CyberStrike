@@ -23,6 +23,7 @@ export interface Listener {
   vrfId: string;
   allowedCidrs?: string[];
   status?: string;
+  preferOob?: boolean;
   createdAt?: string;
 }
 

@@ -11,7 +11,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/url"
 	"strings"
 	"time"
 
@@ -99,17 +98,6 @@ func (c *ControlServer) GetServerInfo(ctx context.Context, _ *pb.GetServerInfoRe
 	}, nil
 }
 
-// normalizeListenerURL validates an advertised listener URL. Only http(s)
-// URLs are accepted.
-func normalizeListenerURL(raw string) (string, error) {
-	rawURL := strings.TrimSpace(raw)
-	u, err := url.ParseRequestURI(rawURL)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return "", status.Error(codes.InvalidArgument, "url must be an http(s) URL")
-	}
-	return rawURL, nil
-}
-
 // normalizeListenerCIDRs validates the RoE scope of a listener. An empty
 // scope is rejected (RoE default deny).
 func normalizeListenerCIDRs(raw []string) ([]string, error) {
@@ -127,18 +115,60 @@ func normalizeListenerCIDRs(raw []string) ([]string, error) {
 	return cidrs, nil
 }
 
-// releaseListenerURLIfUnused closes the dynamic HTTP port bound for rawURL
-// once no active listener references it anymore.
+// listenerBindingAddr strips the transport prefix from a binding key.
+func listenerBindingAddr(bindKey string) string {
+	if _, addr, ok := strings.Cut(bindKey, ":"); ok {
+		return addr
+	}
+	return bindKey
+}
+
+// listenerBindingShared reports whether another active listener binds the
+// same local socket address with the same transport.
+func (c *ControlServer) listenerBindingShared(ctx context.Context, bindKey, excludeListenerID string) (bool, error) {
+	rows, err := c.app.store.DB().QueryContext(ctx, `SELECT listener_id, url FROM listeners WHERE status = 'ACTIVE'`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var idStr, activeURL string
+		if err := rows.Scan(&idStr, &activeURL); err != nil {
+			return false, err
+		}
+		if idStr != excludeListenerID && listenerBindingKey(activeURL) == bindKey {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+// releaseListenerURLIfUnused closes the dynamic socket bound for rawURL once
+// no active listener binds the same local endpoint anymore. Comparing binding
+// keys (rather than raw URL strings) keeps the socket alive when a listener is
+// edited from http:// to ws://doh+http:// on the same host:port.
 func (c *ControlServer) releaseListenerURLIfUnused(ctx context.Context, rawURL string) {
 	if c.app.implantListeners == nil || strings.TrimSpace(rawURL) == "" {
 		return
 	}
-	var refs int
-	if err := c.app.store.DB().QueryRowContext(ctx, `
-SELECT COUNT(1) FROM listeners WHERE url = ? AND status = 'ACTIVE'`, rawURL).Scan(&refs); err != nil {
+	targetKey := listenerBindingKey(rawURL)
+	if targetKey == "" {
+		return
+	}
+	rows, err := c.app.store.DB().QueryContext(ctx, `SELECT url FROM listeners WHERE status = 'ACTIVE'`)
+	if err != nil {
 		c.logger.Warn("check listener url references failed", "url", rawURL, "err", err)
 		return
 	}
+	refs := 0
+	for rows.Next() {
+		var activeURL string
+		if scanErr := rows.Scan(&activeURL); scanErr == nil && listenerBindingKey(activeURL) == targetKey {
+			refs++
+			break
+		}
+	}
+	rows.Close()
 	if refs == 0 {
 		c.app.implantListeners.ReleaseURL(rawURL)
 	}
@@ -153,9 +183,9 @@ func (c *ControlServer) CreateListener(ctx context.Context, req *pb.CreateListen
 	if name == "" {
 		return nil, status.Error(codes.InvalidArgument, "name required")
 	}
-	rawURL, err := normalizeListenerURL(req.GetUrl())
+	rawURL, kind, err := normalizeListenerURL(req.GetUrl())
 	if err != nil {
-		return nil, err
+		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	vrf := strings.TrimSpace(req.GetVrfId())
 	if vrf == "" {
@@ -182,8 +212,8 @@ func (c *ControlServer) CreateListener(ctx context.Context, req *pb.CreateListen
 	err = c.app.store.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO listeners (listener_id, name, kind, url, vrf_id, allowed_cidrs_json, status, created_at, updated_at, edge_gate_key, oob_handoff)
-VALUES (?, ?, 'HTTP', ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`,
-			listenerID, name, rawURL, vrf, string(cidrsJSON), now.UnixMilli(), now.UnixMilli(), gateKey, boolToInt(req.GetPreferOob()))
+VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`,
+			listenerID, name, kind, rawURL, vrf, string(cidrsJSON), now.UnixMilli(), now.UnixMilli(), gateKey, boolToInt(req.GetPreferOob()))
 		if err != nil {
 			return fmt.Errorf("listener insert: %w", err)
 		}
@@ -198,11 +228,11 @@ VALUES (?, ?, 'HTTP', ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`,
 				_, delErr := tx.ExecContext(ctx, `DELETE FROM listeners WHERE listener_id = ?`, listenerID)
 				return delErr
 			})
-			return nil, status.Errorf(codes.FailedPrecondition, "listener HTTP address cannot be bound on Teamserver: %v", bindErr)
+			return nil, status.Errorf(codes.FailedPrecondition, "listener address cannot be bound on Teamserver: %v", bindErr)
 		}
 	}
 	return &pb.CreateListenerResponse{Listener: &pb.Listener{
-		ListenerId: listenerID, Name: name, Kind: "HTTP", Url: rawURL, VrfId: vrf,
+		ListenerId: listenerID, Name: name, Kind: kind, Url: rawURL, VrfId: vrf,
 		AllowedCidrs: cidrs, Status: "ACTIVE", CreatedAt: timestamppb.New(now),
 		PreferOob: req.GetPreferOob(),
 	}}, nil
@@ -228,20 +258,20 @@ func (c *ControlServer) UpdateListener(ctx context.Context, req *pb.UpdateListen
 	if name == "" {
 		return nil, status.Error(codes.InvalidArgument, "name required")
 	}
-	rawURL, err := normalizeListenerURL(req.GetUrl())
+	rawURL, kind, err := normalizeListenerURL(req.GetUrl())
 	if err != nil {
-		return nil, err
+		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	cidrs, err := normalizeListenerCIDRs(req.GetAllowedCidrs())
 	if err != nil {
 		return nil, err
 	}
 	cidrsJSON, _ := json.Marshal(cidrs)
-	var oldName, kind, oldURL, vrf, st string
+	var oldName, oldKind, oldURL, vrf, st string
 	var created int64
 	err = c.app.store.DB().QueryRowContext(ctx, `
 SELECT name, kind, url, vrf_id, status, created_at FROM listeners WHERE listener_id = ?`, listenerID).
-		Scan(&oldName, &kind, &oldURL, &vrf, &st, &created)
+		Scan(&oldName, &oldKind, &oldURL, &vrf, &st, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Error(codes.NotFound, "listener not found")
 	}
@@ -249,21 +279,45 @@ SELECT name, kind, url, vrf_id, status, created_at FROM listeners WHERE listener
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	urlChanged := rawURL != oldURL
+	replacedBinding := false
 	if urlChanged && c.app.implantListeners != nil {
-		if bindErr := c.app.implantListeners.EnsureURL(rawURL); bindErr != nil {
-			return nil, status.Errorf(codes.FailedPrecondition, "listener HTTP address cannot be bound on Teamserver: %v", bindErr)
+		oldBindKey, newBindKey := listenerBindingKey(oldURL), listenerBindingKey(rawURL)
+		sameAddrNewTransport := oldBindKey != "" && newBindKey != "" && oldBindKey != newBindKey &&
+			listenerBindingAddr(oldBindKey) == listenerBindingAddr(newBindKey)
+		if sameAddrNewTransport {
+			// HTTP-family and raw TCP bindings use the same host:port namespace
+			// but different server types. Switching protocols on the same
+			// address requires releasing the old socket first, which is only
+			// safe when no other active listener shares it.
+			shared, shareErr := c.listenerBindingShared(ctx, oldBindKey, listenerID)
+			if shareErr != nil {
+				return nil, status.Error(codes.Internal, shareErr.Error())
+			}
+			if shared {
+				return nil, status.Errorf(codes.FailedPrecondition,
+					"listener address %s is still bound by another active listener with a different protocol",
+					listenerBindingAddr(newBindKey))
+			}
+			c.app.implantListeners.ReleaseURL(oldURL)
+			if bindErr := c.app.implantListeners.EnsureURL(rawURL); bindErr != nil {
+				_ = c.app.implantListeners.EnsureURL(oldURL)
+				return nil, status.Errorf(codes.FailedPrecondition, "listener address cannot be bound on Teamserver: %v", bindErr)
+			}
+			replacedBinding = true
+		} else if bindErr := c.app.implantListeners.EnsureURL(rawURL); bindErr != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "listener address cannot be bound on Teamserver: %v", bindErr)
 		}
 	}
 	now := c.now()
 	traceID := id.New()
 	detail, _ := json.Marshal(map[string]any{
-		"name": name, "url": rawURL, "allowed_cidrs": cidrs, "previous_url": oldURL,
-		"prefer_oob": req.GetPreferOob(),
+		"name": name, "kind": kind, "url": rawURL, "allowed_cidrs": cidrs, "previous_url": oldURL,
+		"previous_kind": oldKind, "prefer_oob": req.GetPreferOob(),
 	})
 	err = c.app.store.Write(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
-UPDATE listeners SET name = ?, url = ?, allowed_cidrs_json = ?, oob_handoff = ?, updated_at = ? WHERE listener_id = ?`,
-			name, rawURL, string(cidrsJSON), boolToInt(req.GetPreferOob()), now.UnixMilli(), listenerID)
+UPDATE listeners SET kind = ?, name = ?, url = ?, allowed_cidrs_json = ?, oob_handoff = ?, updated_at = ? WHERE listener_id = ?`,
+			kind, name, rawURL, string(cidrsJSON), boolToInt(req.GetPreferOob()), now.UnixMilli(), listenerID)
 		if err != nil {
 			return err
 		}
@@ -275,6 +329,11 @@ UPDATE listeners SET name = ?, url = ?, allowed_cidrs_json = ?, oob_handoff = ?,
 	if err != nil {
 		if urlChanged && c.app.implantListeners != nil {
 			c.releaseListenerURLIfUnused(ctx, rawURL)
+			if replacedBinding {
+				if restoreErr := c.app.implantListeners.EnsureURL(oldURL); restoreErr != nil {
+					c.logger.Warn("restore previous listener binding failed", "url", oldURL, "err", restoreErr)
+				}
+			}
 		}
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, status.Error(codes.NotFound, "listener not found")
@@ -393,6 +452,9 @@ FROM listeners ORDER BY created_at`)
 		}
 		var allowed []string
 		_ = json.Unmarshal([]byte(allowedJSON), &allowed)
+		if derived := listenerKindFromURL(rawURL); derived != "" {
+			kind = derived
+		}
 		resp.Listeners = append(resp.Listeners, &pb.Listener{
 			ListenerId: idStr, Name: name, Kind: kind, Url: rawURL, VrfId: vrf,
 			AllowedCidrs: allowed, Status: st, CreatedAt: timestamppb.New(time.UnixMilli(created).UTC()),

@@ -599,6 +599,7 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	gw.RekeyAfterBytes = cfg.TransportRekeyBytes
 	gw.RekeyAfterAge = cfg.TransportRekeyAge
 	implantListeners := newImplantListenerManager(gw, implantLn, logger)
+	implantListeners.SetTCPCarrier(gw.ServeTCP, implantTCPLn)
 	var shredPubKey ed25519.PublicKey
 	if strings.TrimSpace(cfg.ShredHardwarePubKeyFile) != "" {
 		shredPubKey, err = pki.LoadEd25519PublicKey(cfg.ShredHardwarePubKeyFile)

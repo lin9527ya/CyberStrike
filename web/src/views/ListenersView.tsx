@@ -5,6 +5,7 @@ import { IconPencil, IconPlus, IconRefresh, IconSwap, IconTrash } from '../compo
 import { Page, PageBody, PageHeader, SearchInput } from '../components/page';
 import { Badge, CopyButton, DataTable, EmptyState, Field, Modal, StateBadge, Tabs } from '../components/ui';
 import { fmtTime, shortId } from '../lib/format';
+import { LISTENER_PROTOCOLS, joinListenerURL, listenerProtocolOf, normalizeListenerProtocol, splitListenerURL } from '../lib/listener';
 import { useAppStore } from '../store';
 
 function splitScopes(text: string): string[] {
@@ -16,19 +17,47 @@ function splitScopes(text: string): string[] {
 
 function ListenerDialog({ listener, onClose }: { listener?: Listener; onClose: () => void }) {
   const editing = !!listener;
+  const initial = splitListenerURL(listener?.url || 'http://127.0.0.1:8080');
   const [name, setName] = useState(listener?.name || '');
-  const [url, setUrl] = useState(listener?.url || 'http://127.0.0.1:8080');
+  const [protocol, setProtocol] = useState(initial.protocol);
+  const [address, setAddress] = useState(initial.address);
   const [vrf, setVrf] = useState(listener?.vrfId || 'vrf-lab');
   const [scopes, setScopes] = useState((listener?.allowedCidrs || ['127.0.0.0/8']).join('\n'));
+  const [preferOob, setPreferOob] = useState(!!listener?.preferOob);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const meta = LISTENER_PROTOCOLS.find((p) => p.value === protocol) || LISTENER_PROTOCOLS[0];
+
+  const handleAddressChange = (value: string) => {
+    const m = /^([a-z][a-z0-9+.-]*):\/\/(.*)$/i.exec(value.trim());
+    if (m) {
+      const scheme = m[1].toLowerCase();
+      if (LISTENER_PROTOCOLS.some((p) => p.value === scheme)) {
+        setProtocol(scheme);
+        setAddress(m[2]);
+        return;
+      }
+      if (scheme === 'dohs') {
+        setProtocol('doh');
+        setAddress(m[2]);
+        return;
+      }
+    }
+    setAddress(value);
+  };
 
   const submit = async () => {
     const cleanScopes = splitScopes(scopes);
-    if (!name.trim() || !url.trim() || (!editing && !vrf.trim()) || cleanScopes.length === 0) {
-      setError('请填写名称、URL、VRF 与至少一个 RoE CIDR');
+    const rawAddress = address.trim();
+    if (!name.trim() || !rawAddress || (!editing && !vrf.trim()) || cleanScopes.length === 0) {
+      setError('请填写名称、协议/上线地址、VRF 与至少一个 RoE CIDR');
       return;
     }
+    if (rawAddress.includes('://')) {
+      setError('上线地址只需填写 host:port（协议请在协议下拉框选择）');
+      return;
+    }
+    const fullURL = joinListenerURL(protocol, rawAddress);
     setBusy(true);
     setError('');
     try {
@@ -37,16 +66,18 @@ function ListenerDialog({ listener, onClose }: { listener?: Listener; onClose: (
         await rpc('UpdateListener', {
           listener_id: listener.listenerId,
           name: name.trim(),
-          url: url.trim(),
+          url: fullURL,
           allowed_cidrs: cleanScopes,
+          prefer_oob: preferOob,
         });
         store.toast('监听器已更新', 'ok');
       } else {
         const resp = await rpc<{ listener?: Listener }>('CreateListener', {
           name: name.trim(),
-          url: url.trim(),
+          url: fullURL,
           vrf_id: vrf.trim(),
           allowed_cidrs: cleanScopes,
+          prefer_oob: preferOob,
         });
         store.toast(`监听器已创建并开始监听：${resp.listener?.listenerId || ''}`, 'ok');
       }
@@ -62,7 +93,11 @@ function ListenerDialog({ listener, onClose }: { listener?: Listener; onClose: (
   return (
     <Modal
       title={editing ? '编辑监听器' : '新建监听器'}
-      subtitle={editing ? '修改名称、上线地址与 RoE 范围；VRF 创建后不可修改' : '监听器 URL 指向 Teamserver 或边缘网关的上线地址'}
+      subtitle={
+        editing
+          ? '修改协议、上线地址与 RoE 范围；VRF 创建后不可修改'
+          : '选择植入体上线协议并填写 Teamserver 或边缘网关地址'
+      }
       onClose={onClose}
       footer={
         <>
@@ -85,16 +120,39 @@ function ListenerDialog({ listener, onClose }: { listener?: Listener; onClose: (
         <Field label="名称">
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="例如：lab-http" />
         </Field>
+        <Field label="协议" hint={meta.hint}>
+          <select
+            className="select"
+            value={protocol}
+            onChange={(e) => setProtocol(normalizeListenerProtocol(e.target.value))}
+          >
+            {LISTENER_PROTOCOLS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </Field>
         <Field
-          label="上线地址（URL）"
-          hint={editing ? '修改为新的 http(s) 地址会先绑定新端口，成功后释放不再被引用的旧端口。' : '仅支持 http(s)。Teamserver 会尝试在本地绑定对应的 HTTP 端口。'}
+          label="上线地址"
+          hint={
+            meta.local
+              ? '填写 host:port（也可粘贴完整 URL，协议会自动识别）。保存后 Teamserver 会立即绑定对应端口。'
+              : '填写 host:port（也可粘贴完整 URL）。该协议需要边缘网关或反向代理终结 TLS，Teamserver 不直接绑定端口。'
+          }
         >
           <input
             className="input font-mono text-[12px]"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="http://127.0.0.1:8080"
+            value={address}
+            onChange={(e) => handleAddressChange(e.target.value)}
+            placeholder={protocol === 'tcp' ? '127.0.0.1:7447' : '127.0.0.1:8080'}
           />
+          <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11.5px] text-muted">
+            <span>完整上线地址：</span>
+            <code className="maskable font-mono text-[11.5px] text-text">
+              {joinListenerURL(protocol, address.trim() || 'host:port')}
+            </code>
+          </div>
         </Field>
         <Field label="VRF" hint={editing ? 'VRF 绑定不可修改' : '网络命名空间 / 隔离域标识'}>
           <input
@@ -114,9 +172,39 @@ function ListenerDialog({ listener, onClose }: { listener?: Listener; onClose: (
             placeholder={'10.0.0.0/8\n192.168.1.0/24'}
           />
         </Field>
+        <label className="flex items-start gap-2 text-[12.5px]">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={preferOob}
+            onChange={(e) => setPreferOob(e.target.checked)}
+          />
+          <span>
+            偏好 OOB 大结果交接
+            <span className="block text-[11.5px] text-muted">
+              HTTP/HTTPS/WS/WSS/DoH 载体可用 /oob/ 上传；TCP 载体无 HTTP 数据面，不会触发 OOB。
+            </span>
+          </span>
+        </label>
         {error ? <div className="whitespace-pre-wrap text-[12px] text-bad">{error}</div> : null}
       </form>
     </Modal>
+  );
+}
+
+function ProtocolBadge({ listener }: { listener: Listener }) {
+  const meta = listenerProtocolOf(listener);
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <Badge tone={meta.local ? 'accent' : 'warn'} title={meta.hint}>
+        {meta.short}
+      </Badge>
+      {listener.preferOob ? (
+        <Badge tone="ok" title="该监听器的大结果优先走 OOB 交接">
+          OOB
+        </Badge>
+      ) : null}
+    </div>
   );
 }
 
@@ -582,7 +670,7 @@ export function ListenersView() {
     const q = query.trim().toLowerCase();
     if (!q) return listeners;
     return listeners.filter((l) =>
-      [l.name, l.listenerId, l.url, l.vrfId, l.status, ...(l.allowedCidrs || [])]
+      [l.name, l.listenerId, l.kind, l.url, l.vrfId, l.status, ...(l.allowedCidrs || [])]
         .join(' ')
         .toLowerCase()
         .includes(q),
@@ -672,6 +760,7 @@ export function ListenersView() {
                     </div>
                   ),
                 },
+                { label: '协议', render: (l) => <ProtocolBadge listener={l} /> },
                 {
                   label: '上线地址',
                   render: (l) => <code className="maskable font-mono text-[12px]">{l.url}</code>,

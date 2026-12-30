@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"io"
 	"log/slog"
 	"net"
@@ -75,6 +76,14 @@ func TestListenerHTTPBindAddressNormalization(t *testing.T) {
 	if _, _, _, skip, err := listenerHTTPBindAddress("pipe://cs-demo"); err != nil || !skip {
 		t.Fatalf("pipe should be skipped: skip=%v err=%v", skip, err)
 	}
+	for _, raw := range []string{"ws://127.0.0.1:18081", "doh+http://127.0.0.1:18082"} {
+		if _, _, _, skip, err := listenerHTTPBindAddress(raw); err != nil || skip {
+			t.Fatalf("%s should bind the HTTP gateway handler: skip=%v err=%v", raw, skip, err)
+		}
+	}
+	if addr, _, _, skip, err := listenerTCPBindAddress("tcp://127.0.0.1:17447"); err != nil || skip || addr != "127.0.0.1:17447" {
+		t.Fatalf("tcp bind = %q skip=%v err=%v", addr, skip, err)
+	}
 	if _, _, _, _, err := listenerHTTPBindAddress("http://127.0.0.1:0"); err == nil {
 		t.Fatal("port 0 listener URL should be rejected")
 	}
@@ -141,4 +150,176 @@ func TestImplantListenerManagerReleaseURLAllowsRebind(t *testing.T) {
 	if err := mgr.Shutdown(context.Background()); err != nil {
 		t.Fatalf("shutdown: %v", err)
 	}
+}
+
+func acceptAndCloseTCP(_ context.Context, ln net.Listener) error {
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			return nil
+		}
+		_ = conn.Close()
+	}
+}
+
+func waitDialRefused(addr string) bool {
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		conn, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
+		if err != nil {
+			return true
+		}
+		_ = conn.Close()
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+func TestImplantListenerManagerBindsWSAndDoHHTTP(t *testing.T) {
+	base, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer base.Close()
+	mgr := newImplantListenerManager(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "gateway-ok")
+	}), base, slog.Default())
+	t.Cleanup(func() { _ = mgr.Shutdown(context.Background()) })
+	client := &http.Client{Timeout: 2 * time.Second}
+	for _, scheme := range []string{"ws", "doh+http"} {
+		tmp, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := tmp.Addr().String()
+		_ = tmp.Close()
+		rawURL := scheme + "://" + addr
+		if err := mgr.EnsureURL(rawURL); err != nil {
+			t.Fatalf("EnsureURL(%s): %v", rawURL, err)
+		}
+		resp, err := client.Get("http://" + addr + "/health")
+		if err != nil {
+			t.Fatalf("GET %s listener: %v", scheme, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if string(body) != "gateway-ok" {
+			t.Fatalf("%s listener body=%q", scheme, body)
+		}
+		mgr.ReleaseURL(rawURL)
+		if resp, err := client.Get("http://" + addr + "/health"); err == nil {
+			resp.Body.Close()
+			t.Fatalf("%s listener still reachable after release", scheme)
+		}
+	}
+}
+
+func TestImplantListenerManagerBindsDynamicTCPScheme(t *testing.T) {
+	base, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer base.Close()
+	mgr := newImplantListenerManager(http.NotFoundHandler(), base, slog.Default())
+	mgr.SetTCPCarrier(acceptAndCloseTCP, nil)
+	t.Cleanup(func() { _ = mgr.Shutdown(context.Background()) })
+
+	tmp, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := tmp.Addr().String()
+	_ = tmp.Close()
+	rawURL := "tcp://" + addr
+	if err := mgr.EnsureURL(rawURL); err != nil {
+		t.Fatalf("EnsureURL(%s): %v", rawURL, err)
+	}
+	conn, err := net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		t.Fatalf("dial dynamic tcp listener: %v", err)
+	}
+	_ = conn.Close()
+	mgr.ReleaseURL(rawURL)
+	if !waitDialRefused(addr) {
+		t.Fatalf("tcp listener %s still reachable after release", addr)
+	}
+	if err := mgr.EnsureURL(rawURL); err != nil {
+		t.Fatalf("rebind tcp listener: %v", err)
+	}
+	conn, err = net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		t.Fatalf("dial rebound tcp listener: %v", err)
+	}
+	_ = conn.Close()
+
+	// A tcp:// URL on the bootstrap --implant-tcp-addr socket reuses it and
+	// releasing the listener must leave the base socket open.
+	baseTCP, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer baseTCP.Close()
+	mgr.SetTCPCarrier(acceptAndCloseTCP, baseTCP)
+	if err := mgr.EnsureURL("tcp://" + baseTCP.Addr().String()); err != nil {
+		t.Fatalf("EnsureURL on base tcp: %v", err)
+	}
+	mgr.ReleaseURL("tcp://" + baseTCP.Addr().String())
+	conn, err = net.DialTimeout("tcp", baseTCP.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatalf("base tcp socket closed by ReleaseURL: %v", err)
+	}
+	_ = conn.Close()
+}
+
+func TestImplantListenerManagerEnsureExistingRestoresCarrierKinds(t *testing.T) {
+	env := newWebTestEnv(t)
+	ctx := context.Background()
+	wsAddr, dohAddr, tcpAddr := freeLoopbackAddr(t), freeLoopbackAddr(t), freeLoopbackAddr(t)
+	now := time.Now().UTC().UnixMilli()
+	err := env.app.store.Write(ctx, func(tx *sql.Tx) error {
+		for _, row := range []struct{ id, kind, url string }{
+			{"l-ws", "WS", "ws://" + wsAddr},
+			{"l-doh", "DOH+HTTP", "doh+http://" + dohAddr},
+			{"l-tcp", "TCP", "tcp://" + tcpAddr},
+		} {
+			if _, err := tx.ExecContext(ctx, `
+INSERT INTO listeners (listener_id, name, kind, url, vrf_id, allowed_cidrs_json, status, created_at, updated_at)
+VALUES (?, ?, ?, ?, 'vrf-lab', '["127.0.0.0/8"]', 'ACTIVE', ?, ?)`,
+				row.id, row.id, row.kind, row.url, now, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer base.Close()
+	mgr := newImplantListenerManager(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "gateway-ok")
+	}), base, slog.Default())
+	mgr.SetTCPCarrier(acceptAndCloseTCP, nil)
+	t.Cleanup(func() { _ = mgr.Shutdown(context.Background()) })
+	if err := mgr.EnsureExisting(ctx, env.app.store); err != nil {
+		t.Fatalf("EnsureExisting: %v", err)
+	}
+	client := &http.Client{Timeout: 2 * time.Second}
+	for _, addr := range []string{wsAddr, dohAddr} {
+		resp, err := client.Get("http://" + addr + "/health")
+		if err != nil {
+			t.Fatalf("restored listener %s unreachable: %v", addr, err)
+		}
+		resp.Body.Close()
+	}
+	conn, err := net.DialTimeout("tcp", tcpAddr, time.Second)
+	if err != nil {
+		t.Fatalf("restored tcp listener %s unreachable: %v", tcpAddr, err)
+	}
+	_ = conn.Close()
 }

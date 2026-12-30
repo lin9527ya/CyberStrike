@@ -5,6 +5,7 @@ import { IconDownload, IconPencil, IconRefresh, IconTrash } from '../components/
 import { Page, PageBody, PageHeader } from '../components/page';
 import { Badge, CopyButton, DataTable, EmptyState, Field, SectionCard } from '../components/ui';
 import { fmtBytes, fmtTime, localDateTimeValue, shortId } from '../lib/format';
+import { listenerProtocolOf } from '../lib/listener';
 import { useAppStore } from '../store';
 
 interface PreflightCheck {
@@ -217,7 +218,7 @@ export function PayloadsView() {
                   {activeListeners.length === 0 ? <option value="">请先创建启用中的监听器</option> : null}
                   {activeListeners.map((l: Listener) => (
                     <option key={l.listenerId} value={l.listenerId}>
-                      {l.name} · {l.url}
+                      {l.name} · [{listenerProtocolOf(l).short}] {l.url}
                     </option>
                   ))}
                 </select>
@@ -280,12 +281,15 @@ export function PayloadsView() {
                   onChange={(e) => setKillDate(e.target.value)}
                 />
               </Field>
-              <Field label="服务器地址覆盖" hint="可选：嵌入配置中的上线 URL，默认使用监听器 URL">
+              <Field
+                label="服务器地址覆盖"
+                hint="可选：嵌入配置中的上线 URL，默认使用监听器 URL；支持 http/https/ws/wss/tcp/doh+http/doh/dohs"
+              >
                 <input
                   className="input font-mono text-[12.5px]"
                   value={serverURL}
                   onChange={(e) => setServerURL(e.target.value)}
-                  placeholder="http:// 或 https://"
+                  placeholder="http://、ws://、tcp:// 或 doh+http://"
                 />
               </Field>
 

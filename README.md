@@ -488,6 +488,21 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
       载荷血缘）；`c2ctl listener update/delete` 保持 CLI 对等。写审计
       `listener.create/update/delete`、`edge.update`、`profile.delete`、
       `payload.build.rename/delete`。
+    - 监听器协议选择（2026-12-30）：`Listener.kind` 由上线 URL scheme 派生并
+      落库，支持 `http`/`https`/`ws`/`wss`/`tcp`/`doh`/`dohs`/`doh+http`；
+      `implantListenerManager` 为 `http`/`ws`/`doh+http` 绑定 HTTP 网关端口、
+      为 `tcp` 动态绑定原始 TCP 载体（复用 `--implant-tcp-addr` 时共享基础端口），
+      `https`/`wss`/`doh`/`dohs` 仅作对外地址由边缘网关或反向代理终结 TLS；
+      `UpdateListener` 支持同 `host:port` 的 HTTP 家族↔TCP 协议切换（共享 HTTP
+      socket 保持、跨传输先释放独占旧 socket 并失败回滚，被其他活动监听器共享时
+      拒绝），删除/切换按绑定地址引用计数释放；`c2ctl listener create/update
+      --protocol`（`--url` 可只写 `host:port`）；Web 监听器弹窗新增协议下拉
+      （粘贴完整 URL 自动识别 scheme）、地址预览与 `prefer_oob` 勾选，列表新增
+      协议/OOB 徽标；Web 载荷构建服务器地址覆盖与 OOB 默认基地址适配非 HTTP
+      scheme（`ws`/`wss`/`doh+http` 等映射到 `/oob/`，`tcp` 跳过）。测试覆盖：
+      `internal/server/listener_url_test.go`、`implant_listeners_test.go` 的动态
+      WS/DoH/TCP 绑定与重启恢复、`control_listener_protocols_test.go` 的创建/列表/
+      同地址协议切换，以及 `internal/oob/url_test.go`。
     - 测试：`internal/server/control_crud_test.go` 覆盖监听器/边缘节点/Profile
       CRUD（动态端口绑定与释放、共享 URL 引用计数、删除前置条件与级联、active
       往返、审计）；`webbuild_test.go` 覆盖构建记录 PATCH/DELETE 鉴权、校验与血缘
@@ -1059,6 +1074,7 @@ go build -o bin/workhorse ./implant/workhorse
 ./bin/c2ctl login --server 127.0.0.1:7443 --token devtoken
 
 # scope 必须覆盖 CheckinReport 里的全部 IPv4 地址（多网卡主机重复传 --scope）
+# 也可用 --protocol ws/tcp/doh+http 等并只写 host:port（Web 新建监听器有协议下拉）
 ./bin/c2ctl listener create --name lab --url http://127.0.0.1:8080 \
   --vrf vrf-lab --scope 127.0.0.0/8
 ./bin/c2ctl implant enroll --listener <listener_id> --out implant.json
