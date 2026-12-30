@@ -1039,6 +1039,39 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     与 `internal/server/inproc_restart_test.go`（死手锁后同进程口令重启）。
   - M11 后续仍待：SSO/外部身份、团队级数据库分区、72h 真实长稳运行与更大规模
     压测、FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 外部托管化。
+- **P0/M12 第一批：Windows ConPTY 与端口转发/反向 SOCKS（2026-12-30）**：
+  - Windows ConPTY 玻璃柜终端：`implant/workhorse/pty_windows.go` 通过
+    `CreatePseudoConsole` / `ResizePseudoConsole` / `ClosePseudoConsole` 与
+    `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE` 启动 `cmd.exe`（或指定
+    `powershell.exe` 等），复用既有 `PivotOpen.protocol="pty"`、xterm
+    `TerminalTab`、Asciicast 录像与 `pty.open`/`pty.close` 审计；显式清空
+    `STARTF_USESTDHANDLES` 防止 Workhorse 自身被重定向的 stdio 覆盖 ConPTY
+    通道，`/bin/sh` 默认值在 Windows 上回退到 `COMSPEC`；`pty_other.go` 仅保留
+    非 Linux/Windows 的明确不支持返回，`linux.pty` 契约 `OS` 扩为
+    `linux`/`windows`（仍为 human-only、高噪声、不可由 MCP/AI 触发）。
+  - 端口转发/反向转发/反向 SOCKS：`wire.proto` 增量
+    `PivotOpenResult.peer/parent_stream_id`；Workhorse `protocol="reverse"`
+    在目标侧 `net.Listen` 并接受连接，使用偶数流 ID 作为 implant 发起流，
+    复用 L3 Pivot credit-window 流控；`internal/pivot.Manager.OpenReverse` /
+    `ReverseListener` 管理控制流与接受到的流；`ControlService.Tunnel` 增量
+    `TunnelOpen.reverse/bind_host/bind_port`、`TunnelData/TunnelClose.stream_id`、
+    `TunnelOpenResult.accepted/stream_id/peer`，支持在单条 bidi RPC 上多路复用
+    多个被接受连接到操作员侧（`internal/server/tunnel_reverse.go`），并在
+    Tunnel 入口增加 `requireSessionAccess` 项目范围校验。
+  - CLI：`c2ctl portfwd` 支持本地转发（`--listen`/`--target`）、远程/反向转发
+    （`--reverse --bind --local`）与反向 SOCKS5（`--reverse --bind --socks`，
+    操作员侧 SOCKS5 握手后经同一会话的 forward Tunnel 连接目标）；`c2ctl socks`
+    保持本地 SOCKS5 并复用共享 Tunnel/桥接助手；Web 基建「流量与数据面」提示
+    反向监听流也会出现在 L3 流控表中。
+  - 测试与验证：`internal/pivot/reverse_test.go`（反向监听/偶数流/credit/close/
+    关闭后不再接受）、`internal/server/tunnel_reverse_test.go`（真实
+    `ControlServer.Tunnel` reverse 多路复用闭环）、`implant/workhorse` 的
+    `TestOpenPTYConnWindowsConPTY`（本机真实 ConPTY 输出/Resize/非法尺寸）与
+    `TestImplantReverseListenerAcceptsAndRelays`（真实目标侧监听与双向数据）。
+  - 边界：Windows ConPTY 需 Windows 10 1809+；当前转发规则随 CLI 进程存活，
+    不做持久化（进程退出即撤销）；反向监听绑定在植入体网络侧，不计入
+    `listeners` 表，也无独立 capability/策略门禁（仍要求已认证操作员且通过
+    项目范围校验）；暂不提供 Windows arm64 转发/终端（并入后续跨平台批次）。
 - **客户端 SDK 与终端 TUI（2026-12-30）**：
   - Go SDK `pkg/sdk`：`NewClient`/`NewClientFromCredentials` 支持 token（admin
     gRPC 明文）与短效 mTLS 角色证书两种鉴权及 `--` 凭据文件加载/保存
@@ -1715,11 +1748,32 @@ go test ./internal/mcp -run TestMCPPlaybook -count=1 -v
 ## PTY 玻璃柜快速验证
 
 ```bash
-# 需 Linux Workhorse 会话；默认高噪声策略拒绝未确认的打开
+# 需 Linux（openpty）或 Windows 10 1809+（ConPTY）Workhorse 会话；默认高噪声策略拒绝未确认的打开
 ./bin/c2ctl pty <session_id>                       # 预期 FailedPrecondition：requires explicit human confirmation
 ./bin/c2ctl pty <session_id> --force               # 人工强制确认（RoE 硬拒绝仍不可覆盖）
+./bin/c2ctl pty <session_id> --force --shell powershell.exe   # Windows 可覆盖默认 cmd.exe
 # 或 Web 工作台：会话 → 终端页签（xterm.js，离开/关闭自动保存 Asciicast 录像）
 # 关闭后终端底部显示 recording_artifact，可回放录像或打开产物台账
+```
+
+## 端口转发与反向 SOCKS 快速验证
+
+```bash
+# 本地转发：操作员 127.0.0.1:8080 -> 通过会话访问目标内网 10.0.0.5:80
+./bin/c2ctl portfwd --session <session_id> --listen 127.0.0.1:8080 --target 10.0.0.5:80
+
+# 反向端口转发：植入体网络侧监听 127.0.0.1:9000，回连到操作员本机 127.0.0.1:3000
+./bin/c2ctl portfwd --session <session_id> --reverse --bind 127.0.0.1:9000 --local 127.0.0.1:3000
+
+# 反向 SOCKS5：在植入体网络侧暴露 SOCKS5 监听（操作员经同一会话路由 CONNECT 目标）
+./bin/c2ctl portfwd --session <session_id> --reverse --bind 127.0.0.1:1080 --socks
+
+# 本地 SOCKS5（沿用既有行为）
+./bin/c2ctl socks --session <session_id> --listen 127.0.0.1:1080
+
+# 自动检查
+go test ./internal/pivot ./internal/server -run 'TestReverse|TestTunnelReverse' -count=1 -v
+go test ./implant/workhorse -run 'TestOpenPTYConnWindowsConPTY|TestImplantReverseListenerAcceptsAndRelays' -count=1 -v
 ```
 
 ## M9 流量塑形金丝雀发布快速验证
