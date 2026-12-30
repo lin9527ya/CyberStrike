@@ -332,6 +332,14 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.ReleaseLeaseRequest { return &pb.ReleaseLeaseRequest{} }, w.control.ReleaseLease)
 	case "GetWorldGraph":
 		handleJSONUnary(rw, r, ctx, func() *pb.GetWorldGraphRequest { return &pb.GetWorldGraphRequest{} }, w.control.GetWorldGraph)
+	case "MergeEntities":
+		handleJSONUnary(rw, r, ctx, func() *pb.MergeEntitiesRequest { return &pb.MergeEntitiesRequest{} }, w.control.MergeEntities)
+	case "SplitEntity":
+		handleJSONUnary(rw, r, ctx, func() *pb.SplitEntityRequest { return &pb.SplitEntityRequest{} }, w.control.SplitEntity)
+	case "QueryAttackPaths":
+		handleJSONUnary(rw, r, ctx, func() *pb.QueryAttackPathsRequest { return &pb.QueryAttackPathsRequest{} }, w.control.QueryAttackPaths)
+	case "QueryUnexploredFrontier":
+		handleJSONUnary(rw, r, ctx, func() *pb.QueryUnexploredFrontierRequest { return &pb.QueryUnexploredFrontierRequest{} }, w.control.QueryUnexploredFrontier)
 	case "GetDiagnostics":
 		handleJSONUnary(rw, r, ctx, func() *pb.GetDiagnosticsRequest { return &pb.GetDiagnosticsRequest{} }, w.control.GetDiagnostics)
 	case "SimulatePolicy":

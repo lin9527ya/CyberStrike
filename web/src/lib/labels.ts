@@ -79,6 +79,9 @@ const ZH_LABELS: Record<string, string> = {
   PENDING_CLEANUP: '待清理',
   CLEANED: '已清理',
   // entities
+  ENTITY_STATUS_ACTIVE: '活跃',
+  ENTITY_STATUS_SUPERSEDED_BY_MERGE: '已合并替代',
+  ENTITY_STATUS_SUPERSEDED_BY_SPLIT: '已拆分替代',
   HOST: '主机',
   SESSION: '会话',
   IDENTITY: '身份',
@@ -126,6 +129,7 @@ export function labelFor(value: unknown): string {
     .replace(/^DELIVERY_SEMANTICS_/, '')
     .replace(/^ACTOR_KIND_/, '')
     .replace(/^ENTITY_TYPE_/, '')
+    .replace(/^ENTITY_STATUS_/, '')
     .replace(/^EDGE_TYPE_/, '');
   return ZH_LABELS[short] || raw;
 }
@@ -152,6 +156,7 @@ export function stateTone(value: unknown): Tone {
     v.includes('REQUIRE') ||
     v.includes('WARN') ||
     v.includes('SUSPENDED') ||
+    v.includes('SUPERSEDED') ||
     v.includes('OFFLINE')
   ) {
     return 'warn';

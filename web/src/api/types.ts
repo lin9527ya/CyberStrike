@@ -308,6 +308,44 @@ export interface WorldGraph {
   worldVersion?: string | number;
 }
 
+export interface WorldPathNode {
+  entityId?: string;
+  entityType?: string;
+  vrfId?: string;
+  deceptionScore?: number;
+  stateDirty?: boolean;
+}
+
+export interface WorldPath {
+  nodes?: WorldPathNode[];
+  edgeTypes?: string[];
+  hops?: number;
+  opsecCost?: number;
+}
+
+export interface QueryAttackPathsResponse {
+  vrfId?: string;
+  worldVersion?: string | number;
+  algorithm?: string;
+  paths?: WorldPath[];
+}
+
+export interface WorldFrontierNode {
+  entityId?: string;
+  entityType?: string;
+  vrfId?: string;
+  deceptionScore?: number;
+  stateDirty?: boolean;
+  outgoingEdges?: number;
+  incomingEdges?: number;
+}
+
+export interface QueryUnexploredFrontierResponse {
+  vrfId?: string;
+  worldVersion?: string | number;
+  frontier?: WorldFrontierNode[];
+}
+
 export interface TraceResponse {
   traceId?: string;
   tasks?: Task[];

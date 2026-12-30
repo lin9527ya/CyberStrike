@@ -167,6 +167,8 @@ export function WorldGraphCanvas({
   onSelect,
   fitTick = 0,
   resetTick = 0,
+  highlightNodeIds = [],
+  highlightEdgeKeys = [],
   className,
 }: {
   nodes: GraphNode[];
@@ -175,6 +177,8 @@ export function WorldGraphCanvas({
   onSelect: (entityId: string) => void;
   fitTick?: number;
   resetTick?: number;
+  highlightNodeIds?: string[];
+  highlightEdgeKeys?: string[];
   className?: string;
 }) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -444,6 +448,9 @@ export function WorldGraphCanvas({
       if (e.dstEntityId === selectedId) neighbors.add(e.srcEntityId);
     }
   }
+  const pathNodes = new Set(highlightNodeIds.filter(Boolean));
+  const pathEdges = new Set(highlightEdgeKeys.filter(Boolean));
+  const hasPathHighlight = pathNodes.size > 0;
 
   return (
     <div
@@ -468,19 +475,22 @@ export function WorldGraphCanvas({
               const a = pos[e.srcEntityId];
               const b = pos[e.dstEntityId];
               if (!a || !b) return null;
-              const hi = !!selectedId && (e.srcEntityId === selectedId || e.dstEntityId === selectedId);
+              const pathHi = pathEdges.has(`${e.srcEntityId}>${e.dstEntityId}`);
+              const selectedHi = !!selectedId && (e.srcEntityId === selectedId || e.dstEntityId === selectedId);
+              const hi = pathHi || selectedHi;
+              const edgeDim = hasPathHighlight && !pathHi && !selectedHi;
               return (
-                <g key={e.edgeId || i}>
+                <g key={e.edgeId || i} opacity={edgeDim ? 0.22 : 1}>
                   <line
                     x1={a.x}
                     y1={a.y}
                     x2={b.x}
                     y2={b.y}
                     style={{ stroke: hi ? 'var(--accent)' : 'var(--line)' }}
-                    strokeWidth={hi ? 1.4 : 1}
+                    strokeWidth={pathHi ? 2.5 : hi ? 1.4 : 1}
                   />
                   {hi ? (
-                    <text x={(a.x + b.x) / 2 + 3} y={(a.y + b.y) / 2 - 3} fontSize={9} style={{ fill: 'var(--muted)' }}>
+                    <text x={(a.x + b.x) / 2 + 3} y={(a.y + b.y) / 2 - 3} fontSize={9} style={{ fill: pathHi ? 'var(--accent)' : 'var(--muted)' }}>
                       {labelFor(e.edgeType || '')}
                     </text>
                   ) : null}
@@ -492,25 +502,42 @@ export function WorldGraphCanvas({
               if (!p) return null;
               const isHost = String(n.entityType || '').toLowerCase().includes('host');
               const isSelected = selectedId === n.entityId;
-              const dim = !!selectedId && !neighbors.has(n.entityId);
+              const isPathNode = pathNodes.has(n.entityId);
+              const superseded = String(n.status || '').toUpperCase().includes('SUPERSEDED');
+              const dim =
+                (!!selectedId && !neighbors.has(n.entityId) && !isPathNode) ||
+                (hasPathHighlight && !isPathNode && !isSelected);
               const suspect = n.stateDirty || (n.deceptionScore ?? 0) > 0;
               return (
                 <g
                   key={n.entityId}
                   data-entity-id={n.entityId}
                   transform={`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`}
-                  opacity={dim ? 0.3 : 1}
+                  opacity={dim ? 0.26 : superseded && !isPathNode ? 0.58 : 1}
                   style={{ cursor: 'pointer' }}
                 >
+                  {isPathNode ? (
+                    <circle r={(isHost ? 9 : 6.5) + 4.5} fill="none" style={{ stroke: 'var(--accent)' }} strokeOpacity={0.4} strokeWidth={1.4} />
+                  ) : null}
                   <circle
                     r={isHost ? 9 : 6.5}
                     style={{
-                      fill: isSelected ? 'var(--accent)' : isHost ? 'var(--panel-2)' : 'var(--panel)',
-                      stroke: suspect && !isSelected ? 'var(--warn)' : isSelected || isHost ? 'var(--accent)' : 'var(--line)',
+                      fill: isSelected || isPathNode ? 'var(--accent)' : isHost ? 'var(--panel-2)' : 'var(--panel)',
+                      stroke:
+                        isPathNode || isSelected
+                          ? 'var(--accent)'
+                          : superseded
+                            ? 'var(--warn)'
+                            : suspect
+                              ? 'var(--warn)'
+                              : isHost
+                                ? 'var(--accent)'
+                                : 'var(--line)',
+                      strokeDasharray: superseded && !isPathNode ? '3 2' : undefined,
                     }}
-                    strokeWidth={isSelected ? 2 : 1.3}
+                    strokeWidth={isSelected || isPathNode ? 2.2 : 1.3}
                   />
-                  <text x={12} y={3.5} fontSize={10.5} style={{ fill: isSelected ? 'var(--text)' : 'var(--muted)' }}>
+                  <text x={12} y={3.5} fontSize={10.5} style={{ fill: isSelected || isPathNode ? 'var(--text)' : 'var(--muted)' }}>
                     {graphNodeLabel(n).slice(0, 24)}
                   </text>
                 </g>

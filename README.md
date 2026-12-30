@@ -503,6 +503,26 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
       `internal/server/listener_url_test.go`、`implant_listeners_test.go` 的动态
       WS/DoH/TCP 绑定与重启恢复、`control_listener_protocols_test.go` 的创建/列表/
       同地址协议切换，以及 `internal/oob/url_test.go`。
+    - 世界模型治理与攻击路径工作台（2026-12-30）：增量 proto RPC
+      `MergeEntities`/`SplitEntity`/`QueryAttackPaths`/`QueryUnexploredFrontier`
+      （operator 全量、auditor 仅读路径/前沿、MCP/AI 角色默认拒绝；Connect-JSON
+      全量映射）。`worldmodel.MergeEntitiesWithActor`/`SplitEntityWithActor`
+      强制同 VRF（跨 VRF 直接拒绝）与源实体活跃校验，双实体 epoch 递增、边重挂、
+      写 `world.entity_merge`/`world.entity_split` outbox 与 `world.entity.merge`/
+      `world.entity.split` 审计（记录操作员与 reason），并通过 Teamserver 注入的
+      `ApprovalInvalidator` 在同一事务内调用
+      `task.InvalidatePendingApprovalsForEntityTx` 失效引用实体的
+      `PENDING_APPROVAL` 任务/审批（`INVALIDATED`/`INVALIDATED_STALE`）。
+      `internal/worldmodel/paths.go` 在活跃实体（排除已合并/拆分墓碑）上提供确定性
+      OPSEC 加权 Top 路径（`1 + 诱骗分/20`，跳过诱骗 >80，默认 SESSION/IDENTITY →
+      SECRET/特权 IDENTITY，1–8 跳/1–10 条）与低诱骗前沿列表（默认诱骗 ≤60）。
+      CLI 新增 `c2ctl world merge/split/paths/frontier`；Web 拓扑页新增右侧「攻击
+      路径规划」与「未探索前沿」面板（路径卡片、图谱高亮、可设起点/终点、隐藏
+      已替代实体，SVG 画布支持路径边/节点高亮与墓碑虚线样式），实体检视新增
+      「合并到…」「拆分为新实体…」对话框（目标选择、锚点/类型、原因、epoch 与
+      失效审批结果反馈）。测试覆盖 `internal/worldmodel/{paths_test.go,
+      governance_test.go}`、`internal/server/control_world_test.go`（路径/前沿、
+      拆分与合并事务性审批失效、跨 VRF/项目范围/角色矩阵、Connect-JSON）。
     - 测试：`internal/server/control_crud_test.go` 覆盖监听器/边缘节点/Profile
       CRUD（动态端口绑定与释放、共享 URL 引用计数、删除前置条件与级联、active
       往返、审计）；`webbuild_test.go` 覆盖构建记录 PATCH/DELETE 鉴权、校验与血缘
@@ -1279,6 +1299,11 @@ go build -o bin/c2ctl ./cmd/c2ctl
 ./bin/c2ctl cleanup plan
 ./bin/c2ctl cleanup run --force
 ./bin/c2ctl graph --vrf vrf-lab
+./bin/c2ctl world paths --vrf vrf-lab --max-hops 4 --max-paths 5
+./bin/c2ctl world frontier --vrf vrf-lab --limit 25 --max-deception 60
+./bin/c2ctl world split <entity_id> --anchor-type hostname --anchor-value host-split \
+  --type host --reason misattributed
+./bin/c2ctl world merge <source_entity_id> <target_entity_id> --reason duplicate
 
 # 冷端 Ed25519 验签能力清单（teamserver 启动时加 --capability-pubkey <pub.pem>）
 ./bin/c2ctl pki cold-root --out ./cold_root.pem --pub-out ./cold_root.pub

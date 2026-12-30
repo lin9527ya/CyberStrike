@@ -7,6 +7,7 @@ import "cyberstrike/v1/edge.proto";
 import "cyberstrike/v1/policy.proto";
 import "cyberstrike/v1/task.proto";
 import "cyberstrike/v1/wire.proto";
+import "cyberstrike/v1/worldmodel.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1";
@@ -87,6 +88,11 @@ service ControlService {
 
   // M5: offline analyzer commits a strictly validated Graph Diff atomically.
   rpc ApplyGraphDiff(ApplyGraphDiffRequest) returns (ApplyGraphDiffResponse);
+  // Operator world-model governance and deterministic planning helpers.
+  rpc MergeEntities(MergeEntitiesRequest) returns (MergeEntitiesResponse);
+  rpc SplitEntity(SplitEntityRequest) returns (SplitEntityResponse);
+  rpc QueryAttackPaths(QueryAttackPathsRequest) returns (QueryAttackPathsResponse);
+  rpc QueryUnexploredFrontier(QueryUnexploredFrontierRequest) returns (QueryUnexploredFrontierResponse);
 
   // M7: single-pane diagnostic view across control/task/lease/event/audit layers.
   rpc GetDiagnostics(GetDiagnosticsRequest) returns (GetDiagnosticsResponse);
@@ -982,6 +988,99 @@ message GetWorldGraphResponse {
   repeated GraphNode nodes = 1;
   repeated GraphEdge edges = 2;
   uint64 world_version = 3;
+}
+
+// World-model governance ----------------------------------------------------
+
+message MergeEntitiesRequest {
+  string source_entity_id = 1;
+  string target_entity_id = 2;
+  string reason = 3;
+}
+
+message MergeEntitiesResponse {
+  string source_entity_id = 1;
+  string target_entity_id = 2;
+  uint64 source_epoch = 3;
+  uint64 target_epoch = 4;
+  uint32 invalidated_approvals = 5;
+  uint64 world_version = 6;
+}
+
+message SplitEntityRequest {
+  string source_entity_id = 1;
+  string new_anchor_type = 2;
+  string new_anchor_value = 3;
+  // Empty defaults to ENTITY_TYPE_HOST.
+  EntityType new_entity_type = 4;
+  string reason = 5;
+}
+
+message SplitEntityResponse {
+  string source_entity_id = 1;
+  string new_entity_id = 2;
+  uint64 source_epoch = 3;
+  uint32 invalidated_approvals = 4;
+  uint64 world_version = 5;
+}
+
+// Deterministic path planning -----------------------------------------------
+
+message WorldPathNode {
+  string entity_id = 1;
+  string entity_type = 2;
+  string vrf_id = 3;
+  uint32 deception_score = 4;
+  bool state_dirty = 5;
+}
+
+message WorldPath {
+  repeated WorldPathNode nodes = 1;
+  repeated string edge_types = 2;
+  uint32 hops = 3;
+  double opsec_cost = 4;
+}
+
+message QueryAttackPathsRequest {
+  // Required unless inferred from from_entity_id/to_entity_id.
+  string vrf_id = 1;
+  string from_entity_id = 2;
+  string to_entity_id = 3;
+  // 1..8, default 4.
+  uint32 max_hops = 4;
+  // 1..10, default 5.
+  uint32 max_paths = 5;
+}
+
+message QueryAttackPathsResponse {
+  string vrf_id = 1;
+  uint64 world_version = 2;
+  string algorithm = 3;
+  repeated WorldPath paths = 4;
+}
+
+message WorldFrontierNode {
+  string entity_id = 1;
+  string entity_type = 2;
+  string vrf_id = 3;
+  uint32 deception_score = 4;
+  bool state_dirty = 5;
+  uint32 outgoing_edges = 6;
+  uint32 incoming_edges = 7;
+}
+
+message QueryUnexploredFrontierRequest {
+  string vrf_id = 1;
+  // 1..200, default 25.
+  uint32 limit = 2;
+  // 0..100, default 60.
+  uint32 max_deception_score = 3;
+}
+
+message QueryUnexploredFrontierResponse {
+  string vrf_id = 1;
+  uint64 world_version = 2;
+  repeated WorldFrontierNode frontier = 3;
 }
 
 message ApplyGraphDiffRequest {

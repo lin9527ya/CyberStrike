@@ -926,6 +926,99 @@ UPDATE approvals SET state = ?, decided_by = ?, decided_at = ?, reason = ? WHERE
 	return err
 }
 
+// InvalidatePendingApprovalsForEntityTx invalidates PENDING_APPROVAL tasks
+// whose target entity or precondition entity guards reference entityID. It is
+// designed to run inside a world-model merge/split transaction so approval
+// invalidation commits atomically with the entity epoch bump.
+func InvalidatePendingApprovalsForEntityTx(ctx context.Context, tx *sql.Tx, entityID, actorID, traceID, cause string, now time.Time) (int, error) {
+	entityID = strings.TrimSpace(entityID)
+	if entityID == "" {
+		return 0, nil
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	actorID = strings.TrimSpace(actorID)
+	if actorID == "" {
+		actorID = "SYSTEM"
+	}
+	cause = strings.TrimSpace(cause)
+	if cause == "" {
+		cause = "mutation"
+	}
+	rows, err := tx.QueryContext(ctx, `
+SELECT task_id, session_id, capability_id, trace_id, precondition_json, target_entity_id
+FROM tasks WHERE state = ?`, StatePendingApproval)
+	if err != nil {
+		return 0, err
+	}
+	type pendingTask struct {
+		taskID, sessionID, capabilityID, traceID, guardJSON, targetEntityID string
+	}
+	var pending []pendingTask
+	for rows.Next() {
+		var p pendingTask
+		if err := rows.Scan(&p.taskID, &p.sessionID, &p.capabilityID, &p.traceID, &p.guardJSON, &p.targetEntityID); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		pending = append(pending, p)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	rows.Close()
+	invalidated := 0
+	for _, p := range pending {
+		if !pendingTaskReferencesEntity(p.targetEntityID, p.guardJSON, entityID) {
+			continue
+		}
+		var approvalID string
+		err := tx.QueryRowContext(ctx, `SELECT approval_id FROM approvals WHERE task_id = ?`, p.taskID).Scan(&approvalID)
+		if errors.Is(err, sql.ErrNoRows) {
+			approvalID = id.New()
+			if _, err := tx.ExecContext(ctx, `
+INSERT INTO approvals (approval_id, task_id, session_id, capability_id, state, requested_by, requested_at)
+VALUES (?, ?, ?, ?, 'PENDING', 'SYSTEM', ?)`, approvalID, p.taskID, p.sessionID, p.capabilityID, now.UnixMilli()); err != nil {
+				return invalidated, err
+			}
+		} else if err != nil {
+			return invalidated, err
+		}
+		taskTrace := strings.TrimSpace(p.traceID)
+		if taskTrace == "" {
+			taskTrace = traceID
+		}
+		reason := fmt.Sprintf("entity %s superseded by %s", entityID, cause)
+		if err := invalidateApprovalTx(ctx, tx, p.taskID, approvalID, p.sessionID, p.capabilityID,
+			taskTrace, actorID, approvalInvalidated, reason, now); err != nil {
+			return invalidated, err
+		}
+		invalidated++
+	}
+	return invalidated, nil
+}
+
+func pendingTaskReferencesEntity(targetEntityID, guardJSON, entityID string) bool {
+	if strings.TrimSpace(targetEntityID) == entityID {
+		return true
+	}
+	if strings.TrimSpace(guardJSON) == "" || guardJSON == "{}" {
+		return false
+	}
+	var guards pb.PreconditionGuards
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(guardJSON), &guards); err == nil {
+		for _, eg := range guards.GetEntityEpochs() {
+			if strings.TrimSpace(eg.GetEntityId()) == entityID {
+				return true
+			}
+		}
+		return false
+	}
+	return strings.Contains(guardJSON, entityID)
+}
+
 func (e *Engine) ListApprovals(ctx context.Context, includeDecided bool) ([]*pb.Approval, error) {
 	query := `SELECT approval_id, task_id, session_id, capability_id, state, requested_by,
                      requested_at, decided_by, decided_at, reason FROM approvals`

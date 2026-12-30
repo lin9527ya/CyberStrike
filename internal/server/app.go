@@ -442,6 +442,7 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	}
 
 	world := worldmodel.New(st)
+	world.SetApprovalInvalidator(task.InvalidatePendingApprovalsForEntityTx)
 	tasks := task.New(st, world, blobs)
 	tasks.SetPolicy(policyHolder)
 	stagingDir := filepath.Join(cfg.DataDir, "blobs-staging")

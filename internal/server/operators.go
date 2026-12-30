@@ -56,6 +56,7 @@ var auditorReadMethods = map[string]bool{
 	"SimulatePolicy": true, "ListPolicyRules": true,
 	"ListEnvelopes": true, "ListApprovals": true, "ListLeases": true,
 	"GetWorldGraph": true, "GetDiagnostics": true,
+	"QueryAttackPaths": true, "QueryUnexploredFrontier": true,
 	"GetServerKeyStatus": true, "ListCertificates": true,
 	"ListEdgeNodes": true, "ListShapingProfiles": true, "GetEdgeBundle": true,
 	"ListProjects": true,

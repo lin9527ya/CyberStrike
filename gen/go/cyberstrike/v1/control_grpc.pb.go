@@ -78,6 +78,10 @@ const (
 	ControlService_PublishCapability_FullMethodName         = "/cyberstrike.v1.ControlService/PublishCapability"
 	ControlService_GetWorldGraph_FullMethodName             = "/cyberstrike.v1.ControlService/GetWorldGraph"
 	ControlService_ApplyGraphDiff_FullMethodName            = "/cyberstrike.v1.ControlService/ApplyGraphDiff"
+	ControlService_MergeEntities_FullMethodName             = "/cyberstrike.v1.ControlService/MergeEntities"
+	ControlService_SplitEntity_FullMethodName               = "/cyberstrike.v1.ControlService/SplitEntity"
+	ControlService_QueryAttackPaths_FullMethodName          = "/cyberstrike.v1.ControlService/QueryAttackPaths"
+	ControlService_QueryUnexploredFrontier_FullMethodName   = "/cyberstrike.v1.ControlService/QueryUnexploredFrontier"
 	ControlService_GetDiagnostics_FullMethodName            = "/cyberstrike.v1.ControlService/GetDiagnostics"
 	ControlService_FreezeServer_FullMethodName              = "/cyberstrike.v1.ControlService/FreezeServer"
 	ControlService_ListPlaybooks_FullMethodName             = "/cyberstrike.v1.ControlService/ListPlaybooks"
@@ -189,6 +193,11 @@ type ControlServiceClient interface {
 	GetWorldGraph(ctx context.Context, in *GetWorldGraphRequest, opts ...grpc.CallOption) (*GetWorldGraphResponse, error)
 	// M5: offline analyzer commits a strictly validated Graph Diff atomically.
 	ApplyGraphDiff(ctx context.Context, in *ApplyGraphDiffRequest, opts ...grpc.CallOption) (*ApplyGraphDiffResponse, error)
+	// Operator world-model governance and deterministic planning helpers.
+	MergeEntities(ctx context.Context, in *MergeEntitiesRequest, opts ...grpc.CallOption) (*MergeEntitiesResponse, error)
+	SplitEntity(ctx context.Context, in *SplitEntityRequest, opts ...grpc.CallOption) (*SplitEntityResponse, error)
+	QueryAttackPaths(ctx context.Context, in *QueryAttackPathsRequest, opts ...grpc.CallOption) (*QueryAttackPathsResponse, error)
+	QueryUnexploredFrontier(ctx context.Context, in *QueryUnexploredFrontierRequest, opts ...grpc.CallOption) (*QueryUnexploredFrontierResponse, error)
 	// M7: single-pane diagnostic view across control/task/lease/event/audit layers.
 	GetDiagnostics(ctx context.Context, in *GetDiagnosticsRequest, opts ...grpc.CallOption) (*GetDiagnosticsResponse, error)
 	// M7: reversible cold-lock (evict in-memory keys and shut down, keeping the
@@ -851,6 +860,46 @@ func (c *controlServiceClient) ApplyGraphDiff(ctx context.Context, in *ApplyGrap
 	return out, nil
 }
 
+func (c *controlServiceClient) MergeEntities(ctx context.Context, in *MergeEntitiesRequest, opts ...grpc.CallOption) (*MergeEntitiesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MergeEntitiesResponse)
+	err := c.cc.Invoke(ctx, ControlService_MergeEntities_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) SplitEntity(ctx context.Context, in *SplitEntityRequest, opts ...grpc.CallOption) (*SplitEntityResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SplitEntityResponse)
+	err := c.cc.Invoke(ctx, ControlService_SplitEntity_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) QueryAttackPaths(ctx context.Context, in *QueryAttackPathsRequest, opts ...grpc.CallOption) (*QueryAttackPathsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryAttackPathsResponse)
+	err := c.cc.Invoke(ctx, ControlService_QueryAttackPaths_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) QueryUnexploredFrontier(ctx context.Context, in *QueryUnexploredFrontierRequest, opts ...grpc.CallOption) (*QueryUnexploredFrontierResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryUnexploredFrontierResponse)
+	err := c.cc.Invoke(ctx, ControlService_QueryUnexploredFrontier_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *controlServiceClient) GetDiagnostics(ctx context.Context, in *GetDiagnosticsRequest, opts ...grpc.CallOption) (*GetDiagnosticsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetDiagnosticsResponse)
@@ -1266,6 +1315,11 @@ type ControlServiceServer interface {
 	GetWorldGraph(context.Context, *GetWorldGraphRequest) (*GetWorldGraphResponse, error)
 	// M5: offline analyzer commits a strictly validated Graph Diff atomically.
 	ApplyGraphDiff(context.Context, *ApplyGraphDiffRequest) (*ApplyGraphDiffResponse, error)
+	// Operator world-model governance and deterministic planning helpers.
+	MergeEntities(context.Context, *MergeEntitiesRequest) (*MergeEntitiesResponse, error)
+	SplitEntity(context.Context, *SplitEntityRequest) (*SplitEntityResponse, error)
+	QueryAttackPaths(context.Context, *QueryAttackPathsRequest) (*QueryAttackPathsResponse, error)
+	QueryUnexploredFrontier(context.Context, *QueryUnexploredFrontierRequest) (*QueryUnexploredFrontierResponse, error)
 	// M7: single-pane diagnostic view across control/task/lease/event/audit layers.
 	GetDiagnostics(context.Context, *GetDiagnosticsRequest) (*GetDiagnosticsResponse, error)
 	// M7: reversible cold-lock (evict in-memory keys and shut down, keeping the
@@ -1502,6 +1556,18 @@ func (UnimplementedControlServiceServer) GetWorldGraph(context.Context, *GetWorl
 }
 func (UnimplementedControlServiceServer) ApplyGraphDiff(context.Context, *ApplyGraphDiffRequest) (*ApplyGraphDiffResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ApplyGraphDiff not implemented")
+}
+func (UnimplementedControlServiceServer) MergeEntities(context.Context, *MergeEntitiesRequest) (*MergeEntitiesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method MergeEntities not implemented")
+}
+func (UnimplementedControlServiceServer) SplitEntity(context.Context, *SplitEntityRequest) (*SplitEntityResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SplitEntity not implemented")
+}
+func (UnimplementedControlServiceServer) QueryAttackPaths(context.Context, *QueryAttackPathsRequest) (*QueryAttackPathsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method QueryAttackPaths not implemented")
+}
+func (UnimplementedControlServiceServer) QueryUnexploredFrontier(context.Context, *QueryUnexploredFrontierRequest) (*QueryUnexploredFrontierResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method QueryUnexploredFrontier not implemented")
 }
 func (UnimplementedControlServiceServer) GetDiagnostics(context.Context, *GetDiagnosticsRequest) (*GetDiagnosticsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetDiagnostics not implemented")
@@ -2670,6 +2736,78 @@ func _ControlService_ApplyGraphDiff_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_MergeEntities_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MergeEntitiesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).MergeEntities(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_MergeEntities_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).MergeEntities(ctx, req.(*MergeEntitiesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_SplitEntity_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SplitEntityRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).SplitEntity(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_SplitEntity_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).SplitEntity(ctx, req.(*SplitEntityRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_QueryAttackPaths_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryAttackPathsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).QueryAttackPaths(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_QueryAttackPaths_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).QueryAttackPaths(ctx, req.(*QueryAttackPathsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_QueryUnexploredFrontier_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryUnexploredFrontierRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).QueryUnexploredFrontier(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_QueryUnexploredFrontier_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).QueryUnexploredFrontier(ctx, req.(*QueryUnexploredFrontierRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ControlService_GetDiagnostics_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetDiagnosticsRequest)
 	if err := dec(in); err != nil {
@@ -3516,6 +3654,22 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ApplyGraphDiff",
 			Handler:    _ControlService_ApplyGraphDiff_Handler,
+		},
+		{
+			MethodName: "MergeEntities",
+			Handler:    _ControlService_MergeEntities_Handler,
+		},
+		{
+			MethodName: "SplitEntity",
+			Handler:    _ControlService_SplitEntity_Handler,
+		},
+		{
+			MethodName: "QueryAttackPaths",
+			Handler:    _ControlService_QueryAttackPaths_Handler,
+		},
+		{
+			MethodName: "QueryUnexploredFrontier",
+			Handler:    _ControlService_QueryUnexploredFrontier_Handler,
 		},
 		{
 			MethodName: "GetDiagnostics",
