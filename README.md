@@ -886,9 +886,10 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     `webairuntime_test.go`、`internal/mcp`（Playbook 角色过滤与提议）、
     `internal/buildfactory/m10_factory_test.go`（C/ASM 真机编译与运行、YARA、
     行为评分卡）、`internal/analyzer/parsers_ad_cloud_test.go`。M10 其余项
-    （WebGL 拓扑、PTY、多操作员、真实云 API 采集、武器库/0-day 指纹、KVM 回归
-    等）仍待后续。
+    （WebGL 拓扑、真实云 API 采集、多代理池与轨迹回放、LLVM 编译期多态、KVM
+    回归等）仍待后续。
   - M10 后续深化（2026-12-30）：Analyzer 新增源码/配置/IaC 深度审计解析器（`parsers_config_audit.go`）：对 UTF-8 产物执行有界 YAML 多文档解析（最多 64 文档）与高信号规则匹配，覆盖 Kubernetes（特权容器/提权/root 用户/危险能力/hostNetwork/hostPID/hostIPC/hostPath/通配 RBAC）、Docker Compose（privileged/host 网络/host PID/docker.sock 挂载/危险能力/root 用户）、Dockerfile（USER root、--privileged、远程 ADD）、SSH 配置（PermitRootLogin/空密码/密码认证/禁公钥/协议 v1/X11）、TLS/nginx 配置（禁用校验、InsecureSkipVerify、rejectUnauthorized=false、NODE_TLS_REJECT_UNAUTHORIZED=0、弱 TLS 协议、autoindex/server_tokens）与源码危险 API（subprocess shell=True、os.system、pickle.loads、chmod 777）；命中输出 `SECURITY_CONTROL` + `config_misconfig` 脱敏事实（仅规则/严重级别/资源/行号，不落原始值），同时保留通用秘密扫描，detector 区分 `iac-audit`/`source-audit`/`config-audit`；无命中保持 `text-secrets`。单测 `internal/analyzer/parsers_config_audit_test.go` 覆盖 SSH/TLS、源码、Compose/Kubernetes 多文档、秘密不泄漏与干净文本回退。
+  - M10 后续深化（2026-12-30）：武器库 / 私有 0-day 指纹注册中心落地。新增 `proto/cyberstrike/v1/arsenal.proto`（`ArsenalEntry`/`ArsenalMatch` 等）与 `ControlService` 增量 RPC `ListArsenalEntries`/`UpsertArsenalEntry`/`DeleteArsenalEntry`/`MatchArsenal`（Connect-JSON 映射，`c2ctl arsenal list/upsert/delete/match`，治理视图新增「武器库」标签页）；`internal/arsenal` 提供条目规范化校验与确定性匹配引擎，`arsenal_entries`（迁移 0024）持久化 weapon/zeroday/fingerprint/recipe 条目、严重度、项目范围、能力契约绑定与 `match_json` 指纹规则；指纹支持世界模型实体（`entity_types`/`vrf_ids`/`anchor_type`/`anchor_contains`/`all_contains`/`any_contains`）与产物 Blob（`artifact_sha256`/`artifact_mime_contains`/`artifact_summary_contains`/`artifact_min_bytes`/`artifact_max_bytes`），`MatchArsenal` 只读求交并返回建议能力 ID（不自动创建任务，命中能力仍需经 `CreateTask` 走策略/RoE/审批/租约闸口）；写入校验能力契约存在并记录 `arsenal.upsert`/`arsenal.delete` 审计与 outbox；RBAC 为 admin-only 写入、auditor 只读、operator 禁止写入，项目范围账号仅可见/匹配绑定到自身项目的条目，全局私有条目仅非受限管理员可见。单测 `internal/arsenal/arsenal_test.go`、`internal/server/control_arsenal_test.go` 覆盖校验、世界模型/产物哈希命中、项目隔离、RBAC、审计/outbox 与 Connect-JSON。
 - **M11 规模与运维（2026-12-29，第一批至第六批）**：
   - 备份与恢复：新增 `internal/backup` 与 `c2ctl backup create/verify/restore`。
     明文数据目录在线通过 SQLite `VACUUM INTO` 生成一致快照（与运行中的 Teamserver
@@ -1695,6 +1696,14 @@ go test ./internal/analyzer -run 'TestParseAD|TestParseCloud' -count=1 -v
 go test ./internal/buildfactory -run 'TestYara|TestTemplate|TestBehavior' -count=1 -v
 go test ./internal/server -run 'TestM10Playbook|TestWebCredentialVault|TestWebAIRuntime' -count=1 -v
 go test ./internal/mcp -run TestMCPPlaybook -count=1 -v
+
+# 武器库 / 私有 0-day 指纹注册与匹配（写入需 admin 角色）
+./bin/c2ctl arsenal upsert --kind zeroday --name "Nginx 1.18 私有 N-day" --severity high --project vrf-lab \
+  --capabilities linux.whoami,linux.cat --tags nginx,1.18 \
+  --match-json '{"entity_types":["ENTITY_TYPE_HOST"],"anchor_type":"hostname","all_contains":["nginx","1.18"]}'
+./bin/c2ctl arsenal list --kind zeroday
+./bin/c2ctl arsenal match --project vrf-lab --json
+./bin/c2ctl arsenal delete <entry_id>
 ```
 
 ```bash
