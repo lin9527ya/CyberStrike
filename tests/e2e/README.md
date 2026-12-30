@@ -846,3 +846,13 @@ stdlib local HTTP/SSE fake server for Login, CreateTask base64 params, WaitTask,
 approvals, artifacts, error mapping and SSE events. A live Windows smoke run
 verified `c2ctl tui --snapshot` and the Python SDK (Login, run_task, ListEvents,
 SSE watch, credentials round-trip) against a real Teamserver + Workhorse.
+
+## M10 analyzer config/source/IaC audit unit coverage
+
+`internal/analyzer/parsers_config_audit_test.go` covers `config-audit`
+(SSH/nginx/TLS rules + secret scanner coexistence and no plaintext leakage),
+`source-audit` (Python subprocess shell=True/os.system/pickle.loads),
+`iac-audit` (Docker Compose privileged/host network/docker.sock/capabilities
+and multi-document Kubernetes Deployment/ClusterRole hostPath/hostNetwork/
+hostPID/privileged/root/wildcard RBAC), `validateDiff`, and clean text
+falling back to the `text-secrets` detector.

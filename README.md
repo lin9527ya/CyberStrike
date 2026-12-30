@@ -888,6 +888,7 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     行为评分卡）、`internal/analyzer/parsers_ad_cloud_test.go`。M10 其余项
     （WebGL 拓扑、PTY、多操作员、真实云 API 采集、武器库/0-day 指纹、KVM 回归
     等）仍待后续。
+  - M10 后续深化（2026-12-30）：Analyzer 新增源码/配置/IaC 深度审计解析器（`parsers_config_audit.go`）：对 UTF-8 产物执行有界 YAML 多文档解析（最多 64 文档）与高信号规则匹配，覆盖 Kubernetes（特权容器/提权/root 用户/危险能力/hostNetwork/hostPID/hostIPC/hostPath/通配 RBAC）、Docker Compose（privileged/host 网络/host PID/docker.sock 挂载/危险能力/root 用户）、Dockerfile（USER root、--privileged、远程 ADD）、SSH 配置（PermitRootLogin/空密码/密码认证/禁公钥/协议 v1/X11）、TLS/nginx 配置（禁用校验、InsecureSkipVerify、rejectUnauthorized=false、NODE_TLS_REJECT_UNAUTHORIZED=0、弱 TLS 协议、autoindex/server_tokens）与源码危险 API（subprocess shell=True、os.system、pickle.loads、chmod 777）；命中输出 `SECURITY_CONTROL` + `config_misconfig` 脱敏事实（仅规则/严重级别/资源/行号，不落原始值），同时保留通用秘密扫描，detector 区分 `iac-audit`/`source-audit`/`config-audit`；无命中保持 `text-secrets`。单测 `internal/analyzer/parsers_config_audit_test.go` 覆盖 SSH/TLS、源码、Compose/Kubernetes 多文档、秘密不泄漏与干净文本回退。
 - **M11 规模与运维（2026-12-29，第一批至第六批）**：
   - 备份与恢复：新增 `internal/backup` 与 `c2ctl backup create/verify/restore`。
     明文数据目录在线通过 SQLite `VACUUM INTO` 生成一致快照（与运行中的 Teamserver
