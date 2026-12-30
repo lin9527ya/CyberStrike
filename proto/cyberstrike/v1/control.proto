@@ -5,6 +5,7 @@ package cyberstrike.v1;
 import "cyberstrike/v1/analyzer.proto";
 import "cyberstrike/v1/arsenal.proto";
 import "cyberstrike/v1/edge.proto";
+import "cyberstrike/v1/plugin.proto";
 import "cyberstrike/v1/policy.proto";
 import "cyberstrike/v1/task.proto";
 import "cyberstrike/v1/wire.proto";
@@ -130,6 +131,9 @@ service ControlService {
   rpc UpsertArsenalEntry(UpsertArsenalEntryRequest) returns (UpsertArsenalEntryResponse);
   rpc DeleteArsenalEntry(DeleteArsenalEntryRequest) returns (DeleteArsenalEntryResponse);
   rpc MatchArsenal(MatchArsenalRequest) returns (MatchArsenalResponse);
+  rpc ListModulePackages(ListModulePackagesRequest) returns (ListModulePackagesResponse);
+  rpc UpsertModulePackage(UpsertModulePackageRequest) returns (UpsertModulePackageResponse);
+  rpc DeleteModulePackage(DeleteModulePackageRequest) returns (DeleteModulePackageResponse);
 
   // M11 multi-project workspaces (VRF-scoped metadata + archive gate).
   rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);

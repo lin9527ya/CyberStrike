@@ -36,6 +36,7 @@ var buildFlags struct {
 	ghostNative                                                    bool
 	ghostBindEnv                                                   string
 	ghostCC                                                        string
+	proxy                                                          string
 	edgeURLs                                                       []string
 	edgeTransport                                                  string
 	beaconShaping                                                  bool
@@ -197,9 +198,16 @@ var buildCmd = &cobra.Command{
 			RekeyAfterSec:      buildFlags.rekeyAfterSec,
 			RekeyAfterBytes:    buildFlags.rekeyAfterBytes,
 			Endpoints:          endpoints, Edge: edgeConfig, Beacon: beaconConfig,
+			ProxyURL: strings.TrimSpace(buildFlags.proxy),
 		}
 		cfgBytes, err := provision.MarshalConfig(cfg)
 		if err != nil {
+			return err
+		}
+		if cfg, err = provision.ParseConfig(cfgBytes); err != nil {
+			return err
+		}
+		if cfgBytes, err = provision.MarshalConfig(cfg); err != nil {
 			return err
 		}
 		embedded := base64.StdEncoding.EncodeToString(cfgBytes)
@@ -284,6 +292,7 @@ var buildCmd = &cobra.Command{
 			"rekey_after_sec": cfg.EffectiveRekeyAfterSec(), "rekey_after_bytes": cfg.EffectiveRekeyAfterBytes(),
 			"kill_date_unix": killDate.Unix(), "source": source,
 			"edge": len(endpoints) > 0, "edge_endpoints": len(endpoints), "beacon_shaping": beaconConfig != nil,
+			"proxy": cfg.ProxyURL != "",
 		})
 		recordCtx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 30*time.Second)
 		defer cancel()
@@ -330,6 +339,7 @@ func init() {
 	buildCmd.Flags().StringVar(&buildFlags.name, "name", "", "payload name")
 	buildCmd.Flags().StringVar(&buildFlags.out, "out", "payload.bin", "output binary path")
 	buildCmd.Flags().StringVar(&buildFlags.serverURL, "server-url", "", "override listener URL embedded in config")
+	buildCmd.Flags().StringVar(&buildFlags.proxy, "proxy", "", "outbound proxy URL embedded in config (http/https CONNECT or socks5/socks5h; credentials in userinfo are never logged)")
 	buildCmd.Flags().StringVar(&buildFlags.source, "source", ".", "repository root used for go build")
 	buildCmd.Flags().StringVar(&buildFlags.goos, "goos", "", "target GOOS (default host)")
 	buildCmd.Flags().StringVar(&buildFlags.goarch, "goarch", "", "target GOARCH (default host)")

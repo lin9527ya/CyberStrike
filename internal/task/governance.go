@@ -173,8 +173,9 @@ func builtinToPolicyCapability(b capability.Builtin) policy.CapabilityInput {
 		BlobRoute: b.BlobRoute, Delivery: delivery, LeaseMode: lease,
 		EDRMatrix: edr, Behaviors: behaviors,
 		ExecUnit: pbExecUnitString(b.ExecUnit), OS: append([]string(nil), b.OS...),
-		Arch: append([]string(nil), b.Arch...), CleanupRecipeID: b.CleanupRecipeID,
-		FootprintKind: b.FootprintKind,
+		Arch: append([]string(nil), b.Arch...), ExtraDLLImports: append([]string(nil), b.ExtraDLLImports...),
+		CleanupRecipeID: b.CleanupRecipeID,
+		FootprintKind:   b.FootprintKind,
 	}
 }
 

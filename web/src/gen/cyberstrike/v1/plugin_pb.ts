@@ -6,13 +6,15 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { SemanticErrorCode, TaintLevel } from "./common_pb";
 import { file_cyberstrike_v1_common } from "./common_pb";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file cyberstrike/v1/plugin.proto.
  */
 export const file_cyberstrike_v1_plugin: GenFile = /*@__PURE__*/
-  fileDesc("ChtjeWJlcnN0cmlrZS92MS9wbHVnaW4ucHJvdG8SDmN5YmVyc3RyaWtlLnYxIvcBChBQbHVnaW5JbnZvY2F0aW9uEjUKC2FiaV92ZXJzaW9uGAEgASgOMiAuY3liZXJzdHJpa2UudjEuUGx1Z2luQWJpVmVyc2lvbhIPCgd0YXNrX2lkGAIgASgJEjEKCXVuaXRfa2luZBgDIAEoDjIeLmN5YmVyc3RyaWtlLnYxLlBsdWdpblVuaXRLaW5kEhoKEm1vZHVsZV9hcnRpZmFjdF9pZBgEIAEoCRIOCgZwYXJhbXMYBSABKAwSEwoLcGFyYW1zX3R5cGUYBiABKAkSEgoKdGltZW91dF9tcxgHIAEoDRITCgtjYW5jZWxsYWJsZRgIIAEoCCJlCg5TdHJ1Y3R1cmVkRW1pdBIRCglzY2hlbWFfaWQYASABKAkSDwoHcGF5bG9hZBgCIAEoDBIvCgt0YWludF9sZXZlbBgDIAEoDjIaLmN5YmVyc3RyaWtlLnYxLlRhaW50TGV2ZWwisAEKDVBsdWdpbk91dGNvbWUSDwoHdGFza19pZBgBIAEoCRI1CgplcnJvcl9jb2RlGAIgASgOMiEuY3liZXJzdHJpa2UudjEuU2VtYW50aWNFcnJvckNvZGUSLQoFZW1pdHMYAyADKAsyHi5jeWJlcnN0cmlrZS52MS5TdHJ1Y3R1cmVkRW1pdBIYChB1bnBhcnNlZF9leGNlcnB0GAQgASgMEg4KBmRldGFpbBgFIAEoCSpRChBQbHVnaW5BYmlWZXJzaW9uEiIKHlBMVUdJTl9BQklfVkVSU0lPTl9VTlNQRUNJRklFRBAAEhkKFVBMVUdJTl9BQklfVkVSU0lPTl9WMRABKrEBCg5QbHVnaW5Vbml0S2luZBIgChxQTFVHSU5fVU5JVF9LSU5EX1VOU1BFQ0lGSUVEEAASHQoZUExVR0lOX1VOSVRfS0lORF9DT0ZGX0JPRhABEiIKHlBMVUdJTl9VTklUX0tJTkRfUkVGTEVDVElWRV9QRRACEh0KGVBMVUdJTl9VTklUX0tJTkRfQllURUNPREUQAxIbChdQTFVHSU5fVU5JVF9LSU5EX05BVElWRRAEQkhaRmdpdGh1Yi5jb20vY3liZXJzdHJpa2UvY3liZXJzdHJpa2UvZ2VuL2dvL2N5YmVyc3RyaWtlL3YxO2N5YmVyc3RyaWtldjFiBnByb3RvMw", [file_cyberstrike_v1_common]);
+  fileDesc("ChtjeWJlcnN0cmlrZS92MS9wbHVnaW4ucHJvdG8SDmN5YmVyc3RyaWtlLnYxIroCChBQbHVnaW5JbnZvY2F0aW9uEjUKC2FiaV92ZXJzaW9uGAEgASgOMiAuY3liZXJzdHJpa2UudjEuUGx1Z2luQWJpVmVyc2lvbhIPCgd0YXNrX2lkGAIgASgJEjEKCXVuaXRfa2luZBgDIAEoDjIeLmN5YmVyc3RyaWtlLnYxLlBsdWdpblVuaXRLaW5kEhoKEm1vZHVsZV9hcnRpZmFjdF9pZBgEIAEoCRIOCgZwYXJhbXMYBSABKAwSEwoLcGFyYW1zX3R5cGUYBiABKAkSEgoKdGltZW91dF9tcxgHIAEoDRITCgtjYW5jZWxsYWJsZRgIIAEoCBIOCgZqb2JfaWQYCSABKAkSFwoPemVyb2l6ZV9vbl9leGl0GAogASgIEhgKEGRlYWRsaW5lX3VuaXhfbXMYCyABKAMiZQoOU3RydWN0dXJlZEVtaXQSEQoJc2NoZW1hX2lkGAEgASgJEg8KB3BheWxvYWQYAiABKAwSLwoLdGFpbnRfbGV2ZWwYAyABKA4yGi5jeWJlcnN0cmlrZS52MS5UYWludExldmVsIrABCg1QbHVnaW5PdXRjb21lEg8KB3Rhc2tfaWQYASABKAkSNQoKZXJyb3JfY29kZRgCIAEoDjIhLmN5YmVyc3RyaWtlLnYxLlNlbWFudGljRXJyb3JDb2RlEi0KBWVtaXRzGAMgAygLMh4uY3liZXJzdHJpa2UudjEuU3RydWN0dXJlZEVtaXQSGAoQdW5wYXJzZWRfZXhjZXJwdBgEIAEoDBIOCgZkZXRhaWwYBSABKAkinAQKDU1vZHVsZVBhY2thZ2USEgoKcGFja2FnZV9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB3ZlcnNpb24YAyABKAkSMQoJdW5pdF9raW5kGAQgASgOMh4uY3liZXJzdHJpa2UudjEuUGx1Z2luVW5pdEtpbmQSEgoKZW50cnlwb2ludBgFIAEoCRITCgthYmlfdmVyc2lvbhgGIAEoCRIXCg9hcnRpZmFjdF9zaGEyNTYYByABKAkSEgoKc2l6ZV9ieXRlcxgIIAEoBBIVCg1tYW5pZmVzdF9qc29uGAkgASgJEhEKCXNpZ25hdHVyZRgKIAEoDBIaChJzaWduYXR1cmVfdmVyaWZpZWQYCyABKAgSFgoOY2FwYWJpbGl0eV9pZHMYDCADKAkSCgoCb3MYDSADKAkSDAoEYXJjaBgOIAMoCRIUCgxkZXBlbmRlbmNpZXMYDyADKAkSGQoRZXh0cmFfZGxsX2ltcG9ydHMYECADKAkSEgoKYWlfYWxsb3dlZBgRIAEoCBIOCgZzdGF0dXMYEiABKAkSDgoGdnJmX2lkGBMgASgJEhIKCmNyZWF0ZWRfYnkYFCABKAkSLgoKY3JlYXRlZF9hdBgVIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKdXBkYXRlZF9hdBgWIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiXQoZTGlzdE1vZHVsZVBhY2thZ2VzUmVxdWVzdBIOCgZ2cmZfaWQYASABKAkSEQoJdW5pdF9raW5kGAIgASgJEg4KBnN0YXR1cxgDIAEoCRINCgVxdWVyeRgEIAEoCSJNChpMaXN0TW9kdWxlUGFja2FnZXNSZXNwb25zZRIvCghwYWNrYWdlcxgBIAMoCzIdLmN5YmVyc3RyaWtlLnYxLk1vZHVsZVBhY2thZ2UicAoaVXBzZXJ0TW9kdWxlUGFja2FnZVJlcXVlc3QSLQoGbW9kdWxlGAEgASgLMh0uY3liZXJzdHJpa2UudjEuTW9kdWxlUGFja2FnZRIQCghhcnRpZmFjdBgCIAEoDBIRCglzaWduYXR1cmUYAyABKAwiTAobVXBzZXJ0TW9kdWxlUGFja2FnZVJlc3BvbnNlEi0KBm1vZHVsZRgBIAEoCzIdLmN5YmVyc3RyaWtlLnYxLk1vZHVsZVBhY2thZ2UiMAoaRGVsZXRlTW9kdWxlUGFja2FnZVJlcXVlc3QSEgoKcGFja2FnZV9pZBgBIAEoCSIdChtEZWxldGVNb2R1bGVQYWNrYWdlUmVzcG9uc2UqUQoQUGx1Z2luQWJpVmVyc2lvbhIiCh5QTFVHSU5fQUJJX1ZFUlNJT05fVU5TUEVDSUZJRUQQABIZChVQTFVHSU5fQUJJX1ZFUlNJT05fVjEQASrOAQoOUGx1Z2luVW5pdEtpbmQSIAocUExVR0lOX1VOSVRfS0lORF9VTlNQRUNJRklFRBAAEh0KGVBMVUdJTl9VTklUX0tJTkRfQ09GRl9CT0YQARIiCh5QTFVHSU5fVU5JVF9LSU5EX1JFRkxFQ1RJVkVfUEUQAhIdChlQTFVHSU5fVU5JVF9LSU5EX0JZVEVDT0RFEAMSGwoXUExVR0lOX1VOSVRfS0lORF9OQVRJVkUQBBIbChdQTFVHSU5fVU5JVF9LSU5EX0JPRl9QRRAFQkhaRmdpdGh1Yi5jb20vY3liZXJzdHJpa2UvY3liZXJzdHJpa2UvZ2VuL2dvL2N5YmVyc3RyaWtlL3YxO2N5YmVyc3RyaWtldjFiBnByb3RvMw", [file_cyberstrike_v1_common, file_google_protobuf_timestamp]);
 
 /**
  * PluginInvocation is the single entry shape for in-memory modules. The same
@@ -60,6 +62,23 @@ export type PluginInvocation = Message<"cyberstrike.v1.PluginInvocation"> & {
    * @generated from field: bool cancellable = 8;
    */
   cancellable: boolean;
+
+  /**
+   * Incremental ABI fields: job linkage, memory hygiene and absolute deadline.
+   *
+   * @generated from field: string job_id = 9;
+   */
+  jobId: string;
+
+  /**
+   * @generated from field: bool zeroize_on_exit = 10;
+   */
+  zeroizeOnExit: boolean;
+
+  /**
+   * @generated from field: int64 deadline_unix_ms = 11;
+   */
+  deadlineUnixMs: bigint;
 };
 
 /**
@@ -141,6 +160,257 @@ export const PluginOutcomeSchema: GenMessage<PluginOutcome> = /*@__PURE__*/
   messageDesc(file_cyberstrike_v1_plugin, 2);
 
 /**
+ * ModulePackage is the persisted metadata for a signed in-memory module
+ * artifact (COFF BOF, BOF-PE/reflective PE, bytecode or native plugin). The
+ * binary itself lives in the content-addressed blob store keyed by
+ * artifact_sha256; manifest_json is covered by the Ed25519 signature together
+ * with the artifact bytes.
+ *
+ * @generated from message cyberstrike.v1.ModulePackage
+ */
+export type ModulePackage = Message<"cyberstrike.v1.ModulePackage"> & {
+  /**
+   * @generated from field: string package_id = 1;
+   */
+  packageId: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string version = 3;
+   */
+  version: string;
+
+  /**
+   * @generated from field: cyberstrike.v1.PluginUnitKind unit_kind = 4;
+   */
+  unitKind: PluginUnitKind;
+
+  /**
+   * @generated from field: string entrypoint = 5;
+   */
+  entrypoint: string;
+
+  /**
+   * @generated from field: string abi_version = 6;
+   */
+  abiVersion: string;
+
+  /**
+   * @generated from field: string artifact_sha256 = 7;
+   */
+  artifactSha256: string;
+
+  /**
+   * @generated from field: uint64 size_bytes = 8;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * @generated from field: string manifest_json = 9;
+   */
+  manifestJson: string;
+
+  /**
+   * @generated from field: bytes signature = 10;
+   */
+  signature: Uint8Array;
+
+  /**
+   * @generated from field: bool signature_verified = 11;
+   */
+  signatureVerified: boolean;
+
+  /**
+   * @generated from field: repeated string capability_ids = 12;
+   */
+  capabilityIds: string[];
+
+  /**
+   * @generated from field: repeated string os = 13;
+   */
+  os: string[];
+
+  /**
+   * @generated from field: repeated string arch = 14;
+   */
+  arch: string[];
+
+  /**
+   * @generated from field: repeated string dependencies = 15;
+   */
+  dependencies: string[];
+
+  /**
+   * @generated from field: repeated string extra_dll_imports = 16;
+   */
+  extraDllImports: string[];
+
+  /**
+   * @generated from field: bool ai_allowed = 17;
+   */
+  aiAllowed: boolean;
+
+  /**
+   * @generated from field: string status = 18;
+   */
+  status: string;
+
+  /**
+   * @generated from field: string vrf_id = 19;
+   */
+  vrfId: string;
+
+  /**
+   * @generated from field: string created_by = 20;
+   */
+  createdBy: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp created_at = 21;
+   */
+  createdAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp updated_at = 22;
+   */
+  updatedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message cyberstrike.v1.ModulePackage.
+ * Use `create(ModulePackageSchema)` to create a new message.
+ */
+export const ModulePackageSchema: GenMessage<ModulePackage> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_plugin, 3);
+
+/**
+ * @generated from message cyberstrike.v1.ListModulePackagesRequest
+ */
+export type ListModulePackagesRequest = Message<"cyberstrike.v1.ListModulePackagesRequest"> & {
+  /**
+   * @generated from field: string vrf_id = 1;
+   */
+  vrfId: string;
+
+  /**
+   * @generated from field: string unit_kind = 2;
+   */
+  unitKind: string;
+
+  /**
+   * @generated from field: string status = 3;
+   */
+  status: string;
+
+  /**
+   * @generated from field: string query = 4;
+   */
+  query: string;
+};
+
+/**
+ * Describes the message cyberstrike.v1.ListModulePackagesRequest.
+ * Use `create(ListModulePackagesRequestSchema)` to create a new message.
+ */
+export const ListModulePackagesRequestSchema: GenMessage<ListModulePackagesRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_plugin, 4);
+
+/**
+ * @generated from message cyberstrike.v1.ListModulePackagesResponse
+ */
+export type ListModulePackagesResponse = Message<"cyberstrike.v1.ListModulePackagesResponse"> & {
+  /**
+   * @generated from field: repeated cyberstrike.v1.ModulePackage packages = 1;
+   */
+  packages: ModulePackage[];
+};
+
+/**
+ * Describes the message cyberstrike.v1.ListModulePackagesResponse.
+ * Use `create(ListModulePackagesResponseSchema)` to create a new message.
+ */
+export const ListModulePackagesResponseSchema: GenMessage<ListModulePackagesResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_plugin, 5);
+
+/**
+ * @generated from message cyberstrike.v1.UpsertModulePackageRequest
+ */
+export type UpsertModulePackageRequest = Message<"cyberstrike.v1.UpsertModulePackageRequest"> & {
+  /**
+   * @generated from field: cyberstrike.v1.ModulePackage module = 1;
+   */
+  module?: ModulePackage | undefined;
+
+  /**
+   * @generated from field: bytes artifact = 2;
+   */
+  artifact: Uint8Array;
+
+  /**
+   * @generated from field: bytes signature = 3;
+   */
+  signature: Uint8Array;
+};
+
+/**
+ * Describes the message cyberstrike.v1.UpsertModulePackageRequest.
+ * Use `create(UpsertModulePackageRequestSchema)` to create a new message.
+ */
+export const UpsertModulePackageRequestSchema: GenMessage<UpsertModulePackageRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_plugin, 6);
+
+/**
+ * @generated from message cyberstrike.v1.UpsertModulePackageResponse
+ */
+export type UpsertModulePackageResponse = Message<"cyberstrike.v1.UpsertModulePackageResponse"> & {
+  /**
+   * @generated from field: cyberstrike.v1.ModulePackage module = 1;
+   */
+  module?: ModulePackage | undefined;
+};
+
+/**
+ * Describes the message cyberstrike.v1.UpsertModulePackageResponse.
+ * Use `create(UpsertModulePackageResponseSchema)` to create a new message.
+ */
+export const UpsertModulePackageResponseSchema: GenMessage<UpsertModulePackageResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_plugin, 7);
+
+/**
+ * @generated from message cyberstrike.v1.DeleteModulePackageRequest
+ */
+export type DeleteModulePackageRequest = Message<"cyberstrike.v1.DeleteModulePackageRequest"> & {
+  /**
+   * @generated from field: string package_id = 1;
+   */
+  packageId: string;
+};
+
+/**
+ * Describes the message cyberstrike.v1.DeleteModulePackageRequest.
+ * Use `create(DeleteModulePackageRequestSchema)` to create a new message.
+ */
+export const DeleteModulePackageRequestSchema: GenMessage<DeleteModulePackageRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_plugin, 8);
+
+/**
+ * @generated from message cyberstrike.v1.DeleteModulePackageResponse
+ */
+export type DeleteModulePackageResponse = Message<"cyberstrike.v1.DeleteModulePackageResponse"> & {
+};
+
+/**
+ * Describes the message cyberstrike.v1.DeleteModulePackageResponse.
+ * Use `create(DeleteModulePackageResponseSchema)` to create a new message.
+ */
+export const DeleteModulePackageResponseSchema: GenMessage<DeleteModulePackageResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_plugin, 9);
+
+/**
  * @generated from enum cyberstrike.v1.PluginAbiVersion
  */
 export enum PluginAbiVersion {
@@ -189,6 +459,11 @@ export enum PluginUnitKind {
    * @generated from enum value: PLUGIN_UNIT_KIND_NATIVE = 4;
    */
   NATIVE = 4,
+
+  /**
+   * @generated from enum value: PLUGIN_UNIT_KIND_BOF_PE = 5;
+   */
+  BOF_PE = 5,
 }
 
 /**

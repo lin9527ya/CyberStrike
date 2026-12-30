@@ -95,6 +95,7 @@ type CapabilityInput struct {
 	ExecUnit           string
 	OS                 []string
 	Arch               []string
+	ExtraDLLImports    []string
 	CleanupRecipeID    string
 	FootprintKind      string
 }
@@ -394,6 +395,10 @@ func (in Input) contextMap() map[string]any {
 	for _, v := range in.Capability.IntentTags {
 		tags = append(tags, v)
 	}
+	dllImports := make([]any, 0, len(in.Capability.ExtraDLLImports))
+	for _, v := range in.Capability.ExtraDLLImports {
+		dllImports = append(dllImports, v)
+	}
 	ips := make([]any, 0, len(in.Session.IPs))
 	for _, v := range in.Session.IPs {
 		ips = append(ips, v)
@@ -417,6 +422,7 @@ func (in Input) contextMap() map[string]any {
 		"ai_allowed":        in.Capability.AIAllowed,
 		"output_normalizer": in.Capability.OutputNormalizer,
 		"blob_route":        in.Capability.BlobRoute,
+		"extra_dll_imports": dllImports,
 		"opsec": map[string]any{
 			"noise_tier":  int64(in.Capability.NoiseTier),
 			"risk_points": int64(in.Capability.RiskPoints),
@@ -434,9 +440,10 @@ func (in Input) contextMap() map[string]any {
 			"requires_clean_state": in.Capability.RequiresCleanState,
 		},
 		"execution": map[string]any{
-			"os":        osList,
-			"arch":      archList,
-			"exec_unit": in.Capability.ExecUnit,
+			"os":                osList,
+			"arch":              archList,
+			"exec_unit":         in.Capability.ExecUnit,
+			"extra_dll_imports": dllImports,
 		},
 		"runtime": map[string]any{
 			"delivery":   in.Capability.Delivery,
@@ -510,6 +517,7 @@ func sampleInput() map[string]any {
 			EDRMatrix: map[string]string{"crowdstrike_falcon": "HIGH_DETECTION"},
 			Behaviors: map[string]bool{"spawns_child_process": false},
 			ExecUnit:  "native", OS: []string{"linux"}, Arch: []string{"amd64"},
+			ExtraDLLImports: []string{"kernel32.dll"},
 		},
 		Target: TargetInput{
 			EntityID: "host-sample", Epoch: 1, RoeScope: "IN_SCOPE", DeceptionScore: 0,
@@ -624,7 +632,8 @@ func (e *Engine) evidenceJSON(in Input, forced bool) string {
 		"detected_controls":    detected,
 		"requested_capability": in.Capability.ID, "capability_version": in.Capability.Version,
 		"noise_tier": in.Capability.NoiseTier, "risk_points": in.Capability.RiskPoints,
-		"envelope_id": in.Envelope.ID, "envelope_covered": in.Envelope.Covers,
+		"extra_dll_imports": in.Capability.ExtraDLLImports,
+		"envelope_id":       in.Envelope.ID, "envelope_covered": in.Envelope.Covers,
 		"envelope_reason": in.Envelope.Reason,
 		"forced_by_human": forced,
 		"policy_version":  e.version, "roe_version": e.roeVer,
@@ -817,6 +826,12 @@ rules:
     action: "REQUIRE_HITL"
     when: 'actor.is_ai && target.state_dirty && cap.ai.requires_clean_state'
     reason: "target is StateDirty and the capability requires a clean baseline"
+  - id: "opsec.dll_imports.review"
+    track: "OPSEC"
+    priority: 36
+    action: "REQUIRE_HITL"
+    when: 'cap.extra_dll_imports.size() > 0 && !envelope.covers'
+    reason: "capability declares extra DLL imports and requires human review"
   - id: "opsec.noise.high_hitl"
     track: "OPSEC"
     priority: 40

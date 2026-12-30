@@ -3,6 +3,7 @@ syntax = "proto3";
 package cyberstrike.v1;
 
 import "cyberstrike/v1/common.proto";
+import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1";
 
@@ -17,6 +18,7 @@ enum PluginUnitKind {
   PLUGIN_UNIT_KIND_REFLECTIVE_PE = 2;
   PLUGIN_UNIT_KIND_BYTECODE = 3;
   PLUGIN_UNIT_KIND_NATIVE = 4;
+  PLUGIN_UNIT_KIND_BOF_PE = 5;
 }
 
 // PluginInvocation is the single entry shape for in-memory modules. The same
@@ -30,6 +32,10 @@ message PluginInvocation {
   string params_type = 6;
   uint32 timeout_ms = 7;
   bool cancellable = 8;
+  // Incremental ABI fields: job linkage, memory hygiene and absolute deadline.
+  string job_id = 9;
+  bool zeroize_on_exit = 10;
+  int64 deadline_unix_ms = 11;
 }
 
 // StructuredEmit is the modern structured-output path. Legacy BOFs continue
@@ -50,3 +56,60 @@ message PluginOutcome {
   bytes unparsed_excerpt = 4;
   string detail = 5;
 }
+
+// ModulePackage is the persisted metadata for a signed in-memory module
+// artifact (COFF BOF, BOF-PE/reflective PE, bytecode or native plugin). The
+// binary itself lives in the content-addressed blob store keyed by
+// artifact_sha256; manifest_json is covered by the Ed25519 signature together
+// with the artifact bytes.
+message ModulePackage {
+  string package_id = 1;
+  string name = 2;
+  string version = 3;
+  PluginUnitKind unit_kind = 4;
+  string entrypoint = 5;
+  string abi_version = 6;
+  string artifact_sha256 = 7;
+  uint64 size_bytes = 8;
+  string manifest_json = 9;
+  bytes signature = 10;
+  bool signature_verified = 11;
+  repeated string capability_ids = 12;
+  repeated string os = 13;
+  repeated string arch = 14;
+  repeated string dependencies = 15;
+  repeated string extra_dll_imports = 16;
+  bool ai_allowed = 17;
+  string status = 18;
+  string vrf_id = 19;
+  string created_by = 20;
+  google.protobuf.Timestamp created_at = 21;
+  google.protobuf.Timestamp updated_at = 22;
+}
+
+message ListModulePackagesRequest {
+  string vrf_id = 1;
+  string unit_kind = 2;
+  string status = 3;
+  string query = 4;
+}
+
+message ListModulePackagesResponse {
+  repeated ModulePackage packages = 1;
+}
+
+message UpsertModulePackageRequest {
+  ModulePackage module = 1;
+  bytes artifact = 2;
+  bytes signature = 3;
+}
+
+message UpsertModulePackageResponse {
+  ModulePackage module = 1;
+}
+
+message DeleteModulePackageRequest {
+  string package_id = 1;
+}
+
+message DeleteModulePackageResponse {}

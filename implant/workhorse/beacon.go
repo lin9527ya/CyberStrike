@@ -146,5 +146,5 @@ func (c *implantClient) dialBeaconWS(ctx context.Context, wsBase string) (*wsCli
 	} else {
 		headers[c.profile.Gate.TokenHeader] = token
 	}
-	return wsDial(ctx, dialURL, headers)
+	return wsDialWithDialer(ctx, dialURL, headers, c.dialContext)
 }

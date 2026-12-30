@@ -182,6 +182,25 @@ var builtins = []Builtin{
 		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 	},
 	{
+		ID: "linux.bof_pe", Version: "0.1.0",
+		Summary:          "Load and invoke an x86-64 Windows BOF-PE DLL in memory by named export (EXEC_UNIT_BOF_PE; human-only, extra DLL imports audited).",
+		ParamsSchemaJSON: `{"type":"object","properties":{"path":{"type":"string"},"pe_base64":{"type":"string"},"args":{"type":"string"},"args_base64":{"type":"string"},"entry":{"type":"string","default":"go"}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		IntentTags: []string{"execution", "code_execution"}, RiskPoints: 35,
+		OutputNormalizer: "norm.linux.bof_pe.v1", TaintOutput: true,
+		AIAllowed: false, MaxDeceptionScore: 40, RequiresCleanState: true,
+		EDRMatrix: map[string]string{
+			"crowdstrike_falcon": "HIGH_DETECTION", "windows_defender": "HIGH_DETECTION",
+			"sentinelone": "HIGH_DETECTION",
+		},
+		LeaseMode: pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_BOF_PE,
+		OS: []string{"windows"}, Arch: []string{"amd64"},
+		ImplantClasses:  []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:    pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		ExtraDLLImports: []string{"kernel32.dll", "advapi32.dll"},
+		Behaviors:       map[string]bool{"loads_executable_memory": true},
+	},
+	{
 		ID: "linux.p2p_listen", Version: "0.3.0",
 		Summary:          "Listen for child implants via direct TCP relay, isolated L3 RELAY frames, or a Windows SMB named pipe.",
 		ParamsSchemaJSON: `{"type":"object","required":["listen"],"properties":{"listen":{"type":"string"},"target":{"type":"string"},"transport":{"type":"string","enum":["tcp","relay","smb"]}},"additionalProperties":false}`,
@@ -582,7 +601,7 @@ var LinuxPTYPlugin = Builtin{
 
 var aliases = map[string]string{
 	"whoami": "linux.whoami", "hostname": "linux.hostname", "ps": "linux.ps",
-	"ls": "linux.ls", "cat": "linux.cat", "stat": "linux.stat", "upload": "linux.upload", "rm": "linux.rm", "bof": "linux.bof",
+	"ls": "linux.ls", "cat": "linux.cat", "stat": "linux.stat", "upload": "linux.upload", "rm": "linux.rm", "bof": "linux.bof", "bof_pe": "linux.bof_pe",
 	"p2p_listen": "linux.p2p_listen", "upload_chunk": "linux.upload_chunk",
 	"netstat": "linux.netstat", "users": "linux.users", "env": "linux.env",
 	"sysinfo": "linux.sysinfo", "hash": "linux.hash", "exec": "linux.exec",
@@ -769,6 +788,74 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 			var entry string
 			if err := json.Unmarshal(v, &entry); err != nil {
 				return fmt.Errorf("entry must be a string")
+			}
+		}
+	case "linux.bof_pe":
+		hasPath := false
+		if v, ok := raw["path"]; ok {
+			var p string
+			if err := json.Unmarshal(v, &p); err != nil {
+				return fmt.Errorf("path must be a string")
+			}
+			p = strings.TrimSpace(p)
+			if len(p) > 1024 || strings.ContainsRune(p, 0) {
+				return fmt.Errorf("invalid pe path")
+			}
+			hasPath = p != ""
+		}
+		hasPE := false
+		if v, ok := raw["pe_base64"]; ok {
+			var data string
+			if err := json.Unmarshal(v, &data); err != nil {
+				return fmt.Errorf("pe_base64 must be a string")
+			}
+			decoded, err := base64.StdEncoding.DecodeString(data)
+			if err != nil {
+				return fmt.Errorf("pe_base64 is not valid base64")
+			}
+			if len(decoded) > 16<<20 {
+				return fmt.Errorf("pe_base64 exceeds 16 MiB")
+			}
+			hasPE = len(decoded) > 0
+		}
+		if hasPath == hasPE {
+			return fmt.Errorf("linux.bof_pe requires exactly one of path or pe_base64")
+		}
+		if v, ok := raw["args_base64"]; ok {
+			var data string
+			if err := json.Unmarshal(v, &data); err != nil {
+				return fmt.Errorf("args_base64 must be a string")
+			}
+			decoded, err := base64.StdEncoding.DecodeString(data)
+			if err != nil {
+				return fmt.Errorf("args_base64 is not valid base64")
+			}
+			if len(decoded) > 1<<20 {
+				return fmt.Errorf("args_base64 exceeds 1 MiB")
+			}
+		}
+		if v, ok := raw["args"]; ok {
+			var args string
+			if err := json.Unmarshal(v, &args); err != nil {
+				return fmt.Errorf("args must be a string")
+			}
+			if len(args) > 1<<20 {
+				return fmt.Errorf("args exceeds 1 MiB")
+			}
+		}
+		if v, ok := raw["entry"]; ok {
+			var entry string
+			if err := json.Unmarshal(v, &entry); err != nil {
+				return fmt.Errorf("entry must be a string")
+			}
+			entry = strings.TrimSpace(entry)
+			if len(entry) > 128 {
+				return fmt.Errorf("entry exceeds 128 bytes")
+			}
+			for _, r := range entry {
+				if !(r == '_' || r == '.' || r == '@' || r == '-' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+					return fmt.Errorf("entry contains invalid characters")
+				}
 			}
 		}
 	case "linux.p2p_listen":

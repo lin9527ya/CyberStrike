@@ -47,6 +47,7 @@ var operatorDeniedMethods = map[string]bool{
 	"StartShapingRollout": true, "CommitShapingRollout": true, "RollbackShapingRollout": true,
 	"ShredEnvelope": true, "FreezeServer": true,
 	"UpsertArsenalEntry": true, "DeleteArsenalEntry": true,
+	"UpsertModulePackage": true, "DeleteModulePackage": true,
 }
 
 var auditorReadMethods = map[string]bool{
@@ -66,6 +67,7 @@ var auditorReadMethods = map[string]bool{
 	"ListTeams":    true, "ListTeamMembers": true, "ListTeamInvites": true,
 	"ListTargetRateLocks": true,
 	"ListArsenalEntries":  true, "MatchArsenal": true,
+	"ListModulePackages": true,
 }
 
 // controlAccountMethodAllowed enforces named-account RBAC at the RPC boundary.

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -76,7 +75,11 @@ func (c *implantClient) postTCP(ctx context.Context, ep endpointState, body []by
 			c.tcp = nil
 		}
 		dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		conn, derr := (&net.Dialer{}).DialContext(dialCtx, "tcp", addr)
+		dialFn := c.dialContext
+		if dialFn == nil {
+			dialFn = defaultDialContext
+		}
+		conn, derr := dialFn(dialCtx, "tcp", addr)
 		cancel()
 		if derr != nil {
 			c.tcpEndpoint = ""

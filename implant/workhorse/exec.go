@@ -119,6 +119,8 @@ func runCapability(ctx context.Context, capabilityID string, raw []byte) (capabi
 		return runRemove(params)
 	case "linux.bof":
 		return runBOFContext(ctx, params)
+	case "linux.bof_pe":
+		return runBOFPE(ctx, params)
 	case "linux.p2p_listen":
 		return runP2PListen(params)
 	case "linux.env":

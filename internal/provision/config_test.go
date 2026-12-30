@@ -229,3 +229,46 @@ func TestParseConfigBeaconShapingValidationAndCarrierEndpoints(t *testing.T) {
 		t.Fatalf("normalized beacon version = %+v err=%v", got.Beacon, err)
 	}
 }
+
+func TestParseConfigProxyURLValidation(t *testing.T) {
+	base := `{"listener_id":"l1","server_url":"http://127.0.0.1:8080","implant_uuid":"i1","key_id":"k1",` +
+		`"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","server_public_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="`
+	for _, tc := range []struct {
+		proxy string
+		ok    bool
+	}{
+		{"http://127.0.0.1:8080", true},
+		{"https://user:pass@proxy.example:8443", true},
+		{"socks5://127.0.0.1:1080", true},
+		{"socks5h://u:p@127.0.0.1:1080", true},
+		{"socks4://127.0.0.1:1080", false},
+		{"http://127.0.0.1", false},
+		{"http://", false},
+	} {
+		raw := base
+		if tc.proxy != "" {
+			raw += `,"proxy_url":"` + tc.proxy + `"`
+		}
+		raw += `}`
+		if _, err := ParseConfig([]byte(raw)); (err == nil) != tc.ok {
+			t.Fatalf("proxy %q: err=%v, want ok=%v", tc.proxy, err, tc.ok)
+		}
+	}
+	cfg := ImplantConfig{
+		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",
+		PrivateKey:      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ServerPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ProxyURL:        "  http://127.0.0.1:8080  ",
+	}
+	data, err := MarshalConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseConfig(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ProxyURL != "http://127.0.0.1:8080" {
+		t.Fatalf("ProxyURL = %q", got.ProxyURL)
+	}
+}

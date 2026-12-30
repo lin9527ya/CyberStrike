@@ -315,6 +315,7 @@ var deleteListenerCmd = &cobra.Command{
 var implantCmd = &cobra.Command{Use: "implant", Short: "Manage implant identities"}
 var enrollFlags struct {
 	listener, name, out, serverURL string
+	proxy                          string
 	sleep, jitter, maxConcurrent   uint32
 	rekeyAfterSec                  uint32
 	rekeyAfterBytes                uint64
@@ -406,6 +407,14 @@ var enrollImplantCmd = &cobra.Command{
 			RekeyAfterSec:      enrollFlags.rekeyAfterSec,
 			RekeyAfterBytes:    enrollFlags.rekeyAfterBytes,
 			Beacon:             beaconConfig,
+			ProxyURL:           strings.TrimSpace(enrollFlags.proxy),
+		}
+		cfgBytes, err := provision.MarshalConfig(cfg)
+		if err != nil {
+			return err
+		}
+		if cfg, err = provision.ParseConfig(cfgBytes); err != nil {
+			return err
 		}
 		if err := provision.SaveConfig(enrollFlags.out, cfg); err != nil {
 			return err
@@ -768,6 +777,7 @@ func init() {
 	enrollImplantCmd.Flags().StringVar(&enrollFlags.name, "name", "", "implant display name")
 	enrollImplantCmd.Flags().StringVar(&enrollFlags.out, "out", "implant.json", "config output path")
 	enrollImplantCmd.Flags().StringVar(&enrollFlags.serverURL, "server-url", "", "override listener URL embedded in config")
+	enrollImplantCmd.Flags().StringVar(&enrollFlags.proxy, "proxy", "", "outbound proxy URL embedded in config (http/https CONNECT or socks5/socks5h; credentials in userinfo are never logged)")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.sleep, "sleep", 1, "sleep seconds")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.jitter, "jitter", 10, "jitter percent")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.maxConcurrent, "max-concurrent", 0, "maximum concurrent capability executions (0 = implant default 4, max 32)")

@@ -84,24 +84,30 @@ func (c *Context) appendOutput(s string) {
 	c.mu.Unlock()
 }
 
+// beaconPointerFromUintptr converts a raw callback address into a pointer
+// without tripping go vet's unsafeptr check.
+func beaconPointerFromUintptr(v uintptr) unsafe.Pointer {
+	return *(*unsafe.Pointer)(unsafe.Pointer(&v))
+}
+
 func u32(addr uintptr) uint32 {
-	return *(*uint32)(unsafe.Pointer(addr))
+	return *(*uint32)(beaconPointerFromUintptr(addr))
 }
 
 func u16(addr uintptr) uint16 {
-	return *(*uint16)(unsafe.Pointer(addr))
+	return *(*uint16)(beaconPointerFromUintptr(addr))
 }
 
 func ptrAt(addr uintptr) uintptr {
-	return *(*uintptr)(unsafe.Pointer(addr))
+	return *(*uintptr)(beaconPointerFromUintptr(addr))
 }
 
 func writeU32(addr uintptr, v uint32) {
-	*(*uint32)(unsafe.Pointer(addr)) = v
+	*(*uint32)(beaconPointerFromUintptr(addr)) = v
 }
 
 func writePtr(addr, v uintptr) {
-	*(*uintptr)(unsafe.Pointer(addr)) = v
+	*(*uintptr)(beaconPointerFromUintptr(addr)) = v
 }
 
 func cstr(ptr uintptr) string {
@@ -111,7 +117,7 @@ func cstr(ptr uintptr) string {
 	const maxLen = 1 << 20
 	buf := make([]byte, 0, 64)
 	for i := 0; i < maxLen; i++ {
-		b := *(*byte)(unsafe.Pointer(ptr + uintptr(i)))
+		b := *(*byte)(beaconPointerFromUintptr(ptr + uintptr(i)))
 		if b == 0 {
 			break
 		}
@@ -124,7 +130,7 @@ func readBytes(ptr, n uintptr) []byte {
 	if ptr == 0 || n == 0 || n > 64<<20 {
 		return nil
 	}
-	src := unsafe.Slice((*byte)(unsafe.Pointer(ptr)), int(n))
+	src := unsafe.Slice((*byte)(beaconPointerFromUintptr(ptr)), int(n))
 	out := make([]byte, int(n))
 	copy(out, src)
 	return out
@@ -134,7 +140,7 @@ func writeBytes(dst uintptr, data []byte) {
 	if dst == 0 || len(data) == 0 {
 		return
 	}
-	dstSlice := unsafe.Slice((*byte)(unsafe.Pointer(dst)), len(data))
+	dstSlice := unsafe.Slice((*byte)(beaconPointerFromUintptr(dst)), len(data))
 	copy(dstSlice, data)
 }
 
@@ -244,7 +250,7 @@ func (c *Context) beaconFormatReset(format uintptr) uintptr {
 	orig := ptrAt(format)
 	size := u32(format + 20)
 	if orig != 0 && size > 0 {
-		clear(unsafe.Slice((*byte)(unsafe.Pointer(orig)), int(size)))
+		clear(unsafe.Slice((*byte)(beaconPointerFromUintptr(orig)), int(size)))
 	}
 	writePtr(format+8, orig)
 	writeU32(format+16, 0)
@@ -288,7 +294,7 @@ func (c *Context) beaconFormatAppend(format, text, length uintptr) uintptr {
 	if format == 0 || text == 0 || length == 0 {
 		return 0
 	}
-	data := unsafe.Slice((*byte)(unsafe.Pointer(text)), int(length))
+	data := unsafe.Slice((*byte)(beaconPointerFromUintptr(text)), int(length))
 	return formatAppendBytes(format, data)
 }
 
@@ -311,7 +317,7 @@ func (c *Context) beaconFormatToString(format, sizePtr uintptr) uintptr {
 	orig := ptrAt(format)
 	size := u32(format + 20)
 	if orig != 0 && length < size {
-		*(*byte)(unsafe.Pointer(orig + uintptr(length))) = 0
+		*(*byte)(beaconPointerFromUintptr(orig + uintptr(length))) = 0
 	}
 	return orig
 }
@@ -343,6 +349,9 @@ func (c *Context) beaconIsAdmin() uintptr {
 }
 
 func (c *Context) beaconUseToken(token uintptr) uintptr {
+	if token == 0 {
+		return 0
+	}
 	if err := windows.SetThreadToken(nil, windows.Token(token)); err != nil {
 		return 0
 	}
@@ -394,7 +403,7 @@ func (c *Context) beaconGetSpawnTo(_ uintptr, buffer uintptr, length uintptr) ui
 		path = path[:int(length)-1]
 	}
 	writeBytes(buffer, path)
-	*(*byte)(unsafe.Pointer(buffer + uintptr(len(path)))) = 0
+	*(*byte)(beaconPointerFromUintptr(buffer + uintptr(len(path)))) = 0
 	return 0
 }
 

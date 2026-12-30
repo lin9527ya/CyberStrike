@@ -33,6 +33,13 @@ type wsClient struct {
 // Like the HTTP carrier, outer TLS uses InsecureSkipVerify because L2 Noise_IK
 // is the real authentication boundary.
 func wsDial(ctx context.Context, rawURL string, header map[string]string) (*wsClient, int, error) {
+	return wsDialWithDialer(ctx, rawURL, header, defaultDialContext)
+}
+
+func wsDialWithDialer(ctx context.Context, rawURL string, header map[string]string, dial dialContextFunc) (*wsClient, int, error) {
+	if dial == nil {
+		dial = defaultDialContext
+	}
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
 		return nil, 0, fmt.Errorf("ws dial parse: %w", err)
@@ -57,8 +64,7 @@ func wsDial(ctx context.Context, rawURL string, header map[string]string) (*wsCl
 			host += ":80"
 		}
 	}
-	dialer := &net.Dialer{Timeout: 15 * time.Second}
-	conn, err := dialer.DialContext(ctx, "tcp", host)
+	conn, err := dial(ctx, "tcp", host)
 	if err != nil {
 		return nil, 0, err
 	}

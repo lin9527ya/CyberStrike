@@ -15004,7 +15004,7 @@ var File_cyberstrike_v1_control_proto protoreflect.FileDescriptor
 
 const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\n" +
-	"\x1ccyberstrike/v1/control.proto\x12\x0ecyberstrike.v1\x1a\x1dcyberstrike/v1/analyzer.proto\x1a\x1ccyberstrike/v1/arsenal.proto\x1a\x19cyberstrike/v1/edge.proto\x1a\x1bcyberstrike/v1/policy.proto\x1a\x19cyberstrike/v1/task.proto\x1a\x19cyberstrike/v1/wire.proto\x1a\x1fcyberstrike/v1/worldmodel.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"E\n" +
+	"\x1ccyberstrike/v1/control.proto\x12\x0ecyberstrike.v1\x1a\x1dcyberstrike/v1/analyzer.proto\x1a\x1ccyberstrike/v1/arsenal.proto\x1a\x19cyberstrike/v1/edge.proto\x1a\x1bcyberstrike/v1/plugin.proto\x1a\x1bcyberstrike/v1/policy.proto\x1a\x19cyberstrike/v1/task.proto\x1a\x19cyberstrike/v1/wire.proto\x1a\x1fcyberstrike/v1/worldmodel.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"E\n" +
 	"\fLoginRequest\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12\x1f\n" +
 	"\vclient_name\x18\x02 \x01(\tR\n" +
@@ -16196,7 +16196,7 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\x04lock\x18\x01 \x01(\v2\x1e.cyberstrike.v1.TargetRateLockR\x04lock\"9\n" +
 	"\x1cReleaseTargetRateLockRequest\x12\x19\n" +
 	"\block_key\x18\x01 \x01(\tR\alockKey\"\x1f\n" +
-	"\x1dReleaseTargetRateLockResponse2\xa8R\n" +
+	"\x1dReleaseTargetRateLockResponse2\xf5T\n" +
 	"\x0eControlService\x12D\n" +
 	"\x05Login\x12\x1c.cyberstrike.v1.LoginRequest\x1a\x1d.cyberstrike.v1.LoginResponse\x12\\\n" +
 	"\rGetServerInfo\x12$.cyberstrike.v1.GetServerInfoRequest\x1a%.cyberstrike.v1.GetServerInfoResponse\x12_\n" +
@@ -16284,7 +16284,10 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\x12ListArsenalEntries\x12).cyberstrike.v1.ListArsenalEntriesRequest\x1a*.cyberstrike.v1.ListArsenalEntriesResponse\x12k\n" +
 	"\x12UpsertArsenalEntry\x12).cyberstrike.v1.UpsertArsenalEntryRequest\x1a*.cyberstrike.v1.UpsertArsenalEntryResponse\x12k\n" +
 	"\x12DeleteArsenalEntry\x12).cyberstrike.v1.DeleteArsenalEntryRequest\x1a*.cyberstrike.v1.DeleteArsenalEntryResponse\x12Y\n" +
-	"\fMatchArsenal\x12#.cyberstrike.v1.MatchArsenalRequest\x1a$.cyberstrike.v1.MatchArsenalResponse\x12Y\n" +
+	"\fMatchArsenal\x12#.cyberstrike.v1.MatchArsenalRequest\x1a$.cyberstrike.v1.MatchArsenalResponse\x12k\n" +
+	"\x12ListModulePackages\x12).cyberstrike.v1.ListModulePackagesRequest\x1a*.cyberstrike.v1.ListModulePackagesResponse\x12n\n" +
+	"\x13UpsertModulePackage\x12*.cyberstrike.v1.UpsertModulePackageRequest\x1a+.cyberstrike.v1.UpsertModulePackageResponse\x12n\n" +
+	"\x13DeleteModulePackage\x12*.cyberstrike.v1.DeleteModulePackageRequest\x1a+.cyberstrike.v1.DeleteModulePackageResponse\x12Y\n" +
 	"\fListProjects\x12#.cyberstrike.v1.ListProjectsRequest\x1a$.cyberstrike.v1.ListProjectsResponse\x12\\\n" +
 	"\rUpsertProject\x12$.cyberstrike.v1.UpsertProjectRequest\x1a%.cyberstrike.v1.UpsertProjectResponse\x12_\n" +
 	"\x0eArchiveProject\x12%.cyberstrike.v1.ArchiveProjectRequest\x1a&.cyberstrike.v1.ArchiveProjectResponse\x12_\n" +
@@ -16599,10 +16602,16 @@ var file_cyberstrike_v1_control_proto_goTypes = []any{
 	(*UpsertArsenalEntryRequest)(nil),         // 267: cyberstrike.v1.UpsertArsenalEntryRequest
 	(*DeleteArsenalEntryRequest)(nil),         // 268: cyberstrike.v1.DeleteArsenalEntryRequest
 	(*MatchArsenalRequest)(nil),               // 269: cyberstrike.v1.MatchArsenalRequest
-	(*ListArsenalEntriesResponse)(nil),        // 270: cyberstrike.v1.ListArsenalEntriesResponse
-	(*UpsertArsenalEntryResponse)(nil),        // 271: cyberstrike.v1.UpsertArsenalEntryResponse
-	(*DeleteArsenalEntryResponse)(nil),        // 272: cyberstrike.v1.DeleteArsenalEntryResponse
-	(*MatchArsenalResponse)(nil),              // 273: cyberstrike.v1.MatchArsenalResponse
+	(*ListModulePackagesRequest)(nil),         // 270: cyberstrike.v1.ListModulePackagesRequest
+	(*UpsertModulePackageRequest)(nil),        // 271: cyberstrike.v1.UpsertModulePackageRequest
+	(*DeleteModulePackageRequest)(nil),        // 272: cyberstrike.v1.DeleteModulePackageRequest
+	(*ListArsenalEntriesResponse)(nil),        // 273: cyberstrike.v1.ListArsenalEntriesResponse
+	(*UpsertArsenalEntryResponse)(nil),        // 274: cyberstrike.v1.UpsertArsenalEntryResponse
+	(*DeleteArsenalEntryResponse)(nil),        // 275: cyberstrike.v1.DeleteArsenalEntryResponse
+	(*MatchArsenalResponse)(nil),              // 276: cyberstrike.v1.MatchArsenalResponse
+	(*ListModulePackagesResponse)(nil),        // 277: cyberstrike.v1.ListModulePackagesResponse
+	(*UpsertModulePackageResponse)(nil),       // 278: cyberstrike.v1.UpsertModulePackageResponse
+	(*DeleteModulePackageResponse)(nil),       // 279: cyberstrike.v1.DeleteModulePackageResponse
 }
 var file_cyberstrike_v1_control_proto_depIdxs = []int32{
 	249, // 0: cyberstrike.v1.LoginResponse.expires_at:type_name -> google.protobuf.Timestamp
@@ -16836,141 +16845,147 @@ var file_cyberstrike_v1_control_proto_depIdxs = []int32{
 	267, // 228: cyberstrike.v1.ControlService.UpsertArsenalEntry:input_type -> cyberstrike.v1.UpsertArsenalEntryRequest
 	268, // 229: cyberstrike.v1.ControlService.DeleteArsenalEntry:input_type -> cyberstrike.v1.DeleteArsenalEntryRequest
 	269, // 230: cyberstrike.v1.ControlService.MatchArsenal:input_type -> cyberstrike.v1.MatchArsenalRequest
-	193, // 231: cyberstrike.v1.ControlService.ListProjects:input_type -> cyberstrike.v1.ListProjectsRequest
-	195, // 232: cyberstrike.v1.ControlService.UpsertProject:input_type -> cyberstrike.v1.UpsertProjectRequest
-	197, // 233: cyberstrike.v1.ControlService.ArchiveProject:input_type -> cyberstrike.v1.ArchiveProjectRequest
-	200, // 234: cyberstrike.v1.ControlService.CreateOperator:input_type -> cyberstrike.v1.CreateOperatorRequest
-	202, // 235: cyberstrike.v1.ControlService.ListOperators:input_type -> cyberstrike.v1.ListOperatorsRequest
-	204, // 236: cyberstrike.v1.ControlService.UpdateOperator:input_type -> cyberstrike.v1.UpdateOperatorRequest
-	206, // 237: cyberstrike.v1.ControlService.RotateOperatorToken:input_type -> cyberstrike.v1.RotateOperatorTokenRequest
-	208, // 238: cyberstrike.v1.ControlService.DeleteOperator:input_type -> cyberstrike.v1.DeleteOperatorRequest
-	213, // 239: cyberstrike.v1.ControlService.CreateTeam:input_type -> cyberstrike.v1.CreateTeamRequest
-	215, // 240: cyberstrike.v1.ControlService.ListTeams:input_type -> cyberstrike.v1.ListTeamsRequest
-	217, // 241: cyberstrike.v1.ControlService.UpdateTeam:input_type -> cyberstrike.v1.UpdateTeamRequest
-	219, // 242: cyberstrike.v1.ControlService.DeleteTeam:input_type -> cyberstrike.v1.DeleteTeamRequest
-	221, // 243: cyberstrike.v1.ControlService.ListTeamMembers:input_type -> cyberstrike.v1.ListTeamMembersRequest
-	223, // 244: cyberstrike.v1.ControlService.AddTeamMember:input_type -> cyberstrike.v1.AddTeamMemberRequest
-	225, // 245: cyberstrike.v1.ControlService.UpdateTeamMember:input_type -> cyberstrike.v1.UpdateTeamMemberRequest
-	227, // 246: cyberstrike.v1.ControlService.RemoveTeamMember:input_type -> cyberstrike.v1.RemoveTeamMemberRequest
-	229, // 247: cyberstrike.v1.ControlService.CreateTeamInvite:input_type -> cyberstrike.v1.CreateTeamInviteRequest
-	231, // 248: cyberstrike.v1.ControlService.ListTeamInvites:input_type -> cyberstrike.v1.ListTeamInvitesRequest
-	233, // 249: cyberstrike.v1.ControlService.RevokeTeamInvite:input_type -> cyberstrike.v1.RevokeTeamInviteRequest
-	235, // 250: cyberstrike.v1.ControlService.AcceptTeamInvite:input_type -> cyberstrike.v1.AcceptTeamInviteRequest
-	237, // 251: cyberstrike.v1.ControlService.SetProjectTeam:input_type -> cyberstrike.v1.SetProjectTeamRequest
-	239, // 252: cyberstrike.v1.ControlService.ListTargetRateLocks:input_type -> cyberstrike.v1.ListTargetRateLocksRequest
-	241, // 253: cyberstrike.v1.ControlService.AcquireTargetRateLock:input_type -> cyberstrike.v1.AcquireTargetRateLockRequest
-	243, // 254: cyberstrike.v1.ControlService.RenewTargetRateLock:input_type -> cyberstrike.v1.RenewTargetRateLockRequest
-	245, // 255: cyberstrike.v1.ControlService.ReleaseTargetRateLock:input_type -> cyberstrike.v1.ReleaseTargetRateLockRequest
-	32,  // 256: cyberstrike.v1.ControlService.SetSessionTrafficPolicy:input_type -> cyberstrike.v1.SetSessionTrafficPolicyRequest
-	1,   // 257: cyberstrike.v1.ControlService.Login:output_type -> cyberstrike.v1.LoginResponse
-	3,   // 258: cyberstrike.v1.ControlService.GetServerInfo:output_type -> cyberstrike.v1.GetServerInfoResponse
-	15,  // 259: cyberstrike.v1.ControlService.CreateListener:output_type -> cyberstrike.v1.CreateListenerResponse
-	17,  // 260: cyberstrike.v1.ControlService.UpdateListener:output_type -> cyberstrike.v1.UpdateListenerResponse
-	19,  // 261: cyberstrike.v1.ControlService.DeleteListener:output_type -> cyberstrike.v1.DeleteListenerResponse
-	21,  // 262: cyberstrike.v1.ControlService.ListListeners:output_type -> cyberstrike.v1.ListListenersResponse
-	24,  // 263: cyberstrike.v1.ControlService.EnrollImplant:output_type -> cyberstrike.v1.EnrollImplantResponse
-	26,  // 264: cyberstrike.v1.ControlService.GetImplant:output_type -> cyberstrike.v1.GetImplantResponse
-	29,  // 265: cyberstrike.v1.ControlService.ListSessions:output_type -> cyberstrike.v1.ListSessionsResponse
-	35,  // 266: cyberstrike.v1.ControlService.CreateTask:output_type -> cyberstrike.v1.CreateTaskResponse
-	37,  // 267: cyberstrike.v1.ControlService.GetTask:output_type -> cyberstrike.v1.GetTaskResponse
-	39,  // 268: cyberstrike.v1.ControlService.ListTasks:output_type -> cyberstrike.v1.ListTasksResponse
-	42,  // 269: cyberstrike.v1.ControlService.ListCapabilities:output_type -> cyberstrike.v1.ListCapabilitiesResponse
-	45,  // 270: cyberstrike.v1.ControlService.ListEvents:output_type -> cyberstrike.v1.ListEventsResponse
-	47,  // 271: cyberstrike.v1.ControlService.WatchEvents:output_type -> cyberstrike.v1.WatchEventsResponse
-	49,  // 272: cyberstrike.v1.ControlService.GetTrace:output_type -> cyberstrike.v1.GetTraceResponse
-	51,  // 273: cyberstrike.v1.ControlService.GetArtifact:output_type -> cyberstrike.v1.GetArtifactResponse
-	56,  // 274: cyberstrike.v1.ControlService.Tunnel:output_type -> cyberstrike.v1.TunnelResponse
-	66,  // 275: cyberstrike.v1.ControlService.Pty:output_type -> cyberstrike.v1.PtyResponse
-	69,  // 276: cyberstrike.v1.ControlService.RecordPayload:output_type -> cyberstrike.v1.RecordPayloadResponse
-	71,  // 277: cyberstrike.v1.ControlService.ListPayloads:output_type -> cyberstrike.v1.ListPayloadsResponse
-	74,  // 278: cyberstrike.v1.ControlService.ListFootprints:output_type -> cyberstrike.v1.ListFootprintsResponse
-	76,  // 279: cyberstrike.v1.ControlService.RevokeImplant:output_type -> cyberstrike.v1.RevokeImplantResponse
-	78,  // 280: cyberstrike.v1.ControlService.CloseSession:output_type -> cyberstrike.v1.CloseSessionResponse
-	80,  // 281: cyberstrike.v1.ControlService.CancelSessionTasks:output_type -> cyberstrike.v1.CancelSessionTasksResponse
-	31,  // 282: cyberstrike.v1.ControlService.SetSessionHeartbeatPolicy:output_type -> cyberstrike.v1.SetSessionHeartbeatPolicyResponse
-	6,   // 283: cyberstrike.v1.ControlService.GetServerKeyStatus:output_type -> cyberstrike.v1.GetServerKeyStatusResponse
-	8,   // 284: cyberstrike.v1.ControlService.PrepareServerKeyRotation:output_type -> cyberstrike.v1.PrepareServerKeyRotationResponse
-	10,  // 285: cyberstrike.v1.ControlService.ActivateServerKeyRotation:output_type -> cyberstrike.v1.ActivateServerKeyRotationResponse
-	12,  // 286: cyberstrike.v1.ControlService.RetireServerKey:output_type -> cyberstrike.v1.RetireServerKeyResponse
-	83,  // 287: cyberstrike.v1.ControlService.CreateEdgeNode:output_type -> cyberstrike.v1.CreateEdgeNodeResponse
-	85,  // 288: cyberstrike.v1.ControlService.UpdateEdgeNode:output_type -> cyberstrike.v1.UpdateEdgeNodeResponse
-	87,  // 289: cyberstrike.v1.ControlService.ListEdgeNodes:output_type -> cyberstrike.v1.ListEdgeNodesResponse
-	89,  // 290: cyberstrike.v1.ControlService.RevokeEdgeNode:output_type -> cyberstrike.v1.RevokeEdgeNodeResponse
-	91,  // 291: cyberstrike.v1.ControlService.PublishShapingProfile:output_type -> cyberstrike.v1.PublishShapingProfileResponse
-	93,  // 292: cyberstrike.v1.ControlService.ListShapingProfiles:output_type -> cyberstrike.v1.ListShapingProfilesResponse
-	95,  // 293: cyberstrike.v1.ControlService.DeleteShapingProfile:output_type -> cyberstrike.v1.DeleteShapingProfileResponse
-	97,  // 294: cyberstrike.v1.ControlService.GetEdgeBundle:output_type -> cyberstrike.v1.GetEdgeBundleResponse
-	110, // 295: cyberstrike.v1.ControlService.SetListenerEndpoints:output_type -> cyberstrike.v1.SetListenerEndpointsResponse
-	100, // 296: cyberstrike.v1.ControlService.StartShapingRollout:output_type -> cyberstrike.v1.StartShapingRolloutResponse
-	102, // 297: cyberstrike.v1.ControlService.GetShapingRollout:output_type -> cyberstrike.v1.GetShapingRolloutResponse
-	104, // 298: cyberstrike.v1.ControlService.ListShapingRollouts:output_type -> cyberstrike.v1.ListShapingRolloutsResponse
-	106, // 299: cyberstrike.v1.ControlService.CommitShapingRollout:output_type -> cyberstrike.v1.CommitShapingRolloutResponse
-	108, // 300: cyberstrike.v1.ControlService.RollbackShapingRollout:output_type -> cyberstrike.v1.RollbackShapingRolloutResponse
-	112, // 301: cyberstrike.v1.ControlService.IssueRoleCertificate:output_type -> cyberstrike.v1.IssueRoleCertificateResponse
-	114, // 302: cyberstrike.v1.ControlService.RevokeCertificate:output_type -> cyberstrike.v1.RevokeCertificateResponse
-	117, // 303: cyberstrike.v1.ControlService.ListCertificates:output_type -> cyberstrike.v1.ListCertificatesResponse
-	119, // 304: cyberstrike.v1.ControlService.ShredEnvelope:output_type -> cyberstrike.v1.ShredEnvelopeResponse
-	121, // 305: cyberstrike.v1.ControlService.Keepalive:output_type -> cyberstrike.v1.KeepaliveResponse
-	123, // 306: cyberstrike.v1.ControlService.SimulatePolicy:output_type -> cyberstrike.v1.SimulatePolicyResponse
-	125, // 307: cyberstrike.v1.ControlService.ReloadPolicy:output_type -> cyberstrike.v1.ReloadPolicyResponse
-	127, // 308: cyberstrike.v1.ControlService.ListPolicyRules:output_type -> cyberstrike.v1.ListPolicyRulesResponse
-	129, // 309: cyberstrike.v1.ControlService.CreateEnvelope:output_type -> cyberstrike.v1.CreateEnvelopeResponse
-	131, // 310: cyberstrike.v1.ControlService.ListEnvelopes:output_type -> cyberstrike.v1.ListEnvelopesResponse
-	133, // 311: cyberstrike.v1.ControlService.RevokeEnvelope:output_type -> cyberstrike.v1.RevokeEnvelopeResponse
-	136, // 312: cyberstrike.v1.ControlService.ListApprovals:output_type -> cyberstrike.v1.ListApprovalsResponse
-	138, // 313: cyberstrike.v1.ControlService.DecideApproval:output_type -> cyberstrike.v1.DecideApprovalResponse
-	140, // 314: cyberstrike.v1.ControlService.AcquireLease:output_type -> cyberstrike.v1.AcquireLeaseResponse
-	142, // 315: cyberstrike.v1.ControlService.RenewLease:output_type -> cyberstrike.v1.RenewLeaseResponse
-	144, // 316: cyberstrike.v1.ControlService.ReleaseLease:output_type -> cyberstrike.v1.ReleaseLeaseResponse
-	146, // 317: cyberstrike.v1.ControlService.ListLeases:output_type -> cyberstrike.v1.ListLeasesResponse
-	148, // 318: cyberstrike.v1.ControlService.CancelTask:output_type -> cyberstrike.v1.CancelTaskResponse
-	150, // 319: cyberstrike.v1.ControlService.PublishCapability:output_type -> cyberstrike.v1.PublishCapabilityResponse
-	154, // 320: cyberstrike.v1.ControlService.GetWorldGraph:output_type -> cyberstrike.v1.GetWorldGraphResponse
-	167, // 321: cyberstrike.v1.ControlService.ApplyGraphDiff:output_type -> cyberstrike.v1.ApplyGraphDiffResponse
-	156, // 322: cyberstrike.v1.ControlService.MergeEntities:output_type -> cyberstrike.v1.MergeEntitiesResponse
-	158, // 323: cyberstrike.v1.ControlService.SplitEntity:output_type -> cyberstrike.v1.SplitEntityResponse
-	162, // 324: cyberstrike.v1.ControlService.QueryAttackPaths:output_type -> cyberstrike.v1.QueryAttackPathsResponse
-	165, // 325: cyberstrike.v1.ControlService.QueryUnexploredFrontier:output_type -> cyberstrike.v1.QueryUnexploredFrontierResponse
-	172, // 326: cyberstrike.v1.ControlService.GetDiagnostics:output_type -> cyberstrike.v1.GetDiagnosticsResponse
-	174, // 327: cyberstrike.v1.ControlService.FreezeServer:output_type -> cyberstrike.v1.FreezeServerResponse
-	179, // 328: cyberstrike.v1.ControlService.ListPlaybooks:output_type -> cyberstrike.v1.ListPlaybooksResponse
-	181, // 329: cyberstrike.v1.ControlService.GetPlaybook:output_type -> cyberstrike.v1.GetPlaybookResponse
-	183, // 330: cyberstrike.v1.ControlService.UpsertPlaybook:output_type -> cyberstrike.v1.UpsertPlaybookResponse
-	185, // 331: cyberstrike.v1.ControlService.DeletePlaybook:output_type -> cyberstrike.v1.DeletePlaybookResponse
-	189, // 332: cyberstrike.v1.ControlService.RunPlaybook:output_type -> cyberstrike.v1.RunPlaybookResponse
-	191, // 333: cyberstrike.v1.ControlService.ListPlaybookRuns:output_type -> cyberstrike.v1.ListPlaybookRunsResponse
-	270, // 334: cyberstrike.v1.ControlService.ListArsenalEntries:output_type -> cyberstrike.v1.ListArsenalEntriesResponse
-	271, // 335: cyberstrike.v1.ControlService.UpsertArsenalEntry:output_type -> cyberstrike.v1.UpsertArsenalEntryResponse
-	272, // 336: cyberstrike.v1.ControlService.DeleteArsenalEntry:output_type -> cyberstrike.v1.DeleteArsenalEntryResponse
-	273, // 337: cyberstrike.v1.ControlService.MatchArsenal:output_type -> cyberstrike.v1.MatchArsenalResponse
-	194, // 338: cyberstrike.v1.ControlService.ListProjects:output_type -> cyberstrike.v1.ListProjectsResponse
-	196, // 339: cyberstrike.v1.ControlService.UpsertProject:output_type -> cyberstrike.v1.UpsertProjectResponse
-	198, // 340: cyberstrike.v1.ControlService.ArchiveProject:output_type -> cyberstrike.v1.ArchiveProjectResponse
-	201, // 341: cyberstrike.v1.ControlService.CreateOperator:output_type -> cyberstrike.v1.CreateOperatorResponse
-	203, // 342: cyberstrike.v1.ControlService.ListOperators:output_type -> cyberstrike.v1.ListOperatorsResponse
-	205, // 343: cyberstrike.v1.ControlService.UpdateOperator:output_type -> cyberstrike.v1.UpdateOperatorResponse
-	207, // 344: cyberstrike.v1.ControlService.RotateOperatorToken:output_type -> cyberstrike.v1.RotateOperatorTokenResponse
-	209, // 345: cyberstrike.v1.ControlService.DeleteOperator:output_type -> cyberstrike.v1.DeleteOperatorResponse
-	214, // 346: cyberstrike.v1.ControlService.CreateTeam:output_type -> cyberstrike.v1.CreateTeamResponse
-	216, // 347: cyberstrike.v1.ControlService.ListTeams:output_type -> cyberstrike.v1.ListTeamsResponse
-	218, // 348: cyberstrike.v1.ControlService.UpdateTeam:output_type -> cyberstrike.v1.UpdateTeamResponse
-	220, // 349: cyberstrike.v1.ControlService.DeleteTeam:output_type -> cyberstrike.v1.DeleteTeamResponse
-	222, // 350: cyberstrike.v1.ControlService.ListTeamMembers:output_type -> cyberstrike.v1.ListTeamMembersResponse
-	224, // 351: cyberstrike.v1.ControlService.AddTeamMember:output_type -> cyberstrike.v1.AddTeamMemberResponse
-	226, // 352: cyberstrike.v1.ControlService.UpdateTeamMember:output_type -> cyberstrike.v1.UpdateTeamMemberResponse
-	228, // 353: cyberstrike.v1.ControlService.RemoveTeamMember:output_type -> cyberstrike.v1.RemoveTeamMemberResponse
-	230, // 354: cyberstrike.v1.ControlService.CreateTeamInvite:output_type -> cyberstrike.v1.CreateTeamInviteResponse
-	232, // 355: cyberstrike.v1.ControlService.ListTeamInvites:output_type -> cyberstrike.v1.ListTeamInvitesResponse
-	234, // 356: cyberstrike.v1.ControlService.RevokeTeamInvite:output_type -> cyberstrike.v1.RevokeTeamInviteResponse
-	236, // 357: cyberstrike.v1.ControlService.AcceptTeamInvite:output_type -> cyberstrike.v1.AcceptTeamInviteResponse
-	238, // 358: cyberstrike.v1.ControlService.SetProjectTeam:output_type -> cyberstrike.v1.SetProjectTeamResponse
-	240, // 359: cyberstrike.v1.ControlService.ListTargetRateLocks:output_type -> cyberstrike.v1.ListTargetRateLocksResponse
-	242, // 360: cyberstrike.v1.ControlService.AcquireTargetRateLock:output_type -> cyberstrike.v1.AcquireTargetRateLockResponse
-	244, // 361: cyberstrike.v1.ControlService.RenewTargetRateLock:output_type -> cyberstrike.v1.RenewTargetRateLockResponse
-	246, // 362: cyberstrike.v1.ControlService.ReleaseTargetRateLock:output_type -> cyberstrike.v1.ReleaseTargetRateLockResponse
-	33,  // 363: cyberstrike.v1.ControlService.SetSessionTrafficPolicy:output_type -> cyberstrike.v1.SetSessionTrafficPolicyResponse
-	257, // [257:364] is the sub-list for method output_type
-	150, // [150:257] is the sub-list for method input_type
+	270, // 231: cyberstrike.v1.ControlService.ListModulePackages:input_type -> cyberstrike.v1.ListModulePackagesRequest
+	271, // 232: cyberstrike.v1.ControlService.UpsertModulePackage:input_type -> cyberstrike.v1.UpsertModulePackageRequest
+	272, // 233: cyberstrike.v1.ControlService.DeleteModulePackage:input_type -> cyberstrike.v1.DeleteModulePackageRequest
+	193, // 234: cyberstrike.v1.ControlService.ListProjects:input_type -> cyberstrike.v1.ListProjectsRequest
+	195, // 235: cyberstrike.v1.ControlService.UpsertProject:input_type -> cyberstrike.v1.UpsertProjectRequest
+	197, // 236: cyberstrike.v1.ControlService.ArchiveProject:input_type -> cyberstrike.v1.ArchiveProjectRequest
+	200, // 237: cyberstrike.v1.ControlService.CreateOperator:input_type -> cyberstrike.v1.CreateOperatorRequest
+	202, // 238: cyberstrike.v1.ControlService.ListOperators:input_type -> cyberstrike.v1.ListOperatorsRequest
+	204, // 239: cyberstrike.v1.ControlService.UpdateOperator:input_type -> cyberstrike.v1.UpdateOperatorRequest
+	206, // 240: cyberstrike.v1.ControlService.RotateOperatorToken:input_type -> cyberstrike.v1.RotateOperatorTokenRequest
+	208, // 241: cyberstrike.v1.ControlService.DeleteOperator:input_type -> cyberstrike.v1.DeleteOperatorRequest
+	213, // 242: cyberstrike.v1.ControlService.CreateTeam:input_type -> cyberstrike.v1.CreateTeamRequest
+	215, // 243: cyberstrike.v1.ControlService.ListTeams:input_type -> cyberstrike.v1.ListTeamsRequest
+	217, // 244: cyberstrike.v1.ControlService.UpdateTeam:input_type -> cyberstrike.v1.UpdateTeamRequest
+	219, // 245: cyberstrike.v1.ControlService.DeleteTeam:input_type -> cyberstrike.v1.DeleteTeamRequest
+	221, // 246: cyberstrike.v1.ControlService.ListTeamMembers:input_type -> cyberstrike.v1.ListTeamMembersRequest
+	223, // 247: cyberstrike.v1.ControlService.AddTeamMember:input_type -> cyberstrike.v1.AddTeamMemberRequest
+	225, // 248: cyberstrike.v1.ControlService.UpdateTeamMember:input_type -> cyberstrike.v1.UpdateTeamMemberRequest
+	227, // 249: cyberstrike.v1.ControlService.RemoveTeamMember:input_type -> cyberstrike.v1.RemoveTeamMemberRequest
+	229, // 250: cyberstrike.v1.ControlService.CreateTeamInvite:input_type -> cyberstrike.v1.CreateTeamInviteRequest
+	231, // 251: cyberstrike.v1.ControlService.ListTeamInvites:input_type -> cyberstrike.v1.ListTeamInvitesRequest
+	233, // 252: cyberstrike.v1.ControlService.RevokeTeamInvite:input_type -> cyberstrike.v1.RevokeTeamInviteRequest
+	235, // 253: cyberstrike.v1.ControlService.AcceptTeamInvite:input_type -> cyberstrike.v1.AcceptTeamInviteRequest
+	237, // 254: cyberstrike.v1.ControlService.SetProjectTeam:input_type -> cyberstrike.v1.SetProjectTeamRequest
+	239, // 255: cyberstrike.v1.ControlService.ListTargetRateLocks:input_type -> cyberstrike.v1.ListTargetRateLocksRequest
+	241, // 256: cyberstrike.v1.ControlService.AcquireTargetRateLock:input_type -> cyberstrike.v1.AcquireTargetRateLockRequest
+	243, // 257: cyberstrike.v1.ControlService.RenewTargetRateLock:input_type -> cyberstrike.v1.RenewTargetRateLockRequest
+	245, // 258: cyberstrike.v1.ControlService.ReleaseTargetRateLock:input_type -> cyberstrike.v1.ReleaseTargetRateLockRequest
+	32,  // 259: cyberstrike.v1.ControlService.SetSessionTrafficPolicy:input_type -> cyberstrike.v1.SetSessionTrafficPolicyRequest
+	1,   // 260: cyberstrike.v1.ControlService.Login:output_type -> cyberstrike.v1.LoginResponse
+	3,   // 261: cyberstrike.v1.ControlService.GetServerInfo:output_type -> cyberstrike.v1.GetServerInfoResponse
+	15,  // 262: cyberstrike.v1.ControlService.CreateListener:output_type -> cyberstrike.v1.CreateListenerResponse
+	17,  // 263: cyberstrike.v1.ControlService.UpdateListener:output_type -> cyberstrike.v1.UpdateListenerResponse
+	19,  // 264: cyberstrike.v1.ControlService.DeleteListener:output_type -> cyberstrike.v1.DeleteListenerResponse
+	21,  // 265: cyberstrike.v1.ControlService.ListListeners:output_type -> cyberstrike.v1.ListListenersResponse
+	24,  // 266: cyberstrike.v1.ControlService.EnrollImplant:output_type -> cyberstrike.v1.EnrollImplantResponse
+	26,  // 267: cyberstrike.v1.ControlService.GetImplant:output_type -> cyberstrike.v1.GetImplantResponse
+	29,  // 268: cyberstrike.v1.ControlService.ListSessions:output_type -> cyberstrike.v1.ListSessionsResponse
+	35,  // 269: cyberstrike.v1.ControlService.CreateTask:output_type -> cyberstrike.v1.CreateTaskResponse
+	37,  // 270: cyberstrike.v1.ControlService.GetTask:output_type -> cyberstrike.v1.GetTaskResponse
+	39,  // 271: cyberstrike.v1.ControlService.ListTasks:output_type -> cyberstrike.v1.ListTasksResponse
+	42,  // 272: cyberstrike.v1.ControlService.ListCapabilities:output_type -> cyberstrike.v1.ListCapabilitiesResponse
+	45,  // 273: cyberstrike.v1.ControlService.ListEvents:output_type -> cyberstrike.v1.ListEventsResponse
+	47,  // 274: cyberstrike.v1.ControlService.WatchEvents:output_type -> cyberstrike.v1.WatchEventsResponse
+	49,  // 275: cyberstrike.v1.ControlService.GetTrace:output_type -> cyberstrike.v1.GetTraceResponse
+	51,  // 276: cyberstrike.v1.ControlService.GetArtifact:output_type -> cyberstrike.v1.GetArtifactResponse
+	56,  // 277: cyberstrike.v1.ControlService.Tunnel:output_type -> cyberstrike.v1.TunnelResponse
+	66,  // 278: cyberstrike.v1.ControlService.Pty:output_type -> cyberstrike.v1.PtyResponse
+	69,  // 279: cyberstrike.v1.ControlService.RecordPayload:output_type -> cyberstrike.v1.RecordPayloadResponse
+	71,  // 280: cyberstrike.v1.ControlService.ListPayloads:output_type -> cyberstrike.v1.ListPayloadsResponse
+	74,  // 281: cyberstrike.v1.ControlService.ListFootprints:output_type -> cyberstrike.v1.ListFootprintsResponse
+	76,  // 282: cyberstrike.v1.ControlService.RevokeImplant:output_type -> cyberstrike.v1.RevokeImplantResponse
+	78,  // 283: cyberstrike.v1.ControlService.CloseSession:output_type -> cyberstrike.v1.CloseSessionResponse
+	80,  // 284: cyberstrike.v1.ControlService.CancelSessionTasks:output_type -> cyberstrike.v1.CancelSessionTasksResponse
+	31,  // 285: cyberstrike.v1.ControlService.SetSessionHeartbeatPolicy:output_type -> cyberstrike.v1.SetSessionHeartbeatPolicyResponse
+	6,   // 286: cyberstrike.v1.ControlService.GetServerKeyStatus:output_type -> cyberstrike.v1.GetServerKeyStatusResponse
+	8,   // 287: cyberstrike.v1.ControlService.PrepareServerKeyRotation:output_type -> cyberstrike.v1.PrepareServerKeyRotationResponse
+	10,  // 288: cyberstrike.v1.ControlService.ActivateServerKeyRotation:output_type -> cyberstrike.v1.ActivateServerKeyRotationResponse
+	12,  // 289: cyberstrike.v1.ControlService.RetireServerKey:output_type -> cyberstrike.v1.RetireServerKeyResponse
+	83,  // 290: cyberstrike.v1.ControlService.CreateEdgeNode:output_type -> cyberstrike.v1.CreateEdgeNodeResponse
+	85,  // 291: cyberstrike.v1.ControlService.UpdateEdgeNode:output_type -> cyberstrike.v1.UpdateEdgeNodeResponse
+	87,  // 292: cyberstrike.v1.ControlService.ListEdgeNodes:output_type -> cyberstrike.v1.ListEdgeNodesResponse
+	89,  // 293: cyberstrike.v1.ControlService.RevokeEdgeNode:output_type -> cyberstrike.v1.RevokeEdgeNodeResponse
+	91,  // 294: cyberstrike.v1.ControlService.PublishShapingProfile:output_type -> cyberstrike.v1.PublishShapingProfileResponse
+	93,  // 295: cyberstrike.v1.ControlService.ListShapingProfiles:output_type -> cyberstrike.v1.ListShapingProfilesResponse
+	95,  // 296: cyberstrike.v1.ControlService.DeleteShapingProfile:output_type -> cyberstrike.v1.DeleteShapingProfileResponse
+	97,  // 297: cyberstrike.v1.ControlService.GetEdgeBundle:output_type -> cyberstrike.v1.GetEdgeBundleResponse
+	110, // 298: cyberstrike.v1.ControlService.SetListenerEndpoints:output_type -> cyberstrike.v1.SetListenerEndpointsResponse
+	100, // 299: cyberstrike.v1.ControlService.StartShapingRollout:output_type -> cyberstrike.v1.StartShapingRolloutResponse
+	102, // 300: cyberstrike.v1.ControlService.GetShapingRollout:output_type -> cyberstrike.v1.GetShapingRolloutResponse
+	104, // 301: cyberstrike.v1.ControlService.ListShapingRollouts:output_type -> cyberstrike.v1.ListShapingRolloutsResponse
+	106, // 302: cyberstrike.v1.ControlService.CommitShapingRollout:output_type -> cyberstrike.v1.CommitShapingRolloutResponse
+	108, // 303: cyberstrike.v1.ControlService.RollbackShapingRollout:output_type -> cyberstrike.v1.RollbackShapingRolloutResponse
+	112, // 304: cyberstrike.v1.ControlService.IssueRoleCertificate:output_type -> cyberstrike.v1.IssueRoleCertificateResponse
+	114, // 305: cyberstrike.v1.ControlService.RevokeCertificate:output_type -> cyberstrike.v1.RevokeCertificateResponse
+	117, // 306: cyberstrike.v1.ControlService.ListCertificates:output_type -> cyberstrike.v1.ListCertificatesResponse
+	119, // 307: cyberstrike.v1.ControlService.ShredEnvelope:output_type -> cyberstrike.v1.ShredEnvelopeResponse
+	121, // 308: cyberstrike.v1.ControlService.Keepalive:output_type -> cyberstrike.v1.KeepaliveResponse
+	123, // 309: cyberstrike.v1.ControlService.SimulatePolicy:output_type -> cyberstrike.v1.SimulatePolicyResponse
+	125, // 310: cyberstrike.v1.ControlService.ReloadPolicy:output_type -> cyberstrike.v1.ReloadPolicyResponse
+	127, // 311: cyberstrike.v1.ControlService.ListPolicyRules:output_type -> cyberstrike.v1.ListPolicyRulesResponse
+	129, // 312: cyberstrike.v1.ControlService.CreateEnvelope:output_type -> cyberstrike.v1.CreateEnvelopeResponse
+	131, // 313: cyberstrike.v1.ControlService.ListEnvelopes:output_type -> cyberstrike.v1.ListEnvelopesResponse
+	133, // 314: cyberstrike.v1.ControlService.RevokeEnvelope:output_type -> cyberstrike.v1.RevokeEnvelopeResponse
+	136, // 315: cyberstrike.v1.ControlService.ListApprovals:output_type -> cyberstrike.v1.ListApprovalsResponse
+	138, // 316: cyberstrike.v1.ControlService.DecideApproval:output_type -> cyberstrike.v1.DecideApprovalResponse
+	140, // 317: cyberstrike.v1.ControlService.AcquireLease:output_type -> cyberstrike.v1.AcquireLeaseResponse
+	142, // 318: cyberstrike.v1.ControlService.RenewLease:output_type -> cyberstrike.v1.RenewLeaseResponse
+	144, // 319: cyberstrike.v1.ControlService.ReleaseLease:output_type -> cyberstrike.v1.ReleaseLeaseResponse
+	146, // 320: cyberstrike.v1.ControlService.ListLeases:output_type -> cyberstrike.v1.ListLeasesResponse
+	148, // 321: cyberstrike.v1.ControlService.CancelTask:output_type -> cyberstrike.v1.CancelTaskResponse
+	150, // 322: cyberstrike.v1.ControlService.PublishCapability:output_type -> cyberstrike.v1.PublishCapabilityResponse
+	154, // 323: cyberstrike.v1.ControlService.GetWorldGraph:output_type -> cyberstrike.v1.GetWorldGraphResponse
+	167, // 324: cyberstrike.v1.ControlService.ApplyGraphDiff:output_type -> cyberstrike.v1.ApplyGraphDiffResponse
+	156, // 325: cyberstrike.v1.ControlService.MergeEntities:output_type -> cyberstrike.v1.MergeEntitiesResponse
+	158, // 326: cyberstrike.v1.ControlService.SplitEntity:output_type -> cyberstrike.v1.SplitEntityResponse
+	162, // 327: cyberstrike.v1.ControlService.QueryAttackPaths:output_type -> cyberstrike.v1.QueryAttackPathsResponse
+	165, // 328: cyberstrike.v1.ControlService.QueryUnexploredFrontier:output_type -> cyberstrike.v1.QueryUnexploredFrontierResponse
+	172, // 329: cyberstrike.v1.ControlService.GetDiagnostics:output_type -> cyberstrike.v1.GetDiagnosticsResponse
+	174, // 330: cyberstrike.v1.ControlService.FreezeServer:output_type -> cyberstrike.v1.FreezeServerResponse
+	179, // 331: cyberstrike.v1.ControlService.ListPlaybooks:output_type -> cyberstrike.v1.ListPlaybooksResponse
+	181, // 332: cyberstrike.v1.ControlService.GetPlaybook:output_type -> cyberstrike.v1.GetPlaybookResponse
+	183, // 333: cyberstrike.v1.ControlService.UpsertPlaybook:output_type -> cyberstrike.v1.UpsertPlaybookResponse
+	185, // 334: cyberstrike.v1.ControlService.DeletePlaybook:output_type -> cyberstrike.v1.DeletePlaybookResponse
+	189, // 335: cyberstrike.v1.ControlService.RunPlaybook:output_type -> cyberstrike.v1.RunPlaybookResponse
+	191, // 336: cyberstrike.v1.ControlService.ListPlaybookRuns:output_type -> cyberstrike.v1.ListPlaybookRunsResponse
+	273, // 337: cyberstrike.v1.ControlService.ListArsenalEntries:output_type -> cyberstrike.v1.ListArsenalEntriesResponse
+	274, // 338: cyberstrike.v1.ControlService.UpsertArsenalEntry:output_type -> cyberstrike.v1.UpsertArsenalEntryResponse
+	275, // 339: cyberstrike.v1.ControlService.DeleteArsenalEntry:output_type -> cyberstrike.v1.DeleteArsenalEntryResponse
+	276, // 340: cyberstrike.v1.ControlService.MatchArsenal:output_type -> cyberstrike.v1.MatchArsenalResponse
+	277, // 341: cyberstrike.v1.ControlService.ListModulePackages:output_type -> cyberstrike.v1.ListModulePackagesResponse
+	278, // 342: cyberstrike.v1.ControlService.UpsertModulePackage:output_type -> cyberstrike.v1.UpsertModulePackageResponse
+	279, // 343: cyberstrike.v1.ControlService.DeleteModulePackage:output_type -> cyberstrike.v1.DeleteModulePackageResponse
+	194, // 344: cyberstrike.v1.ControlService.ListProjects:output_type -> cyberstrike.v1.ListProjectsResponse
+	196, // 345: cyberstrike.v1.ControlService.UpsertProject:output_type -> cyberstrike.v1.UpsertProjectResponse
+	198, // 346: cyberstrike.v1.ControlService.ArchiveProject:output_type -> cyberstrike.v1.ArchiveProjectResponse
+	201, // 347: cyberstrike.v1.ControlService.CreateOperator:output_type -> cyberstrike.v1.CreateOperatorResponse
+	203, // 348: cyberstrike.v1.ControlService.ListOperators:output_type -> cyberstrike.v1.ListOperatorsResponse
+	205, // 349: cyberstrike.v1.ControlService.UpdateOperator:output_type -> cyberstrike.v1.UpdateOperatorResponse
+	207, // 350: cyberstrike.v1.ControlService.RotateOperatorToken:output_type -> cyberstrike.v1.RotateOperatorTokenResponse
+	209, // 351: cyberstrike.v1.ControlService.DeleteOperator:output_type -> cyberstrike.v1.DeleteOperatorResponse
+	214, // 352: cyberstrike.v1.ControlService.CreateTeam:output_type -> cyberstrike.v1.CreateTeamResponse
+	216, // 353: cyberstrike.v1.ControlService.ListTeams:output_type -> cyberstrike.v1.ListTeamsResponse
+	218, // 354: cyberstrike.v1.ControlService.UpdateTeam:output_type -> cyberstrike.v1.UpdateTeamResponse
+	220, // 355: cyberstrike.v1.ControlService.DeleteTeam:output_type -> cyberstrike.v1.DeleteTeamResponse
+	222, // 356: cyberstrike.v1.ControlService.ListTeamMembers:output_type -> cyberstrike.v1.ListTeamMembersResponse
+	224, // 357: cyberstrike.v1.ControlService.AddTeamMember:output_type -> cyberstrike.v1.AddTeamMemberResponse
+	226, // 358: cyberstrike.v1.ControlService.UpdateTeamMember:output_type -> cyberstrike.v1.UpdateTeamMemberResponse
+	228, // 359: cyberstrike.v1.ControlService.RemoveTeamMember:output_type -> cyberstrike.v1.RemoveTeamMemberResponse
+	230, // 360: cyberstrike.v1.ControlService.CreateTeamInvite:output_type -> cyberstrike.v1.CreateTeamInviteResponse
+	232, // 361: cyberstrike.v1.ControlService.ListTeamInvites:output_type -> cyberstrike.v1.ListTeamInvitesResponse
+	234, // 362: cyberstrike.v1.ControlService.RevokeTeamInvite:output_type -> cyberstrike.v1.RevokeTeamInviteResponse
+	236, // 363: cyberstrike.v1.ControlService.AcceptTeamInvite:output_type -> cyberstrike.v1.AcceptTeamInviteResponse
+	238, // 364: cyberstrike.v1.ControlService.SetProjectTeam:output_type -> cyberstrike.v1.SetProjectTeamResponse
+	240, // 365: cyberstrike.v1.ControlService.ListTargetRateLocks:output_type -> cyberstrike.v1.ListTargetRateLocksResponse
+	242, // 366: cyberstrike.v1.ControlService.AcquireTargetRateLock:output_type -> cyberstrike.v1.AcquireTargetRateLockResponse
+	244, // 367: cyberstrike.v1.ControlService.RenewTargetRateLock:output_type -> cyberstrike.v1.RenewTargetRateLockResponse
+	246, // 368: cyberstrike.v1.ControlService.ReleaseTargetRateLock:output_type -> cyberstrike.v1.ReleaseTargetRateLockResponse
+	33,  // 369: cyberstrike.v1.ControlService.SetSessionTrafficPolicy:output_type -> cyberstrike.v1.SetSessionTrafficPolicyResponse
+	260, // [260:370] is the sub-list for method output_type
+	150, // [150:260] is the sub-list for method input_type
 	150, // [150:150] is the sub-list for extension type_name
 	150, // [150:150] is the sub-list for extension extendee
 	0,   // [0:150] is the sub-list for field type_name
@@ -16984,6 +16999,7 @@ func file_cyberstrike_v1_control_proto_init() {
 	file_cyberstrike_v1_analyzer_proto_init()
 	file_cyberstrike_v1_arsenal_proto_init()
 	file_cyberstrike_v1_edge_proto_init()
+	file_cyberstrike_v1_plugin_proto_init()
 	file_cyberstrike_v1_policy_proto_init()
 	file_cyberstrike_v1_task_proto_init()
 	file_cyberstrike_v1_wire_proto_init()

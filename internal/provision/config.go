@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,6 +45,11 @@ type ImplantConfig struct {
 	// DefaultRekeyAfterBytes).
 	RekeyAfterSec   uint32 `json:"rekey_after_sec,omitempty"`
 	RekeyAfterBytes uint64 `json:"rekey_after_bytes,omitempty"`
+	// ProxyURL is an optional outbound proxy URL (http://, https://,
+	// socks5://, socks5h://) with optional userinfo credentials. When set,
+	// HTTP/WS/TCP/DoH/edge dials egress through the proxy instead of
+	// connecting directly. Never log or record this value verbatim.
+	ProxyURL string `json:"proxy_url,omitempty"`
 
 	// Endpoints is the ordered primary/backup endpoint list. When empty the
 	// legacy ServerURL is used as the single direct endpoint.
@@ -284,6 +291,26 @@ func ParseConfig(data []byte) (ImplantConfig, error) {
 	}
 	if cfg.RekeyAfterSec > 30*24*60*60 {
 		return ImplantConfig{}, errors.New("provision: rekey_after_sec must be <= 30 days")
+	}
+	if raw := strings.TrimSpace(cfg.ProxyURL); raw != "" {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return ImplantConfig{}, fmt.Errorf("provision: parse proxy_url: %w", err)
+		}
+		switch strings.ToLower(u.Scheme) {
+		case "http", "https", "socks5", "socks5h":
+		default:
+			return ImplantConfig{}, fmt.Errorf("provision: unsupported proxy_url scheme %q", u.Scheme)
+		}
+		if u.Host == "" {
+			return ImplantConfig{}, errors.New("provision: proxy_url missing host")
+		}
+		if _, _, err := net.SplitHostPort(u.Host); err != nil {
+			return ImplantConfig{}, errors.New("provision: proxy_url host must include a port")
+		}
+		cfg.ProxyURL = raw
+	} else {
+		cfg.ProxyURL = ""
 	}
 	return cfg, nil
 }
