@@ -33,6 +33,10 @@
 
 #include "../common/ghost_abi.h"
 
+#ifndef WC_ERR_INVALID_CHARS
+#define WC_ERR_INVALID_CHARS 0x00000080
+#endif
+
 #define STAGE0_AAD CS_GHOST_AAD_STAGE1
 #define STAGE0_NONCE 12
 #define STAGE0_TAG 16
