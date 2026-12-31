@@ -2135,6 +2135,29 @@ PYTHONPATH=sdk/python python -m cyberstrike events --since 0 --limit 5
 #   c.run_task("<session_id>", "linux.whoami", {}, timeout=30, raise_on_error=True)
 ```
 
+## Rust Workhorse 快速验证（Phase 1 验证 + Phase 2 第一批）
+
+```bash
+# 工具链：Rust stable（Windows GNU target）需要带 libgcc_eh 的 MinGW-w64（如 WinLibs）；
+# 仅 TDM-GCC 的 libgcc 缺少 libgcc_eh 会导致 Rust 链接失败。
+cargo test --manifest-path implant/workhorse-rs/Cargo.toml --locked
+cargo build --release --manifest-path implant/workhorse-rs/Cargo.toml --locked
+
+# 通过 c2ctl 构建 Rust 载荷（当前默认仍为 go；Rust 支持 HTTP/WS/TCP/DoH/DNS 载体、代理与心跳工作时段）
+./bin/c2ctl build --listener <listener_id> --implant-lang rust --goos windows --goarch amd64 \
+  --out rust-agent.exe --sleep 1 --jitter 10
+
+# 也可 enroll 配置后用 -config 直接运行 release 产物（用于多载体联调）
+./bin/c2ctl implant enroll --listener <listener_id> --out rust.json --sleep 1 --jitter 10
+./implant/workhorse-rs/target/release/workhorse.exe -config rust.json
+# 支持的监听器 URL：http(s)://、ws(s)://、tcp://、doh(s)://、doh+http://、dns://host:port/suffix
+# 代理：c2ctl build/implant enroll --proxy http://user:pass@host:port 或 socks5h://host:port
+# 心跳工作时段/速率/遥测由服务端 HeartbeatPolicy/TrafficPolicy 下发，telemetry 每 15 分钟及首次轮询上报
+go test ./... -count=1   # Go 服务端/构建回归仍保持
+```
+
+> 边界：edge L1 / beacon shaping / 塑形金丝雀、Blob/OOB、PTY/Pivot/BOF/Bytecode、Ghost 与 sleepmask 仍在 Go Workhorse 或后续 Rust 阶段；Rust 暂不支持 `--ghost`/`--edge-url`/`--beacon-shaping`（会返回明确错误）。
+
 ## 本地 Wine 运行环境
 
 当前机器没有 root 免密权限，Wine 以用户态方式从 Kali 源提取安装：

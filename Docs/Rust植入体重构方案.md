@@ -162,3 +162,27 @@ implant/workhorse-rs/
 - **工具链/平台差异**：Windows GNU target 依赖 MinGW 链接器；Linux 交叉编译/运行依赖环境；TLS 指纹（rustls 能力边界，uTLS/ECH/扩展顺序不可用）需如实记录；不伪造 Linux 实机验证。
 - **安全治理**：不因重写弱化策略/RoE/审批/租约/EDR/AI 边界；新增能力（尤其凭据/AD/云/横向）继续走 capability manifest、linter、清理 recipe、脱敏与审计。
 - **双线维护漂移**：迁移期间 Go/Rust 两套实现必须共用配置与协议测试；最终切换前保留 Go 回退并记录 parity 结果。
+
+## 12. 实施进展
+
+### Phase 1（原型验证，2026-12-31 复核）
+
+- 既有 `implant/workhorse-rs` 原型通过 `cargo test --locked`，并补齐 Rust 工具链验证（Rust 1.101.0 stable `x86_64-pc-windows-gnu` + WinLibs MinGW-w64 16.2；注意 TDM-GCC 缺 `libgcc_eh`）。
+- 真实临时 Go Teamserver 联调通过：`c2ctl build --implant-lang rust` 生成约 4.7 MB 单文件载荷，HTTP 载体上线；`linux.whoami/hostname/sysinfo/env/users/netstat/ps/cron/reg/cred_enum/ls/port_check` 均 `TASK_STATE_COMMITTED`；`linux.exec` 经人工审批后返回结构化 stdout。
+
+### Phase 2 第一批（2026-12-31）
+
+已完成：
+- WS（自实现 RFC6455）、TCP length-prefixed、DoH（RFC 8484/EDNS0 codec）、DNS TXT 隧道（base32 QNAME + ACK/分片回复 + UDP→TCP 回退）；
+- 端点 transport 推导/优先级排序与 `UpdateEndpoints` 过滤（仅接受 Rust 已实现载体）；
+- 出站单跳 HTTP CONNECT / SOCKS5 代理（raw 载体使用自实现 dialer，HTTP/DoH 使用 reqwest 代理；`proxy_url` 校验、支持 userinfo 且不记录明文日志）；
+- TLS 指纹 rustls 子集（ALPN、TLS 1.2/1.3 边界、cipher suite、X25519/P-256/P-384、SNI、session tickets；不支持项明确拒绝）；
+- `HeartbeatPolicy` 工作时段（IANA 时区）与 `TrafficPolicy` `tasks_per_min` 任务启动限速、首次+15 分钟遥测帧（JSON 快照）。
+
+未完成（后续批次）：
+- edge L1（HTTP/WS）与 beacon shaping（`shaping` profile/codec/gate token）、`ShapingProfileDirective` 金丝雀探测与 `ShapingProbeResult`；
+- Blob 大结果/OOB、PTY/Pivot/BOF/字节码 VM、sleepmask/Ghost、`linux.bof_pe`；
+- `client.rs` 目前对配置了 `edge`/`beacon_shaping` 的载荷返回明确错误，避免静默降级；
+- 尚无自动化真实 Teamserver Rust e2e（当前为手工实跑 + 假服务端单测），Linux 目标仅完成 `cargo check`（未实跑）。
+
+验证：`cargo test --locked` 22 项通过；`./scripts/supply-chain-check.sh` 通过；真实 Teamserver 下 HTTP/WS/TCP/DoH/DNS 五种载体均上线并可执行任务；Linux 目标 `cargo check --target x86_64-unknown-linux-gnu` 通过（构建脚本借用 MinGW 交叉编译器，仅元数据检查）。
