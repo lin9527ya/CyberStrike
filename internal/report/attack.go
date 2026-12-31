@@ -87,6 +87,7 @@ var capabilityAttack = map[string][]string{
 	"linux.p2p_listen":        {"T1090"},
 	"linux.bof":               {"T1055", "T1620"},
 	"linux.bof_pe":            {"T1055", "T1620"},
+	"linux.bytecode":          {"T1059"},
 	"linux.upload_archive":    {"T1560"},
 	"linux.archive":           {"T1560"},
 }

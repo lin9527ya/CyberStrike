@@ -140,6 +140,8 @@ func (w *connectWeb) handler() http.Handler {
 	mux.HandleFunc("/api/web/tasks/", w.handleWebTaskResult)
 	mux.HandleFunc("/api/web/pty", w.handleWebPty)
 	mux.HandleFunc("/api/web/report", w.handleWebReport)
+	mux.HandleFunc("/api/web/bytecode/lint", w.handleWebBytecodeLint)
+	mux.HandleFunc("/api/web/bytecode/compile", w.handleWebBytecodeCompile)
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		setWebSecurityHeaders(rw)
 		ctx := r.Context()

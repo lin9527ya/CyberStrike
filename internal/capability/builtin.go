@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/bytecode"
 )
 
 // Builtin describes one registered capability. The first group of fields is
@@ -571,6 +572,19 @@ var builtins = []Builtin{
 		RuntimeTargetLocks: []string{"pid"},
 		DefaultTimeoutSec:  15,
 	},
+	{
+		ID: "linux.bytecode", Version: "0.1.0",
+		Summary:          "Run a precompiled pure-data bytecode module in an in-memory read-only VM (restricted DSL compiler, zero native code/syscalls).",
+		ParamsSchemaJSON: `{"type":"object","properties":{"path":{"type":"string"},"bytecode_base64":{"type":"string"},"params":{"type":"object"},"max_steps":{"type":"integer","minimum":1,"maximum":1000000,"default":200000}},"additionalProperties":false}`,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"execution", "compute", "vm"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.bytecode.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_BYTECODE_VM,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		DefaultTimeoutSec: 15,
+	},
 }
 
 // LinuxPTYPlugin is the human-only interactive PTY "glass cabinet" plugin
@@ -611,7 +625,7 @@ var aliases = map[string]string{
 	"process_control": "linux.process_control", "service_enum": "linux.service_enum",
 	"registry_write": "linux.registry_write", "registry_delete": "linux.registry_delete",
 	"port_scan": "linux.port_scan", "screenshot": "linux.screenshot", "clipboard": "linux.clipboard",
-	"token_impersonate": "linux.token_impersonate",
+	"token_impersonate": "linux.token_impersonate", "bytecode": "linux.bytecode",
 }
 
 // List returns a copy of all registered descriptors (built-ins + dynamically
@@ -862,6 +876,52 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 				if !(r == '_' || r == '.' || r == '@' || r == '-' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
 					return fmt.Errorf("entry contains invalid characters")
 				}
+			}
+		}
+	case "linux.bytecode":
+		hasPath := false
+		if v, ok := raw["path"]; ok {
+			var p string
+			if err := json.Unmarshal(v, &p); err != nil {
+				return fmt.Errorf("path must be a string")
+			}
+			p = strings.TrimSpace(p)
+			if len(p) > 1024 || strings.ContainsRune(p, 0) {
+				return fmt.Errorf("invalid bytecode path")
+			}
+			hasPath = p != ""
+		}
+		hasB64 := false
+		if v, ok := raw["bytecode_base64"]; ok {
+			var data string
+			if err := json.Unmarshal(v, &data); err != nil {
+				return fmt.Errorf("bytecode_base64 must be a string")
+			}
+			decoded, err := base64.StdEncoding.DecodeString(data)
+			if err != nil {
+				return fmt.Errorf("bytecode_base64 is not valid base64")
+			}
+			if len(decoded) > bytecode.MaxModuleBytes {
+				return fmt.Errorf("bytecode_base64 exceeds %d bytes", bytecode.MaxModuleBytes)
+			}
+			hasB64 = len(decoded) > 0
+		}
+		if hasPath == hasB64 {
+			return fmt.Errorf("linux.bytecode requires exactly one of path or bytecode_base64")
+		}
+		if v, ok := raw["params"]; ok && string(v) != "null" {
+			var obj map[string]any
+			if err := json.Unmarshal(v, &obj); err != nil {
+				return fmt.Errorf("params must be a JSON object")
+			}
+			if len(v) > 256<<10 {
+				return fmt.Errorf("params exceeds 256 KiB")
+			}
+		}
+		if v, ok := raw["max_steps"]; ok {
+			var n int64
+			if err := json.Unmarshal(v, &n); err != nil || n < 1 || n > bytecode.MaxStepsHard {
+				return fmt.Errorf("max_steps must be an integer in 1..%d", bytecode.MaxStepsHard)
 			}
 		}
 	case "linux.p2p_listen":

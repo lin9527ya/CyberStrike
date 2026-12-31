@@ -1039,6 +1039,13 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     与 `internal/server/inproc_restart_test.go`（死手锁后同进程口令重启）。
   - M11 后续仍待：SSO/外部身份、团队级数据库分区、72h 真实长稳运行与更大规模
     压测、FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 外部托管化。
+- **P1/M13 第一批：字节码 VM 执行轨道（三轨执行完整化第一步，2026-12-31）**：
+  - `internal/bytecode` 纯数据字节码与受限 DSL 编译器：定义紧凑 `CSVM v1` 二进制格式（magic/version/flags/max_steps/max_stack/locals/常量池/指令流；常量支持 null/bool/float64/string；指令集含常量/参数/字段/下标/局部/算术/比较/逻辑/跳转/数组/对象/`len`/返回，共 29 个 opcode），硬上限 code 64 KiB、module 128 KiB、常量 1024、局部 64、栈 256、`max_steps` 默认 200000/硬上限 1,000,000、字符串 64 KiB、数组 4096、对象键 1024、输出 1 MiB；`Encode/Decode/Validate` 校验指令边界、常量/局部下标与跳转目标，`Disassemble` 输出可读列表；编译结果确定性（同源同 SHA-256）。受限类 C DSL 语法：`function main(params) { ... }`、`let`、局部赋值、`i++/--`、`if/else`、`while`、`for`、`return`、`|| && == != < <= > >= + - * / % ! -`、成员/下标访问、数组/对象字面量、`len(expr)` 内建；无函数定义/调用（除 `len`）、无宿主/IO/syscall/文件/网络/并发原语，仅局部变量可赋值；静态分析输出 `params_used`（`params.x` 访问集合）；`Lint` 报告错误与告警（无 return、静态恒真/空条件循环依赖步数限制、大字符串常量、未使用局部变量等），源码 ≤64 KiB。
+  - `internal/bytecode/vm.go` 纯 Go 只读解释器（Workhorse 内置共享同一实现，零新增可执行/RX 页）：严格类型与边界检查（除零/取模零、非数值运算、越界下标、非对象字段访问、重复对象键、非有限数等均返回结构化错误），每 256 条指令检查 `context` 取消/超时，步数上限取 `min(header.max_steps, task.max_steps, 1,000,000)`；结果值校验为 JSON-safe 且 ≤1 MiB；`ErrStepLimit`/`ErrStack`/`ErrType`/`ErrRuntime` 具名错误。
+  - 新能力 `linux.bytecode`（`ExecUnit=EXEC_UNIT_BYTECODE_VM`，总数 42；`NoiseTier=1`、`AT_LEAST_ONCE`、`SHARED_READ`、`AIAllowed=true`、`TaintOutput=true`、`OutputNormalizer=norm.linux.bytecode.v1`、OS `linux/windows`、arch `amd64`、默认超时 15s，别名 `bytecode`）：参数 `path` 或 `bytecode_base64` 二选一（模块 ≤128 KiB）、可选 `params` 对象（≤256 KiB）与 `max_steps`（1..1,000,000）；`internal/capability/builtin.go` 同步 schema 与校验；Workhorse `implant/workhorse/vm.go` 解码模块并执行，结果以 `google.protobuf.Struct` 返回 `{supported,exec_unit:"bytecode_vm",vm_version,value,steps,max_steps,module_bytes,duration_ms}`，非法模块/参数映射 `INVALID_PARAMS`，超时/取消映射 `TIMEOUT`/`CANCELLED`；结果按既有 `task.result.linux.bytecode` 通用结构化 observation 归一化（报告 ATT&CK 映射补 `T1059`）。
+  - 工具面：`c2ctl bytecode lint --file <src> [--json]`、`compile --file <src> [--out module.csb] [--max-steps N] [--json|--base64]`（写文件 0600；`-` 支持 stdin/stdout）、`disasm --file module.csb`；新增 operator Web API `POST /api/web/bytecode/lint` 与 `POST /api/web/bytecode/compile`（严格 JSON 拒绝未知字段、`source` ≤64 KiB、`max_steps` ≤1,000,000；鉴权走 `authorizeOperatorAPI`，返回 `LintResult`/`{bytecode_base64,bytecode_size,info,warnings,disassembly?}`；编译错误 400）。
+  - 验证：新增 `internal/bytecode` 编译/编码/反汇编/运行/限制/取消/校验/篡改/诊断测试、`internal/capability/bytecode_test.go`、`implant/workhorse/vm_test.go`（inline/path/空参/错误/步数限制/超大文件）、`internal/server/webbytecode_test.go`；全量非 e2e 单测、`go vet`、Linux/Windows amd64/ghost/arm64 交叉构建与 `GOOS=linux go test -c ./tests/e2e` 通过；真实 Teamserver + Workhorse 实机闭环：`c2ctl bytecode compile` 生成 175B 模块 → 会话上线 → `c2ctl run <session> linux.bytecode --params-json ... --wait` 返回 `TASK_STATE_COMMITTED`，结构化 `value={sum:4,host:"live-box",tag:"vm-live"}`、`steps=114`、`max_steps=5000`、`module_bytes=175`。
+  - 边界：DSL 为受限类 C 子集，不支持自定义函数/调用（除 `len`）、`break/continue`、位运算、嵌套块级作用域（局部变量函数级扁平）、格式化输出/异常捕获；VM 为纯数据计算轨道，不提供目标读写/syscall/网络/进程能力（此类仍由受治理的原生能力承担），暂未接 `StructuredEmit` 专用投影或世界模型实体投影（仅通用结果 observation）；编译/lint 无服务端持久化与 Web 编辑器界面，编译产物通过 CLI/HTTP 返回后由操作员以 base64/文件参数交给任务；模块仓库 `bytecode` kind 尚未与能力派发自动联动（仍走 `linux.bytecode` 参数路径）；Linux 真实运行未验证（本机 Windows 实机验证）。
 - **P0/M12 第五批（P0 收尾）：长任务 Job 管理、BOF 崩溃隔离、Payload Store 版本/diff、动态补全与时间线（2026-12-31）**：
   - 长任务 Job 管理：在 Teamserver 控制面实现 `jobManager`（`internal/server/jobs.go`），为存活超过单次 RPC 的会话级流式操作提供稳定 `job_id`、状态机（`RUNNING`/`CANCELLING`/`COMPLETED`/`CANCELLED`/`FAILED`）、每会话 32 个活动作业上限、最近 128 条结束历史、输入/输出字节计数与可取消函数。首批接入 PTY 终端（`ptySession` 的 `jobID`，取消时 `Finalize("operator_cancel", true)`，输入/输出按字节计入）与端口转发 Tunnel（forward/reverse 派生可取消上下文，取消即结束流；包含反向隧道接收/发送字节）。每次 open/close/cancel 写入 outbox（`job.opened`/`job.closed`/`job.canceled`）与 `audit_ledger`（`job.open`/`job.close`/`job.cancel`）；新增 operator-only RPC `ListJobs`（按会话/类型/是否含历史/limit 过滤，受项目范围与 `auditor` 只读约束）与 `CancelJob`（仅活动且可取消作业，项目/会话范围校验）；Connect-JSON 映射；`c2ctl jobs list/kill`；Web 会话工作台新增「作业」子页签（`JobsTab.tsx`，2.5s 轮询 `ListJobs`、显示类型/状态/目标/流量/摘要并提供取消按钮，`WorkspaceTab` 与 hash 路由增加 `jobs`）。任务执行仍归持久化任务台账、Blob 传输仍归 `blobxfer`，不重复建账。
   - BOF 崩溃隔离原型：`implant/workhorse/bof_isolated.go` 将 `linux.bof` 的每次执行放入当前 Workhorse 二进制的短生命周期子进程（环境变量 `CS_WORKHORSE_BOF_HELPER=1` 在 `main()`/测试 `TestMain` 加载配置前进入 helper 模式）：COFF/base64/入口/参数通过 stdin JSON 传入，结果（返回值/Beacon 输出）经 stdout JSON 返回；父进程对 stdout/stderr 使用有界缓冲，默认 30s 超时（能力参数新增可选 `timeout_ms`，1..600000，默认 30000；`internal/capability/builtin.go` 同步 schema 与校验），超时杀死子进程并映射 `TIMEOUT`，子进程异常退出（空指针/非法指令/访问违例等）映射为 `errBOFCrash` 结构化错误并保留退出码，父进程继续正常轮询。Windows 实机用 mingw 编译真实 COFF fixture 验证正常调用、空指针崩溃后父进程存活并可继续执行下一个 BOF、死循环 400ms 超时杀死、超限 `timeout_ms` 拒绝。
@@ -1149,6 +1156,7 @@ internal/wire/          L3 帧确定性编解码与校验
 internal/worldmodel/    世界模型 v1：观测、归并、规范节点/边、图投影
 internal/task/          任务状态机 v1、派发、结果归一化、footprint 生命周期
 internal/gateway/       植入体 HTTP/WebSocket/TCP/DoH/DNS-TXT/Noise_IK 网关（/v1/{handshake,poll,ws,doh}、/dns-query、UDP/TCP DNS 隧道、/oob/、塑形路由）
+internal/bytecode/      BYTECODE_VM 轨道：CSVM v1 紧凑格式、受限 DSL 编译器/lint/反汇编、纯数据解释器
 internal/dohwire/        RFC 8484 DNS 线格式编解码（TXT cs.doh + EDNS0 选项 65001 分片）
 internal/dnstunnel/      DNS TXT 隧道线格式（QNAME 头/base32 标签、TXT 分片响应、消息分片）
 internal/pivot/         服务端 L3 Pivot/SOCKS/RELAY 流管理、信用窗口流控
@@ -1845,6 +1853,39 @@ go test ./internal/policy -run TestExtraDLLImports -count=1 -v
 go test ./internal/task -run TestBOFPECapabilityExtraDLLGovernance -count=1 -v
 go test ./implant/workhorse -run 'TestTransportDriverSelection|TestHTTPConnectProxy|TestSOCKS5Proxy|TestImplantClientCarrierUsesProxy|TestCapsBOFPE' -count=1 -v
 go test ./internal/beacon -count=1 -v
+```
+
+## P1/M13 字节码 VM 执行轨道快速验证
+
+```bash
+# 1) 编写受限 DSL 源码（function main(params) { ... }，无宿主/IO/syscall 调用）
+cat > sample.c <<'EOF'
+function main(params) {
+  let total = 0;
+  for (let i = 0; i < params.count; i++) {
+    if (i % 2 == 0) { total = total + i; } else { total = total - 1; }
+  }
+  return {"sum": total, "host": params.host};
+}
+EOF
+./bin/c2ctl bytecode lint --file sample.c
+./bin/c2ctl bytecode compile --file sample.c --out module.csb --json > compile.json
+./bin/c2ctl bytecode disasm --file module.csb
+
+# 2) 通过任务面执行（先由模块编译结果构造 params JSON：bytecode_base64 + params + max_steps）
+./bin/c2ctl run <session_id> linux.bytecode --params-json '{"bytecode_base64":"...","params":{"count":5,"host":"box"},"max_steps":5000}' --wait
+
+# 3) Web 编译/lint（operator API，POST JSON；严格字段校验）
+curl -s -X POST http://127.0.0.1:7446/api/web/bytecode/lint \
+  -H "Authorization: Bearer <token>" -H 'Content-Type: application/json' \
+  -d '{"source":"function main(params){return params.x + 1;}"}'
+curl -s -X POST http://127.0.0.1:7446/api/web/bytecode/compile \
+  -H "Authorization: Bearer <token>" -H 'Content-Type: application/json' \
+  -d '{"source":"function main(params){return params.x + 1;}","max_steps":10000,"disassemble":true}'
+
+go test ./internal/bytecode ./internal/capability -count=1 -v
+go test ./implant/workhorse -run 'TestBytecodeVM' -count=1 -v
+go test ./internal/server -run 'TestWebBytecode' -count=1 -v
 ```
 
 ## M12/P0 Job、BOF 隔离、Payload diff 与动态补全快速验证
