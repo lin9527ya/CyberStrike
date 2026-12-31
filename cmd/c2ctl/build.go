@@ -64,11 +64,6 @@ var buildCmd = &cobra.Command{
 		if implantLang != "go" && implantLang != "rust" {
 			return fmt.Errorf("invalid --implant-lang %q (want go or rust)", implantLang)
 		}
-		if implantLang == "rust" {
-			if len(buildFlags.edgeURLs) > 0 || buildFlags.beaconShaping {
-				return errors.New("Rust Workhorse Phase 1 supports direct HTTP(S) endpoints only; --edge-url/--beacon-shaping require --implant-lang go")
-			}
-		}
 		var ghostBindName, ghostBindValue string
 		if raw := strings.TrimSpace(buildFlags.ghostBindEnv); raw != "" {
 			if !buildFlags.ghostNative {
@@ -406,7 +401,7 @@ func init() {
 	buildCmd.Flags().StringArrayVar(&buildFlags.edgeURLs, "edge-url", nil, "edge gateway base URL (repeat for primary/backup failover)")
 	buildCmd.Flags().StringVar(&buildFlags.edgeTransport, "edge-transport", "http", "edge carrier transport: http (shaped request/response) or ws (shaped RFC6455 /v1/ws action frames)")
 	buildCmd.Flags().BoolVar(&buildFlags.beaconShaping, "beacon-shaping", false, "embed the listener's active shaping profile for direct beacon-level HTTP/WS shaping (no edge gateway)")
-	buildCmd.Flags().StringVar(&buildFlags.implantLang, "implant-lang", "go", "implant implementation to build: go (default) or rust (Phase 1 HTTP carrier core)")
+	buildCmd.Flags().StringVar(&buildFlags.implantLang, "implant-lang", "go", "implant implementation to build: go (default) or rust (multi-carrier + shaping)")
 	buildCmd.Flags().StringVar(&buildFlags.rustCargo, "rust-cargo", "", "cargo binary for --implant-lang rust (default CYBERSTRIKE_CARGO / CARGO / cargo)")
 	buildCmd.Flags().StringVar(&buildFlags.rustTarget, "rust-target", "", "optional Rust target triple (e.g. x86_64-pc-windows-gnu)")
 }

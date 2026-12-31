@@ -285,6 +285,17 @@ func (c *wsClient) exchangeRaw(payload []byte) ([]byte, error) {
 	}
 }
 
+// decodeShapedWSGatewayReply decodes a reply from a shaped WebSocket carrier.
+// Direct gateway /v1/ws replies carry the 0x00/0x01 status prefix; edge
+// backhaul WS success replies carry the bare protobuf payload because
+// serveBackhaulWSHTTP writes the raw upstream body. Accept both shapes.
+func decodeShapedWSGatewayReply(data []byte) ([]byte, int, string, error) {
+	if len(data) > 0 && data[0] != 0 && data[0] != 1 {
+		return data, http.StatusOK, "", nil
+	}
+	return decodeWSGatewayReply(data)
+}
+
 func decodeWSGatewayReply(data []byte) ([]byte, int, string, error) {
 	if len(data) == 0 {
 		return nil, http.StatusOK, "", nil

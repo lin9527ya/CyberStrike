@@ -11,6 +11,7 @@ mod proxy;
 mod runtime;
 mod ratelimit;
 mod serverkey;
+mod shaping;
 mod telemetry;
 mod tls;
 mod wire;
@@ -110,6 +111,11 @@ fn handle_frame(
                 Ok(false) => {}
                 Err(e) => eprintln!("server key update rejected epoch={} err={e}", su.epoch),
             },
+            Some(pb::control_message::Body::ShapingDirective(dir)) => {
+                if let Some(report) = client.apply_shaping_directive(&dir) {
+                    pending_controls.push(report);
+                }
+            }
             Some(pb::control_message::Body::TrafficPolicy(tp)) => {
                 client.blob_kbps = tp.blob_kbps;
                 client.tasks_per_min = tp.tasks_per_min;
@@ -217,73 +223,135 @@ async fn run(mut client: Client, cfg: &ImplantConfig) -> Result<(), String> {
                 }
             }
         }
-        let telemetry_due = next_telemetry_at
-            .map(|t| Instant::now() >= t)
-            .unwrap_or(true);
-        let mut extra_frames: Vec<pb::Frame> = Vec::new();
-        if telemetry_due {
-            let (running, queued) = rt.snapshot();
-            let (completed, failed) = rt.task_counts();
-            let snap = TelemetrySnapshot {
-                uptime_sec: stats_start.elapsed().as_secs() as i64,
-                sleep_sec: client.sleep_sec,
-                jitter_pct: client.jitter_pct,
-                key_epoch: client.epoch,
-                poll_count,
-                tasks_completed: completed,
-                tasks_failed: failed,
-                tasks_running: running,
-                tasks_queued: queued,
-                blob_pending: false,
-                pivots_active: 0,
-                traffic_blob_kbps: if client.blob_kbps > 0 { Some(client.blob_kbps) } else { None },
-                traffic_tasks_per_min: if client.tasks_per_min > 0 { Some(client.tasks_per_min) } else { None },
-                interactive_boost: rt.interactive_boosted(),
-            };
-            match build_telemetry_frame(&snap) {
-                Ok(tf) => extra_frames.push(tf),
-                Err(e) => eprintln!("telemetry frame encode failed: {e}"),
+        let mut poll_resp: Option<pb::FrameBundle> = None;
+        let mut probe_poll = false;
+        if client.probe_due && client.has_staged_shaping() && !client.candidate_active() {
+            if client.begin_probe_attempt() {
+                match client.build_poll_bundle(&[], &[], &[]) {
+                    Err(e) => {
+                        if let Some(report) = client.finish_probe_failure(0, &e.to_string(), "E_PROFILE_BLOCKED") {
+                            pending_controls.push(report);
+                        }
+                        eprintln!("shaping canary probe encode failed; restored baseline: {e}");
+                    }
+                    Ok(probe_bundle) => match client.poll_probe(&probe_bundle).await {
+                        Ok(resp) => {
+                            poll_resp = Some(resp);
+                            probe_poll = true;
+                            poll_count += 1;
+                            if let Some(report) = client.probe_success_report(200) {
+                                pending_controls.push(report);
+                            }
+                            eprintln!(
+                                "shaping canary probe succeeded profile_version={} rollout_recent={}",
+                                client.profile_version, client.rollout_recent()
+                            );
+                        }
+                        Err((status, msg)) => {
+                            if let Some(report) = client.finish_probe_failure(status, &msg, "E_PROFILE_BLOCKED") {
+                                pending_controls.push(report);
+                            }
+                            eprintln!("shaping canary probe failed; restored baseline status={status} err={msg}");
+                            tokio::time::sleep(Duration::from_millis(150)).await;
+                            continue;
+                        }
+                    },
+                }
             }
         }
-        let bundle = match client.build_poll_bundle(&pending_results, &pending_controls, &extra_frames) {
-            Ok(b) => b,
-            Err(e) => {
-                eprintln!("build poll bundle failed: {e}");
-                tokio::time::sleep(Duration::from_secs(1)).await;
-                continue;
-            }
-        };
-        match client.poll(&bundle).await {
-            Ok(resp) => {
-                pending_results.clear();
-                pending_controls.clear();
-                poll_count += 1;
-                if telemetry_due {
-                    next_telemetry_at = Some(Instant::now() + Duration::from_secs(TELEMETRY_INTERVAL_SECS));
+        if !probe_poll {
+            let telemetry_due = next_telemetry_at
+                .map(|t| Instant::now() >= t)
+                .unwrap_or(true);
+            let mut extra_frames: Vec<pb::Frame> = Vec::new();
+            if telemetry_due {
+                let (running, queued) = rt.snapshot();
+                let (completed, failed) = rt.task_counts();
+                let snap = TelemetrySnapshot {
+                    uptime_sec: stats_start.elapsed().as_secs() as i64,
+                    sleep_sec: client.sleep_sec,
+                    jitter_pct: client.jitter_pct,
+                    key_epoch: client.epoch,
+                    poll_count,
+                    tasks_completed: completed,
+                    tasks_failed: failed,
+                    tasks_running: running,
+                    tasks_queued: queued,
+                    blob_pending: false,
+                    pivots_active: 0,
+                    traffic_blob_kbps: if client.blob_kbps > 0 { Some(client.blob_kbps) } else { None },
+                    traffic_tasks_per_min: if client.tasks_per_min > 0 { Some(client.tasks_per_min) } else { None },
+                    interactive_boost: rt.interactive_boosted(),
+                };
+                match build_telemetry_frame(&snap) {
+                    Ok(tf) => extra_frames.push(tf),
+                    Err(e) => eprintln!("telemetry frame encode failed: {e}"),
                 }
-                for frame in resp.frames {
-                    handle_frame(&mut client, &mut rt, frame, &mut pending_results, &mut pending_controls);
+            }
+            let bundle = match client.build_poll_bundle(&pending_results, &pending_controls, &extra_frames) {
+                Ok(b) => b,
+                Err(e) => {
+                    eprintln!("build poll bundle failed: {e}");
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    continue;
+                }
+            };
+            match client.poll(&bundle).await {
+                Ok(resp) => {
+                    pending_results.clear();
+                    pending_controls.clear();
+                    poll_count += 1;
+                    if telemetry_due {
+                        next_telemetry_at = Some(Instant::now() + Duration::from_secs(TELEMETRY_INTERVAL_SECS));
+                    }
+                    poll_resp = Some(resp);
+                }
+                Err(ClientError::TransportLost) => {
+                    if client.candidate_active() {
+                        if let Some(report) = client.finish_probe_failure(0, "transport lost", "E_PROFILE_BLOCKED") {
+                            pending_controls.push(report);
+                        }
+                        eprintln!("candidate shaping poll failed; restored baseline");
+                        tokio::time::sleep(Duration::from_millis(150)).await;
+                        continue;
+                    }
+                    eprintln!("transport lost; re-handshaking");
+                    rt.abort_all();
+                    pending_results.clear();
+                    pending_controls.clear();
+                    client.reset_transport();
+                    continue;
+                }
+                Err(e) => {
+                    if client.candidate_active() {
+                        if let Some(report) = client.finish_probe_failure(0, &e.to_string(), "E_PROFILE_BLOCKED") {
+                            pending_controls.push(report);
+                        }
+                        eprintln!("candidate shaping poll failed; restored baseline: {e}");
+                        tokio::time::sleep(Duration::from_millis(150)).await;
+                        continue;
+                    }
+                    eprintln!("poll failed: {e}");
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    continue;
                 }
             }
-            Err(ClientError::TransportLost) => {
-                eprintln!("transport lost; re-handshaking");
-                rt.abort_all();
-                pending_results.clear();
-                pending_controls.clear();
-                client.reset_transport();
-                continue;
+        }
+        if let Some(resp) = poll_resp {
+            for frame in resp.frames {
+                handle_frame(&mut client, &mut rt, frame, &mut pending_results, &mut pending_controls);
             }
-            Err(e) => {
-                eprintln!("poll failed: {e}");
-                tokio::time::sleep(Duration::from_secs(1)).await;
-                continue;
-            }
+            client.after_poll_control();
         }
         while let Ok(done) = result_rx.try_recv() {
             rt.on_completed(done, &mut pending_results);
         }
         let delay = if !pending_results.is_empty() || !pending_controls.is_empty() {
             Duration::from_millis(50)
+        } else if client.probe_due || client.probe_retry_after_report() {
+            Duration::from_millis(25)
+        } else if (client.candidate_active() || client.has_staged_shaping()) && client.rollout_recent() {
+            Duration::from_millis(250)
         } else if rt.active() {
             if rt.interactive_boosted() { Duration::from_millis(100) } else { Duration::from_millis(300) }
         } else {

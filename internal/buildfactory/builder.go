@@ -380,7 +380,7 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 				continue
 			}
 			scorecard.Add(Check{ID: "build.compile", Status: "PASS", Detail: "rust cargo build succeeded"})
-			scorecard.Add(Check{ID: "build.implant_lang", Status: "PASS", Detail: "rust Phase 1 HTTP core",
+			scorecard.Add(Check{ID: "build.implant_lang", Status: "PASS", Detail: "rust workhorse",
 				Evidence: map[string]any{"implant_lang": "rust", "rust_target": spec.Target.RustTarget, "mutation": summary}})
 		} else if spec.Template.Name != "" {
 			compiler, outTail, cerr := compileTemplate(ctx, spec, attemptDir, tempOut, seed, summary, embedded)

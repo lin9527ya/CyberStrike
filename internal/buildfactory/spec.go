@@ -207,10 +207,7 @@ func (s *Spec) Normalize() error {
 	}
 	if s.Target.ImplantLang == "rust" {
 		if s.Target.Ghost {
-			return errors.New("buildfactory: Rust Workhorse Phase 1 does not support target.ghost yet")
-		}
-		if len(s.EdgeURLs) > 0 {
-			return errors.New("buildfactory: Rust Workhorse Phase 1 supports direct HTTP(S) endpoints only; edge_urls requires go")
+			return errors.New("buildfactory: Rust Workhorse does not support target.ghost yet")
 		}
 		if s.Template.Name != "" {
 			return errors.New("buildfactory: native templates require target.implant_lang=go")

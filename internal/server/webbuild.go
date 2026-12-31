@@ -291,7 +291,7 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	}
 	if implantLang == "rust" {
 		if req.Ghost {
-			return nil, http.StatusBadRequest, errors.New("Rust Workhorse Phase 1 不支持 Ghost")
+			return nil, http.StatusBadRequest, errors.New("Rust Workhorse 暂不支持 Ghost")
 		}
 		if err := rustbuild.ValidateTarget(goos, goarch, req.Ghost, false, ""); err != nil {
 			return nil, http.StatusBadRequest, err

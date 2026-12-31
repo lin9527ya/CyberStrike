@@ -562,7 +562,7 @@ func (c *implantClient) postEdgeWS(ctx context.Context, ep endpointState, body [
 		c.rotateEndpoint()
 		return nil, 0, fmt.Errorf("implant: invalid shaped ws response: %w", err)
 	}
-	out, status, errMsg, err := decodeWSGatewayReply(decoded)
+	out, status, errMsg, err := decodeShapedWSGatewayReply(decoded)
 	if err != nil {
 		c.ws.close()
 		c.ws = nil

@@ -93,7 +93,7 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 	}
 	if implantLang == "rust" {
 		if req.Ghost {
-			writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": "Rust Workhorse Phase 1 不支持 Ghost"})
+			writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": "Rust Workhorse 暂不支持 Ghost"})
 			return
 		}
 		if err := rustbuild.ValidateTarget(goos, goarch, req.Ghost, false, ""); err != nil {

@@ -55,10 +55,10 @@ func Available(sourceRoot, cargoOverride string) error {
 	return nil
 }
 
-// ValidateTarget rejects combinations Phase 1 Rust does not support yet.
+// ValidateTarget rejects combinations Rust does not support yet.
 func ValidateTarget(goos, goarch string, ghost, ghostNative bool, target string) error {
 	if ghost || ghostNative {
-		return errors.New("Rust Workhorse Phase 1 does not support --ghost/--ghost-native yet; use --implant-lang go")
+		return errors.New("Rust Workhorse does not support --ghost/--ghost-native yet; use --implant-lang go")
 	}
 	if strings.TrimSpace(target) == "" {
 		if goos != "" && goos != "windows" {

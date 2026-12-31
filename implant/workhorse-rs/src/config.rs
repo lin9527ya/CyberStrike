@@ -45,9 +45,9 @@ pub struct ImplantConfig {
     #[serde(default)]
     pub endpoints: Vec<EndpointConfig>,
     #[serde(default)]
-    pub edge: Option<Value>,
+    pub edge: Option<EdgeClientConfig>,
     #[serde(default)]
-    pub beacon_shaping: Option<Value>,
+    pub beacon_shaping: Option<BeaconShapingConfig>,
     #[serde(skip)]
     pub config_path: String,
 }
@@ -57,6 +57,30 @@ pub struct EndpointState {
     pub url: String,
     pub transport: String,
     pub priority: u32,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct EdgeProfileConfig {
+    #[serde(default)]
+    pub version: u32,
+    pub spec: crate::shaping::Profile,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct EdgeClientConfig {
+    #[serde(default)]
+    pub gate_key: String,
+    #[serde(default)]
+    pub profiles: Vec<EdgeProfileConfig>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct BeaconShapingConfig {
+    #[serde(default)]
+    pub gate_key: String,
+    #[serde(default)]
+    pub version: u32,
+    pub spec: crate::shaping::Profile,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -146,6 +170,32 @@ impl ImplantConfig {
             self.proxy_url = None;
         }
         let _ = crate::tls::TlsFingerprintConfig::parse_option(&self.tls_fingerprint)?;
+        if self.edge.is_some() && self.beacon_shaping.is_some() {
+            return Err("config: edge and beacon_shaping are mutually exclusive".into());
+        }
+        if let Some(edge) = self.edge.as_mut() {
+            let _ = decode_fixed::<32>(&edge.gate_key, "edge.gate_key")?;
+            if edge.profiles.is_empty() {
+                return Err("config: edge config requires at least one profile".into());
+            }
+            for (i, p) in edge.profiles.iter_mut().enumerate() {
+                p.spec
+                    .normalize()
+                    .map_err(|e| format!("config: edge profile[{i}]: {e}"))?;
+            }
+        }
+        if let Some(b) = self.beacon_shaping.as_mut() {
+            let _ = decode_fixed::<32>(&b.gate_key, "beacon_shaping.gate_key")?;
+            b.spec
+                .normalize()
+                .map_err(|e| format!("config: beacon_shaping profile: {e}"))?;
+            if b.spec.paths.is_empty() || b.spec.methods.is_empty() {
+                return Err("config: beacon_shaping profile requires method and path".into());
+            }
+            if b.version == 0 {
+                b.version = 1;
+            }
+        }
         Ok(self)
     }
 
@@ -206,19 +256,19 @@ impl ImplantConfig {
             if uri.is_empty() {
                 continue;
             }
-            list.push(EndpointState {
-                transport: Self::derive_transport(&uri, &e.transport),
-                url: uri,
-                priority: e.priority,
-            });
+            let mut transport = Self::derive_transport(&uri, &e.transport);
+            if self.edge.is_some() && e.transport.trim().is_empty() && transport == "http" {
+                transport = "edge".into();
+            }
+            list.push(EndpointState { transport, url: uri, priority: e.priority });
         }
         if list.is_empty() && !self.server_url.trim().is_empty() {
             let uri = self.server_url.trim().trim_end_matches('/').to_string();
-            list.push(EndpointState {
-                transport: Self::derive_transport(&uri, ""),
-                url: uri,
-                priority: 0,
-            });
+            let mut transport = Self::derive_transport(&uri, "");
+            if self.edge.is_some() && transport == "http" {
+                transport = "edge".into();
+            }
+            list.push(EndpointState { transport, url: uri, priority: 0 });
         }
         list.sort_by_key(|e| e.priority);
         list
