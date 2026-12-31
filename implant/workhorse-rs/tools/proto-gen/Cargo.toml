@@ -1,0 +1,8 @@
+[package]
+name = "proto-gen"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+prost-build = "0.13"
+protox = "0.7"

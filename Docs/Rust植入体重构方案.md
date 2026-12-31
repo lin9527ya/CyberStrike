@@ -1,0 +1,164 @@
+# CyberStrike 植入体 Rust 重构方案
+
+> 日期：2026-12-31  
+> 适用：`implant/workhorse`（Go Workhorse）→ Rust Workhorse 重构  
+> 定位：仅用于有明确授权的红队演练与渗透测试；控制面/策略/RoE/审批/租约/审计边界不变。
+
+## 1. 背景与目标
+
+当前 `implant/workhorse` 是 112 个 Go 文件、约 1.77 万行代码的 Go 植入体，已承载 Noise_IK、HTTP/WS/TCP/DoH/DNS、边缘与塑形、出站代理链、TLS 指纹、任务运行时、41+ 原生能力、Blob/OOB、Pivot/P2P/Relay、PTY、BOF/BOF-PE、Bytecode VM、睡眠保护、塑形金丝雀发布、密钥轮换与遥测等大量功能。`c2ctl build`、BuildFactory、Web 构建/预检和 e2e 均以 Go 源码路径及 `-ldflags -X main.embeddedConfigB64` 方式构建。
+
+设计文档（`Docs/2-架构选择.md`、`Docs/22-架构不足分析.md`、`Docs/全面拓展方案-1230.md`）明确推荐 **Go 控制面 + C/ASM Stage-0/Stage-1 + Rust 微内核/工兵型植入体** 的组合：Rust 无 GC 运行时、内存安全、LLVM 后端便于后续编译期变异与特性裁剪，能够减少复杂加密/协议解析的崩溃风险并缩小二进制特征。本方案在保持 Teamserver、边缘、协议契约和治理体系不变的前提下，将植入体逐步重构为 Rust。
+
+目标：
+
+1. **协议零变更**：沿用现有 protobuf 契约、L3 帧格式、Noise_IK 参数、配置 JSON schema、密钥轮换/冷端信封与任务/结果语义；不需要修改 Teamserver 或重做 DB 迁移。
+2. **治理不弱化**：任务、审批、RoE、租约、fencing、EDR 矩阵、AI 禁用、清理足迹和审计由控制面继续强制执行；Rust 植入体只执行已下发任务，不内置绕过服务端策略的能力。
+3. **渐进可验证**：Rust 与 Go 植入体双轨并行，按传输/能力矩阵分批迁移；真实 Teamserver 上双跑对比后再切换默认，不一次性大爆炸替换。
+4. **工程可维护**：目录、生成物、依赖锁、离线构建、测试矩阵和文档同步收口，避免多语言漂移（见 `Docs/23-隐患分析.md` 的双线维护风险）。
+
+## 2. 路线评估：原生 Go、BOF、Rust 与 PTY
+
+先给出对“命令应该用原生还是 BOF”的结论，再说明 Rust 重构与它们的关系：
+
+| 形态 | 适合场景 | 优点 | 限制 | 在本项目中的定位 |
+|---|---|---|---|---|
+| **原生结构化能力**（Go 现状 / Rust 重构后） | 第一方常用命令、跨平台只读/清理/治理能力 | 跨平台、无目标端编译/上传、结构化结果可进世界模型/脱敏/清理、天然受策略/审批/租约/EDR/AI 矩阵约束、可单元测试 | 每个能力需要内置实现与版本更新，二进制随内置能力增长 | **第一方命令主体**；Rust 重构的核心目标 |
+| **BOF/BOF-PE**（`linux.bof` / `linux.bof_pe` / 模块包） | Windows x64 社区 BOF、专项原生代码、快速复用第三方生态 | 复用 C/C++/COFF 生态、按需上传/内存执行、插件化 | 主要限 Windows x64；需 mingw 编译 COFF；Beacon API 兼容面有限；原生异常/崩溃风险；Linux 不适用；治理元数据需单独声明 | **扩展生态**，不是通用命令底座；后续以签名模块包 + 包装 capability 接入 |
+| **Bytecode VM**（`linux.bytecode`） | 纯数据计算、解析、受限脚本 | 无目标 IO/RX 页、服务端编译 lint、确定性强 | 无系统/网络/进程访问 | 纯计算轨道，不替代系统命令 |
+| **PTY 终端**（`terminal` 页签 / Linux PTY / Windows ConPTY） | 人工交互式 shell、临时复杂命令链 | 真正 `/bin/sh`/`cmd.exe`，适合人工即席操作 | 仅人工（AI/MCP 拒绝），需强制确认/包络，录像；不适合自动化/精确台账 | 人工交互兜底，不作结构化命令台账替代 |
+
+**结论：不要把常用命令全部改成 BOF。** 第一方常用命令以原生实现（Rust 重构后为目标形态）为主；BOF 用于第三方/社区生态与 Windows 专项扩展；PTY 负责人工任意交互；控制面通过 capability 注册表 + schema 驱动命令目录/别名/表单，而不是无限扩张硬编码命令表。
+
+## 3. 为什么改用 Rust
+
+依据设计文档和当前代码约束：
+
+- **内存安全与稳定性**：Noise_IK、cipher state、任务并发、流控、协议状态机均由 Rust 所有权/类型系统约束，减少复杂协议解析中的崩溃风险（目标机崩溃等同于掉线或暴露）。
+- **无 GC 运行时、体积与特征可控**：Rust 可裁剪 `std`/`no_std`（后续阶段）、`LTO + panic=abort + strip`，可结合 LLVM 后端的编译期变异管线（`Docs/10-构建与对抗验证工厂分析.md`），比 Go 更便于后续 Obfs/多态构建。
+- **三轨执行与插件化一致**：`EXEC_UNIT_NATIVE`、`COFF_BOF`、`BOF_PE`、`BYTECODE_VM` 契约已存在；Rust 核心负责原生执行/协议，BOF/PE 继续作为插件执行轨道，边界清晰。
+- **平台能力**：Windows Win32 API（`windows-sys`）与 Linux procfs/libc 可直接调用；Rust 对 Windows PE/LLVM 工具链适配更自然。
+- **风险与成本**：Rust 生态依赖引入供应链审计（crates/Cargo.lock/vendor）；异步运行时（tokio）与跨平台构建增加工程复杂度；高功能密度（PTY/BOF/PE/睡眠掩码/P2P）迁移成本高。因此采用渐进双轨、保留 Go 回退直到 parity 验收。
+
+## 4. 重构策略
+
+**渐进双轨、协议兼容、按能力矩阵分批迁移，最终 Rust 成为默认植入体并保留 Go 实现作为兼容回退直至验收。**
+
+- Rust 版放在独立目录 `implant/workhorse-rs/`；Go Workhorse 保持 `--implant-lang go` 可用。
+- `c2ctl build`/BuildFactory/Web 构建增加植入体语言选择，先默认 Go；Rust 达到验收门槛后切换默认。
+- 真实临时 Teamserver + `c2ctl` + 双植入体（Rust/Go）做互通与结果对比；e2e 增加 Rust 选择能力。
+- 阶段推进记录到 README、CLAUDE.md、`Docs/M0-M7最终验收报告.md`；不把未在 Linux 实机验证的项目写成已通过。
+
+## 5. 目标架构与约束
+
+- **运行时形态**：第一阶段 Rust `std` + `tokio` 异步运行时，跨平台单二进制（Windows/Linux amd64）；后续探索 `#![no_std]`/裁剪/`ghost` feature，但不为 `no_std` 牺牲协议与功能 parity。Release 配置 `lto = true`、`panic = "abort"`、`strip = true`、`codegen-units = 1`，预留 `mutation`/`ghost` 编译期扩展接口。
+- **协议零变更**：完全沿用 `proto/cyberstrike/v1/*.proto`、`internal/wire` 帧格式、Noise_IK（X25519 + ChaCha20-Poly1305 + BLAKE2s，nonce 由 monotonic sequence 派生）、配置 JSON schema（`listener_id/server_url/implant_uuid/key_id/private_key/server_public_key/server_key_epoch/cold_root_public_key/sleep_sec/jitter_pct/kill_date_unix/max_concurrent_tasks/rekey_after_sec/rekey_after_bytes/tls_fingerprint/proxy_url/endpoints/edge/beacon_shaping`）、密钥轮换/服务端公钥更新签名验证和加密载荷（`embeddedConfigB64`）。Teamserver、边缘、Workhorse Go、`c2ctl`、SDK 不改 wire 语义。
+- **能力契约一致**：能力 ID/别名/参数 schema/输出 Protobuf 或 `google.protobuf.Struct`/错误码（`INVALID_PARAMS`/`NOT_FOUND`/`ACCESS_DENIED`/`TIMEOUT`/`CANCELLED`/`INTERNAL`）与 Go 版逐一对齐；任务取消、探测、幂等去重、重复结果不重发、Big result Blob/OOB、ratelimit、heartbeat policy 与 work window 语义一致。
+- **治理不弱化**：沿用服务端策略/RoE/HITL/租约/审批/EDR/AI 矩阵；Rust 侧只执行已下发任务；高危能力保持 `AIAllowed=false`、EDRMatrix、cleanup recipe/footprint 与人工审批默认要求。
+- **构建与供应链**：Rust crates 必须在 `Cargo.lock` 锁定版本；BuildFactory 离线构建使用 `cargo --offline`，可在气隙环境通过 vendor/本地 registry 提供依赖；更新 `scripts/supply-chain-check.sh`、`deps.lock`（Cargo.lock 哈希）并在 `CLAUDE.md` 记录；禁止 git/path 依赖。
+- **配置注入**：Rust `build.rs` 读取 `CYBERSTRIKE_EMBEDDED_CONFIG_B64` / `CYBERSTRIKE_MUTATION_SALT` / `CYBERSTRIKE_MUTATION_LEVEL` 环境变量，生成 `embedded_config.rs` 到 `OUT_DIR` 并 `cargo:rerun-if-env-changed`；`c2ctl build`、BuildFactory、Web build/preflight 对 Rust 传入同等配置，不把配置写死到源码或仓库。
+
+## 6. 目录与模块规划
+
+```
+implant/workhorse-rs/
+  Cargo.toml, Cargo.lock, build.rs
+  src/
+    main.rs                CLI 参数(-config/-self-test)、退出/kill-date、日志
+    config.rs              provision ImplantConfig/TLS/Endpoint/Edge/Beacon/Proxy JSON 解析
+    generated/             由 proto 生成并提交的 Rust 模块（不手改）
+    wire.rs                Frame/FrameBundle/SealedEnvelope 与结构校验
+    noise.rs               Noise_IK initiator、key_epoch/rekey、transport key/sequence
+    crypto.rs              X25519/Ed25519/ChaCha20Poly1305/BLAKE2s/SHA-256/Base64
+    serverkey.rs           ServerKeyUpdate 签名验证与 peer key 持久化
+    heartbeat.rs           work window/jitter/long-tail/next start（对齐 internal/hbpolicy）
+    carrier/
+      http.rs, ws.rs, tcp.rs, doh.rs, dns.rs, edge.rs, beacon.rs, pipe.rs
+      proxy.rs             HTTP CONNECT / SOCKS5 dialer
+      shaping.rs           shaping Profile JSON/transforms/templates/canary probe
+      tls.rs               outer TLS config（rustls，尽可能对齐 TLSFingerprint）
+    client.rs              handshake/poll/action frames/transport failover/rekey
+    runtime.rs             并发任务 runtime/queue/cancel/probe/ratelimit/telemetry
+    capability/
+      mod.rs, params.rs    参数解析/校验/结果编解码与错误码映射
+      fs.rs, sys.rs, net.rs, proc.rs, exec.rs, cred.rs, user.rs, ...
+      bytecode.rs           CSVM v1 解释器（移植 internal/bytecode）
+      bof.rs / bof_pe.rs    COFF/PE 加载（阶段 4 迁移）
+      pty.rs                Linux openpty / Windows ConPTY
+    blob/                   BlobChunk/BlobInit/BlobFinalize + SACK 流控 + OOB 上传
+    pivot.rs / relay.rs      L3 Pivot/RELAY/credit window/SOCKS（阶段 4）
+    sleepmask.rs / ghost    睡眠密封/Windows VirtualLock/Ghost feature（阶段 4）
+  tools/proto-gen/          开发期 proto -> Rust 生成器（protox + prost-build）
+  tests/
+    fixtures/               协议/Noise/帧/配置 golden vectors
+```
+
+- **Proto 生成**：`make proto-rust` 运行 `tools/proto-gen` 生成 `src/generated/cyberstrike.v1.rs` 并提交入库，避免目标构建需要 `protoc`/网络；生成物不手改，与 Go/TS 生成物一起受契约变更规则约束。
+- **候选 crates（初版，Phase 0 逐项核对版本与许可证/供应链）**：`prost`/`prost-types`（protobuf）、`x25519-dalek`/`ed25519-dalek`（密钥/验签）、`chacha20poly1305`（含 XChaCha20）、`blake2`/`sha2`、`base64`、`serde`/`serde_json`、`tokio`（runtime/time/net/process/sync）、`reqwest`+`rustls-tls`（HTTP/HTTPS/DoH 与代理；后续可换轻量 `hyper`+`rustls`）、`tokio-tungstenite`（WS）、`url`、`rand`、`regex`（grep）、`flate2`/`miniz_oxide`（gzip shaping）、`chrono`/`chrono-tz`（工作时段/时区）、`libc`（Linux）、`windows-sys`（Win32 API，Windows GNU target）、`protox`/`prost-build`（仅生成工具）。所有版本以 `Cargo.lock` 锁定；禁止未经核对的 git 依赖。
+- **工具链**：目标机安装 Rust stable，Windows 优先 `x86_64-pc-windows-gnu`（复用已安装 MinGW-w64 gcc 链接器），Linux 使用 `x86_64-unknown-linux-gnu`/`musl`；本机验证 Windows 实机编译/运行，Linux 交叉编译与环境允许时实跑。
+
+## 7. 构建集成
+
+1. **`cmd/c2ctl/build.go`**：新增 `--implant-lang go|rust`（先默认 `go`，可由 `CYBERSTRIKE_IMPLANT_LANG` 覆盖）、`--rust-cargo`、`--rust-target`；Rust 分支调用 `internal/rustbuild` 构建 `implant/workhorse-rs`，通过环境变量注入配置；`build_spec_json` 增加 `implant_lang`/`rust_target`。Phase 1 对 `--ghost`/`--ghost-native`/`--edge-url`/`--beacon-shaping` 返回明确错误，仍走 Go 实现。
+2. **`internal/rustbuild`**：统一封装 cargo 查找（`--rust-cargo` > `CYBERSTRIKE_CARGO` > `CARGO` > `cargo`）、`cargo build --release --locked`、目标 triple、离线构建、输出定位、配置/变异环境变量注入与目标能力校验。
+3. **`internal/buildfactory/{spec.go,builder.go}`**：`TargetSpec` 增加 `implant_lang`、`rust_target`；默认 `go`；Rust 分支用 `rustbuild` 离线构建、写 scorecard（`build.compile`/`build.implant_lang`）、跳过 Go overlay/ldflags；Phase 1 拒绝 `ghost`/原生模板/`edge_urls`。`Builder` 增加 `CargoBinary`。
+4. **`internal/server/webbuild.go`、`webpreflight.go`**：请求增加 `implant_lang`；Rust PC 分支通过 `rustbuild` 构建到临时文件再走原有静态预检/构建记录/载荷血缘流程；Web 构建响应与 `build_spec` 增加语言字段；Phase 1 对 Ghost/非主机目标返回明确错误。
+5. **Makefile**：新增 `proto-rust`、`rust-build`、`rust-test` 目标；`CLAUDE.md`/README 记录工具链与验证命令。
+6. **e2e/测试**：`tests/e2e` 构建 helper 后续支持 `CYBERSTRIKE_IMPLANT_LANG=rust`（或新测试）并补 README；Windows 主机继续如实记录 Linux-only e2e 限制。
+
+## 8. 分批迁移路线
+
+### Phase 0：工具链、脚手架与构建开关（第一步）
+
+- 安装 Rust stable + 目标（`x86_64-pc-windows-gnu` 等）并验证 `cargo --version`；创建 `implant/workhorse-rs/`；配置 `Cargo.lock`、离线构建方案/供应链校验；生成并提交 protobuf Rust 代码；`build.rs` 配置注入；实现配置解析（embedded base64、endpoints/edge/beacon/proxy/TLS fingerprint 字段兼容）与 CLI `-config`/`-self-test`；实现最小 Noise/wire 与 `c2ctl build --implant-lang rust|go`、BuildFactory/Web build/preflight Rust 分支。
+- 验收：`cargo test`；`cargo build --release`（Windows GNU）；与真实 Go Teamserver 的 Noise_IK/握手/密封帧兼容；`go build ./...` 与 Go 默认路线不受影响。
+
+### Phase 1：核心会话 + HTTP 载体 + 基础能力
+
+- `client.rs`：HTTP(S) `/v1/handshake`、`/v1/poll`，Noise_IK 握手、key epoch/rekey、409 epoch 冲突恢复、transportID、`X-CS-Transport`、外层 TLS（rustls：ALPN/versions/SNI/insecure-verify；rustls 不支持的指纹项显式记录边界）、`ServerKeyUpdate` 验签与 peer key 持久化、kill-date、`-self-test`。
+- `runtime.rs`：并发任务池（默认 4、上限 32）、队列/取消/`ProbeTaskState`/`TaskCancelled`/重复任务去重、结果 ring 缓存与重发、任务超时/取消、telemetry 初始与周期快照（`FRAME_TYPE_TELEMETRY`）、`TrafficPolicy`/task pacing 基础语义。
+- **核心能力（第一批，输出与 Go 版同型）**：`linux.whoami`、`linux.hostname`、`linux.ps`、`linux.ls`、`linux.cat`、`linux.stat`、`linux.hash`、`linux.env`、`linux.sysinfo`、`linux.netstat`、`linux.users`、`linux.port_check`、`linux.rm`、`linux.upload`、`linux.upload_chunk`、`linux.exec`（显式 argv、无 shell、上下文超时）、`linux.cred_enum`、`linux.cron`、`linux.reg`。
+- 验收：真实临时 Teamserver（HTTP listener + Windows 本机）→ `c2ctl build --implant-lang rust` → Rust Workhorse 上线 → `linux.whoami`/`hostname`/`ps`/`ls`/`env`/`sysinfo`/`netstat`/`users`/`cred_enum`/`cron`/`reg`/`exec` 返回 `TASK_STATE_COMMITTED` 结构化结果；与 Go Workhorse 同 Teamserver 双跑对比；配置不回显明文（b64 注入）；`go test` 非 e2e 回归、`cargo test`、Windows GNU release 构建；Linux 目标编译检查（无运行环境则记录）。
+- 边界：Phase 1 不迁移 WS/TCP/DoH/DNS/edge/beacon、Pivot/P2P/PTY/BOF/Blob 大结果/OOB、sleepmask/ghost；Go 仍默认并承接未迁移能力。
+
+### Phase 2：传输/隐身/配置全量补齐
+
+- 迁移 WS `/v1/ws`（action frame 0x01/0x02、Noise 同语义）、TCP length-prefixed carrier、DoH `/dns-query`/`/v1/doh`（移植 `internal/dohwire`）、DNS TXT 隧道（`internal/dnstunnel`）、HTTP/SOCKS5 代理链、边缘 L1（`EdgeEnvelope`/gate HTTP 动作/WS）、beacon shaping（`internal/shaping` 的 JSON/form/template/raw、gzip/xor/xchacha20、模板/canary probe）、服务端塑形金丝雀 `ShapingProbeResult`、transport failover/rekey age/bytes、TLS 指纹可用项与限制说明、rate limiter/telemetry 完整语义；向量测试 + 每个 carrier 的真实 Teamserver 联调；`tests/e2e` 支持选择 Rust 植入体并文档化。
+
+### Phase 3：完整执行面与数据面
+
+- 迁移 Blob 大结果传输（`BlobInit/Chunk/Finalize`、SACK、OOB 307 直传/密钥、`blobxfer` 兼容）、rate limit（Blob/OOB KiB/s、tasks_per_min、interactive boost）。
+- 迁移 P2P/RELAY/Pivot/SOCKS/port-forward 数据面（credit window、L3 streams、reverse pivot）、SMB pipe（Windows）、PTY（Linux openpty/Windows ConPTY、Asciicast 兼容/流控）、命名管道。
+- 迁移剩余能力：`linux.process_control`、`linux.service_enum`、`linux.registry_write/delete`、`linux.port_scan`、`linux.screenshot`、`linux.clipboard`、`linux.token_enum/cred_collect/persist_install/remove/inject/token_impersonate`、`linux.bof`/`linux.bof_pe`（COFF/PE 加载）、`linux.bytecode`（CSVM v1）；同时优先用 Rust 实现控制台基础命令包（`pwd/find/grep/tail/strings/procinfo/netconfig/resolve/groups/mkdir/cp`）。
+- 迁移 sleepmask/stealth/Windows `VirtualLock`/`ghost` feature；`ghost-native` 仍可包装 Rust PE 核心。
+
+### Phase 4：切换默认、兼容收口与文档
+
+- Rust/Go parity matrix（传输/能力/错误码/取消/大结果/分片/重连/密钥轮换/PTY/BOF/塑形）验收；真实 Teamserver + Windows/Linux 环境跑通既有 e2e 场景（Windows 主机无法运行 Linux-only `tests/e2e` 时在 Linux CI/环境运行并如实记录）。
+- `c2ctl build`/BuildFactory/Web build/preflight 默认切到 Rust（保留 `--implant-lang go` 回退）；`deps.lock`/`supply-chain-check.sh`、README、CLAUDE.md、验收报告新增 Rust Workhorse 章节（架构/工具链/迁移范围/已知边界）。
+- parity 与稳定性验证完成前不删除 Go Workhorse；最终移除 Go 源码单独提交决定。
+
+## 9. 关键改动文件/复用点
+
+- Rust 新目录：`implant/workhorse-rs/`（全部新实现，参照 Go 源文件逐模块移植，不直接复制 Go 生成物）。
+- 构建入口：`cmd/c2ctl/build.go`、`internal/buildfactory/{spec.go,builder.go}`、`internal/server/{webbuild.go,webpreflight.go}`、新增 `internal/rustbuild/rustbuild.go`、`tests/e2e` build helper。
+- 协议参考实现（只读/对照，不改契约）：`internal/wire`、`internal/noisechan`、`internal/provision`、`internal/hbpolicy`、`internal/serverkey`、`internal/shaping`、`internal/dohwire`、`internal/dnstunnel`、`implant/workhorse/*.go`（作为 Go 参考/回归 oracle）。
+- 生成物/规则：`proto/cyberstrike/v1/*.proto` → `implant/workhorse-rs/src/generated/` 与 `make proto-rust`；`scripts/supply-chain-check.sh`、`deps.lock`；`CLAUDE.md` 更新 Rust 构建/验证规则。
+- 既有实机验证工具：复用临时 Teamserver + `c2ctl build`/`c2ctl login`/`c2ctl run --wait` 流程。
+
+## 10. 验证计划
+
+- 每个阶段：`cargo test --locked`、`cargo build --release --locked`（Windows GNU）+ `go test ./internal/... ./pkg/... ./cmd/... -count=1`（Go 服务端/构建回归）+ `go vet` 相关包 + `buf lint`/`buf breaking`（仅当 proto 变化时）；依赖/供应链变化时运行 `./scripts/supply-chain-check.sh` 并记录 Rust 锁文件校验。
+- Phase 1 真实闭环：临时 Teamserver（HTTP listener）→ `c2ctl build --implant-lang rust` → Rust Workhorse 上线 → `c2ctl run <session> linux.whoami --wait` 等基础能力返回 `TASK_STATE_COMMITTED`；取消/超时/并发与 Go 版同场景对比；Windows 本机实跑；Linux 仅交叉编译/环境允许时实跑并明确标注。
+- 构建集成验证：`c2ctl build --implant-lang rust` 注入配置且二进制不含明文敏感配置（与 Go 一样由 base64 配置注入）；kill-date/`-self-test`；默认 `--implant-lang go` 保持既有行为。
+- 前端若有控制台命令目录改动，按项目规则 `npm run typecheck && npm run build` 更新 `web/dist`；与植入体重构分开展示。
+- 每个阶段形成中文文档记录：README/CLAUDE/`Docs/M0-M7最终验收报告.md` 新章节，如实记录未在 Linux 实机运行/未完成的 parity 项。
+
+## 11. 风险与边界
+
+- **迁移周期长**：17.7k 行 Go 功能密度高；必须按阶段分批，不能宣称一次完成全量 parity。Phase 1 仅覆盖 HTTP(S) 会话与核心只读/基础能力；WS/TCP/DoH/DNS/edge/beacon、PTY、BOF/BOF-PE、Bytecode VM、Pivot/P2P/Blob/OOB、sleepmask/ghost 仍在 Go 或后续阶段。
+- **Rust 依赖供应链**：新增 crates 需版本锁定、许可证/来源核对、离线 vendor/registry 与校验；禁止 git/path 依赖；构建环境需 cargo 工具链（缺失时应给出明确错误并回退 Go 构建）。
+- **协议字节级兼容**：Noise_IK、protobuf 字段顺序、帧校验、配置注入、密钥轮换签名必须与 Go/Teamserver 完全一致；以真实 Teamserver 双跑与 golden vectors 验证。
+- **工具链/平台差异**：Windows GNU target 依赖 MinGW 链接器；Linux 交叉编译/运行依赖环境；TLS 指纹（rustls 能力边界，uTLS/ECH/扩展顺序不可用）需如实记录；不伪造 Linux 实机验证。
+- **安全治理**：不因重写弱化策略/RoE/审批/租约/EDR/AI 边界；新增能力（尤其凭据/AD/云/横向）继续走 capability manifest、linter、清理 recipe、脱敏与审计。
+- **双线维护漂移**：迁移期间 Go/Rust 两套实现必须共用配置与协议测试；最终切换前保留 Go 回退并记录 parity 结果。

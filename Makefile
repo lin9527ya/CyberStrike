@@ -5,7 +5,7 @@ BUF_BASELINE ?= .git#branch=main
 
 export PATH := $(shell go env GOPATH)/bin:$(PATH)
 
-.PHONY: help proto lint breaking test web-build build typecheck check e2e stage0 soak
+.PHONY: help proto proto-rust lint breaking test web-build build typecheck check e2e stage0 soak rust-build rust-test
 
 help:
 	@echo "make proto      - regenerate Go + TypeScript contracts with buf"
@@ -19,9 +19,21 @@ help:
 	@echo "make e2e        - build and run the real-binary e2e suite"
 	@echo "make stage0     - build the native Windows Ghost Stage-0 loader (mingw-w64)"
 	@echo "make soak       - run the 200-session/5000-task in-process scale baseline"
+	@echo "make proto-rust - regenerate Rust protobuf modules (implant/workhorse-rs)"
+	@echo "make rust-build - build the Rust Workhorse crate (cargo release)"
+	@echo "make rust-test  - run Rust Workhorse unit tests"
 
 proto:
 	$(BUF) generate
+
+proto-rust:
+	cargo run --manifest-path implant/workhorse-rs/tools/proto-gen/Cargo.toml
+
+rust-build:
+	cargo build --release --manifest-path implant/workhorse-rs/Cargo.toml --locked
+
+rust-test:
+	cargo test --manifest-path implant/workhorse-rs/Cargo.toml --locked
 
 lint:
 	$(BUF) lint

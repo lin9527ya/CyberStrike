@@ -1,0 +1,46 @@
+[package]
+name = "workhorse-rs"
+version = "0.1.0"
+edition = "2021"
+description = "CyberStrike Rust Workhorse implant (protocol-compatible rewrite)"
+license = "MIT"
+
+[[bin]]
+name = "workhorse"
+path = "src/main.rs"
+
+[dependencies]
+prost = "0.13"
+prost-types = "0.13"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "process", "signal", "io-util", "fs"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "socks"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+rand = "0.8"
+sha2 = "0.10"
+blake2 = "0.10"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+ed25519-dalek = { version = "2" }
+chacha20poly1305 = "0.10"
+hex = "0.4"
+url = "2"
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_Threading",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_SystemInformation",
+  "Win32_System_Registry",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_NetManagement",
+  "Win32_Security",
+] }
+
+[profile.release]
+lto = true
+panic = "abort"
+strip = true
+codegen-units = 1

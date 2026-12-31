@@ -1,2 +1,3 @@
 1c32cf9e4d5de9a377117b171186092f3fedbfae566db7517928e01628e17fae  go.mod
 790bdd5a43c9290ab7749b06b767ebafc1f7b3e6df903fbe6b9daff8bb1d56fc  go.sum
+557e0825fa55c361b353d65f70bc2e0c704bd2fac76e5df5e99203d361c60900  implant/workhorse-rs/Cargo.lock

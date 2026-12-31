@@ -24,6 +24,7 @@ import (
 	"github.com/cyberstrike/cyberstrike/internal/id"
 	"github.com/cyberstrike/cyberstrike/internal/noisechan"
 	"github.com/cyberstrike/cyberstrike/internal/provision"
+	"github.com/cyberstrike/cyberstrike/internal/rustbuild"
 	"github.com/cyberstrike/cyberstrike/internal/sandbox"
 	"github.com/cyberstrike/cyberstrike/internal/shaping"
 )
@@ -31,9 +32,10 @@ import (
 // Builder is the M5 coordinator. It talks to Teamserver through the
 // ControlService gRPC client supplied by the caller.
 type Builder struct {
-	Client   pb.ControlServiceClient
-	GoBinary string
-	Now      func() time.Time
+	Client      pb.ControlServiceClient
+	GoBinary    string
+	CargoBinary string
+	Now         func() time.Time
 }
 
 func New(client pb.ControlServiceClient) *Builder {
@@ -325,7 +327,16 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 		}
 		seed := spec.Mutation.Seed + int64(attempt-1)
 		var salt, overlayPath, summary string
-		if spec.Template.Name != "" {
+		if spec.Target.ImplantLang == "rust" {
+			if spec.Mutation.Level >= 1 {
+				salt = strconv.FormatInt(seed, 10)
+			}
+			if spec.Mutation.Level == 0 && salt == "" {
+				summary = "L0"
+			} else {
+				summary = fmt.Sprintf("L%d/rust", spec.Mutation.Level)
+			}
+		} else if spec.Template.Name != "" {
 			summary = TemplateMutationSummary(spec.Template.Name, seed)
 		} else {
 			salt, overlayPath, summary, err = mutationSetup(attemptDir, sourceRoot, spec.Mutation.Level, seed)
@@ -341,7 +352,37 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 		result.Seed = seed
 		result.MutationSummary = summary
 		tempOut := filepath.Join(attemptDir, "payload")
-		if spec.Template.Name != "" {
+		if spec.Target.ImplantLang == "rust" {
+			if err := rustbuild.ValidateTarget(spec.Target.GOOS, spec.Target.GOARCH, spec.Target.Ghost, false, spec.Target.RustTarget); err != nil {
+				scorecard.Add(Check{ID: "build.compile", Status: "FAIL", Detail: err.Error()})
+				scorecard.DurationMS = time.Since(attemptStart).Milliseconds()
+				lastScorecard, lastErr = scorecard, err
+				result.Scorecard = scorecard
+				continue
+			}
+			cargo := b.CargoBinary
+			buildOut, buildErr := rustbuild.Build(ctx, rustbuild.Options{
+				SourceRoot: sourceRoot, OutPath: tempOut, EmbeddedConfigB64: embedded,
+				MutationSalt: salt, MutationLevel: uint32(spec.Mutation.Level),
+				CargoBinary: cargo, Target: spec.Target.RustTarget, Offline: true,
+			})
+			if buildErr != nil {
+				detail := "rust cargo build failed"
+				if ctx.Err() != nil {
+					detail = "build canceled: " + ctx.Err().Error()
+				}
+				scorecard.Add(Check{ID: "build.compile", Status: "FAIL", Detail: detail,
+					Evidence: map[string]any{"error": buildErr.Error(), "output_tail": tail(buildOut, 2000)}})
+				scorecard.Diagnostics = append(scorecard.Diagnostics, "build.compile: "+tail(buildOut, 1200))
+				scorecard.DurationMS = time.Since(attemptStart).Milliseconds()
+				lastScorecard, lastErr = scorecard, fmt.Errorf("compile failed: %s", tail(buildOut, 600))
+				result.Scorecard = scorecard
+				continue
+			}
+			scorecard.Add(Check{ID: "build.compile", Status: "PASS", Detail: "rust cargo build succeeded"})
+			scorecard.Add(Check{ID: "build.implant_lang", Status: "PASS", Detail: "rust Phase 1 HTTP core",
+				Evidence: map[string]any{"implant_lang": "rust", "rust_target": spec.Target.RustTarget, "mutation": summary}})
+		} else if spec.Template.Name != "" {
 			compiler, outTail, cerr := compileTemplate(ctx, spec, attemptDir, tempOut, seed, summary, embedded)
 			if cerr != nil {
 				detail := "native template compile failed"

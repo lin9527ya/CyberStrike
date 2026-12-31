@@ -37,3 +37,7 @@ var/
 # Python
 __pycache__/
 *.pyc
+
+# Rust build output
+/implant/workhorse-rs/target/
+/implant/workhorse-rs/tools/proto-gen/target/

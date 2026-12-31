@@ -24,6 +24,7 @@ import (
 	"github.com/cyberstrike/cyberstrike/internal/id"
 	"github.com/cyberstrike/cyberstrike/internal/noisechan"
 	"github.com/cyberstrike/cyberstrike/internal/provision"
+	"github.com/cyberstrike/cyberstrike/internal/rustbuild"
 	"github.com/cyberstrike/cyberstrike/internal/shaping"
 )
 
@@ -41,6 +42,9 @@ var buildFlags struct {
 	edgeURLs                                                       []string
 	edgeTransport                                                  string
 	beaconShaping                                                  bool
+	implantLang                                                    string
+	rustCargo                                                      string
+	rustTarget                                                     string
 }
 
 var buildCmd = &cobra.Command{
@@ -49,6 +53,21 @@ var buildCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if buildFlags.listener == "" {
 			return errors.New("--listener is required")
+		}
+		implantLang := strings.ToLower(strings.TrimSpace(buildFlags.implantLang))
+		if implantLang == "" {
+			implantLang = strings.ToLower(strings.TrimSpace(os.Getenv("CYBERSTRIKE_IMPLANT_LANG")))
+		}
+		if implantLang == "" {
+			implantLang = "go"
+		}
+		if implantLang != "go" && implantLang != "rust" {
+			return fmt.Errorf("invalid --implant-lang %q (want go or rust)", implantLang)
+		}
+		if implantLang == "rust" {
+			if len(buildFlags.edgeURLs) > 0 || buildFlags.beaconShaping {
+				return errors.New("Rust Workhorse Phase 1 supports direct HTTP(S) endpoints only; --edge-url/--beacon-shaping require --implant-lang go")
+			}
 		}
 		var ghostBindName, ghostBindValue string
 		if raw := strings.TrimSpace(buildFlags.ghostBindEnv); raw != "" {
@@ -255,29 +274,42 @@ var buildCmd = &cobra.Command{
 		}
 
 		goBuildOut := outAbs
-		ghostTempDir := ""
-		if buildFlags.ghostNative {
-			ghostTempDir, err = os.MkdirTemp("", "cs-ghost-native-*")
-			if err != nil {
+		if implantLang == "rust" {
+			if err := rustbuild.ValidateTarget(strings.ToLower(goos), strings.ToLower(goarch), buildFlags.ghost, buildFlags.ghostNative, buildFlags.rustTarget); err != nil {
 				return err
 			}
-			defer os.RemoveAll(ghostTempDir)
-			goBuildOut = filepath.Join(ghostTempDir, "ghost-core.exe")
-		}
-		buildArgs := []string{"build", "-trimpath"}
-		if ghostProfile {
-			buildArgs = append(buildArgs, "-tags", "ghost")
-		}
-		buildArgs = append(buildArgs,
-			"-o", goBuildOut,
-			"-ldflags", "-X main.embeddedConfigB64="+embedded,
-			"./implant/workhorse",
-		)
-		build := exec.Command("go", buildArgs...)
-		build.Dir = source
-		build.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
-		if combined, err := build.CombinedOutput(); err != nil {
-			return fmt.Errorf("go build failed: %v\n%s", err, combined)
+			if _, err := rustbuild.Build(cmd.Context(), rustbuild.Options{
+				SourceRoot: source, OutPath: outAbs, EmbeddedConfigB64: embedded,
+				CargoBinary: buildFlags.rustCargo, Target: buildFlags.rustTarget,
+			}); err != nil {
+				return err
+			}
+			ghostProfile = false
+		} else {
+			ghostTempDir := ""
+			if buildFlags.ghostNative {
+				ghostTempDir, err = os.MkdirTemp("", "cs-ghost-native-*")
+				if err != nil {
+					return err
+				}
+				defer os.RemoveAll(ghostTempDir)
+				goBuildOut = filepath.Join(ghostTempDir, "ghost-core.exe")
+			}
+			buildArgs := []string{"build", "-trimpath"}
+			if ghostProfile {
+				buildArgs = append(buildArgs, "-tags", "ghost")
+			}
+			buildArgs = append(buildArgs,
+				"-o", goBuildOut,
+				"-ldflags", "-X main.embeddedConfigB64="+embedded,
+				"./implant/workhorse",
+			)
+			build := exec.Command("go", buildArgs...)
+			build.Dir = source
+			build.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
+			if combined, err := build.CombinedOutput(); err != nil {
+				return fmt.Errorf("go build failed: %v\n%s", err, combined)
+			}
 		}
 		if buildFlags.ghostNative {
 			wrapCtx, cancelWrap := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -300,6 +332,7 @@ var buildCmd = &cobra.Command{
 		sizeBytes := int64(len(binary))
 
 		specJSON, _ := json.Marshal(map[string]any{
+			"implant_lang": implantLang, "rust_target": buildFlags.rustTarget,
 			"goos": goos, "goarch": goarch, "ghost": ghostProfile,
 			"ghost_native": buildFlags.ghostNative, "ghost_env_bind": ghostBindName,
 			"sleep_sec": buildFlags.sleep, "jitter_pct": buildFlags.jitter,
@@ -373,4 +406,7 @@ func init() {
 	buildCmd.Flags().StringArrayVar(&buildFlags.edgeURLs, "edge-url", nil, "edge gateway base URL (repeat for primary/backup failover)")
 	buildCmd.Flags().StringVar(&buildFlags.edgeTransport, "edge-transport", "http", "edge carrier transport: http (shaped request/response) or ws (shaped RFC6455 /v1/ws action frames)")
 	buildCmd.Flags().BoolVar(&buildFlags.beaconShaping, "beacon-shaping", false, "embed the listener's active shaping profile for direct beacon-level HTTP/WS shaping (no edge gateway)")
+	buildCmd.Flags().StringVar(&buildFlags.implantLang, "implant-lang", "go", "implant implementation to build: go (default) or rust (Phase 1 HTTP carrier core)")
+	buildCmd.Flags().StringVar(&buildFlags.rustCargo, "rust-cargo", "", "cargo binary for --implant-lang rust (default CYBERSTRIKE_CARGO / CARGO / cargo)")
+	buildCmd.Flags().StringVar(&buildFlags.rustTarget, "rust-target", "", "optional Rust target triple (e.g. x86_64-pc-windows-gnu)")
 }

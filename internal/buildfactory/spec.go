@@ -40,6 +40,11 @@ type TargetSpec struct {
 	GOARCH   string   `yaml:"goarch,omitempty" json:"goarch,omitempty"`
 	Ghost    bool     `yaml:"ghost,omitempty" json:"ghost,omitempty"`
 	Features []string `yaml:"features,omitempty" json:"features,omitempty"`
+	// ImplantLang selects the Workhorse implementation: "go" (default) or
+	// "rust" (Phase 1 HTTP core; requires cargo + implant/workhorse-rs).
+	ImplantLang string `yaml:"implant_lang,omitempty" json:"implant_lang,omitempty"`
+	// RustTarget optionally selects a cargo target triple for implant_lang=rust.
+	RustTarget string `yaml:"rust_target,omitempty" json:"rust_target,omitempty"`
 }
 
 type MutationSpec struct {
@@ -192,6 +197,24 @@ func (s *Spec) Normalize() error {
 	}
 	if s.Target.GOARCH != "amd64" {
 		return fmt.Errorf("buildfactory: unsupported target goarch %q", s.Target.GOARCH)
+	}
+	s.Target.ImplantLang = strings.ToLower(strings.TrimSpace(s.Target.ImplantLang))
+	if s.Target.ImplantLang == "" {
+		s.Target.ImplantLang = "go"
+	}
+	if s.Target.ImplantLang != "go" && s.Target.ImplantLang != "rust" {
+		return fmt.Errorf("buildfactory: unsupported target.implant_lang %q (want go or rust)", s.Target.ImplantLang)
+	}
+	if s.Target.ImplantLang == "rust" {
+		if s.Target.Ghost {
+			return errors.New("buildfactory: Rust Workhorse Phase 1 does not support target.ghost yet")
+		}
+		if len(s.EdgeURLs) > 0 {
+			return errors.New("buildfactory: Rust Workhorse Phase 1 supports direct HTTP(S) endpoints only; edge_urls requires go")
+		}
+		if s.Template.Name != "" {
+			return errors.New("buildfactory: native templates require target.implant_lang=go")
+		}
 	}
 	if s.Source == "" {
 		s.Source = "."

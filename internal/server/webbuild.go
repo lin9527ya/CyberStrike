@@ -29,6 +29,7 @@ import (
 	"github.com/cyberstrike/cyberstrike/internal/noisechan"
 	"github.com/cyberstrike/cyberstrike/internal/pki"
 	"github.com/cyberstrike/cyberstrike/internal/provision"
+	"github.com/cyberstrike/cyberstrike/internal/rustbuild"
 	"github.com/cyberstrike/cyberstrike/internal/store"
 )
 
@@ -51,6 +52,7 @@ type webBuildRequest struct {
 	JitterPct     *uint32 `json:"jitter_pct"`
 	KillDate      string  `json:"kill_date"`
 	ServerURL     string  `json:"server_url"`
+	ImplantLang   string  `json:"implant_lang"`
 }
 
 type webPayloadBuild struct {
@@ -62,6 +64,7 @@ type webPayloadBuild struct {
 	GOOS        string `json:"goos"`
 	GOARCH      string `json:"goarch"`
 	Ghost       bool   `json:"ghost"`
+	ImplantLang string `json:"implantLang,omitempty"`
 	Sha256      string `json:"sha256"`
 	SizeBytes   int64  `json:"sizeBytes"`
 	CreatedAt   string `json:"createdAt"`
@@ -279,6 +282,21 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	if req.Ghost && goos != "windows" {
 		return nil, http.StatusBadRequest, errors.New("Ghost 裁剪档当前仅支持 Windows")
 	}
+	implantLang := strings.ToLower(strings.TrimSpace(req.ImplantLang))
+	if implantLang == "" {
+		implantLang = "go"
+	}
+	if implantLang != "go" && implantLang != "rust" {
+		return nil, http.StatusBadRequest, fmt.Errorf("implant_lang 仅支持 go 或 rust")
+	}
+	if implantLang == "rust" {
+		if req.Ghost {
+			return nil, http.StatusBadRequest, errors.New("Rust Workhorse Phase 1 不支持 Ghost")
+		}
+		if err := rustbuild.ValidateTarget(goos, goarch, req.Ghost, false, ""); err != nil {
+			return nil, http.StatusBadRequest, err
+		}
+	}
 	if req.MutationLevel < 0 || req.MutationLevel > 3 {
 		return nil, http.StatusBadRequest, errors.New("mutation_level 必须在 0 到 3 之间")
 	}
@@ -378,25 +396,42 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 			salt = "0"
 		}
 	}
-	ldflags := "-s -w -buildid= -X main.embeddedConfigB64=" + embeddedConfig
-	if salt != "" {
-		ldflags += " -X main.mutationSalt=" + salt
-	}
-	ldflags += fmt.Sprintf(" -X main.mutationLevel=%d", req.MutationLevel)
-	args = append(args, "-ldflags", ldflags, "./implant/workhorse")
-	buildCmd := exec.CommandContext(buildCtx, goBinary, args...)
-	buildCmd.Dir = sourceDir
-	buildCmd.Env = append(os.Environ(),
-		"GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS=")
-	if output, buildErr := buildCmd.CombinedOutput(); buildErr != nil {
-		detail := strings.TrimSpace(string(output))
-		if len(detail) > 4096 {
-			detail = detail[len(detail)-4096:]
+	if implantLang == "rust" {
+		output, buildErr := rustbuild.Build(buildCtx, rustbuild.Options{
+			SourceRoot: sourceDir, OutPath: outPath, EmbeddedConfigB64: embeddedConfig,
+			MutationSalt: salt, MutationLevel: uint32(req.MutationLevel), Offline: true,
+		})
+		if buildErr != nil {
+			detail := strings.TrimSpace(output)
+			if len(detail) > 4096 {
+				detail = detail[len(detail)-4096:]
+			}
+			if buildCtx.Err() == context.DeadlineExceeded {
+				return nil, http.StatusGatewayTimeout, fmt.Errorf("载荷构建超时（%s）", timeout)
+			}
+			return nil, http.StatusInternalServerError, fmt.Errorf("载荷构建失败：%v\n%s", buildErr, detail)
 		}
-		if buildCtx.Err() == context.DeadlineExceeded {
-			return nil, http.StatusGatewayTimeout, fmt.Errorf("载荷构建超时（%s）", timeout)
+	} else {
+		ldflags := "-s -w -buildid= -X main.embeddedConfigB64=" + embeddedConfig
+		if salt != "" {
+			ldflags += " -X main.mutationSalt=" + salt
 		}
-		return nil, http.StatusInternalServerError, fmt.Errorf("载荷构建失败：%v\n%s", buildErr, detail)
+		ldflags += fmt.Sprintf(" -X main.mutationLevel=%d", req.MutationLevel)
+		args = append(args, "-ldflags", ldflags, "./implant/workhorse")
+		buildCmd := exec.CommandContext(buildCtx, goBinary, args...)
+		buildCmd.Dir = sourceDir
+		buildCmd.Env = append(os.Environ(),
+			"GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS=")
+		if output, buildErr := buildCmd.CombinedOutput(); buildErr != nil {
+			detail := strings.TrimSpace(string(output))
+			if len(detail) > 4096 {
+				detail = detail[len(detail)-4096:]
+			}
+			if buildCtx.Err() == context.DeadlineExceeded {
+				return nil, http.StatusGatewayTimeout, fmt.Errorf("载荷构建超时（%s）", timeout)
+			}
+			return nil, http.StatusInternalServerError, fmt.Errorf("载荷构建失败：%v\n%s", buildErr, detail)
+		}
 	}
 	info, err := os.Stat(outPath)
 	if err != nil {
@@ -417,7 +452,7 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	// hygiene/format failure blocks issuance consistently with buildfactory.
 	preflightSpec := buildfactory.Spec{
 		SpecVersion: "1", ListenerID: listenerID,
-		Target:   buildfactory.TargetSpec{GOOS: goos, GOARCH: goarch, Ghost: req.Ghost},
+		Target:   buildfactory.TargetSpec{GOOS: goos, GOARCH: goarch, Ghost: req.Ghost, ImplantLang: implantLang},
 		Mutation: buildfactory.MutationSpec{Level: req.MutationLevel, Seed: req.MutationSeed},
 		SleepSec: sleepSec, JitterPct: jitterPct,
 	}
@@ -440,7 +475,7 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 		return nil, statusToWebCode(err), fmt.Errorf("注册植入体失败：%w", err)
 	}
 	specJSON, _ := json.Marshal(map[string]any{
-		"goos": goos, "goarch": goarch, "ghost": req.Ghost,
+		"implant_lang": implantLang, "goos": goos, "goarch": goarch, "ghost": req.Ghost,
 		"mutation_level": req.MutationLevel, "seed": req.MutationSeed,
 		"sleep_sec": sleepSec, "jitter_pct": jitterPct,
 		"kill_date_unix": killDate.Unix(), "source": "web-build", "listener_id": listenerID,
@@ -470,7 +505,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	}
 	return &webPayloadBuild{
 		BuildID: buildID, PayloadID: recorded.GetPayload().GetPayloadId(), ImplantUUID: implantUUID,
-		ListenerID: listenerID, Name: name, GOOS: goos, GOARCH: goarch, Ghost: req.Ghost,
+		ListenerID: listenerID, Name: name, GOOS: goos, GOARCH: goarch, Ghost: req.Ghost, ImplantLang: implantLang,
 		Sha256: artifactID, SizeBytes: sizeBytes, CreatedAt: now.Format(time.RFC3339),
 		DownloadURL: "/api/web/builds/" + buildID + "/download",
 	}, http.StatusCreated, nil

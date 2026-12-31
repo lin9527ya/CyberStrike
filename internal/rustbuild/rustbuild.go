@@ -1,0 +1,155 @@
+// Package rustbuild compiles the Rust Workhorse implant crate with an
+// embedded configuration injected through build.rs environment variables.
+// It is shared by c2ctl build, BuildFactory and Web build/preflight so the
+// Rust toolchain path, target selection and config injection stay consistent.
+package rustbuild
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// Options configures one Rust Workhorse build.
+type Options struct {
+	SourceRoot        string
+	OutPath           string
+	EmbeddedConfigB64 string
+	MutationSalt      string
+	MutationLevel     uint32
+	CargoBinary       string
+	Target            string
+	Offline           bool
+	ExtraEnv          map[string]string
+}
+
+// CargoBinary resolves the cargo executable (flag > env CARGO > PATH cargo).
+func CargoBinary(override string) string {
+	if s := strings.TrimSpace(override); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(os.Getenv("CYBERSTRIKE_CARGO")); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(os.Getenv("CARGO")); s != "" {
+		return s
+	}
+	return "cargo"
+}
+
+// Available reports whether cargo can be found and the crate exists.
+func Available(sourceRoot, cargoOverride string) error {
+	cargo := CargoBinary(cargoOverride)
+	if _, err := exec.LookPath(cargo); err != nil {
+		return fmt.Errorf("rust cargo not found (%q): install Rust stable or set --rust-cargo/CYBERSTRIKE_CARGO", cargo)
+	}
+	manifest := filepath.Join(sourceRoot, "implant", "workhorse-rs", "Cargo.toml")
+	if _, err := os.Stat(manifest); err != nil {
+		return fmt.Errorf("rust implant crate missing at %s: %w", manifest, err)
+	}
+	return nil
+}
+
+// ValidateTarget rejects combinations Phase 1 Rust does not support yet.
+func ValidateTarget(goos, goarch string, ghost, ghostNative bool, target string) error {
+	if ghost || ghostNative {
+		return errors.New("Rust Workhorse Phase 1 does not support --ghost/--ghost-native yet; use --implant-lang go")
+	}
+	if strings.TrimSpace(target) == "" {
+		if goos != "" && goos != "windows" {
+			return fmt.Errorf("Rust Workhorse without --rust-target builds the host target only; set --rust-target for goos=%s", goos)
+		}
+		if goarch != "" && goarch != "amd64" {
+			return fmt.Errorf("Rust Workhorse without --rust-target supports host amd64 only; set --rust-target for goarch=%s", goarch)
+		}
+	}
+	return nil
+}
+
+// Build compiles the Rust Workhorse binary and copies it to OutPath.
+func Build(ctx context.Context, opt Options) (string, error) {
+	if strings.TrimSpace(opt.SourceRoot) == "" {
+		return "", errors.New("rustbuild: source root required")
+	}
+	if strings.TrimSpace(opt.OutPath) == "" {
+		return "", errors.New("rustbuild: output path required")
+	}
+	sourceAbs, err := filepath.Abs(opt.SourceRoot)
+	if err != nil {
+		return "", err
+	}
+	outAbs, err := filepath.Abs(opt.OutPath)
+	if err != nil {
+		return "", err
+	}
+	if err := Available(sourceAbs, opt.CargoBinary); err != nil {
+		return "", err
+	}
+	crateDir := filepath.Join(sourceAbs, "implant", "workhorse-rs")
+	manifest := filepath.Join(crateDir, "Cargo.toml")
+	targetDir := filepath.Join(crateDir, "target")
+	args := []string{"build", "--release", "--locked", "--manifest-path", manifest, "--target-dir", targetDir}
+	if opt.Offline {
+		args = append(args, "--offline")
+	}
+	if strings.TrimSpace(opt.Target) != "" {
+		args = append(args, "--target", strings.TrimSpace(opt.Target))
+	}
+	cargo := CargoBinary(opt.CargoBinary)
+	cmd := exec.CommandContext(ctx, cargo, args...)
+	cmd.Dir = sourceAbs
+	env := append([]string{}, os.Environ()...)
+	env = append(env,
+		"CYBERSTRIKE_EMBEDDED_CONFIG_B64="+opt.EmbeddedConfigB64,
+		"CYBERSTRIKE_MUTATION_SALT="+opt.MutationSalt,
+		"CYBERSTRIKE_MUTATION_LEVEL="+strconv.FormatUint(uint64(opt.MutationLevel), 10),
+	)
+	if opt.Offline {
+		env = append(env, "CARGO_NET_OFFLINE=true")
+	}
+	for k, v := range opt.ExtraEnv {
+		env = append(env, k+"="+v)
+	}
+	cmd.Env = env
+	out, buildErr := cmd.CombinedOutput()
+	output := strings.TrimSpace(string(out))
+	if buildErr != nil {
+		return output, fmt.Errorf("rust cargo build failed: %w", buildErr)
+	}
+	searchDirs := []string{filepath.Join(targetDir, "release")}
+	if strings.TrimSpace(opt.Target) != "" {
+		searchDirs = []string{filepath.Join(targetDir, strings.TrimSpace(opt.Target), "release")}
+	}
+	var built string
+	for _, dir := range searchDirs {
+		for _, name := range []string{"workhorse.exe", "workhorse"} {
+			p := filepath.Join(dir, name)
+			if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Size() > 0 {
+				built = p
+				break
+			}
+		}
+		if built != "" {
+			break
+		}
+	}
+	if built == "" {
+		return output, fmt.Errorf("rust build produced no workhorse binary under %s", strings.Join(searchDirs, ", "))
+	}
+	data, err := os.ReadFile(built)
+	if err != nil {
+		return output, err
+	}
+	if err := os.MkdirAll(filepath.Dir(outAbs), 0o700); err != nil {
+		return output, err
+	}
+	if err := os.WriteFile(outAbs, data, 0o755); err != nil {
+		return output, err
+	}
+	return output, nil
+}
