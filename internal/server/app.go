@@ -45,19 +45,23 @@ import (
 const Version = "0.1.0-m7"
 
 type Config struct {
-	DataDir                string
-	AdminAddr              string
-	AdminMTLSAddr          string
-	AdminMTLSHosts         []string
-	WebAddr                string
-	WebMTLSAddr            string
-	WebMTLSHosts           []string
-	ImplantAddr            string
-	ImplantTCPAddr         string
-	EdgeAddr               string
-	EdgeAdvertiseAddr      string
-	OperatorToken          string
-	EnvelopePassphraseFile string
+	DataDir                 string
+	AdminAddr               string
+	AdminMTLSAddr           string
+	AdminMTLSHosts          []string
+	WebAddr                 string
+	WebMTLSAddr             string
+	WebMTLSHosts            []string
+	ImplantAddr             string
+	ImplantTCPAddr          string
+	ImplantDNSAddr          string
+	ImplantDNSTTL           uint32
+	ImplantDNSQueriesPerSec float64
+	ImplantDNSBurst         int
+	EdgeAddr                string
+	EdgeAdvertiseAddr       string
+	OperatorToken           string
+	EnvelopePassphraseFile  string
 	// EnvelopePassphrase optionally supplies passphrase bytes directly
 	// (in-process unlock); EnvelopePassphraseFile takes precedence when set.
 	// Callers should clear their own copy after Start returns.
@@ -133,6 +137,8 @@ type App struct {
 	adminMTLSLn       net.Listener
 	implantLn         net.Listener
 	implantTCPLn      net.Listener
+	implantDNSUDP     net.PacketConn
+	implantDNSTCP     net.Listener
 	edgeLn            net.Listener
 	edgeServer        *grpc.Server
 	edgeHub           *edgeHub
@@ -160,6 +166,8 @@ type App struct {
 	closeOnce         sync.Once
 	ptyOnce           sync.Once
 	ptyMgr            *ptyManager
+	jobsOnce          sync.Once
+	jobs              *jobManager
 	rolloutOnce       sync.Once
 	rolloutMgr        *shapingRolloutService
 	rolloutDone       chan struct{}
@@ -204,18 +212,20 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 	}
 
 	var (
-		env          *envelope.Envelope
-		vfsClose     func() error
-		db           *sql.DB
-		st           *store.Store
-		blobs        *blob.Store
-		adminLn      net.Listener
-		adminMTLSLn  net.Listener
-		webLn        net.Listener
-		webMTLSLn    net.Listener
-		implantLn    net.Listener
-		implantTCPLn net.Listener
-		edgeLn       net.Listener
+		env           *envelope.Envelope
+		vfsClose      func() error
+		db            *sql.DB
+		st            *store.Store
+		blobs         *blob.Store
+		adminLn       net.Listener
+		adminMTLSLn   net.Listener
+		webLn         net.Listener
+		webMTLSLn     net.Listener
+		implantLn     net.Listener
+		implantTCPLn  net.Listener
+		implantDNSUDP net.PacketConn
+		implantDNSTCP net.Listener
+		edgeLn        net.Listener
 	)
 	defer func() {
 		if retErr == nil {
@@ -252,6 +262,12 @@ func Start(ctx context.Context, cfg Config) (_ *App, retErr error) {
 		}
 		if implantTCPLn != nil {
 			_ = implantTCPLn.Close()
+		}
+		if implantDNSUDP != nil {
+			_ = implantDNSUDP.Close()
+		}
+		if implantDNSTCP != nil {
+			_ = implantDNSTCP.Close()
 		}
 		if edgeLn != nil {
 			_ = edgeLn.Close()
@@ -513,6 +529,22 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 			return nil, fmt.Errorf("server: listen implant tcp carrier: %w", err)
 		}
 	}
+	if dnsAddr := strings.TrimSpace(cfg.ImplantDNSAddr); dnsAddr != "" && dnsAddr != "-" {
+		implantDNSUDP, err = net.ListenPacket("udp", dnsAddr)
+		if err != nil {
+			return nil, fmt.Errorf("server: listen implant dns carrier udp: %w", err)
+		}
+		tcpBind := dnsAddr
+		if _, port, splitErr := net.SplitHostPort(dnsAddr); splitErr == nil && port == "0" {
+			tcpBind = implantDNSUDP.LocalAddr().String()
+		}
+		implantDNSTCP, err = net.Listen("tcp", tcpBind)
+		if err != nil {
+			_ = implantDNSUDP.Close()
+			implantDNSUDP = nil
+			return nil, fmt.Errorf("server: listen implant dns carrier tcp: %w", err)
+		}
+	}
 	edgeLn, err = net.Listen("tcp", cfg.EdgeAddr)
 	if err != nil {
 		return nil, fmt.Errorf("server: listen edge backhaul: %w", err)
@@ -604,8 +636,12 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	gw.SetOOBHub(oobHub)
 	gw.RekeyAfterBytes = cfg.TransportRekeyBytes
 	gw.RekeyAfterAge = cfg.TransportRekeyAge
+	gw.SetDNSOptions(gateway.DNSOptions{
+		TTL: cfg.ImplantDNSTTL, QueriesPerSecond: cfg.ImplantDNSQueriesPerSec, Burst: cfg.ImplantDNSBurst,
+	})
 	implantListeners := newImplantListenerManager(gw, implantLn, logger)
 	implantListeners.SetTCPCarrier(gw.ServeTCP, implantTCPLn)
+	implantListeners.SetDNSCarrier(gw.ServeDNSUDP, gw.ServeDNSTCP, implantDNSUDP, implantDNSTCP)
 	var shredPubKey ed25519.PublicKey
 	if strings.TrimSpace(cfg.ShredHardwarePubKeyFile) != "" {
 		shredPubKey, err = pki.LoadEd25519PublicKey(cfg.ShredHardwarePubKeyFile)
@@ -626,13 +662,14 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 		operatorTokenPath: tokenPath, tokens: newTokenStore(), gateway: gw,
 		implantListeners: implantListeners,
 		adminLn:          adminLn, adminMTLSLn: adminMTLSLn, webLn: webLn, webMTLSLn: webMTLSLn,
-		implantLn: implantLn, implantTCPLn: implantTCPLn, edgeLn: edgeLn,
+		implantLn: implantLn, implantTCPLn: implantTCPLn, implantDNSUDP: implantDNSUDP, implantDNSTCP: implantDNSTCP, edgeLn: edgeLn,
 		edgeAdvertiseAddr: edgeAdvertiseAddr, pkiMgr: pkiMgr, envelope: env,
 		envelopePath: envPath, vfsClose: vfsClose, envelopeEncrypted: envelopeEncrypted,
 		shredPubKey: shredPubKey, capabilityPubKey: capabilityPubKey, tokenAuthDisabled: legacyAdminDisabled,
 		done: make(chan struct{}), deadManTimeout: cfg.DeadManTimeout,
 		reconcilerDone: make(chan struct{}),
 	}
+	app.jobManager()
 	hub := newEdgeHub(app)
 	app.edgeHub = hub
 	app.edgeServer = grpc.NewServer(grpc.Creds(credentials.NewTLS(edgeTLS)))
@@ -758,6 +795,20 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 			}
 		}()
 	}
+	if app.implantDNSUDP != nil {
+		go func() {
+			if err := gw.ServeDNSUDP(appCtx, app.implantDNSUDP); err != nil {
+				logger.Error("implant dns carrier udp stopped", "err", err)
+			}
+		}()
+	}
+	if app.implantDNSTCP != nil {
+		go func() {
+			if err := gw.ServeDNSTCP(appCtx, app.implantDNSTCP); err != nil {
+				logger.Error("implant dns carrier tcp stopped", "err", err)
+			}
+		}()
+	}
 	if err := app.implantListeners.EnsureExisting(appCtx, st); err != nil {
 		logger.Warn("restore listener port bindings failed", "err", err)
 	}
@@ -770,9 +821,13 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	if tcpCarrier == "" {
 		tcpCarrier = "disabled"
 	}
+	dnsCarrier := app.ImplantDNSAddr()
+	if dnsCarrier == "" {
+		dnsCarrier = "disabled"
+	}
 	logger.Info("teamserver started", "admin_addr", app.AdminAddr(), "admin_mtls_addr", app.AdminMTLSAddr(),
 		"web_addr", app.WebAddr(), "web_mtls_addr", app.WebMTLSAddr(), "implant_addr", app.ImplantAddr(),
-		"implant_tcp_addr", tcpCarrier, "edge_addr", app.EdgeAddr(), "envelope_encrypted", envelopeEncrypted,
+		"implant_tcp_addr", tcpCarrier, "implant_dns_addr", dnsCarrier, "edge_addr", app.EdgeAddr(), "envelope_encrypted", envelopeEncrypted,
 		"operator_token_file", app.operatorTokenPath)
 	return app, nil
 }
@@ -833,6 +888,15 @@ func (a *App) ImplantTCPAddr() string {
 		return ""
 	}
 	return a.implantTCPLn.Addr().String()
+}
+func (a *App) ImplantDNSAddr() string {
+	if a.implantDNSTCP != nil {
+		return a.implantDNSTCP.Addr().String()
+	}
+	if a.implantDNSUDP != nil {
+		return a.implantDNSUDP.LocalAddr().String()
+	}
+	return ""
 }
 func (a *App) EdgeAddr() string         { return a.edgeLn.Addr().String() }
 func (a *App) EdgeBackhaulAddr() string { return a.edgeAdvertiseAddr }
@@ -969,6 +1033,12 @@ func (a *App) Close() error {
 		if a.implantTCPLn != nil {
 			_ = a.implantTCPLn.Close()
 		}
+		if a.implantDNSUDP != nil {
+			_ = a.implantDNSUDP.Close()
+		}
+		if a.implantDNSTCP != nil {
+			_ = a.implantDNSTCP.Close()
+		}
 		if a.httpServer != nil {
 			if err := a.httpServer.Shutdown(shutdownCtx); err != nil {
 				closeErr = err
@@ -1000,6 +1070,9 @@ func (a *App) Close() error {
 		}
 		if a.ptyMgr != nil {
 			a.ptyMgr.CloseAll("server_shutdown")
+		}
+		if a.jobs != nil {
+			a.jobs.shutdown("server_shutdown")
 		}
 		if a.blobs != nil {
 			_ = a.blobs.Close()

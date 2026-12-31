@@ -37,6 +37,7 @@ var buildFlags struct {
 	ghostBindEnv                                                   string
 	ghostCC                                                        string
 	proxy                                                          string
+	tlsFingerprint                                                 string
 	edgeURLs                                                       []string
 	edgeTransport                                                  string
 	beaconShaping                                                  bool
@@ -185,6 +186,17 @@ var buildCmd = &cobra.Command{
 			return errors.New("--kill-date must be in the future")
 		}
 
+		var tlsFP *provision.TLSFingerprintConfig
+		if strings.TrimSpace(buildFlags.tlsFingerprint) != "" {
+			rawFP, readErr := os.ReadFile(buildFlags.tlsFingerprint)
+			if readErr != nil {
+				return fmt.Errorf("read --tls-fingerprint: %w", readErr)
+			}
+			tlsFP, err = provision.ParseTLSFingerprint(rawFP)
+			if err != nil {
+				return err
+			}
+		}
 		cfg := provision.ImplantConfig{
 			ListenerID: buildFlags.listener, ServerURL: strings.TrimRight(serverURL, "/"),
 			ImplantUUID: implantUUID, KeyID: keyID,
@@ -198,7 +210,8 @@ var buildCmd = &cobra.Command{
 			RekeyAfterSec:      buildFlags.rekeyAfterSec,
 			RekeyAfterBytes:    buildFlags.rekeyAfterBytes,
 			Endpoints:          endpoints, Edge: edgeConfig, Beacon: beaconConfig,
-			ProxyURL: strings.TrimSpace(buildFlags.proxy),
+			ProxyURL:       strings.TrimSpace(buildFlags.proxy),
+			TLSFingerprint: tlsFP,
 		}
 		cfgBytes, err := provision.MarshalConfig(cfg)
 		if err != nil {
@@ -284,6 +297,7 @@ var buildCmd = &cobra.Command{
 		}
 		sum := sha256.Sum256(binary)
 		shaHex := hex.EncodeToString(sum[:])
+		sizeBytes := int64(len(binary))
 
 		specJSON, _ := json.Marshal(map[string]any{
 			"goos": goos, "goarch": goarch, "ghost": ghostProfile,
@@ -292,19 +306,20 @@ var buildCmd = &cobra.Command{
 			"rekey_after_sec": cfg.EffectiveRekeyAfterSec(), "rekey_after_bytes": cfg.EffectiveRekeyAfterBytes(),
 			"kill_date_unix": killDate.Unix(), "source": source,
 			"edge": len(endpoints) > 0, "edge_endpoints": len(endpoints), "beacon_shaping": beaconConfig != nil,
-			"proxy": cfg.ProxyURL != "",
+			"proxy": cfg.ProxyURL != "", "tls_fingerprint": cfg.TLSFingerprint != nil,
 		})
 		recordCtx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 30*time.Second)
 		defer cancel()
 		recorded, err := client.RecordPayload(recordCtx, &pb.RecordPayloadRequest{
 			ImplantUuid: implantUUID, ListenerId: buildFlags.listener, Name: name,
 			Sha256: shaHex, BuildSpecJson: string(specJSON), KillDate: timestamppb.New(killDate),
+			Origin: "cli-build", SizeBytes: sizeBytes,
 		})
 		if err != nil {
 			return err
 		}
-		fmt.Printf("payload %s built\n  implant:  %s\n  file:     %s\n  sha256:   %s\n  kill_date: %s\n",
-			recorded.GetPayload().GetPayloadId(), implantUUID, outAbs, shaHex, killDate.Format(time.RFC3339))
+		fmt.Printf("payload %s built (version %d)\n  implant:  %s\n  file:     %s\n  size:     %d\n  sha256:   %s\n  kill_date: %s\n",
+			recorded.GetPayload().GetPayloadId(), recorded.GetPayload().GetVersion(), implantUUID, outAbs, sizeBytes, shaHex, killDate.Format(time.RFC3339))
 		return nil
 	},
 }
@@ -324,10 +339,11 @@ var payloadsCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(os.Stdout, "PAYLOAD\tIMPLANT\tNAME\tSHA256\tKILL_DATE\tCREATED")
+		fmt.Fprintln(os.Stdout, "PAYLOAD\tVERSION\tPARENT\tORIGIN\tSIZE\tLISTENER\tIMPLANT\tNAME\tSHA256\tKILL_DATE\tCREATED")
 		for _, p := range resp.GetPayloads() {
-			fmt.Printf("%s\t%s\t%s\t%s\t%s\t%s\n", p.GetPayloadId(), p.GetImplantUuid(), p.GetName(),
-				p.GetSha256(), formatTime(p.GetKillDate()), formatTime(p.GetCreatedAt()))
+			fmt.Printf("%s\t%d\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n", p.GetPayloadId(), p.GetVersion(),
+				p.GetParentPayloadId(), p.GetOrigin(), p.GetSizeBytes(), p.GetListenerId(), p.GetImplantUuid(),
+				p.GetName(), p.GetSha256(), formatTime(p.GetKillDate()), formatTime(p.GetCreatedAt()))
 		}
 		return nil
 	},
@@ -340,6 +356,7 @@ func init() {
 	buildCmd.Flags().StringVar(&buildFlags.out, "out", "payload.bin", "output binary path")
 	buildCmd.Flags().StringVar(&buildFlags.serverURL, "server-url", "", "override listener URL embedded in config")
 	buildCmd.Flags().StringVar(&buildFlags.proxy, "proxy", "", "outbound proxy URL embedded in config (http/https CONNECT or socks5/socks5h; credentials in userinfo are never logged)")
+	buildCmd.Flags().StringVar(&buildFlags.tlsFingerprint, "tls-fingerprint", "", "outer-TLS fingerprint JSON file (alpn/min_version/max_version/cipher_suites/curves/server_name/disable_session_tickets/disable_http2)")
 	buildCmd.Flags().StringVar(&buildFlags.source, "source", ".", "repository root used for go build")
 	buildCmd.Flags().StringVar(&buildFlags.goos, "goos", "", "target GOOS (default host)")
 	buildCmd.Flags().StringVar(&buildFlags.goarch, "goarch", "", "target GOARCH (default host)")

@@ -59,3 +59,64 @@ func TestBuildAndMarkdownReport(t *testing.T) {
 		t.Fatalf("missing summary in JSON: %s", raw)
 	}
 }
+
+func TestAttackMappingHTMLAndNavigator(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	snap := Build(Input{
+		GeneratedAt: now,
+		Graph: &pb.GetWorldGraphResponse{Nodes: []*pb.GraphNode{{
+			EntityId: "e-xss", EntityType: "ENTITY_TYPE_HOST", VrfId: "v", PropsJson: `{"host":{"hostname":"<script>alert(1)</script>"}}`,
+		}}},
+		Tasks: []*pb.Task{
+			{TaskId: "t-1", SessionId: "s-1", CapabilityId: "linux.port_scan", State: pb.TaskState_TASK_STATE_COMMITTED},
+			{TaskId: "t-2", SessionId: "s-1", CapabilityId: "linux.port_scan", State: pb.TaskState_TASK_STATE_COMMITTED},
+			{TaskId: "t-3", SessionId: "s-1", CapabilityId: "linux.bof_pe", State: pb.TaskState_TASK_STATE_COMMITTED},
+			{TaskId: "t-4", SessionId: "s-1", CapabilityId: "custom.unmapped", State: pb.TaskState_TASK_STATE_COMMITTED},
+		},
+	})
+	if snap.Summary.Techniques != 3 || len(snap.Attack) != 3 {
+		t.Fatalf("attack summary = %d %+v", snap.Summary.Techniques, snap.Attack)
+	}
+	byID := map[string]AttackSummary{}
+	for _, a := range snap.Attack {
+		byID[a.TechniqueID] = a
+	}
+	if byID["T1046"].Tasks != 2 || byID["T1046"].Name != "Network Service Discovery" {
+		t.Fatalf("T1046 summary = %+v", byID["T1046"])
+	}
+	if byID["T1055"].Tasks != 1 || byID["T1620"].Tasks != 1 {
+		t.Fatalf("bof_pe mapping = %+v", snap.Attack)
+	}
+	md := snap.Markdown()
+	if !strings.Contains(md, "## ATT&CK Coverage (advisory)") || !strings.Contains(md, "T1046") {
+		t.Fatalf("markdown missing attack section: %s", md)
+	}
+	html := snap.HTML()
+	for _, want := range []string{"<!doctype html>", "CyberStrike Engagement Report", "T1046", "T1620", "<style>"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("html missing %q", want)
+		}
+	}
+	if strings.Contains(html, "<script") {
+		t.Fatalf("HTML contains unescaped script content")
+	}
+	if !strings.Contains(html, "&lt;script&gt;alert(1)&lt;/script&gt;") {
+		t.Fatalf("HTML did not escape node label")
+	}
+	layer, err := snap.NavigatorLayer()
+	if err != nil {
+		t.Fatalf("NavigatorLayer: %v", err)
+	}
+	var nav struct {
+		Techniques []struct {
+			TechniqueID string `json:"techniqueID"`
+			Score       int    `json:"score"`
+		} `json:"techniques"`
+	}
+	if err := json.Unmarshal(layer, &nav); err != nil {
+		t.Fatalf("navigator json: %v", err)
+	}
+	if len(nav.Techniques) != 3 {
+		t.Fatalf("navigator techniques = %+v", nav.Techniques)
+	}
+}

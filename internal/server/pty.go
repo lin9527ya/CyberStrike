@@ -122,6 +122,7 @@ type ptySession struct {
 	shell       string
 	term        string
 	traceID     string
+	jobID       string
 	cols        uint32
 	rows        uint32
 	warning     string
@@ -145,6 +146,9 @@ func (s *ptySession) RecordOutput(data []byte) {
 	if s == nil || s.rec == nil {
 		return
 	}
+	if s.app != nil && s.jobID != "" {
+		s.app.addJobBytes(s.jobID, 0, uint64(len(data)))
+	}
 	s.rec.RecordOutput(data)
 }
 
@@ -160,6 +164,9 @@ func (s *ptySession) WriteInput(data []byte) error {
 	}
 	if s.rec != nil {
 		s.rec.RecordInput(data)
+	}
+	if s.app != nil && s.jobID != "" {
+		s.app.addJobBytes(s.jobID, uint64(len(data)), 0)
 	}
 	return nil
 }
@@ -233,6 +240,9 @@ func (s *ptySession) Finalize(reason string, isReset bool) ptyCloseInfo {
 		if s.mgr != nil {
 			s.mgr.unregister(s.id)
 		}
+		if s.app != nil && s.jobID != "" {
+			s.app.finishJob(s.jobID, ptyJobState(reason), reason)
+		}
 		s.closeResult = info
 	})
 	return s.closeResult
@@ -277,6 +287,17 @@ ON CONFLICT(artifact_id) DO NOTHING`,
 		return "", 0, err
 	}
 	return artifactID, size, nil
+}
+
+func ptyJobState(reason string) string {
+	switch reason {
+	case "operator_cancel", "operator_reset", "server_shutdown":
+		return jobStateCancelled
+	case "open_send_failed":
+		return jobStateFailed
+	default:
+		return jobStateCompleted
+	}
 }
 
 type ptyManager struct {
@@ -487,6 +508,27 @@ func (c *ControlServer) openPty(ctx context.Context, params ptyOpenParams) (*pty
 		"policy_verdict": verdict.GetVerdict().String(), "matched_rule": verdict.GetMatchedRuleId(),
 		"policy_reason": verdict.GetReason(), "warning": warning,
 	})
+	jobID := id.New()
+	session.jobID = jobID
+	job, jobErr := c.app.registerJob(ctx, jobSpec{
+		JobID: jobID, Kind: jobKindPTY, SessionID: req.SessionID, VRFID: vrfID, Operator: operator,
+		Target: req.SessionID, TraceID: traceID, ParamsJSON: string(detail),
+		Summary: fmt.Sprintf("pty shell=%s term=%s %dx%d", session.shell, session.term, req.Cols, req.Rows),
+		Cancel: func(string) error {
+			session.Finalize("operator_cancel", true)
+			return nil
+		},
+	})
+	if jobErr != nil {
+		ps.Reset()
+		ps.Close()
+		mgr.unregister(ptyID)
+		if errors.Is(jobErr, errJobLimit) {
+			return nil, nil, "", status.Error(codes.ResourceExhausted, jobErr.Error())
+		}
+		return nil, nil, "", status.Error(codes.Internal, jobErr.Error())
+	}
+	_ = job
 	if err := c.app.store.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := store.AppendOutbox(ctx, tx, "pty.opened", "session", req.SessionID, traceID, detail, now.UnixMilli()); err != nil {
 			return err
@@ -496,6 +538,7 @@ func (c *ControlServer) openPty(ctx context.Context, params ptyOpenParams) (*pty
 		ps.Reset()
 		ps.Close()
 		mgr.unregister(ptyID)
+		c.app.finishJob(job.jobID, jobStateFailed, err.Error())
 		return nil, nil, "", status.Error(codes.Internal, err.Error())
 	}
 	return session, verdict, warning, nil

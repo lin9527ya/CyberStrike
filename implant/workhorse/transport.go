@@ -23,6 +23,7 @@ type transportDriver interface {
 var transportDriverRegistry = []transportDriver{
 	tcpTransportDriver{},
 	dohTransportDriver{},
+	dnsTransportDriver{},
 	beaconWSTransportDriver{},
 	beaconHTTPTransportDriver{},
 	edgeWSTransportDriver{},
@@ -85,6 +86,17 @@ func (dohTransportDriver) Handles(_ *implantClient, ep endpointState) bool {
 }
 func (dohTransportDriver) Post(c *implantClient, ctx context.Context, ep endpointState, _ string, body []byte, _ map[string]string, transportID string) ([]byte, int, error) {
 	return c.postDoH(ctx, ep, body, transportID)
+}
+
+type dnsTransportDriver struct{}
+
+func (dnsTransportDriver) Name() string { return "dns" }
+func (dnsTransportDriver) Handles(_ *implantClient, ep endpointState) bool {
+	tr, _, _, _ := endpointFlags(ep)
+	return tr == "dns" || (tr == "" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(ep.URL)), "dns://"))
+}
+func (dnsTransportDriver) Post(c *implantClient, ctx context.Context, ep endpointState, _ string, body []byte, _ map[string]string, transportID string) ([]byte, int, error) {
+	return c.postDNS(ctx, ep, body, transportID)
 }
 
 type beaconWSTransportDriver struct{}

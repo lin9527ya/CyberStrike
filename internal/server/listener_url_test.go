@@ -13,6 +13,8 @@ func TestNormalizeListenerURLProtocols(t *testing.T) {
 		{"ws://127.0.0.1:8080/", "ws://127.0.0.1:8080/", "WS"},
 		{"wss://edge.example.test/ws", "wss://edge.example.test/ws", "WSS"},
 		{"tcp://127.0.0.1:7447", "tcp://127.0.0.1:7447", "TCP"},
+		{"dns://127.0.0.1:5353", "dns://127.0.0.1:5353", "DNS"},
+		{"DNS://127.0.0.1:5353/t.example.com", "dns://127.0.0.1:5353/t.example.com", "DNS"},
 		{"doh://edge.example.test", "doh://edge.example.test", "DOH"},
 		{"dohs://edge.example.test/dns-query", "dohs://edge.example.test/dns-query", "DOHS"},
 		{"doh+http://127.0.0.1:8080", "doh+http://127.0.0.1:8080", "DOH+HTTP"},
@@ -28,7 +30,7 @@ func TestNormalizeListenerURLProtocols(t *testing.T) {
 		}
 	}
 	for _, raw := range []string{
-		"", "ftp://example.test", "pipe://cs-demo", "tcp://127.0.0.1",
+		"", "ftp://example.test", "pipe://cs-demo", "tcp://127.0.0.1", "dns://127.0.0.1",
 		"http://", "/relative", "http:///nohost",
 	} {
 		if _, _, err := normalizeListenerURL(raw); err == nil {
@@ -51,6 +53,9 @@ func TestListenerBindingKeys(t *testing.T) {
 	}
 	if got := listenerBindingKey("tcp://127.0.0.1:17447"); got != "tcp:127.0.0.1:17447" {
 		t.Fatalf("tcp binding key = %q", got)
+	}
+	if got := listenerBindingKey("dns://127.0.0.1:15353/t.example.com"); got != "dns:127.0.0.1:15353" {
+		t.Fatalf("dns binding key = %q", got)
 	}
 	for _, raw := range []string{
 		"https://edge.example.test", "wss://edge.example.test", "doh://edge.example.test",

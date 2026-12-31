@@ -1039,6 +1039,22 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     与 `internal/server/inproc_restart_test.go`（死手锁后同进程口令重启）。
   - M11 后续仍待：SSO/外部身份、团队级数据库分区、72h 真实长稳运行与更大规模
     压测、FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 外部托管化。
+- **P0/M12 第五批（P0 收尾）：长任务 Job 管理、BOF 崩溃隔离、Payload Store 版本/diff、动态补全与时间线（2026-12-31）**：
+  - 长任务 Job 管理：在 Teamserver 控制面实现 `jobManager`（`internal/server/jobs.go`），为存活超过单次 RPC 的会话级流式操作提供稳定 `job_id`、状态机（`RUNNING`/`CANCELLING`/`COMPLETED`/`CANCELLED`/`FAILED`）、每会话 32 个活动作业上限、最近 128 条结束历史、输入/输出字节计数与可取消函数。首批接入 PTY 终端（`ptySession` 的 `jobID`，取消时 `Finalize("operator_cancel", true)`，输入/输出按字节计入）与端口转发 Tunnel（forward/reverse 派生可取消上下文，取消即结束流；包含反向隧道接收/发送字节）。每次 open/close/cancel 写入 outbox（`job.opened`/`job.closed`/`job.canceled`）与 `audit_ledger`（`job.open`/`job.close`/`job.cancel`）；新增 operator-only RPC `ListJobs`（按会话/类型/是否含历史/limit 过滤，受项目范围与 `auditor` 只读约束）与 `CancelJob`（仅活动且可取消作业，项目/会话范围校验）；Connect-JSON 映射；`c2ctl jobs list/kill`；Web 会话工作台新增「作业」子页签（`JobsTab.tsx`，2.5s 轮询 `ListJobs`、显示类型/状态/目标/流量/摘要并提供取消按钮，`WorkspaceTab` 与 hash 路由增加 `jobs`）。任务执行仍归持久化任务台账、Blob 传输仍归 `blobxfer`，不重复建账。
+  - BOF 崩溃隔离原型：`implant/workhorse/bof_isolated.go` 将 `linux.bof` 的每次执行放入当前 Workhorse 二进制的短生命周期子进程（环境变量 `CS_WORKHORSE_BOF_HELPER=1` 在 `main()`/测试 `TestMain` 加载配置前进入 helper 模式）：COFF/base64/入口/参数通过 stdin JSON 传入，结果（返回值/Beacon 输出）经 stdout JSON 返回；父进程对 stdout/stderr 使用有界缓冲，默认 30s 超时（能力参数新增可选 `timeout_ms`，1..600000，默认 30000；`internal/capability/builtin.go` 同步 schema 与校验），超时杀死子进程并映射 `TIMEOUT`，子进程异常退出（空指针/非法指令/访问违例等）映射为 `errBOFCrash` 结构化错误并保留退出码，父进程继续正常轮询。Windows 实机用 mingw 编译真实 COFF fixture 验证正常调用、空指针崩溃后父进程存活并可继续执行下一个 BOF、死循环 400ms 超时杀死、超限 `timeout_ms` 拒绝。
+  - Payload Store 版本/血缘与结构 diff：迁移 `0026_p0_payload_store_lineage.sql` 给 `payloads` 增加 `version`/`parent_payload_id`/`origin`/`size_bytes` 及 `(listener_id, name, created_at DESC)` 索引；`RecordPayloadRequest` 增量 `origin`/`size_bytes`，`PayloadRecord` 增量 `version`/`parent_payload_id`/`origin`/`size_bytes`（proto 纯增量，已 `buf generate`/`buf lint`/`buf breaking` 通过）；服务端在同一 `(listener_id, name)` 系列内自动递增版本并串联 parent（不同名/监听器从 v1 起），`c2ctl build` 写入 `origin=cli-build` 与二进制大小，Web 构建写入 `origin=web-build` 与大小；新增只读 RPC `DiffPayloads`（增量化 `PayloadChange`/`DiffPayloadsResponse`，输出 `sha256_changed`/`size_delta`/`identical` 以及 metadata 与 `build_spec_json` 扁平化路径差异）；CLI `payloads` 列表增加 VERSION/PARENT/ORIGIN/SIZE/LISTENER 列，新增 `c2ctl payloads show <id> [--json]` 与 `c2ctl payloads diff <from> <to> [--json]`。
+  - `c2ctl` 动态补全与参数提示：新增 `cmd/c2ctl/completion.go`（依赖 Cobra 原生 completion 命令），`run` 位置参数动态补全 session ID（hostname/状态描述）和 capability ID（噪声级别/摘要描述）；`task get` 补全 task ID、`listener update/delete --id` 补全 listener ID；`run --param` 从 `ListCapabilities` 的 `params_schema_json` 动态生成 `key=` 候选（含 required/default/enum 描述，输入 `key=前缀` 时补全 enum 值）；新增 `c2ctl capabilities show <capability_id>` 与 `c2ctl run ... --params-help` 打印 capability 摘要与参数 schema 提示（类型/必填/默认值/枚举/描述与示例），不创建任务。
+  - Web 时间线入口：顶栏新增「全局事件时间线（Outbox）」按钮打开 `components/TimelineDialog.tsx`，调用现有 `loadEvents` 刷新事件缓冲并按 `seq` 升序渲染（序号/时间/topic/aggregate/trace/payload 摘要），支持 topic/aggregate/trace/payload 文本过滤与当前过滤结果 JSON 导出（只读）。
+  - 验证：新增 `internal/server/jobs_payload_test.go`（Job 注册/列表/取消/历史/上限/审计 outbox、Payload 版本→parent→diff 与 RBAC）、`implant/workhorse/bof_isolation_windows_test.go`（真实 COFF 正常/崩溃/超时）、`cmd/c2ctl/completion_test.go`（参数候选/过滤）；`internal/server`、`internal/capability`、`implant/workhorse`、`cmd/c2ctl` 目标测试与全量非 e2e 单测通过；`buf generate/lint/breaking`、Linux/Windows amd64/arm64 与 ghost/arm64 交叉构建、`cd web && npm run typecheck && npm run build`、`TestEmbeddedWebWorkbenchAssetsAndCSP` 通过。
+  - 边界：Job registry 为进程内内存态（不跨重启持久化；历史仅保留最近 128 条），当前只统一纳管 PTY 与 forward/reverse Tunnel，Blob 传输与普通任务继续由各自台账管理，Async BOF/后台 sensor 作业未接入（P1）；PTY 取消为强制 reset/finalize。BOF 隔离为子进程兜底原型，不是进程内 Windows VEH/SEH 或 Linux signal guard；每次调用有进程启动开销，子进程崩溃统一归类为 `errBOFCrash`（保留退出码），未在 Linux 真机运行验证。Payload 版本按 `(listener_id, name)` 自动递增，改名/换监听器会开启新系列；无下载/签名/按载荷 profile override，Web 未提供 diff UI。动态补全在未登录/服务不可达时静默降级为空候选，参数 schema 仅解析基础 JSON 属性；时间线使用前端事件缓冲（上限 500 条），不是完整历史分页/回放。
+- **P0/M12 第四批：DNS 隧道、塑形 DSL 增强、TLS 指纹与报告（2026-12-31）**：
+  - DNS TXT 隧道最小闭环：新增零依赖 `internal/dnstunnel` 线格式（QNAME 头 `csd/csf` + base32 35B 标签 payload，TXT 响应 10B 头 + 244B 分片，支持多查询分片、乱序重组、按 mid 缓存与超长消息分片拉取）；`internal/gateway/dns.go` 提供 `ServeDNSUDP`/`ServeDNSTCP`，逐来源 IP 令牌桶（默认 50 qps/burst 100，可配）、pending/reply 上限与 TTL、可配应答 TTL（默认 0 禁止缓存）、256 KiB 消息上限；Workhorse `implant/workhorse/dns.go` 注册 `dns` transport driver（`dns://host:port[/domain-suffix]`，`?tcp=1`/`?suffix=`），UDP 默认、TC/失败自动 TCP 回退，配置出站代理时优先 DNS-over-TCP（经统一 `dialContext`）；Teamserver 支持动态 DNS listener（`dns://host:port[/domain]`，kind `DNS`，动态绑定/释放/重启恢复/同地址协议切换）与可选 bootstrap `--implant-dns-addr` + `--implant-dns-ttl/--implant-dns-qps/--implant-dns-burst`；`c2ctl listener create/update --protocol dns`；Web 协议选择器/端点迁移加入 DNS。DNS 仍完全经过既有 RoE CIDR、Noise_IK、任务策略/审批/租约/审计边界。
+  - Shaping DSL 增强：`internal/shaping` 增量支持 `upstream/downstream.transforms` 可逆管线（`gzip`、`xor`、`xchacha20`（XChaCha20-Poly1305，随机 24B nonce 前置））、编码 `base64_std`/`hex`、`placement` (`json`/`form`/`template`/`raw`) 与 `{{payload}}`/`{{ts}}`/`{{chaff}}`/`{{extra:NAME}}` 模板；`Parse/Normalize` 严格校验；新增 `LintProfile`/`DiffProfiles`/`DryRunProfile`；CLI `c2ctl profile lint --file` 与 `profile dry-run --file [--compare other.json] [--sample text] [--json]`。旧 profile 默认行为保持兼容（placement 默认 json、无 transforms 等价旧逻辑）。
+  - TLS 指纹配置：`internal/provision/tlsfingerprint.go` 新增 `TLSFingerprintConfig`（`alpn`/`min_version`/`max_version`/`cipher_suites`/`curves`/`server_name`/`disable_session_tickets`/`disable_http2`，严格 JSON 拒绝未知字段），应用到 HTTP/DoH/Edge（`http.Transport.TLSClientConfig`、`ForceAttemptHTTP2`）与 WebSocket（`wsDialWithDialer` 共享 TLS 配置）；`c2ctl build --tls-fingerprint file.json` / `implant enroll --tls-fingerprint` 嵌入；构建谱系仅记录布尔 `tls_fingerprint`。
+  - 报告与 Web 入口：`internal/report` 增加 advisory ATT&CK 基础映射（针对内置能力，不参与策略/执行决策）、`Snapshot.Attack` 与 `summary.attack_techniques`、Markdown ATT&CK 表、自包含可打印 `HTML()`（`html/template` 转义、零脚本、打印样式）与 ATT&CK Navigator layer JSON；CLI `c2ctl report --format md|json|html|navigator`；新增 Web `GET /api/web/report?format=html|md|json|navigator&vrf=&tasks_limit=&events_limit=`（operator API auth，auditor GET 可读；HTML 带独立 CSP 与下载头），顶栏新增报告导出按钮（按当前 VRF 过滤下载 HTML）。
+  - 跨平台：验证 Linux/Windows amd64 与 arm64 的 `workhorse`/`teamserver`/`c2ctl` 交叉构建（含 Windows/Linux `workhorse -tags ghost`）与 Linux `tests/e2e` 编译。
+  - 验证：`go test ./internal/dnstunnel ./internal/gateway ./internal/shaping ./internal/provision ./internal/report ./internal/server ./implant/workhorse` 与全量非 e2e 单测通过；真实 Teamserver 动态 DNS listener + `c2ctl build` 生成 Workhorse 的 Windows 实机闭环验证：DNS 隧道上线 `ONLINE`（UDP 多查询分片/应答拉取），并经隧道提交 `linux.whoami` 返回 `COMMITTED` 与结果。
+  - 边界：DNS 仅实现 TXT 编码最小闭环（无源端口 53 特权、无递归解析器权威部署/DDNS/域名前置，默认需显式端口；不携带 DoH）；shaping placement 仍为 body 级（未做 header/cookie/query 放置），`xchacha20`/`xor` 密钥保存在 profile 内仅为外层可逆变换而非替代 Noise/TLS，未引入 uTLS/GREASE/ClientHello 扩展重排/ECH，HTTPS 代理自身 TLS 未应用指纹配置；报告 ATT&CK 映射为静态内置表（自定义/模块能力不自动推断），HTML 通过浏览器打印生成 PDF（无服务端 PDF 引擎），未新增报告持久化表；无新增依赖，无需变更 `deps.lock`。
 - **P0/M12 第三批：传输驱动抽象、出站代理链、模块仓库/BOF-PE 底座（2026-12-30）**：
   - 传输驱动与出站代理：`implant/workhorse/transport.go` 把 HTTP/WS/TCP/DoH/边缘/信标载体选择收口为 `transportDriver` 注册表；`internal/provision` 新增可选 `proxy_url`（`http`/`https` CONNECT 或 `socks5`/`socks5h`，支持 URL userinfo 认证，不写入构建 spec/日志），Workhorse `proxy.go` 统一出口 dialer 并接入 HTTP/DoH/Edge、WS、TCP 全部载体；`c2ctl build --proxy` 与 `c2ctl implant enroll --proxy` 可嵌入配置（内存配置用后清零凭据）。
   - 模块仓库与插件 ABI：迁移 0025 新增 `module_packages` 表（二进制存内容寻址 Blob，按 `artifact_sha256` 关联）；`plugin.proto` 增量 `ModulePackage` 消息、`PLUGIN_UNIT_KIND_BOF_PE` 与 `PluginInvocation`（`job_id`/`zeroize_on_exit`/`deadline_unix_ms`）；新增 `internal/module`（严格 manifest、版本/入口/依赖/DLL 导入校验，artifact+manifest 联合 Ed25519 签名）与 `internal/plugin`（调用/结构化输出契约、边界校验与 `PluginOutcome` 转换）；`ListModulePackages`/`UpsertModulePackage`/`DeleteModulePackage` RPC（Connect-JSON、项目范围隔离、admin 写/auditor 读、`module.package.*` 审计与 outbox）；`c2ctl module sign/verify/publish(install)/list/delete(remove)`。
@@ -1132,8 +1148,9 @@ internal/store/         嵌入式 SQLite 迁移、单写协程、Outbox、审计
 internal/wire/          L3 帧确定性编解码与校验
 internal/worldmodel/    世界模型 v1：观测、归并、规范节点/边、图投影
 internal/task/          任务状态机 v1、派发、结果归一化、footprint 生命周期
-internal/gateway/       植入体 HTTP/WebSocket/TCP/DoH/Noise_IK 网关（/v1/{handshake,poll,ws,doh}、/dns-query、/oob/、塑形路由）
+internal/gateway/       植入体 HTTP/WebSocket/TCP/DoH/DNS-TXT/Noise_IK 网关（/v1/{handshake,poll,ws,doh}、/dns-query、UDP/TCP DNS 隧道、/oob/、塑形路由）
 internal/dohwire/        RFC 8484 DNS 线格式编解码（TXT cs.doh + EDNS0 选项 65001 分片）
+internal/dnstunnel/      DNS TXT 隧道线格式（QNAME 头/base32 标签、TXT 分片响应、消息分片）
 internal/pivot/         服务端 L3 Pivot/SOCKS/RELAY 流管理、信用窗口流控
 internal/oob/           OOB 加密分片数据面（XChaCha20-Poly1305、Hub/客户端）
 internal/transfer/      分片 SACK 位图、缺失范围与编码
@@ -1142,7 +1159,7 @@ internal/beacon/        Windows Beacon API 兼容子集（BOF 回调）
 internal/envelope/      Argon2id 密钥信封、DEK 管理与数据密封
 internal/memlock/       mlock 锁页内存（KEK/DEK，免 GC/免 swap/core）
 internal/pki/           控制面/边缘分域 CA、角色证书、冷端 Ed25519 签名
-internal/shaping/       结构化 L1 流量 Profile、时间窗 HMAC 令牌与编解码
+internal/shaping/       结构化 L1 流量 Profile（可逆 transforms、json/form/template/raw 放置、模板、Lint/Diff/DryRun）、时间窗 HMAC 令牌
 internal/edge/          边缘准入、JA3、防重放、诱饵、回源流与 WebSocket
 internal/policy/        CEL 五阶段策略引擎、默认规则包、回归与替代推荐
 internal/server/        Teamserver 启动、gRPC 控制面、鉴权与令牌
@@ -1150,7 +1167,7 @@ internal/noisechan/     Noise_IK 配置与显式 nonce 封装
 internal/blob/          内容寻址 Blob 存储
 internal/blobxfer/      M8-3 流式 Blob 传输（带内 SACK 位图 + OOB 自动交接、暂存文件、checkpoint、去重提交）
 internal/capability/    M1/M4 能力注册表、清单解析与三条硬门禁
-internal/provision/     植入体配置格式（c2ctl 写、植入体读；HTTP/WS/TCP/DoH/pipe 端点、beacon_shaping、重协商与静态公钥字段）
+internal/provision/     植入体配置格式（c2ctl 写、植入体读；HTTP/WS/TCP/DoH/DNS/pipe 端点、出站代理、TLS 指纹、beacon_shaping、重协商与静态公钥字段）
 internal/playbook/      确定性 Playbook DAG、持久化自定义 Playbook/运行账本与参数模板（RPC/CLI/Web/MCP 经任务引擎执行）
 internal/backup/        Teamserver 数据目录一致性备份/校验/恢复（SQLite VACUUM INTO、密钥/PKI/Blob、摘要清单）
 internal/soak/          200 会话/5000 任务规模与 outbox 排空的内置压测基线
@@ -1159,7 +1176,7 @@ internal/serverkey/     M9 服务端静态公钥轮换规范化消息与冷端 E
 internal/buildfactory/  M5 BuildSpec、变异装配、静态预检、沙箱验证与血缘
 internal/sandbox/       unshare/prlimit 受限进程执行与诊断
 internal/analyzer/      M5 离线解析路由、解析器、worker 协调与幂等状态
-internal/report/        M5 Markdown/JSON 评估报告渲染
+internal/report/        Markdown/JSON/HTML/Navigator 评估报告渲染与 advisory ATT&CK 映射
 internal/redact/        M6 可逆语义脱敏映射、Schema 还原与随机边界污点围栏
 internal/roles/         M6 五类 AI Agent 角色常量与解析
 internal/board/         M6 确定性世界模型投影与不可信文本拆分
@@ -1828,6 +1845,61 @@ go test ./internal/policy -run TestExtraDLLImports -count=1 -v
 go test ./internal/task -run TestBOFPECapabilityExtraDLLGovernance -count=1 -v
 go test ./implant/workhorse -run 'TestTransportDriverSelection|TestHTTPConnectProxy|TestSOCKS5Proxy|TestImplantClientCarrierUsesProxy|TestCapsBOFPE' -count=1 -v
 go test ./internal/beacon -count=1 -v
+```
+
+## M12/P0 Job、BOF 隔离、Payload diff 与动态补全快速验证
+
+```bash
+# 长任务 Job：PTY / 端口转发在线时列出并取消（Web 会话工作台「作业」页签同步展示）
+./bin/c2ctl jobs list [--session <id>] [--kind pty|tunnel_forward|tunnel_reverse] [--all]
+./bin/c2ctl jobs kill <job_id> --reason operator_cancel
+
+# BOF 崩溃隔离：每次 linux.bof 在子进程执行；可选 timeout_ms（默认 30000，上限 600000）
+./bin/c2ctl run <session_id> linux.bof --param path=bof.o --param timeout_ms=5000 --wait
+
+# Payload Store 版本/血缘与结构 diff
+./bin/c2ctl payloads                                   # 含 VERSION/PARENT/ORIGIN/SIZE
+./bin/c2ctl payloads show <payload_id> [--json]
+./bin/c2ctl payloads diff <from_payload_id> <to_payload_id> [--json]
+
+# 动态补全与参数提示（Cobra completion 命令自动可用）
+./bin/c2ctl completion bash > /tmp/c2ctl.bash       # 或 zsh/fish/powershell
+./bin/c2ctl capabilities show linux.process_control
+./bin/c2ctl run <session_id> linux.process_control --params-help
+./bin/c2ctl __complete run ""                        # 动态补全 session id / capability id / --param key=
+
+go test ./internal/server -run 'TestJobManager|TestPayloadVersionLineageAndDiff|TestWebReportEndpoints' -count=1 -v
+go test ./implant/workhorse -run 'TestBOFIsolated' -count=1 -v
+go test ./cmd/c2ctl -count=1 -v
+go test ./internal/server -run TestEmbeddedWebWorkbenchAssetsAndCSP -count=1 -v
+```
+
+## M12/P0 DNS 隧道、塑形 DSL、TLS 指纹与报告快速验证
+
+```bash
+# DNS TXT 隧道：动态 DNS listener（UDP+TCP 同端口），或启动时 --implant-dns-addr 127.0.0.1:5353
+./bin/c2ctl listener create --name dns-lab --protocol dns --url 127.0.0.1:5353/t.example.com \
+  --scope 10.0.0.0/8 --vrf vrf-lab
+./bin/c2ctl build --listener <listener_id> --out dns-agent.exe   # 监听器 URL 为 dns://... 即自动嵌入
+# 可选 Teamserver 启动参数：--implant-dns-addr 0.0.0.0:5353 --implant-dns-ttl 0 --implant-dns-qps 50 --implant-dns-burst 100
+
+# 塑形 DSL：校验/试运行/对比（支持 transforms、form/template/raw 放置）
+./bin/c2ctl profile lint --file profile-v2.json
+./bin/c2ctl profile dry-run --file profile-v2.json --compare profile-v1.json
+
+# TLS 指纹（JSON：alpn/min_version/max_version/cipher_suites/curves/server_name/disable_session_tickets/disable_http2）
+./bin/c2ctl build --listener <listener_id> --out tls-agent.exe --tls-fingerprint tls-fingerprint.json
+./bin/c2ctl implant enroll --listener <listener_id> --out implant.json --tls-fingerprint tls-fingerprint.json
+
+# 报告：Markdown/JSON/HTML/ATT&CK Navigator（HTML 可浏览器打印为 PDF）
+./bin/c2ctl report --format html --out report.html
+./bin/c2ctl report --format navigator --out attack-navigator-layer.json
+# Web：顶栏报告按钮下载 HTML（当前 VRF 过滤）；或 GET /api/web/report?format=html|md|json|navigator&vrf=
+
+go test ./internal/dnstunnel ./internal/gateway ./internal/shaping ./internal/provision ./internal/report ./internal/server ./implant/workhorse -count=1 -v
+go test ./internal/server -run 'TestGatewayDNS|TestListenerCreateDNS|TestWebReportEndpoints|TestEmbeddedWebWorkbenchAssetsAndCSP' -count=1 -v
+go test ./implant/workhorse -run 'TestPostDNS|TestHTTPCarrierAppliesTLSFingerprint|TestTransportDriverSelection' -count=1 -v
+go test ./internal/report ./internal/shaping -count=1 -v
 ```
 
 ## M9 流量塑形金丝雀发布快速验证

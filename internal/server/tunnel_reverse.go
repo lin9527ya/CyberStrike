@@ -42,7 +42,7 @@ func (b *reverseTunnelBridge) close() {
 // as an inbound pivot stream multiplexed over this one Tunnel stream. The
 // operator client receives accepted stream ids and supplies the local target
 // bytes with stream_id-tagged TunnelData/TunnelClose messages.
-func (c *ControlServer) tunnelReverse(ctx context.Context, stream grpc.BidiStreamingServer[pb.TunnelRequest, pb.TunnelResponse], open *pb.TunnelOpen) error {
+func (c *ControlServer) tunnelReverse(ctx context.Context, stream grpc.BidiStreamingServer[pb.TunnelRequest, pb.TunnelResponse], open *pb.TunnelOpen, jobID string) error {
 	bindHost := strings.TrimSpace(open.GetBindHost())
 	if bindHost == "" {
 		bindHost = "127.0.0.1"
@@ -80,6 +80,9 @@ func (c *ControlServer) tunnelReverse(ctx context.Context, stream grpc.BidiStrea
 	go func() {
 		for {
 			req, rerr := stream.Recv()
+			if req != nil && req.GetData() != nil {
+				c.app.addJobBytes(jobID, uint64(len(req.GetData().GetData())), 0)
+			}
 			select {
 			case recvCh <- reverseTunnelRecv{req: req, err: rerr}:
 			case <-ctx.Done():
@@ -211,6 +214,7 @@ func (c *ControlServer) tunnelReverse(ctx context.Context, stream grpc.BidiStrea
 				}}}); err != nil {
 					return nil
 				}
+				c.app.addJobBytes(jobID, 0, uint64(len(ev.data)))
 				if br := bridges[ev.id]; br != nil {
 					_ = br.st.Consume(len(ev.data))
 				}

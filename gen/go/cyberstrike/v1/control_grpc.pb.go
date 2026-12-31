@@ -40,6 +40,9 @@ const (
 	ControlService_Pty_FullMethodName                       = "/cyberstrike.v1.ControlService/Pty"
 	ControlService_RecordPayload_FullMethodName             = "/cyberstrike.v1.ControlService/RecordPayload"
 	ControlService_ListPayloads_FullMethodName              = "/cyberstrike.v1.ControlService/ListPayloads"
+	ControlService_DiffPayloads_FullMethodName              = "/cyberstrike.v1.ControlService/DiffPayloads"
+	ControlService_ListJobs_FullMethodName                  = "/cyberstrike.v1.ControlService/ListJobs"
+	ControlService_CancelJob_FullMethodName                 = "/cyberstrike.v1.ControlService/CancelJob"
 	ControlService_ListFootprints_FullMethodName            = "/cyberstrike.v1.ControlService/ListFootprints"
 	ControlService_RevokeImplant_FullMethodName             = "/cyberstrike.v1.ControlService/RevokeImplant"
 	ControlService_CloseSession_FullMethodName              = "/cyberstrike.v1.ControlService/CloseSession"
@@ -157,6 +160,11 @@ type ControlServiceClient interface {
 	Pty(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[PtyRequest, PtyResponse], error)
 	RecordPayload(ctx context.Context, in *RecordPayloadRequest, opts ...grpc.CallOption) (*RecordPayloadResponse, error)
 	ListPayloads(ctx context.Context, in *ListPayloadsRequest, opts ...grpc.CallOption) (*ListPayloadsResponse, error)
+	// P0/M12: deterministic structural diff between two payload lineage records.
+	DiffPayloads(ctx context.Context, in *DiffPayloadsRequest, opts ...grpc.CallOption) (*DiffPayloadsResponse, error)
+	// P0/M12: unified long-running job registry (PTY streams, port-forward tunnels).
+	ListJobs(ctx context.Context, in *ListJobsRequest, opts ...grpc.CallOption) (*ListJobsResponse, error)
+	CancelJob(ctx context.Context, in *CancelJobRequest, opts ...grpc.CallOption) (*CancelJobResponse, error)
 	ListFootprints(ctx context.Context, in *ListFootprintsRequest, opts ...grpc.CallOption) (*ListFootprintsResponse, error)
 	RevokeImplant(ctx context.Context, in *RevokeImplantRequest, opts ...grpc.CallOption) (*RevokeImplantResponse, error)
 	CloseSession(ctx context.Context, in *CloseSessionRequest, opts ...grpc.CallOption) (*CloseSessionResponse, error)
@@ -509,6 +517,36 @@ func (c *controlServiceClient) ListPayloads(ctx context.Context, in *ListPayload
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListPayloadsResponse)
 	err := c.cc.Invoke(ctx, ControlService_ListPayloads_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) DiffPayloads(ctx context.Context, in *DiffPayloadsRequest, opts ...grpc.CallOption) (*DiffPayloadsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DiffPayloadsResponse)
+	err := c.cc.Invoke(ctx, ControlService_DiffPayloads_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListJobs(ctx context.Context, in *ListJobsRequest, opts ...grpc.CallOption) (*ListJobsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListJobsResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListJobs_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) CancelJob(ctx context.Context, in *CancelJobRequest, opts ...grpc.CallOption) (*CancelJobResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CancelJobResponse)
+	err := c.cc.Invoke(ctx, ControlService_CancelJob_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1431,6 +1469,11 @@ type ControlServiceServer interface {
 	Pty(grpc.BidiStreamingServer[PtyRequest, PtyResponse]) error
 	RecordPayload(context.Context, *RecordPayloadRequest) (*RecordPayloadResponse, error)
 	ListPayloads(context.Context, *ListPayloadsRequest) (*ListPayloadsResponse, error)
+	// P0/M12: deterministic structural diff between two payload lineage records.
+	DiffPayloads(context.Context, *DiffPayloadsRequest) (*DiffPayloadsResponse, error)
+	// P0/M12: unified long-running job registry (PTY streams, port-forward tunnels).
+	ListJobs(context.Context, *ListJobsRequest) (*ListJobsResponse, error)
+	CancelJob(context.Context, *CancelJobRequest) (*CancelJobResponse, error)
 	ListFootprints(context.Context, *ListFootprintsRequest) (*ListFootprintsResponse, error)
 	RevokeImplant(context.Context, *RevokeImplantRequest) (*RevokeImplantResponse, error)
 	CloseSession(context.Context, *CloseSessionRequest) (*CloseSessionResponse, error)
@@ -1626,6 +1669,15 @@ func (UnimplementedControlServiceServer) RecordPayload(context.Context, *RecordP
 }
 func (UnimplementedControlServiceServer) ListPayloads(context.Context, *ListPayloadsRequest) (*ListPayloadsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListPayloads not implemented")
+}
+func (UnimplementedControlServiceServer) DiffPayloads(context.Context, *DiffPayloadsRequest) (*DiffPayloadsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DiffPayloads not implemented")
+}
+func (UnimplementedControlServiceServer) ListJobs(context.Context, *ListJobsRequest) (*ListJobsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListJobs not implemented")
+}
+func (UnimplementedControlServiceServer) CancelJob(context.Context, *CancelJobRequest) (*CancelJobResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelJob not implemented")
 }
 func (UnimplementedControlServiceServer) ListFootprints(context.Context, *ListFootprintsRequest) (*ListFootprintsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListFootprints not implemented")
@@ -2260,6 +2312,60 @@ func _ControlService_ListPayloads_Handler(srv interface{}, ctx context.Context, 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ControlServiceServer).ListPayloads(ctx, req.(*ListPayloadsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_DiffPayloads_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DiffPayloadsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).DiffPayloads(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_DiffPayloads_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).DiffPayloads(ctx, req.(*DiffPayloadsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListJobs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListJobsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListJobs(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListJobs_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListJobs(ctx, req.(*ListJobsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_CancelJob_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelJobRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).CancelJob(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_CancelJob_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).CancelJob(ctx, req.(*CancelJobRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -3944,6 +4050,18 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListPayloads",
 			Handler:    _ControlService_ListPayloads_Handler,
+		},
+		{
+			MethodName: "DiffPayloads",
+			Handler:    _ControlService_DiffPayloads_Handler,
+		},
+		{
+			MethodName: "ListJobs",
+			Handler:    _ControlService_ListJobs_Handler,
+		},
+		{
+			MethodName: "CancelJob",
+			Handler:    _ControlService_CancelJob_Handler,
 		},
 		{
 			MethodName: "ListFootprints",

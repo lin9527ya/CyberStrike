@@ -19,7 +19,8 @@ import (
 // implantListenerManager owns additional carrier sockets for logical listeners
 // whose advertised URL is not covered by the bootstrap --implant-addr socket.
 // Plain-HTTP-family schemes (http, ws, doh+http) bind an HTTP gateway socket;
-// raw tcp:// listeners bind a length-prefixed TCP carrier socket. TLS schemes
+// raw tcp:// listeners bind a length-prefixed TCP carrier socket; dns://
+// listeners bind a UDP socket plus a TCP socket for the DNS TXT tunnel. TLS schemes
 // (https, wss, doh, dohs) are advertised only and terminated by an edge
 // gateway or reverse proxy. A single Gateway handler can safely serve many
 // ports because handshake authentication resolves the implant and its listener
@@ -28,14 +29,19 @@ type implantListenerManager struct {
 	mu          sync.Mutex
 	handler     http.Handler
 	tcpServe    func(context.Context, net.Listener) error
+	dnsServeUDP func(context.Context, net.PacketConn) error
+	dnsServeTCP func(context.Context, net.Listener) error
 	logger      *slog.Logger
 	baseAddr    string
 	baseHost    string
 	basePort    string
 	baseTCPHost string
 	baseTCPPort string
+	baseDNSHost string
+	baseDNSPort string
 	servers     map[string]*implantHTTPServer
 	tcpServers  map[string]*implantTCPServer
+	dnsServers  map[string]*implantDNSServer
 	closed      bool
 }
 
@@ -47,6 +53,13 @@ type implantHTTPServer struct {
 
 type implantTCPServer struct {
 	addr   string
+	ln     net.Listener
+	cancel context.CancelFunc
+}
+
+type implantDNSServer struct {
+	addr   string
+	pc     net.PacketConn
 	ln     net.Listener
 	cancel context.CancelFunc
 }
@@ -64,6 +77,7 @@ func newImplantListenerManager(handler http.Handler, base net.Listener, logger *
 		handler: handler, logger: logger, baseAddr: base.Addr().String(),
 		baseHost: normalizeListenerHost(host), basePort: port,
 		servers: make(map[string]*implantHTTPServer), tcpServers: make(map[string]*implantTCPServer),
+		dnsServers: make(map[string]*implantDNSServer),
 	}
 }
 
@@ -83,6 +97,31 @@ func (m *implantListenerManager) SetTCPCarrier(serve func(context.Context, net.L
 	}
 	m.baseTCPHost = normalizeListenerHost(host)
 	m.baseTCPPort = port
+}
+
+// SetDNSCarrier wires the DNS TXT tunnel handlers and the optional bootstrap
+// --implant-dns-addr sockets. Listeners advertised on the bootstrap DNS
+// address reuse those sockets instead of binding duplicate ones.
+func (m *implantListenerManager) SetDNSCarrier(udpServe func(context.Context, net.PacketConn) error, tcpServe func(context.Context, net.Listener) error, baseUDP net.PacketConn, baseTCP net.Listener) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.dnsServeUDP = udpServe
+	m.dnsServeTCP = tcpServe
+	var baseAddr string
+	if baseTCP != nil {
+		baseAddr = baseTCP.Addr().String()
+	} else if baseUDP != nil {
+		baseAddr = baseUDP.LocalAddr().String()
+	}
+	if baseAddr == "" {
+		return
+	}
+	host, port, err := net.SplitHostPort(baseAddr)
+	if err != nil {
+		return
+	}
+	m.baseDNSHost = normalizeListenerHost(host)
+	m.baseDNSPort = port
 }
 
 func normalizeListenerHost(host string) string {
@@ -181,6 +220,10 @@ func (m *implantListenerManager) baseTCPCovers(host, port string) bool {
 	return listenerAddrCovers(m.baseTCPHost, m.baseTCPPort, host, port)
 }
 
+func (m *implantListenerManager) baseDNSCovers(host, port string) bool {
+	return listenerAddrCovers(m.baseDNSHost, m.baseDNSPort, host, port)
+}
+
 // EnsureURL makes the carrier socket advertised by a listener actually
 // reachable. It is idempotent and serializes concurrent listener creation.
 func (m *implantListenerManager) EnsureURL(rawURL string) error {
@@ -190,6 +233,9 @@ func (m *implantListenerManager) EnsureURL(rawURL string) error {
 	}
 	if strings.EqualFold(u.Scheme, "tcp") {
 		return m.ensureTCP(rawURL)
+	}
+	if strings.EqualFold(u.Scheme, "dns") {
+		return m.ensureDNS(rawURL)
 	}
 	addr, host, port, skip, err := listenerHTTPBindAddress(rawURL)
 	if err != nil {
@@ -261,6 +307,53 @@ func (m *implantListenerManager) ensureTCP(rawURL string) error {
 	return nil
 }
 
+func (m *implantListenerManager) ensureDNS(rawURL string) error {
+	addr, host, port, skip, err := listenerDNSBindAddress(rawURL)
+	if err != nil {
+		return err
+	}
+	if skip {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return errors.New("implant listener manager is shut down")
+	}
+	if m.baseDNSCovers(host, port) {
+		return nil
+	}
+	if _, ok := m.dnsServers[addr]; ok {
+		return nil
+	}
+	if m.dnsServeUDP == nil || m.dnsServeTCP == nil {
+		return errors.New("dns tunnel handler is not configured")
+	}
+	pc, err := net.ListenPacket("udp", addr)
+	if err != nil {
+		return fmt.Errorf("cannot bind udp %s: %w", addr, err)
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		_ = pc.Close()
+		return fmt.Errorf("cannot bind tcp %s: %w", addr, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.dnsServers[addr] = &implantDNSServer{addr: addr, pc: pc, ln: ln, cancel: cancel}
+	go func() {
+		if serveErr := m.dnsServeUDP(ctx, pc); serveErr != nil && !errors.Is(serveErr, net.ErrClosed) && ctx.Err() == nil {
+			m.logger.Error("dynamic implant dns udp listener stopped", "addr", addr, "err", serveErr)
+		}
+	}()
+	go func() {
+		if serveErr := m.dnsServeTCP(ctx, ln); serveErr != nil && !errors.Is(serveErr, net.ErrClosed) && ctx.Err() == nil {
+			m.logger.Error("dynamic implant dns tcp listener stopped", "addr", addr, "err", serveErr)
+		}
+	}()
+	m.logger.Info("implant dns listener bound", "addr", addr, "url", rawURL)
+	return nil
+}
+
 // ReleaseURL closes the dynamic carrier socket previously opened for rawURL.
 // Sockets covered by the bootstrap --implant-addr / --implant-tcp-addr sockets
 // are never closed and releasing an unknown or already released URL is a no-op.
@@ -271,6 +364,10 @@ func (m *implantListenerManager) ReleaseURL(rawURL string) {
 	}
 	if strings.EqualFold(u.Scheme, "tcp") {
 		m.releaseTCP(rawURL)
+		return
+	}
+	if strings.EqualFold(u.Scheme, "dns") {
+		m.releaseDNS(rawURL)
 		return
 	}
 	addr, host, port, skip, err := listenerHTTPBindAddress(rawURL)
@@ -313,6 +410,27 @@ func (m *implantListenerManager) releaseTCP(rawURL string) {
 	srv.cancel()
 	_ = srv.ln.Close()
 	m.logger.Info("implant tcp listener released", "addr", addr, "url", rawURL)
+}
+
+func (m *implantListenerManager) releaseDNS(rawURL string) {
+	addr, host, port, skip, err := listenerDNSBindAddress(rawURL)
+	if err != nil || skip {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.baseDNSCovers(host, port) {
+		return
+	}
+	srv, ok := m.dnsServers[addr]
+	if !ok {
+		return
+	}
+	delete(m.dnsServers, addr)
+	srv.cancel()
+	_ = srv.pc.Close()
+	_ = srv.ln.Close()
+	m.logger.Info("implant dns listener released", "addr", addr, "url", rawURL)
 }
 
 type savedListenerBinding struct {
@@ -364,10 +482,20 @@ func (m *implantListenerManager) Shutdown(ctx context.Context) error {
 		tcpServers = append(tcpServers, srv)
 	}
 	m.tcpServers = make(map[string]*implantTCPServer)
+	dnsServers := make([]*implantDNSServer, 0, len(m.dnsServers))
+	for _, srv := range m.dnsServers {
+		dnsServers = append(dnsServers, srv)
+	}
+	m.dnsServers = make(map[string]*implantDNSServer)
 	m.mu.Unlock()
 	var errs []error
 	for _, srv := range tcpServers {
 		srv.cancel()
+		_ = srv.ln.Close()
+	}
+	for _, srv := range dnsServers {
+		srv.cancel()
+		_ = srv.pc.Close()
 		_ = srv.ln.Close()
 	}
 	for _, srv := range servers {

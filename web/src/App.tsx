@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { downloadAuthenticated } from './api/client';
 import type { SessionSummary } from './api/types';
 import { CommandPalette } from './components/CommandPalette';
 import { DiagnosticsDialog } from './components/DiagnosticsDialog';
 import { FilePreviewDialog } from './components/FilePreviewDialog';
 import { HashDialog } from './components/HashDialog';
 import {
+  IconActivity,
   IconAlert,
   IconDatabase,
   IconEye,
@@ -27,6 +29,7 @@ import { LeaseDialog } from './components/LeaseDialog';
 import { RunCapabilityDialog } from './components/RunCapabilityDialog';
 import { ServerInfoDialog } from './components/ServerInfoDialog';
 import { ShortcutHelp } from './components/ShortcutHelp';
+import { TimelineDialog } from './components/TimelineDialog';
 import { ConfirmHost, PromptHost, ToastHost, cx } from './components/ui';
 import { leaseTokenForActor } from './lib/format';
 import { labelFor } from './lib/labels';
@@ -108,6 +111,7 @@ function TopBar({ onOpenHelp }: { onOpenHelp: () => void }) {
   const serverInfo = useAppStore((s) => s.serverInfo);
   const streamOpen = useAppStore((s) => s.streamOpen);
   const streamFailures = useAppStore((s) => s.streamFailures);
+  const toast = useAppStore((s) => s.toast);
   const logout = useAppStore((s) => s.logout);
   const setPaletteOpen = useAppStore((s) => s.setPaletteOpen);
   const setServerInfoOpen = useAppStore((s) => s.setServerInfoOpen);
@@ -130,6 +134,7 @@ function TopBar({ onOpenHelp }: { onOpenHelp: () => void }) {
   });
 
   const [openMenu, setOpenMenu] = useState<'roe' | 'leases' | 'sys' | null>(null);
+  const [timelineOpen, setTimelineOpen] = useState(false);
   const barRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -190,6 +195,7 @@ function TopBar({ onOpenHelp }: { onOpenHelp: () => void }) {
   const streamLabel = streamOpen ? '实时' : streamFailures > 0 ? '重连中' : '轮询';
 
   return (
+    <>
     <header
       ref={barRef}
       className="relative z-20 flex h-12 flex-none items-center justify-between gap-2 border-b border-line bg-panel px-4"
@@ -439,6 +445,31 @@ function TopBar({ onOpenHelp }: { onOpenHelp: () => void }) {
         <button
           type="button"
           className="icon-btn !h-7.5 !w-7.5"
+          title="全局事件时间线（Outbox）"
+          aria-label="事件时间线"
+          onClick={() => setTimelineOpen(true)}
+        >
+          <IconActivity size={15} />
+        </button>
+
+        <button
+          type="button"
+          className="icon-btn !h-7.5 !w-7.5"
+          title="导出 HTML 报告（含 ATT&CK 映射与审计时间线）"
+          aria-label="导出报告"
+          onClick={() => {
+            const vrfQuery = vrfFilter ? `&vrf=${encodeURIComponent(vrfFilter)}` : '';
+            void downloadAuthenticated(`/api/web/report?format=html${vrfQuery}`, 'cyberstrike-report.html').catch((e) =>
+              toast(`导出报告失败：${(e as Error).message}`, 'error'),
+            );
+          }}
+        >
+          <IconDatabase size={15} />
+        </button>
+
+        <button
+          type="button"
+          className="icon-btn !h-7.5 !w-7.5"
           onClick={() => setPaletteOpen(true)}
           title="全局命令面板 (Ctrl+K)"
           aria-label="全局命令面板"
@@ -581,6 +612,8 @@ function TopBar({ onOpenHelp }: { onOpenHelp: () => void }) {
         </div>
       </div>
     </header>
+    <TimelineDialog open={timelineOpen} onClose={() => setTimelineOpen(false)} />
+    </>
   );
 }
 

@@ -37,6 +37,11 @@ service ControlService {
   rpc Pty(stream PtyRequest) returns (stream PtyResponse);
   rpc RecordPayload(RecordPayloadRequest) returns (RecordPayloadResponse);
   rpc ListPayloads(ListPayloadsRequest) returns (ListPayloadsResponse);
+  // P0/M12: deterministic structural diff between two payload lineage records.
+  rpc DiffPayloads(DiffPayloadsRequest) returns (DiffPayloadsResponse);
+  // P0/M12: unified long-running job registry (PTY streams, port-forward tunnels).
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
+  rpc CancelJob(CancelJobRequest) returns (CancelJobResponse);
   rpc ListFootprints(ListFootprintsRequest) returns (ListFootprintsResponse);
   rpc RevokeImplant(RevokeImplantRequest) returns (RevokeImplantResponse);
   rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse);
@@ -646,6 +651,9 @@ message RecordPayloadRequest {
   string sha256 = 4;
   string build_spec_json = 5;
   google.protobuf.Timestamp kill_date = 6;
+  // Origin of the build record (cli-build, web-build, record).
+  string origin = 7;
+  int64 size_bytes = 8;
 }
 
 message PayloadRecord {
@@ -657,6 +665,72 @@ message PayloadRecord {
   string build_spec_json = 6;
   google.protobuf.Timestamp kill_date = 7;
   google.protobuf.Timestamp created_at = 8;
+  // Lineage within the same (listener_id, name) series; server-assigned.
+  uint32 version = 9;
+  string parent_payload_id = 10;
+  string origin = 11;
+  int64 size_bytes = 12;
+}
+
+message DiffPayloadsRequest {
+  string from_payload_id = 1;
+  string to_payload_id = 2;
+}
+
+message PayloadChange {
+  string field = 1;
+  string previous = 2;
+  string current = 3;
+}
+
+message DiffPayloadsResponse {
+  string from_payload_id = 1;
+  string to_payload_id = 2;
+  repeated PayloadChange changes = 3;
+  bool identical = 4;
+  bool sha256_changed = 5;
+  int64 size_delta = 6;
+}
+
+// Unified long-running job registry (PTY streams, forward/reverse tunnels).
+message Job {
+  string job_id = 1;
+  string kind = 2;
+  string session_id = 3;
+  string vrf_id = 4;
+  string state = 5;
+  string summary = 6;
+  string operator = 7;
+  string target = 8;
+  string trace_id = 9;
+  google.protobuf.Timestamp started_at = 10;
+  google.protobuf.Timestamp updated_at = 11;
+  google.protobuf.Timestamp finished_at = 12;
+  uint64 bytes_in = 13;
+  uint64 bytes_out = 14;
+  bool cancelable = 15;
+  string error = 16;
+  string params_json = 17;
+}
+
+message ListJobsRequest {
+  string session_id = 1;
+  string kind = 2;
+  bool include_finished = 3;
+  uint32 limit = 4;
+}
+
+message ListJobsResponse {
+  repeated Job jobs = 1;
+}
+
+message CancelJobRequest {
+  string job_id = 1;
+  string reason = 2;
+}
+
+message CancelJobResponse {
+  Job job = 1;
 }
 
 message RecordPayloadResponse {

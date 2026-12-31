@@ -128,10 +128,10 @@ var listenerCmd = &cobra.Command{Use: "listener", Short: "Manage listeners"}
 func normalizeListenerProtocol(protocol string) (string, error) {
 	p := strings.ToLower(strings.TrimSpace(protocol))
 	switch p {
-	case "http", "https", "ws", "wss", "tcp", "doh", "dohs", "doh+http":
+	case "http", "https", "ws", "wss", "tcp", "dns", "doh", "dohs", "doh+http":
 		return p, nil
 	default:
-		return "", fmt.Errorf("invalid --protocol %q (want http, https, ws, wss, tcp, doh, dohs, or doh+http)", protocol)
+		return "", fmt.Errorf("invalid --protocol %q (want http, https, ws, wss, tcp, dns, doh, dohs, or doh+http)", protocol)
 	}
 }
 
@@ -320,6 +320,7 @@ var enrollFlags struct {
 	rekeyAfterSec                  uint32
 	rekeyAfterBytes                uint64
 	beaconShaping                  bool
+	tlsFingerprint                 string
 }
 
 var enrollImplantCmd = &cobra.Command{
@@ -395,6 +396,17 @@ var enrollImplantCmd = &cobra.Command{
 				Version: p.GetVersion(), Spec: spec,
 			}
 		}
+		var tlsFP *provision.TLSFingerprintConfig
+		if strings.TrimSpace(enrollFlags.tlsFingerprint) != "" {
+			rawFP, readErr := os.ReadFile(enrollFlags.tlsFingerprint)
+			if readErr != nil {
+				return fmt.Errorf("read --tls-fingerprint: %w", readErr)
+			}
+			tlsFP, err = provision.ParseTLSFingerprint(rawFP)
+			if err != nil {
+				return err
+			}
+		}
 		cfg := provision.ImplantConfig{
 			ListenerID: enrollFlags.listener, ServerURL: strings.TrimRight(targetURL, "/"),
 			ImplantUUID: implantUUID, KeyID: keyID,
@@ -408,6 +420,7 @@ var enrollImplantCmd = &cobra.Command{
 			RekeyAfterBytes:    enrollFlags.rekeyAfterBytes,
 			Beacon:             beaconConfig,
 			ProxyURL:           strings.TrimSpace(enrollFlags.proxy),
+			TLSFingerprint:     tlsFP,
 		}
 		cfgBytes, err := provision.MarshalConfig(cfg)
 		if err != nil {
@@ -471,6 +484,7 @@ var runFlags struct {
 	force                   bool
 	envelopeID              string
 	fencingToken            uint64
+	paramsHelp              bool
 }
 
 var runCmd = &cobra.Command{
@@ -479,6 +493,16 @@ var runCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		sessionID, capabilityID := args[0], args[1]
+		if runFlags.paramsHelp {
+			client, conn, creds, err := connect()
+			if err != nil {
+				return err
+			}
+			defer conn.Close()
+			ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 15*time.Second)
+			defer cancel()
+			return printCapabilityDetails(ctx, client, capabilityID)
+		}
 		var paramsJSON []byte
 		if runFlags.paramsJSON != "" {
 			if len(runFlags.params) > 0 {
@@ -760,14 +784,14 @@ func init() {
 	listenerCmd.AddCommand(createListenerCmd, updateListenerCmd, deleteListenerCmd, listListenersCmd)
 	createListenerCmd.Flags().StringVar(&createListenerFlags.name, "name", "", "listener name")
 	createListenerCmd.Flags().StringVar(&createListenerFlags.url, "url", "http://127.0.0.1:8080", "public implant-facing base URL (or host:port with --protocol)")
-	createListenerCmd.Flags().StringVar(&createListenerFlags.protocol, "protocol", "", "listener carrier protocol: http, https, ws, wss, tcp, doh, dohs, doh+http")
+	createListenerCmd.Flags().StringVar(&createListenerFlags.protocol, "protocol", "", "listener carrier protocol: http, https, ws, wss, tcp, dns, doh, dohs, doh+http")
 	createListenerCmd.Flags().StringVar(&createListenerFlags.vrf, "vrf", "vrf-lab", "network namespace (VRF) id")
 	createListenerCmd.Flags().StringArrayVar(&createListenerFlags.scopes, "scope", nil, "allowed CIDR (repeatable, required)")
 	createListenerCmd.Flags().BoolVar(&createListenerFlags.preferOOB, "prefer-oob", false, "offer OOB upload handoff for this listener's blob results")
 	updateListenerCmd.Flags().StringVar(&updateListenerFlags.id, "id", "", "listener id (required)")
 	updateListenerCmd.Flags().StringVar(&updateListenerFlags.name, "name", "", "new listener name")
 	updateListenerCmd.Flags().StringVar(&updateListenerFlags.url, "url", "", "new public implant-facing base URL")
-	updateListenerCmd.Flags().StringVar(&updateListenerFlags.protocol, "protocol", "", "new listener carrier protocol: http, https, ws, wss, tcp, doh, dohs, doh+http")
+	updateListenerCmd.Flags().StringVar(&updateListenerFlags.protocol, "protocol", "", "new listener carrier protocol: http, https, ws, wss, tcp, dns, doh, dohs, doh+http")
 	updateListenerCmd.Flags().StringArrayVar(&updateListenerFlags.scopes, "scope", nil, "replacement allowed CIDR set (repeatable; RoE default deny)")
 	updateListenerCmd.Flags().BoolVar(&updateListenerFlags.preferOOB, "prefer-oob", false, "offer OOB upload handoff for this listener's blob results")
 	deleteListenerCmd.Flags().StringVar(&deleteListenerFlags.id, "id", "", "listener id (required)")
@@ -778,6 +802,7 @@ func init() {
 	enrollImplantCmd.Flags().StringVar(&enrollFlags.out, "out", "implant.json", "config output path")
 	enrollImplantCmd.Flags().StringVar(&enrollFlags.serverURL, "server-url", "", "override listener URL embedded in config")
 	enrollImplantCmd.Flags().StringVar(&enrollFlags.proxy, "proxy", "", "outbound proxy URL embedded in config (http/https CONNECT or socks5/socks5h; credentials in userinfo are never logged)")
+	enrollImplantCmd.Flags().StringVar(&enrollFlags.tlsFingerprint, "tls-fingerprint", "", "outer-TLS fingerprint JSON file (alpn/min_version/max_version/cipher_suites/curves/server_name/disable_session_tickets/disable_http2)")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.sleep, "sleep", 1, "sleep seconds")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.jitter, "jitter", 10, "jitter percent")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.maxConcurrent, "max-concurrent", 0, "maximum concurrent capability executions (0 = implant default 4, max 32)")
@@ -795,6 +820,7 @@ func init() {
 	runCmd.Flags().StringVar(&runFlags.idempotencyKey, "idempotency-key", "", "client idempotency key (default random)")
 	runCmd.Flags().StringVar(&runFlags.traceID, "trace-id", "", "trace id (default random)")
 	runCmd.Flags().BoolVar(&runFlags.force, "force", false, "human OPSEC override (never bypasses RoE)")
+	runCmd.Flags().BoolVar(&runFlags.paramsHelp, "params-help", false, "print capability parameter hints and exit without creating a task")
 	runCmd.Flags().StringVar(&runFlags.envelopeID, "envelope", "", "tactical envelope id covering this task")
 	runCmd.Flags().Uint64Var(&runFlags.fencingToken, "fencing-token", 0, "lease fencing token")
 

@@ -122,6 +122,8 @@ type Gateway struct {
 	// shapingProbeHandler receives in-band ShapingProbeResult control frames
 	// reported by canary implants (M9 canary rollout).
 	shapingProbeHandler func(ctx context.Context, sessionID string, res *pb.ShapingProbeResult)
+	// dnsOpts configures the DNS TXT tunnel carrier (SetDNSOptions).
+	dnsOpts DNSOptions
 }
 
 func New(s *store.Store, w *worldmodel.Service, t *task.Engine, serverKeys ServerKeySource, pivotManager *pivot.Manager, blobHandler BlobHandler, logger *slog.Logger) *Gateway {

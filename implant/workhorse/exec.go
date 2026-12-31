@@ -74,6 +74,8 @@ func semanticError(ctx context.Context, err error) pb.SemanticErrorCode {
 		return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_TIMEOUT
 	case errors.Is(err, context.Canceled):
 		return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_CANCELLED
+	case errors.Is(err, errBOFTimeout):
+		return pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_TIMEOUT
 	}
 	if ctx != nil {
 		switch {
@@ -118,7 +120,7 @@ func runCapability(ctx context.Context, capabilityID string, raw []byte) (capabi
 	case "linux.rm":
 		return runRemove(params)
 	case "linux.bof":
-		return runBOFContext(ctx, params)
+		return runBOF(ctx, params)
 	case "linux.bof_pe":
 		return runBOFPE(ctx, params)
 	case "linux.p2p_listen":
@@ -194,10 +196,6 @@ func runWithWatchdog(ctx context.Context, fn func() (capabilityResult, error)) (
 	case out := <-done:
 		return out.res, out.err
 	}
-}
-
-func runBOFContext(ctx context.Context, params map[string]json.RawMessage) (capabilityResult, error) {
-	return runWithWatchdog(ctx, func() (capabilityResult, error) { return runBOF(params) })
 }
 
 func decodeParams(raw []byte) (map[string]json.RawMessage, error) {

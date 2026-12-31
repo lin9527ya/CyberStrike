@@ -58,13 +58,16 @@ type GateSpec struct {
 
 // UpstreamSpec describes how the implant's L2 bytes are placed in a request.
 type UpstreamSpec struct {
-	Encoding           string         `json:"encoding,omitempty"`
-	ContentType        string         `json:"content_type,omitempty"`
-	PayloadField       string         `json:"payload_field,omitempty"`
-	TimestampField     string         `json:"timestamp_field,omitempty"`
-	ChaffField         string         `json:"chaff_field,omitempty"`
-	ExtraFields        map[string]any `json:"extra_fields,omitempty"`
-	PassthroughHeaders []string       `json:"passthrough_headers,omitempty"`
+	Encoding           string          `json:"encoding,omitempty"`
+	ContentType        string          `json:"content_type,omitempty"`
+	Placement          string          `json:"placement,omitempty"`
+	Template           string          `json:"template,omitempty"`
+	Transforms         []TransformSpec `json:"transforms,omitempty"`
+	PayloadField       string          `json:"payload_field,omitempty"`
+	TimestampField     string          `json:"timestamp_field,omitempty"`
+	ChaffField         string          `json:"chaff_field,omitempty"`
+	ExtraFields        map[string]any  `json:"extra_fields,omitempty"`
+	PassthroughHeaders []string        `json:"passthrough_headers,omitempty"`
 }
 
 // DownstreamSpec describes how the L2 response is placed in a response.
@@ -72,6 +75,9 @@ type DownstreamSpec struct {
 	Status         int               `json:"status_code,omitempty"`
 	ContentType    string            `json:"content_type,omitempty"`
 	Encoding       string            `json:"encoding,omitempty"`
+	Placement      string            `json:"placement,omitempty"`
+	Template       string            `json:"template,omitempty"`
+	Transforms     []TransformSpec   `json:"transforms,omitempty"`
 	PayloadField   string            `json:"payload_field,omitempty"`
 	TimestampField string            `json:"timestamp_field,omitempty"`
 	ChaffField     string            `json:"chaff_field,omitempty"`
@@ -183,11 +189,36 @@ func (p *Profile) Normalize() error {
 	if u.Encoding == "" {
 		u.Encoding = EncodingBase64URL
 	}
-	if u.Encoding != EncodingBase64URL {
-		return fmt.Errorf("shaping: upstream encoding %q unsupported", u.Encoding)
+	if err := validateEncoding("upstream", u.Encoding); err != nil {
+		return err
+	}
+	if u.Placement == "" {
+		u.Placement = PlacementJSON
+	}
+	if err := validatePlacement("upstream", u.Placement); err != nil {
+		return err
+	}
+	if err := validateTransforms("upstream", u.Transforms); err != nil {
+		return err
+	}
+	if u.Placement == PlacementTemplate {
+		if err := validateTemplate(u.Template, u.ExtraFields); err != nil {
+			return fmt.Errorf("shaping: upstream.template: %w", err)
+		}
+	} else if u.Template != "" {
+		return errors.New("shaping: upstream.template requires placement \"template\"")
 	}
 	if u.ContentType == "" {
-		u.ContentType = "application/json"
+		switch u.Placement {
+		case PlacementForm:
+			u.ContentType = "application/x-www-form-urlencoded"
+		case PlacementTemplate:
+			u.ContentType = "text/plain; charset=utf-8"
+		case PlacementRaw:
+			u.ContentType = "application/octet-stream"
+		default:
+			u.ContentType = "application/json"
+		}
 	}
 	if u.PayloadField == "" {
 		u.PayloadField = "meta"
@@ -213,13 +244,38 @@ func (p *Profile) Normalize() error {
 		return fmt.Errorf("shaping: downstream.status_code %d must be 2xx", d.Status)
 	}
 	if d.ContentType == "" {
-		d.ContentType = "application/json; charset=utf-8"
+		switch d.Placement {
+		case PlacementForm:
+			d.ContentType = "application/x-www-form-urlencoded"
+		case PlacementTemplate:
+			d.ContentType = "text/plain; charset=utf-8"
+		case PlacementRaw:
+			d.ContentType = "application/octet-stream"
+		default:
+			d.ContentType = "application/json; charset=utf-8"
+		}
 	}
 	if d.Encoding == "" {
 		d.Encoding = EncodingBase64URL
 	}
-	if d.Encoding != EncodingBase64URL {
-		return fmt.Errorf("shaping: downstream encoding %q unsupported", d.Encoding)
+	if err := validateEncoding("downstream", d.Encoding); err != nil {
+		return err
+	}
+	if d.Placement == "" {
+		d.Placement = PlacementJSON
+	}
+	if err := validatePlacement("downstream", d.Placement); err != nil {
+		return err
+	}
+	if err := validateTransforms("downstream", d.Transforms); err != nil {
+		return err
+	}
+	if d.Placement == PlacementTemplate {
+		if err := validateTemplate(d.Template, d.ExtraFields); err != nil {
+			return fmt.Errorf("shaping: downstream.template: %w", err)
+		}
+	} else if d.Template != "" {
+		return errors.New("shaping: downstream.template requires placement \"template\"")
 	}
 	if d.PayloadField == "" {
 		d.PayloadField = "cursor"
@@ -421,6 +477,10 @@ func encodePayload(encoding string, payload []byte) (string, error) {
 	switch encoding {
 	case EncodingBase64URL:
 		return base64.RawURLEncoding.EncodeToString(payload), nil
+	case EncodingBase64Std:
+		return base64.StdEncoding.EncodeToString(payload), nil
+	case EncodingHex:
+		return hex.EncodeToString(payload), nil
 	default:
 		return "", fmt.Errorf("shaping: unsupported encoding %q", encoding)
 	}
@@ -432,6 +492,18 @@ func decodePayload(encoding, encoded string) ([]byte, error) {
 		out, err := base64.RawURLEncoding.DecodeString(encoded)
 		if err != nil {
 			return nil, fmt.Errorf("shaping: invalid base64url payload: %w", err)
+		}
+		return out, nil
+	case EncodingBase64Std:
+		out, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			return nil, fmt.Errorf("shaping: invalid base64 payload: %w", err)
+		}
+		return out, nil
+	case EncodingHex:
+		out, err := hex.DecodeString(strings.TrimSpace(encoded))
+		if err != nil {
+			return nil, fmt.Errorf("shaping: invalid hex payload: %w", err)
 		}
 		return out, nil
 	default:
@@ -486,7 +558,7 @@ func EncodeRequest(p Profile, gateKey []byte, listenerID string, version uint32,
 	if err != nil {
 		return Request{}, err
 	}
-	encoded, err := encodePayload(p.Upstream.Encoding, payload)
+	encoded, err := encodePayloadWithPipeline(p.Upstream.Transforms, p.Upstream.Encoding, payload)
 	if err != nil {
 		return Request{}, err
 	}
@@ -494,16 +566,7 @@ func EncodeRequest(p Profile, gateKey []byte, listenerID string, version uint32,
 	if err != nil {
 		return Request{}, err
 	}
-	fields := make(map[string]any, len(p.Upstream.ExtraFields)+4)
-	for k, v := range p.Upstream.ExtraFields {
-		fields[k] = v
-	}
-	if p.Upstream.TimestampField != "" {
-		fields[p.Upstream.TimestampField] = now.UnixMilli()
-	}
-	fields[p.Upstream.PayloadField] = encoded
-	fields[p.Upstream.ChaffField] = chaff
-	body, err := marshalEnvelope(fields)
+	body, err := encodeBody(layoutFromUpstream(p.Upstream), encoded, now.UnixMilli(), chaff)
 	if err != nil {
 		return Request{}, err
 	}
@@ -524,16 +587,16 @@ func EncodeRequest(p Profile, gateKey []byte, listenerID string, version uint32,
 
 // DecodeRequestPayload extracts the L2 bytes from a shaped request body.
 func DecodeRequestPayload(p Profile, body []byte) ([]byte, error) {
-	encoded, err := extractStringField(body, p.Upstream.PayloadField)
+	encoded, err := decodeBodyPayload(layoutFromUpstream(p.Upstream), body)
 	if err != nil {
 		return nil, fmt.Errorf("shaping: upstream body: %w", err)
 	}
-	return decodePayload(p.Upstream.Encoding, encoded)
+	return decodePayloadWithPipeline(p.Upstream.Transforms, p.Upstream.Encoding, encoded)
 }
 
 // EncodeResponse builds one shaped L1 response carrying the L2 reply.
 func EncodeResponse(p Profile, payload []byte, now time.Time) (int, map[string]string, []byte, error) {
-	encoded, err := encodePayload(p.Downstream.Encoding, payload)
+	encoded, err := encodePayloadWithPipeline(p.Downstream.Transforms, p.Downstream.Encoding, payload)
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -541,16 +604,7 @@ func EncodeResponse(p Profile, payload []byte, now time.Time) (int, map[string]s
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	fields := make(map[string]any, len(p.Downstream.ExtraFields)+4)
-	for k, v := range p.Downstream.ExtraFields {
-		fields[k] = v
-	}
-	if p.Downstream.TimestampField != "" {
-		fields[p.Downstream.TimestampField] = now.Unix()
-	}
-	fields[p.Downstream.PayloadField] = encoded
-	fields[p.Downstream.ChaffField] = chaff
-	body, err := marshalEnvelope(fields)
+	body, err := encodeBody(layoutFromDownstream(p.Downstream), encoded, now.Unix(), chaff)
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -566,11 +620,11 @@ func EncodeResponse(p Profile, payload []byte, now time.Time) (int, map[string]s
 
 // DecodeResponsePayload extracts the L2 reply bytes from a shaped response.
 func DecodeResponsePayload(p Profile, body []byte) ([]byte, error) {
-	encoded, err := extractStringField(body, p.Downstream.PayloadField)
+	encoded, err := decodeBodyPayload(layoutFromDownstream(p.Downstream), body)
 	if err != nil {
 		return nil, fmt.Errorf("shaping: downstream body: %w", err)
 	}
-	return decodePayload(p.Downstream.Encoding, encoded)
+	return decodePayloadWithPipeline(p.Downstream.Transforms, p.Downstream.Encoding, encoded)
 }
 
 func extractStringField(body []byte, field string) (string, error) {

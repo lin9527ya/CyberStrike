@@ -55,7 +55,7 @@ var auditorReadMethods = map[string]bool{
 	"ListListeners": true, "ListSessions": true, "GetImplant": true,
 	"GetTask": true, "ListTasks": true, "ListCapabilities": true,
 	"ListEvents": true, "WatchEvents": true, "GetTrace": true, "GetArtifact": true,
-	"ListPayloads": true, "ListFootprints": true, "ListPlaybooks": true, "GetPlaybook": true, "ListPlaybookRuns": true,
+	"ListPayloads": true, "DiffPayloads": true, "ListJobs": true, "ListFootprints": true, "ListPlaybooks": true, "GetPlaybook": true, "ListPlaybookRuns": true,
 	"SimulatePolicy": true, "ListPolicyRules": true,
 	"ListEnvelopes": true, "ListApprovals": true, "ListLeases": true,
 	"GetWorldGraph": true, "GetDiagnostics": true,

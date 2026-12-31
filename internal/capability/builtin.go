@@ -169,7 +169,7 @@ var builtins = []Builtin{
 	{
 		ID: "linux.bof", Version: "0.3.0",
 		Summary:          "Load and execute an x86-64 COFF object (BOF) from a path or inline base64.",
-		ParamsSchemaJSON: `{"type":"object","properties":{"path":{"type":"string"},"coff_base64":{"type":"string"},"args_base64":{"type":"string"},"entry":{"type":"string","default":"go"}},"additionalProperties":false}`,
+		ParamsSchemaJSON: `{"type":"object","properties":{"path":{"type":"string"},"coff_base64":{"type":"string"},"args_base64":{"type":"string"},"entry":{"type":"string","default":"go"},"timeout_ms":{"type":"integer","minimum":1,"maximum":600000,"default":30000}},"additionalProperties":false}`,
 		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
 		IntentTags: []string{"execution", "code_execution"}, RiskPoints: 30,
 		MutatesState: true, FootprintKind: "FILE", CleanupRecipeID: "linux.rm",
@@ -788,6 +788,12 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 			var entry string
 			if err := json.Unmarshal(v, &entry); err != nil {
 				return fmt.Errorf("entry must be a string")
+			}
+		}
+		if v, ok := raw["timeout_ms"]; ok {
+			var timeout int64
+			if err := json.Unmarshal(v, &timeout); err != nil || timeout < 1 || timeout > 600000 {
+				return fmt.Errorf("timeout_ms must be an integer in 1..600000")
 			}
 		}
 	case "linux.bof_pe":

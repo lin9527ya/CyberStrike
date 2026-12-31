@@ -50,7 +50,7 @@ import {
 import { isTerminalTask, labelFor } from './lib/labels';
 
 export type ViewKey = 'sessions' | 'world' | 'listeners' | 'payloads' | 'governance' | 'vault' | 'infra';
-export type WorkspaceTab = 'console' | 'terminal' | 'files' | 'tasks' | 'overview';
+export type WorkspaceTab = 'console' | 'terminal' | 'files' | 'tasks' | 'overview' | 'jobs';
 export type ListenerTab = 'listeners' | 'profiles';
 export type InfraTab = 'edges' | 'certs' | 'diagnostics' | 'flows' | 'ops';
 export type GovernanceTab = 'approvals' | 'envelopes' | 'leases' | 'policy' | 'access' | 'ratelimits' | 'arsenal';

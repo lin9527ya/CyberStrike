@@ -145,7 +145,7 @@ function ListenerDialog({ listener, onClose }: { listener?: Listener; onClose: (
             className="input font-mono text-[12px]"
             value={address}
             onChange={(e) => handleAddressChange(e.target.value)}
-            placeholder={protocol === 'tcp' ? '127.0.0.1:7447' : '127.0.0.1:8080'}
+            placeholder={protocol === 'tcp' ? '127.0.0.1:7447' : protocol === 'dns' ? '127.0.0.1:5353/t.example.com' : '127.0.0.1:8080'}
           />
           <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11.5px] text-muted">
             <span>完整上线地址：</span>
@@ -302,6 +302,7 @@ function EndpointsMigrationDialog({ listener, onClose }: { listener: Listener; o
               <option value="http">http(s)</option>
               <option value="ws">ws</option>
               <option value="doh">doh</option>
+              <option value="dns">dns</option>
             </select>
             <input
               className="input text-center font-mono text-[12px]"

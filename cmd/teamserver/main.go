@@ -39,6 +39,11 @@ func main() {
 	})
 	flag.StringVar(&cfg.ImplantAddr, "implant-addr", "127.0.0.1:8080", "implant HTTP carrier listen address")
 	flag.StringVar(&cfg.ImplantTCPAddr, "implant-tcp-addr", "", "optional implant raw TCP length-prefixed carrier listen address (empty disables)")
+	flag.StringVar(&cfg.ImplantDNSAddr, "implant-dns-addr", "", "optional implant DNS TXT tunnel listen address binding UDP and TCP (empty disables)")
+	var dnsTTL uint
+	flag.UintVar(&dnsTTL, "implant-dns-ttl", 0, "TTL seconds on DNS tunnel TXT answers (0 disables resolver caching; max 3600)")
+	flag.Float64Var(&cfg.ImplantDNSQueriesPerSec, "implant-dns-qps", 50, "DNS tunnel per-source-IP query budget in queries/second")
+	flag.IntVar(&cfg.ImplantDNSBurst, "implant-dns-burst", 100, "DNS tunnel per-source-IP burst query budget")
 	flag.StringVar(&cfg.EdgeAddr, "edge-addr", "127.0.0.1:7444", "mTLS edge backhaul listen address")
 	flag.StringVar(&cfg.EdgeAdvertiseAddr, "edge-advertise-addr", "", "edge backhaul address returned to edge enrollments (default: --edge-addr)")
 	flag.StringVar(&cfg.OperatorToken, "operator-token", "", "operator bootstrap token (default: generated in <data-dir>/operator.token)")
@@ -80,6 +85,7 @@ func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	cfg.DeadManTimeout = deadMan
+	cfg.ImplantDNSTTL = uint32(dnsTTL)
 	if *showVersion {
 		fmt.Printf("teamserver %s\n", server.Version)
 		return
@@ -107,6 +113,9 @@ func main() {
 		}
 		fmt.Fprintf(os.Stderr, "admin: %s\nadmin-mtls: %s\nweb: http://%s/ui/\nweb-mtls: https://%s/ui/\nimplant: %s\nedge: %s\n",
 			a.AdminAddr(), a.AdminMTLSAddr(), a.WebAddr(), webMTLS, a.ImplantAddr(), a.EdgeAddr())
+		if dnsAddr := a.ImplantDNSAddr(); dnsAddr != "" {
+			fmt.Fprintf(os.Stderr, "implant-dns: %s\n", dnsAddr)
+		}
 		if a.OperatorTokenPath() != "" {
 			fmt.Fprintf(os.Stderr, "operator token file: %s\n", a.OperatorTokenPath())
 		}

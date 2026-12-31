@@ -6,6 +6,7 @@ import { labelFor } from '../../lib/labels';
 import { useAppStore, type WorkspaceTab } from '../../store';
 import { ConsoleTab } from './ConsoleTab';
 import { FilesTab } from './FilesTab';
+import { JobsTab } from './JobsTab';
 import { OverviewTab } from './OverviewTab';
 import { TasksTab } from './TasksTab';
 import { TerminalTab } from './TerminalTab';
@@ -16,6 +17,7 @@ const SUB_TABS: { key: WorkspaceTab; label: string }[] = [
   { key: 'files', label: '文件' },
   { key: 'tasks', label: '任务' },
   { key: 'overview', label: '概览' },
+  { key: 'jobs', label: '作业' },
 ];
 
 /**
@@ -178,6 +180,7 @@ export function SessionWorkspace({
         {workspaceTab === 'files' ? <FilesTab key={session.sessionId} session={session} /> : null}
         {workspaceTab === 'tasks' ? <TasksTab key={session.sessionId} session={session} /> : null}
         {workspaceTab === 'overview' ? <OverviewTab key={session.sessionId} session={session} /> : null}
+        {workspaceTab === 'jobs' ? <JobsTab key={session.sessionId} session={session} /> : null}
       </div>
     </section>
   );

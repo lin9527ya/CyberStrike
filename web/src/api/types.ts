@@ -157,6 +157,10 @@ export interface PayloadRecord {
   buildSpecJson?: string;
   killDate?: string;
   createdAt?: string;
+  version?: number;
+  parentPayloadId?: string;
+  origin?: string;
+  sizeBytes?: string | number;
 }
 
 export interface FootprintRecord {

@@ -36,7 +36,7 @@ func wsDial(ctx context.Context, rawURL string, header map[string]string) (*wsCl
 	return wsDialWithDialer(ctx, rawURL, header, defaultDialContext)
 }
 
-func wsDialWithDialer(ctx context.Context, rawURL string, header map[string]string, dial dialContextFunc) (*wsClient, int, error) {
+func wsDialWithDialer(ctx context.Context, rawURL string, header map[string]string, dial dialContextFunc, tlsOpts ...*tls.Config) (*wsClient, int, error) {
 	if dial == nil {
 		dial = defaultDialContext
 	}
@@ -74,7 +74,15 @@ func wsDialWithDialer(ctx context.Context, rawURL string, header map[string]stri
 		_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
 	}
 	if useTLS {
-		tlsConn := tls.Client(conn, &tls.Config{InsecureSkipVerify: true, ServerName: u.Hostname()})
+		tlsCfg := &tls.Config{InsecureSkipVerify: true, ServerName: u.Hostname()}
+		if len(tlsOpts) > 0 && tlsOpts[0] != nil {
+			tlsCfg = tlsOpts[0].Clone()
+			if tlsCfg.ServerName == "" {
+				tlsCfg.ServerName = u.Hostname()
+			}
+			tlsCfg.InsecureSkipVerify = true
+		}
+		tlsConn := tls.Client(conn, tlsCfg)
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			_ = conn.Close()
 			return nil, 0, fmt.Errorf("ws tls handshake: %w", err)

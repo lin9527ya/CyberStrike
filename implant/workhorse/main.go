@@ -30,6 +30,9 @@ var embeddedConfigB64 string
 
 func main() {
 	_ = harden.DisableCoreDumps()
+	if maybeRunBOFHelper() {
+		os.Exit(0)
+	}
 	configPath := flag.String("config", "", "path to implant config (default: embedded config, or implant.json)")
 	selfTest := flag.Bool("self-test", false, "run network-free config/capability smoke test and exit")
 	flag.Parse()

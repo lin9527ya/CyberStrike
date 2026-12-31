@@ -50,6 +50,14 @@ export const LISTENER_PROTOCOLS: readonly ListenerProtocolMeta[] = [
     hint: '长度前缀原始 TCP 载体；Teamserver 会动态绑定该 TCP 端口，无需额外 --implant-tcp-addr。',
   },
   {
+    value: 'dns',
+    label: 'DNS 隧道（TXT）',
+    short: 'DNS',
+    kind: 'DNS',
+    local: true,
+    hint: 'DNS TXT 隧道（UDP + TCP 同端口），地址可带域名后缀，如 127.0.0.1:5353/t.example.com；Teamserver 动态绑定 UDP/TCP。',
+  },
+  {
     value: 'doh+http',
     label: 'DoH（明文 HTTP）',
     short: 'DoH+HTTP',

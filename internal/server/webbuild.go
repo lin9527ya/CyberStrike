@@ -449,6 +449,7 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	recorded, err := w.control.RecordPayload(ctx, &pb.RecordPayloadRequest{
 		ImplantUuid: implantUUID, ListenerId: listenerID, Name: name,
 		Sha256: artifactID, BuildSpecJson: string(specJSON), KillDate: timestamppb.New(killDate),
+		Origin: "web-build", SizeBytes: sizeBytes,
 	})
 	if err != nil {
 		_, _ = w.control.RevokeImplant(ctx, &pb.RevokeImplantRequest{ImplantUuid: implantUUID})

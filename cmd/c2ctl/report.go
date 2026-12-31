@@ -22,7 +22,7 @@ var reportFlags struct {
 
 var reportCmd = &cobra.Command{
 	Use:   "report",
-	Short: "Export a deterministic Markdown/JSON engagement report draft",
+	Short: "Export a deterministic Markdown/JSON/HTML engagement report draft (with advisory ATT&CK mapping)",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		client, conn, creds, err := connect()
 		if err != nil {
@@ -69,8 +69,15 @@ var reportCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
+		case "html":
+			out = []byte(snap.HTML())
+		case "navigator", "attack-navigator":
+			out, err = snap.NavigatorLayer()
+			if err != nil {
+				return err
+			}
 		default:
-			return errors.New("report: --format must be md or json")
+			return errors.New("report: --format must be md, json, html or navigator")
 		}
 		if reportFlags.out == "" || reportFlags.out == "-" {
 			_, err = os.Stdout.Write(append(out, '\n'))
@@ -87,7 +94,7 @@ var reportCmd = &cobra.Command{
 func init() {
 	rootCmd.AddCommand(reportCmd)
 	reportCmd.Flags().StringVar(&reportFlags.vrf, "vrf", "", "filter world graph by VRF")
-	reportCmd.Flags().StringVar(&reportFlags.format, "format", "md", "output format: md or json")
+	reportCmd.Flags().StringVar(&reportFlags.format, "format", "md", "output format: md, json, html or navigator")
 	reportCmd.Flags().StringVar(&reportFlags.out, "out", "-", "output file, or - for stdout")
 	reportCmd.Flags().Uint32Var(&reportFlags.tasksLimit, "tasks-limit", 500, "maximum tasks to include")
 	reportCmd.Flags().Uint32Var(&reportFlags.eventsLimit, "events-limit", 500, "maximum outbox events to include")

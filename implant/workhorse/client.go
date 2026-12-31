@@ -64,6 +64,12 @@ type implantClient struct {
 	profile        *shaping.Profile
 	profileVersion uint32
 	beacon         bool
+	// dnsTCPPreferred is set when an outbound proxy is configured: HTTP
+	// CONNECT/SOCKS5 proxies only carry TCP, so the DNS carrier uses TCP.
+	dnsTCPPreferred bool
+	// tlsBase carries the optional outer-TLS fingerprint (ALPN/version/cipher/
+	// curve/SNI knobs) shared by HTTP, edge, DoH and WebSocket dialers.
+	tlsBase *tls.Config
 	// M9 shaping canary rollout state: a staged candidate profile, the saved
 	// baseline configuration for rollback and the active probe bookkeeping.
 	stagedShaping         *stagedShapingProfile
@@ -118,25 +124,33 @@ func newImplantClient(cfg provision.ImplantConfig) (*implantClient, error) {
 	if static.Public == nil || len(static.Public) != 32 {
 		return nil, errors.New("implant: derived static public key is invalid")
 	}
+	tlsFP := cfg.TLSFingerprint.Clone()
+	// Outer TLS is only the disposable carrier; the real authentication
+	// boundary is L2 Noise_IK. Do not pin the outer certificate so
+	// SSL-inspection proxies remain usable.
+	tlsBase, tlsErr := tlsFP.Apply(&tls.Config{InsecureSkipVerify: true})
+	if tlsErr != nil {
+		return nil, fmt.Errorf("implant: tls fingerprint: %w", tlsErr)
+	}
+	useHTTP2 := tlsFP.EffectiveHTTP2()
 	c := &implantClient{
 		cfg: cfg,
 		http: &http.Client{
 			Timeout: 20 * time.Second,
 			Transport: &http.Transport{
-				Proxy: http.ProxyFromEnvironment,
-				// Outer TLS is only the disposable carrier; the real
-				// authentication boundary is L2 Noise_IK. Do not pin the
-				// outer certificate so SSL-inspection proxies remain usable.
-				TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
-				ForceAttemptHTTP2: true,
+				Proxy:             http.ProxyFromEnvironment,
+				TLSClientConfig:   tlsBase.Clone(),
+				ForceAttemptHTTP2: useHTTP2,
 			},
 		},
 		dialContext: defaultDialContext,
 		static:      static, peerStatic: peer,
+		tlsBase:  tlsBase,
 		sleepSec: cfg.SleepSec, jitterPct: cfg.JitterPct,
 		serverKeyEpoch: cfg.PeerStaticEpoch(), coldRootPubKey: coldRoot,
 	}
 	if strings.TrimSpace(cfg.ProxyURL) != "" {
+		c.dnsTCPPreferred = true
 		proxyDial, proxyErr := newProxyDialContext(cfg.ProxyURL)
 		if proxyErr != nil {
 			return nil, proxyErr
@@ -144,8 +158,8 @@ func newImplantClient(cfg provision.ImplantConfig) (*implantClient, error) {
 		c.dialContext = proxyDial
 		c.http.Transport = &http.Transport{
 			DialContext:       proxyDial,
-			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
-			ForceAttemptHTTP2: true,
+			TLSClientConfig:   tlsBase.Clone(),
+			ForceAttemptHTTP2: useHTTP2,
 		}
 	}
 	c.adoptPersistedServerKey()
@@ -167,6 +181,8 @@ func newImplantClient(cfg provision.ImplantConfig) (*implantClient, error) {
 					tr = "tcp"
 				case strings.HasPrefix(lower, "doh://"), strings.HasPrefix(lower, "dohs://"), strings.HasPrefix(lower, "doh+http://"):
 					tr = "doh"
+				case strings.HasPrefix(lower, "dns://"):
+					tr = "dns"
 				}
 			}
 			if tr == "smb" || tr == "pipe" {
@@ -204,6 +220,8 @@ func newImplantClient(cfg provision.ImplantConfig) (*implantClient, error) {
 			transport = "tcp"
 		case strings.HasPrefix(lowerURL, "doh://") || strings.HasPrefix(lowerURL, "dohs://") || strings.HasPrefix(lowerURL, "doh+http://"):
 			transport = "doh"
+		case strings.HasPrefix(lowerURL, "dns://"):
+			transport = "dns"
 		}
 		urlStr := strings.TrimRight(cfg.ServerURL, "/")
 		if pipeName != "" {
@@ -264,6 +282,7 @@ func newImplantClient(cfg provision.ImplantConfig) (*implantClient, error) {
 	c.cfg.Edge = nil
 	c.cfg.Beacon = nil
 	c.cfg.ProxyURL = ""
+	c.cfg.TLSFingerprint = nil
 	return c, nil
 }
 
@@ -303,6 +322,8 @@ func (c *implantClient) SetEndpoints(candidates []*pb.EndpointCandidate) {
 			lowerURI := strings.ToLower(uri)
 			if strings.HasPrefix(lowerURI, "ws://") || strings.HasPrefix(lowerURI, "wss://") {
 				transport = "ws"
+			} else if strings.HasPrefix(lowerURI, "dns://") {
+				transport = "dns"
 			} else if c.profile != nil {
 				transport = "edge"
 			} else {
@@ -395,7 +416,7 @@ func (c *implantClient) postWS(ctx context.Context, ep endpointState, body []byt
 		}
 		dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		wsConn, status, err := wsDialWithDialer(dialCtx, wsURL, nil, c.dialContext)
+		wsConn, status, err := wsDialWithDialer(dialCtx, wsURL, nil, c.dialContext, c.tlsBase)
 		if err != nil {
 			// Preserve gateway HTTP status codes on upgrade rejection.
 			c.rotateEndpoint()
@@ -474,7 +495,7 @@ func (c *implantClient) dialEdgeWS(ctx context.Context, wsBase string) (*wsClien
 	} else {
 		headers[c.profile.Gate.TokenHeader] = token
 	}
-	return wsDialWithDialer(ctx, dialURL, headers, c.dialContext)
+	return wsDialWithDialer(ctx, dialURL, headers, c.dialContext, c.tlsBase)
 }
 
 // postEdgeWS carries /v1/ws action frames over an L1-shaped WebSocket edge

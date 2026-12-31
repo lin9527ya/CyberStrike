@@ -9,7 +9,7 @@ import (
 	"github.com/cyberstrike/cyberstrike/internal/coffload"
 )
 
-func runBOF(params map[string]json.RawMessage) (capabilityResult, error) {
+func runBOFInProcess(params map[string]json.RawMessage) (capabilityResult, error) {
 	data, err := bofLoadData(params)
 	if err != nil {
 		return capabilityResult{}, err

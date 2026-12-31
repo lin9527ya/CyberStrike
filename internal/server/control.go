@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
@@ -912,7 +913,8 @@ func eventToPB(ev events.Event) *pb.Event {
 // to an implant-side TCP connection through the L3 pivot mux.
 func (c *ControlServer) Tunnel(stream grpc.BidiStreamingServer[pb.TunnelRequest, pb.TunnelResponse]) error {
 	ctx := stream.Context()
-	if _, err := c.auth(ctx); err != nil {
+	operator, err := c.auth(ctx)
+	if err != nil {
 		return err
 	}
 	first, err := stream.Recv()
@@ -926,17 +928,63 @@ func (c *ControlServer) Tunnel(stream grpc.BidiStreamingServer[pb.TunnelRequest,
 	if err := c.requireSessionAccess(ctx, open.GetSessionId()); err != nil {
 		return err
 	}
-	if open.GetReverse() {
-		return c.tunnelReverse(ctx, stream, open)
+	vrfID, err := c.sessionProject(ctx, open.GetSessionId())
+	if err != nil {
+		return status.Error(codes.Internal, err.Error())
 	}
-	ps, err := c.app.pivot.Open(ctx, open.GetSessionId(), open.GetHost(), open.GetPort())
+	kind := jobKindTunnelForward
+	target := fmt.Sprintf("%s:%d", strings.TrimSpace(open.GetHost()), open.GetPort())
+	summary := "forward -> " + target
+	if open.GetReverse() {
+		kind = jobKindTunnelReverse
+		bindHost := strings.TrimSpace(open.GetBindHost())
+		if bindHost == "" {
+			bindHost = "127.0.0.1"
+		}
+		target = fmt.Sprintf("%s:%d", bindHost, open.GetBindPort())
+		summary = "reverse <- " + target
+	}
+	runCtx, runCancel := context.WithCancel(ctx)
+	defer runCancel()
+	var cancelRequested atomic.Bool
+	traceID := id.New()
+	paramsJSON, _ := json.Marshal(map[string]any{
+		"host": open.GetHost(), "port": open.GetPort(), "reverse": open.GetReverse(),
+		"bind_host": open.GetBindHost(), "bind_port": open.GetBindPort(),
+	})
+	job, jobErr := c.app.registerJob(ctx, jobSpec{
+		Kind: kind, SessionID: open.GetSessionId(), VRFID: vrfID, Operator: operator,
+		Target: target, Summary: summary, TraceID: traceID, ParamsJSON: string(paramsJSON),
+		Cancel: func(string) error {
+			cancelRequested.Store(true)
+			runCancel()
+			return nil
+		},
+	})
+	if jobErr != nil {
+		if errors.Is(jobErr, errJobLimit) {
+			return status.Error(codes.ResourceExhausted, jobErr.Error())
+		}
+		return status.Error(codes.Internal, jobErr.Error())
+	}
+	defer func() {
+		state := jobStateCompleted
+		if cancelRequested.Load() {
+			state = jobStateCancelled
+		}
+		c.app.finishJob(job.jobID, state, "")
+	}()
+	if open.GetReverse() {
+		return c.tunnelReverse(runCtx, stream, open, job.jobID)
+	}
+	ps, err := c.app.pivot.Open(runCtx, open.GetSessionId(), open.GetHost(), open.GetPort())
 	if err != nil {
 		return status.Error(codes.ResourceExhausted, err.Error())
 	}
 	defer ps.Close()
 	c.logger.Debug("tunnel open", "session_id", open.GetSessionId(), "host", open.GetHost(), "port", open.GetPort(), "stream_id", ps.ID())
 
-	waitCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	waitCtx, cancel := context.WithTimeout(runCtx, 15*time.Second)
 	openErr := ps.WaitOpen(waitCtx)
 	cancel()
 	if openErr != nil {
@@ -961,6 +1009,7 @@ func (c *ControlServer) Tunnel(stream grpc.BidiStreamingServer[pb.TunnelRequest,
 			}
 			switch body := req.Body.(type) {
 			case *pb.TunnelRequest_Data:
+				c.app.addJobBytes(job.jobID, uint64(len(body.Data.GetData())), 0)
 				if err := ps.Send(body.Data.GetData()); err != nil {
 					recvCh <- err
 					return
@@ -984,7 +1033,7 @@ func (c *ControlServer) Tunnel(stream grpc.BidiStreamingServer[pb.TunnelRequest,
 	var recvDone <-chan error = recvCh
 	for {
 		select {
-		case <-ctx.Done():
+		case <-runCtx.Done():
 			c.logger.Debug("tunnel ctx done", "stream_id", ps.ID())
 			return nil
 		case <-ps.Done():
@@ -1013,6 +1062,7 @@ func (c *ControlServer) Tunnel(stream grpc.BidiStreamingServer[pb.TunnelRequest,
 				}}); err != nil {
 					return err
 				}
+				c.app.addJobBytes(job.jobID, 0, uint64(len(ev.Data)))
 				_ = ps.Consume(len(ev.Data))
 			}
 		}
@@ -1045,17 +1095,45 @@ SELECT COUNT(1) FROM implants WHERE implant_uuid = ? AND listener_id = ?`,
 	if existing == 0 {
 		return nil, status.Error(codes.FailedPrecondition, "implant is not enrolled on that listener")
 	}
+	origin := strings.TrimSpace(req.GetOrigin())
+	if origin == "" {
+		origin = "record"
+	}
+	if len(origin) > 64 {
+		return nil, status.Error(codes.InvalidArgument, "origin must be <= 64 characters")
+	}
+	sizeBytes := req.GetSizeBytes()
+	if sizeBytes < 0 {
+		return nil, status.Error(codes.InvalidArgument, "size_bytes must be >= 0")
+	}
 	payloadID := id.New()
 	now := c.now()
 	var killDateMS int64
 	if ts := req.GetKillDate(); ts != nil {
 		killDateMS = ts.AsTime().UnixMilli()
 	}
+	var version uint32
+	var parentID string
 	err := c.app.store.Write(ctx, func(tx *sql.Tx) error {
+		var prevVersion uint32
+		prevErr := tx.QueryRowContext(ctx, `
+SELECT payload_id, version FROM payloads
+WHERE listener_id = ? AND name = ?
+ORDER BY version DESC, created_at DESC, payload_id DESC LIMIT 1`,
+			req.GetListenerId(), req.GetName()).Scan(&parentID, &prevVersion)
+		switch {
+		case errors.Is(prevErr, sql.ErrNoRows):
+			parentID = ""
+			version = 1
+		case prevErr != nil:
+			return prevErr
+		default:
+			version = prevVersion + 1
+		}
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO payloads (payload_id, implant_uuid, listener_id, name, sha256, build_spec_json, kill_date_at, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, payloadID, req.GetImplantUuid(), req.GetListenerId(), req.GetName(),
-			req.GetSha256(), spec, killDateMS, now.UnixMilli())
+INSERT INTO payloads (payload_id, implant_uuid, listener_id, name, sha256, build_spec_json, kill_date_at, created_at, version, parent_payload_id, origin, size_bytes)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, payloadID, req.GetImplantUuid(), req.GetListenerId(), req.GetName(),
+			req.GetSha256(), spec, killDateMS, now.UnixMilli(), version, parentID, origin, sizeBytes)
 		return err
 	})
 	if err != nil {
@@ -1065,6 +1143,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, payloadID, req.GetImplantUuid(), req.GetListen
 		PayloadId: payloadID, ImplantUuid: req.GetImplantUuid(), ListenerId: req.GetListenerId(),
 		Name: req.GetName(), Sha256: req.GetSha256(), BuildSpecJson: spec,
 		KillDate: req.GetKillDate(), CreatedAt: timestamppb.New(now),
+		Version: version, ParentPayloadId: parentID, Origin: origin, SizeBytes: sizeBytes,
 	}
 	return &pb.RecordPayloadResponse{Payload: record}, nil
 }
@@ -1074,8 +1153,9 @@ func (c *ControlServer) ListPayloads(ctx context.Context, _ *pb.ListPayloadsRequ
 		return nil, err
 	}
 	rows, err := c.app.store.DB().QueryContext(ctx, `
-SELECT payload_id, implant_uuid, listener_id, name, sha256, build_spec_json, kill_date_at, created_at
-FROM payloads ORDER BY created_at DESC`)
+SELECT payload_id, implant_uuid, listener_id, name, sha256, build_spec_json, kill_date_at, created_at,
+       version, parent_payload_id, origin, size_bytes
+FROM payloads ORDER BY created_at DESC, payload_id DESC`)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
@@ -1085,7 +1165,8 @@ FROM payloads ORDER BY created_at DESC`)
 		var rec pb.PayloadRecord
 		var killDate, created int64
 		if err := rows.Scan(&rec.PayloadId, &rec.ImplantUuid, &rec.ListenerId, &rec.Name,
-			&rec.Sha256, &rec.BuildSpecJson, &killDate, &created); err != nil {
+			&rec.Sha256, &rec.BuildSpecJson, &killDate, &created,
+			&rec.Version, &rec.ParentPayloadId, &rec.Origin, &rec.SizeBytes); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
 		if killDate > 0 {

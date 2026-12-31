@@ -45,6 +45,9 @@ type ImplantConfig struct {
 	// DefaultRekeyAfterBytes).
 	RekeyAfterSec   uint32 `json:"rekey_after_sec,omitempty"`
 	RekeyAfterBytes uint64 `json:"rekey_after_bytes,omitempty"`
+	// TLSFingerprint optionally configures controllable outer-TLS ClientHello
+	// knobs (ALPN, versions, TLS 1.2 cipher/curve order, SNI, tickets, HTTP/2).
+	TLSFingerprint *TLSFingerprintConfig `json:"tls_fingerprint,omitempty"`
 	// ProxyURL is an optional outbound proxy URL (http://, https://,
 	// socks5://, socks5h://) with optional userinfo credentials. When set,
 	// HTTP/WS/TCP/DoH/edge dials egress through the proxy instead of
@@ -225,6 +228,11 @@ func ParseConfig(data []byte) (ImplantConfig, error) {
 	if _, err := cfg.ColdRootKey(); err != nil {
 		return ImplantConfig{}, err
 	}
+	if cfg.TLSFingerprint != nil {
+		if err := cfg.TLSFingerprint.Validate(); err != nil {
+			return ImplantConfig{}, fmt.Errorf("provision: %w", err)
+		}
+	}
 	for i := range cfg.Endpoints {
 		cfg.Endpoints[i].URL = strings.TrimRight(strings.TrimSpace(cfg.Endpoints[i].URL), "/")
 		if cfg.Endpoints[i].URL == "" {
@@ -239,6 +247,8 @@ func ParseConfig(data []byte) (ImplantConfig, error) {
 				cfg.Endpoints[i].Transport = "tcp"
 			case strings.HasPrefix(lower, "doh://"), strings.HasPrefix(lower, "dohs://"), strings.HasPrefix(lower, "doh+http://"):
 				cfg.Endpoints[i].Transport = "doh"
+			case strings.HasPrefix(lower, "dns://"):
+				cfg.Endpoints[i].Transport = "dns"
 			case strings.HasPrefix(lower, "ws://"), strings.HasPrefix(lower, "wss://"):
 				cfg.Endpoints[i].Transport = "ws"
 			default:

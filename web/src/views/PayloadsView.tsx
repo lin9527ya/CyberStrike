@@ -283,13 +283,13 @@ export function PayloadsView() {
               </Field>
               <Field
                 label="服务器地址覆盖"
-                hint="可选：嵌入配置中的上线 URL，默认使用监听器 URL；支持 http/https/ws/wss/tcp/doh+http/doh/dohs"
+                hint="可选：嵌入配置中的上线 URL，默认使用监听器 URL；支持 http/https/ws/wss/tcp/dns/doh+http/doh/dohs"
               >
                 <input
                   className="input font-mono text-[12.5px]"
                   value={serverURL}
                   onChange={(e) => setServerURL(e.target.value)}
-                  placeholder="http://、ws://、tcp:// 或 doh+http://"
+                  placeholder="http://、ws://、tcp://、dns:// 或 doh+http://"
                 />
               </Field>
 

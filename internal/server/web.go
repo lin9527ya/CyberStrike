@@ -139,6 +139,7 @@ func (w *connectWeb) handler() http.Handler {
 	mux.HandleFunc("/api/web/builds/", w.handleWebBuildItem)
 	mux.HandleFunc("/api/web/tasks/", w.handleWebTaskResult)
 	mux.HandleFunc("/api/web/pty", w.handleWebPty)
+	mux.HandleFunc("/api/web/report", w.handleWebReport)
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		setWebSecurityHeaders(rw)
 		ctx := r.Context()
@@ -289,6 +290,12 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.ListPayloadsRequest { return &pb.ListPayloadsRequest{} }, w.control.ListPayloads)
 	case "RecordPayload":
 		handleJSONUnary(rw, r, ctx, func() *pb.RecordPayloadRequest { return &pb.RecordPayloadRequest{} }, w.control.RecordPayload)
+	case "DiffPayloads":
+		handleJSONUnary(rw, r, ctx, func() *pb.DiffPayloadsRequest { return &pb.DiffPayloadsRequest{} }, w.control.DiffPayloads)
+	case "ListJobs":
+		handleJSONUnary(rw, r, ctx, func() *pb.ListJobsRequest { return &pb.ListJobsRequest{} }, w.control.ListJobs)
+	case "CancelJob":
+		handleJSONUnary(rw, r, ctx, func() *pb.CancelJobRequest { return &pb.CancelJobRequest{} }, w.control.CancelJob)
 	case "CreateEdgeNode":
 		handleJSONUnary(rw, r, ctx, func() *pb.CreateEdgeNodeRequest { return &pb.CreateEdgeNodeRequest{} }, w.control.CreateEdgeNode)
 	case "UpdateEdgeNode":

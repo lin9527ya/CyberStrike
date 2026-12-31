@@ -195,3 +195,64 @@ func TestListenerUpdateProtocolSwitchSameAddress(t *testing.T) {
 		t.Fatalf("shared HTTP socket %s disturbed by refused switch", shared)
 	}
 }
+
+func TestListenerCreateDNSDynamicBindingAndDelete(t *testing.T) {
+	env := newWebTestEnv(t)
+	mgr := installTestImplantListeners(t, env)
+	mgr.SetDNSCarrier(echoTestDNSUDP, echoTestDNSTCP, nil, nil)
+	cs := NewControlServer(env.app)
+	ctx := crudAuthContext(t, env)
+	addr := freeLoopbackAddr(t)
+	raw := "dns://" + addr + "/t.example.test"
+	created, err := cs.CreateListener(ctx, &pb.CreateListenerRequest{
+		Name: "proto-dns", Url: raw, VrfId: "vrf-lab", AllowedCidrs: []string{"127.0.0.0/8"},
+	})
+	if err != nil {
+		t.Fatalf("create dns listener: %v", err)
+	}
+	l := created.GetListener()
+	if l.GetKind() != "DNS" || l.GetUrl() != raw {
+		t.Fatalf("dns listener = kind %q url %q", l.GetKind(), l.GetUrl())
+	}
+	udpConn, err := net.DialTimeout("udp", addr, time.Second)
+	if err != nil {
+		t.Fatalf("dial dns udp: %v", err)
+	}
+	_ = udpConn.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := udpConn.Write([]byte("dns-probe")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 64)
+	n, err := udpConn.Read(buf)
+	if err != nil || string(buf[:n]) != "dns-probe" {
+		t.Fatalf("dns udp echo = %q, %v", buf[:n], err)
+	}
+	_ = udpConn.Close()
+	if !listenerTestDialOK(addr) {
+		t.Fatal("dns tcp socket not bound")
+	}
+	listed, err := cs.ListListeners(ctx, &pb.ListListenersRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, item := range listed.GetListeners() {
+		if item.GetListenerId() == l.GetListenerId() {
+			found = item.GetKind() == "DNS"
+		}
+	}
+	if !found {
+		t.Fatal("listed dns listener missing or wrong kind")
+	}
+	if _, err := cs.DeleteListener(ctx, &pb.DeleteListenerRequest{ListenerId: l.GetListenerId()}); err != nil {
+		t.Fatalf("delete dns listener: %v", err)
+	}
+	if !waitDialRefused(addr) {
+		t.Fatalf("dns tcp listener %s still reachable after delete", addr)
+	}
+	udpBind, err := net.ListenPacket("udp", addr)
+	if err != nil {
+		t.Fatalf("dns udp socket %s not released after delete: %v", addr, err)
+	}
+	_ = udpBind.Close()
+}

@@ -36,6 +36,7 @@ type Summary struct {
 	SecretNodes      int    `json:"secret_nodes"`
 	IdentityNodes    int    `json:"identity_nodes"`
 	WorldVersion     uint64 `json:"world_version"`
+	Techniques       int    `json:"attack_techniques"`
 }
 
 type Session struct {
@@ -111,16 +112,17 @@ type Payload struct {
 }
 
 type Snapshot struct {
-	GeneratedAt time.Time   `json:"generated_at"`
-	VRF         string      `json:"vrf,omitempty"`
-	Summary     Summary     `json:"summary"`
-	Sessions    []Session   `json:"sessions"`
-	Nodes       []Node      `json:"nodes"`
-	Edges       []Edge      `json:"edges"`
-	Tasks       []Task      `json:"tasks"`
-	Footprints  []Footprint `json:"footprints"`
-	Events      []Event     `json:"events"`
-	Payloads    []Payload   `json:"payloads"`
+	GeneratedAt time.Time       `json:"generated_at"`
+	VRF         string          `json:"vrf,omitempty"`
+	Summary     Summary         `json:"summary"`
+	Sessions    []Session       `json:"sessions"`
+	Nodes       []Node          `json:"nodes"`
+	Edges       []Edge          `json:"edges"`
+	Tasks       []Task          `json:"tasks"`
+	Footprints  []Footprint     `json:"footprints"`
+	Events      []Event         `json:"events"`
+	Payloads    []Payload       `json:"payloads"`
+	Attack      []AttackSummary `json:"attack,omitempty"`
 }
 
 func firstString(m map[string]any, keys ...string) string {
@@ -311,6 +313,8 @@ func Build(in Input) Snapshot {
 	snap.Summary.Footprints = len(snap.Footprints)
 	snap.Summary.Events = len(snap.Events)
 	snap.Summary.Payloads = len(snap.Payloads)
+	snap.Attack = buildAttack(snap.Tasks)
+	snap.Summary.Techniques = len(snap.Attack)
 	for _, f := range snap.Footprints {
 		if f.Status == "PENDING_CLEANUP" {
 			snap.Summary.PendingFootprint++
@@ -362,6 +366,15 @@ func (s Snapshot) Markdown() string {
 	fmt.Fprintf(&b, "- Footprints: **%d** total / **%d** pending cleanup\n",
 		s.Summary.Footprints, s.Summary.PendingFootprint)
 	fmt.Fprintf(&b, "- Outbox events: **%d**\n", s.Summary.Events)
+
+	if len(s.Attack) > 0 {
+		b.WriteString("\n## ATT&CK Coverage (advisory)\n\n")
+		rows := make([][]string, 0, len(s.Attack))
+		for _, a := range s.Attack {
+			rows = append(rows, []string{a.TechniqueID, a.Name, a.Tactic, fmt.Sprintf("%d", a.Tasks), strings.Join(a.Capabilities, ", ")})
+		}
+		mdTable(&b, []string{"Technique", "Name", "Tactic", "Tasks", "Capabilities"}, rows)
+	}
 
 	b.WriteString("\n## Sessions\n\n")
 	if len(s.Sessions) == 0 {
