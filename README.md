@@ -1039,6 +1039,14 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     与 `internal/server/inproc_restart_test.go`（死手锁后同进程口令重启）。
   - M11 后续仍待：SSO/外部身份、团队级数据库分区、72h 真实长稳运行与更大规模
     压测、FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 外部托管化。
+- **P1/M13 第四批：Playbook 控制流增强（条件分支、延迟节点、成功/失败边与 completed 计数，2026-12-31）**：
+  - 模型与契约（`internal/playbook/playbook.go`、`proto/cyberstrike/v1/control.proto` 纯增量）：`Node` 新增 `kind`（`""`/`"task"` 默认能力任务、`"condition"` 条件分支、`"delay"` 延迟门）、`condition`（确定性条件表达式）与 `delayMs`；`Edge` 新增 `when`（`""`/`"always"` 默认、`"success"`、`"failure"`、`"true"`、`"false"`）；`NodeResult` 新增 `kind`，`RunResult` 新增 `completed` 计数；proto 追加 `PlaybookNode.kind/condition/delay_ms`（8/9/10）、`PlaybookEdge.when`（3）、`PlaybookNodeResult.kind`（8）、`PlaybookRun.completed`（14），已 `buf generate`/`buf lint`/`buf breaking --against '.git#branch=main'` 通过。校验规则：condition 节点禁止 `capability_id`/`delay_ms`，表达式非空 ≤512 字符且必须通过语法与上游引用校验、至少一条 `true`/`false` 出边；delay 节点禁止 capability/condition/params，`delay_ms` 1..300000 且整条 Playbook 总延迟 ≤300000ms；task 节点禁止 condition/delay 字段；condition 源边只能是 `true`/`false`，task/delay 源边只能是 `always/success/failure`；同一节点禁止混合 labeled 与默认入边；kind/when 大小写与默认值做 canonicalization 并在持久化/重载时归一化。
+  - 条件表达式（`internal/playbook/condition.go`）：确定性、无副作用的小语法——带引号字符串（含转义）、裸词字符串（如 `COMMITTED`、`submitted`）、数字（含负数/小数）、`true`/`false`/`null`、变量 `steps.NODE.state`/`steps.NODE.status`/`steps.NODE.task_id` 与 `params.NAME`、比较 `== != < <= > >=`、逻辑 `&& || !`（短路）、括号；数字按 float64 比较、字符串按字典序，数组/对象按 compact JSON 相等；无算术、无函数调用、无宿主访问；变量只能引用经 DAG 路径可达的上游节点（不可自引用/未来节点）；表达式长度 ≤512、嵌套 ≤32、token ≤256；运行时 `params` 经既有 `resolveNodeParams` 合并节点默认值与调用方字面量并支持严格 `{{params.X}}`/`{{steps.NODE.task_id|state}}` 模板（条件文本本身不做模板展开）；类型不符/缺失上游结果归为节点失败。
+  - 执行语义（`Execute`）：无入边节点运行；仅有默认 `always` 入边的节点保持原 AND 依赖语义（任一上游失败/跳过则 skipped `upstream ...`，标记 `optional`/`continue_on_error` 则带 warning 继续）；含 labeled 入边的节点按 OR 触发（任一匹配即运行），条件未选中分支 skipped `no matching incoming branch condition`（不计失败、不触发 `stop_on_error`）；condition 节点本地求值返回 `status=completed`/`state=true|false`，delay 节点以 context 可取消定时器等待（取消/超时映射 failed），二者 `status=completed` 且不提交任务/不增加 submitted，只增加 `completed`；task 节点的 `success`/`failure` 边按提交错误、依赖等待后的终态（`COMMITTED`/`COMPLETED_AFTER_CANCEL` 成功；`FAILED`/`REJECTED_POLICY`/`REJECTED_HUMAN`/`CANCELLED_*`/`INVALIDATED_STALE`/`EXPIRED_TTL`/`UNCERTAIN_*`/`WAIT_TIMEOUT` 失败）或未等待时成功提交归类；运行 ledger 对 completed 节点写 `playbook.step.completed` 审计/outbox，run summary 与 run_json 带 completed/kind，其余 trace/幂等/策略/审批/租约边界不变（每个 task 节点仍经 `CreateTask`）。
+  - 接口/UI/CLI：`internal/server/playbook_ops.go` 完整映射新 proto 字段（Get/List/Upsert/Run/ListRuns）；Web `GET /api/web/playbook` 直接返回含 `kind/condition/delayMs/when` 的内置/自定义定义、`POST /api/web/playbook` 返回含 `completed`/`kind` 的 run；Web VaultView Playbook 卡片展示「条件 …」「延迟 Nms」摘要并在执行 toast 显示控制节点完成数（已重建 `web/dist`）；`c2ctl playbook put --file` 支持 JSON 新字段，`get` 输出新字段，`run` 结果表新增 KIND 列（run RPC 超时提升到 6 分钟以覆盖最长 5 分钟延迟），`runs` 新增 COMPLETED 列；条件参数可用 `--param node.key=value` 或 `--params-json`，基于上游终态的分支请加 `--wait-dependencies`。
+  - 验证：新增 `internal/playbook/condition_test.go`（27 条真/假表达式与 19 类语法/类型/引用/嵌套/长度错误）与 `internal/playbook/control_flow_test.go`（true/false 两分支、默认 params、裸词字符串、上游 `state/status/task_id`、依赖等待下 COMMITTED/FAILED 终态路由、failure 恢复边 + success join、delay 实测耗时/预取消/等待中取消、条件模板默认参数、22 项校验错误矩阵、SQLite 重载字段与 ledger/race）；新增 `internal/server/control_m10_flow_test.go`（proto 字段往返、非法控制流 InvalidArgument、full/quick 两分支运行、仅 2 个任务进入 task 账本、`playbook.step.completed/skipped` outbox、ListPlaybookRuns 持久化 completed/kind、缺必填参数拒绝、Web GET/POST 字段）；全量非 e2e `go test ./internal/... ./pkg/... ./cmd/... -count=1`、`go vet ./internal/... ./pkg/... ./cmd/...`、`buf` 校验、交叉构建、`cd web && npm run typecheck && npm run build` 通过；真实 Teamserver + `c2ctl` 实机闭环：`playbook put` 控制流定义 → `get` 显示 kind/condition/delayMs/when → `run --session sess-live` 走默认 true 分支输出 `completed=2 skipped=1` 与 `cond condition completed true` / `waitTrue delay completed` → `--param cond.mode=quick` 走 false 分支输出 `waitFalse delay completed` → `runs` 显示 COMPLETED=2 → `delete`。
+  - 边界：本批只落地 condition/delay 节点与 success/failure/true/false 边；**审批节点、循环/重试、事件/定时触发器、Playbook 可视化编辑 UI 未实现**（后续批次）；条件表达式无算术/函数/属性链，`steps.NODE.state` 返回原始任务状态枚举字符串（如 `TASK_STATE_COMMITTED`），`status` 为 `submitted/completed/failed/skipped`，条件引用节点 ID 不能含 `.`；delay 同步阻塞调用（单节点 ≤5m 且整条 Playbook 总延迟 ≤5m，Web POST 会等待延迟结束）；`stop_on_error` 下普通节点失败会直接停止后续节点（失败分支处理节点需在 `continue_on_error` 策略或失败节点自身 `continue_on_error/optional` 才执行）；条件求值错误按 failed 处理并走默认边传播，未选中分支 skipped 不写 failed；暂不支持引用任务结果内容（exit_code/输出）；`completed` 随 run_json/summary 保存但未新增 `playbook_runs` 独立列；Web 仅展示控制节点摘要，无可视化 DAG/条件编辑器，自定义 Playbook 运行时参数仍需 CLI 或默认值。
+
 - **P1/M13 第三批：Outbox 事件 Webhook 订阅（HMAC-SHA256 签名、重试/死信/重投，2026-12-31）**：
   - 契约与迁移：`proto/cyberstrike/v1/control.proto` 增量新增 `CreateWebhookSubscription`/`ListWebhookSubscriptions`/`DeleteWebhookSubscription`/`ListWebhookDeliveries`/`RedeliverWebhookDelivery`/`TestWebhookSubscription` 及消息（`WebhookSubscription{subscription_id,name,url,event_patterns,status,created_seq,created_at,updated_at,secret}`、`WebhookDelivery{delivery_id,subscription_id,event_seq,topic,state,attempts,next_attempt_at,last_status_code,last_error,payload_size,created_at,updated_at,delivered_at}`、`TestWebhookSubscriptionResponse{ok,status_code,error,duration_ms}` 等，`secret` 仅在创建响应返回一次）；已 `buf generate`/`buf lint`/`buf breaking` 通过。迁移 `internal/store/migrations/0027_event_webhook_subscriptions.sql` 新增 `webhook_subscriptions`、`webhook_deliveries`（`UNIQUE(subscription_id,event_seq)`、按到期时间/订阅/创建时间索引、保存 `payload_json` 快照）与单行 `webhook_worker_state`（持久化 outbox 扫描游标）。
   - 控制面与安全边界（`internal/server/control_webhooks.go`、`operators.go`、`web.go`）：创建校验名称 1..128、URL 仅 http/https 且无 userinfo/≤2048、事件模式 1..32 个（允许字母数字 `.`/`_`/`-`，`*` 仅可单独或尾部 `.*`，去重）；服务端生成 32 字节随机签名密钥（base64url），仅在创建响应返回；`created_seq` 取创建时 outbox 最大 seq（不投递订阅前历史事件）；删除订阅同步清理其投递记录；`ListWebhookSubscriptions` 永不返回密钥，`ListWebhookDeliveries` 仅返回元数据与 payload 字节数（不返回 payload 体）并支持 `subscription_id`/合法 `state` 过滤（默认 100、上限 500）；`RedeliverWebhookDelivery` 将记录重置为 `PENDING`/attempts=0/清空错误并重新进入重试预算；`TestWebhookSubscription` 同步发送一条带签名的 `webhook.test` 信封（不落投递台账，返回 `ok/status_code/error/duration_ms`）。Connect-JSON 已映射 6 个方法；RBAC：命名账户写操作（Create/Delete/Redeliver/Test）纳入 `operatorDeniedMethods` 仅 admin 可调用，`ListWebhookSubscriptions`/`ListWebhookDeliveries` 允许 operator 与 auditor 只读，MCP/AI/builder/analyzer 角色无权限；每次创建/删除/重投/测试与死信均由 `store.AppendAudit` 记审计（`webhook.subscription.create|delete|test`、`webhook.delivery.redeliver|dead`），不写 outbox 事件以避免投递回环。
@@ -1191,7 +1199,7 @@ internal/blob/          内容寻址 Blob 存储
 internal/blobxfer/      M8-3 流式 Blob 传输（带内 SACK 位图 + OOB 自动交接、暂存文件、checkpoint、去重提交）
 internal/capability/    M1/M4 能力注册表、清单解析与三条硬门禁
 internal/provision/     植入体配置格式（c2ctl 写、植入体读；HTTP/WS/TCP/DoH/DNS/pipe 端点、出站代理、TLS 指纹、beacon_shaping、重协商与静态公钥字段）
-internal/playbook/      确定性 Playbook DAG、持久化自定义 Playbook/运行账本与参数模板（RPC/CLI/Web/MCP 经任务引擎执行）
+internal/playbook/      确定性 Playbook DAG/控制流（条件分支、延迟、成功/失败边）、持久化自定义 Playbook/运行账本与参数模板（RPC/CLI/Web/MCP 经任务引擎执行）
 internal/backup/        Teamserver 数据目录一致性备份/校验/恢复（SQLite VACUUM INTO、密钥/PKI/Blob、摘要清单）
 internal/soak/          200 会话/5000 任务规模与 outbox 排空的内置压测基线
 internal/hbpolicy/      心跳与工作窗口共享模型（窗口语法、Effective 覆盖、ActiveElapsed）
@@ -1868,6 +1876,47 @@ go test ./internal/policy -run TestExtraDLLImports -count=1 -v
 go test ./internal/task -run TestBOFPECapabilityExtraDLLGovernance -count=1 -v
 go test ./implant/workhorse -run 'TestTransportDriverSelection|TestHTTPConnectProxy|TestSOCKS5Proxy|TestImplantClientCarrierUsesProxy|TestCapsBOFPE' -count=1 -v
 go test ./internal/beacon -count=1 -v
+```
+
+## P1/M13 Playbook 控制流（条件分支/延迟/失败边）快速验证
+
+```bash
+# 1) 自定义控制流定义：task -> delay -> condition -> true/false 分支
+cat > flow.json <<'EOF'
+{
+  "id": "control-flow-demo",
+  "name": "控制流示例",
+  "errorPolicy": "continue_on_error",
+  "nodes": [
+    {"id": "whoami", "capabilityId": "linux.whoami"},
+    {"id": "pause", "kind": "delay", "delayMs": 100},
+    {"id": "check", "kind": "condition", "condition": "params.mode == \"full\"", "requiresParams": ["mode"], "params": {"mode": "full"}},
+    {"id": "full", "capabilityId": "linux.hostname"},
+    {"id": "quick", "capabilityId": "linux.sysinfo"}
+  ],
+  "edges": [
+    {"from": "whoami", "to": "pause"},
+    {"from": "pause", "to": "check"},
+    {"from": "check", "to": "full", "when": "true"},
+    {"from": "check", "to": "quick", "when": "false"}
+  ]
+}
+EOF
+./bin/c2ctl playbook put --file flow.json
+./bin/c2ctl playbook get control-flow-demo
+
+# 2) 执行两个分支（条件/延迟节点不提交任务，计入 completed）
+./bin/c2ctl playbook run control-flow-demo --session <session_id> --params-json '{"check":{"mode":"full"}}'
+./bin/c2ctl playbook run control-flow-demo --session <session_id> --param check.mode=quick
+./bin/c2ctl playbook runs --playbook control-flow-demo
+
+# 3) 基于上游任务终态的分支（如 steps.whoami.state == TASK_STATE_COMMITTED）需加等待：
+./bin/c2ctl playbook run control-flow-demo --session <session_id> --wait-dependencies --param check.mode=full
+
+# 条件表达式：&& || ! 短路、== != < <= > >=、括号、params.X、steps.NODE.state|status|task_id；
+# 裸词按字符串匹配（COMMITTED、submitted），带空格字符串需加引号；无算术/函数/宿主访问。
+go test ./internal/playbook -run 'TestCondition|TestExecuteCondition|TestExecuteFailure|TestExecuteDelay|TestValidateControlFlow|TestRepositoryPersistsControlFlow' -count=1 -v
+go test ./internal/server -run TestM10PlaybookControlFlow -count=1 -v
 ```
 
 ## P1/M13 Outbox 事件 Webhook 订阅快速验证

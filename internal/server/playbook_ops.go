@@ -59,10 +59,11 @@ func playbookToPB(def playbook.Playbook) *pb.Playbook {
 			Id: n.ID, CapabilityId: n.CapabilityID, Label: n.Label, ParamsJson: paramsJSON,
 			RequiresParams:  append([]string(nil), n.RequiresParam...),
 			ContinueOnError: n.ContinueOnErr, Optional: n.Optional,
+			Kind: n.Kind, Condition: n.Condition, DelayMs: int32(n.DelayMs),
 		})
 	}
 	for _, e := range def.Edges {
-		out.Edges = append(out.Edges, &pb.PlaybookEdge{FromNode: e.From, ToNode: e.To})
+		out.Edges = append(out.Edges, &pb.PlaybookEdge{FromNode: e.From, ToNode: e.To, When: e.When})
 	}
 	return out
 }
@@ -87,6 +88,8 @@ func playbookFromPB(in *pb.Playbook) (playbook.Playbook, error) {
 			ID: strings.TrimSpace(n.GetId()), CapabilityID: strings.TrimSpace(n.GetCapabilityId()),
 			Label: strings.TrimSpace(n.GetLabel()), RequiresParam: append([]string(nil), n.GetRequiresParams()...),
 			ContinueOnErr: n.GetContinueOnError(), Optional: n.GetOptional(),
+			Kind: strings.TrimSpace(n.GetKind()), Condition: strings.TrimSpace(n.GetCondition()),
+			DelayMs: int(n.GetDelayMs()),
 		}
 		raw := strings.TrimSpace(n.GetParamsJson())
 		if raw != "" && raw != "null" {
@@ -104,7 +107,9 @@ func playbookFromPB(in *pb.Playbook) (playbook.Playbook, error) {
 		if e == nil {
 			return playbook.Playbook{}, errors.New("playbook contains nil edge")
 		}
-		out.Edges = append(out.Edges, playbook.Edge{From: strings.TrimSpace(e.GetFromNode()), To: strings.TrimSpace(e.GetToNode())})
+		out.Edges = append(out.Edges, playbook.Edge{
+			From: strings.TrimSpace(e.GetFromNode()), To: strings.TrimSpace(e.GetToNode()), When: strings.TrimSpace(e.GetWhen()),
+		})
 	}
 	return out, nil
 }
@@ -112,14 +117,14 @@ func playbookFromPB(in *pb.Playbook) (playbook.Playbook, error) {
 func runResultToPB(run playbook.RunResult) *pb.PlaybookRun {
 	out := &pb.PlaybookRun{
 		RunId: run.RunID, PlaybookId: run.PlaybookID, SessionId: run.SessionID, TraceId: run.TraceID,
-		Order: append([]string{}, run.Order...), Submitted: int32(run.Submitted), Failed: int32(run.Failed),
-		Skipped: int32(run.Skipped), ActorKind: run.ActorKind, ActorId: run.ActorID,
+		Order: append([]string{}, run.Order...), Submitted: int32(run.Submitted), Completed: int32(run.Completed),
+		Failed: int32(run.Failed), Skipped: int32(run.Skipped), ActorKind: run.ActorKind, ActorId: run.ActorID,
 		StartedAt: run.StartedAt, FinishedAt: run.FinishedAt,
 	}
 	for _, nr := range run.Results {
 		out.Results = append(out.Results, &pb.PlaybookNodeResult{
 			NodeId: nr.NodeID, CapabilityId: nr.CapabilityID, Status: nr.Status, TaskId: nr.TaskID,
-			State: nr.State, Error: nr.Error, Warning: nr.Warning,
+			State: nr.State, Error: nr.Error, Warning: nr.Warning, Kind: nr.Kind,
 		})
 	}
 	return out

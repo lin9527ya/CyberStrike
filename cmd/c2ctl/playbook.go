@@ -85,7 +85,10 @@ var putPlaybookCmd = &cobra.Command{
 	Long: `Reads a JSON playbook definition (same shape as "c2ctl playbook get" output) and
 upserts it as a custom playbook. Built-in playbooks are immutable. Step params
 may use strict templates: {{params.NAME}}, {{steps.NODE.task_id}},
-{{steps.NODE.state}} (NODE must be an upstream dependency).`,
+{{steps.NODE.state}} (NODE must be an upstream dependency). Nodes may also use
+kind="condition" (deterministic condition expression + when="true"/"false"
+edges) and kind="delay" (delayMs 1..300000); task/delay edges accept
+when="success"/"failure" and default edges keep the original dependency gate.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if strings.TrimSpace(putPlaybookFlags.file) == "" {
 			return errors.New("--file is required")
@@ -118,10 +121,11 @@ may use strict templates: {{params.NAME}}, {{steps.NODE.task_id}},
 				Id: n.ID, CapabilityId: n.CapabilityID, Label: n.Label, ParamsJson: paramsJSON,
 				RequiresParams:  append([]string(nil), n.RequiresParam...),
 				ContinueOnError: n.ContinueOnErr, Optional: n.Optional,
+				Kind: n.Kind, Condition: n.Condition, DelayMs: int32(n.DelayMs),
 			})
 		}
 		for _, e := range def.Edges {
-			pbDef.Edges = append(pbDef.Edges, &pb.PlaybookEdge{FromNode: e.From, ToNode: e.To})
+			pbDef.Edges = append(pbDef.Edges, &pb.PlaybookEdge{FromNode: e.From, ToNode: e.To, When: e.When})
 		}
 		client, conn, creds, err := connect()
 		if err != nil {
@@ -213,7 +217,7 @@ var runPlaybookCmd = &cobra.Command{
 			return err
 		}
 		defer conn.Close()
-		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 2*time.Minute)
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), 6*time.Minute)
 		defer cancel()
 		resp, err := client.RunPlaybook(ctx, &pb.RunPlaybookRequest{
 			PlaybookId: args[0], SessionId: runPlaybookFlags.session,
@@ -252,11 +256,11 @@ var listPlaybookRunsCmd = &cobra.Command{
 			return err
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "RUN\tPLAYBOOK\tSESSION\tACTOR\tSUBMITTED\tFAILED\tSKIPPED\tTRACE\tSTARTED")
+		fmt.Fprintln(w, "RUN\tPLAYBOOK\tSESSION\tACTOR\tSUBMITTED\tCOMPLETED\tFAILED\tSKIPPED\tTRACE\tSTARTED")
 		for _, run := range resp.GetRuns() {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s/%s\t%d\t%d\t%d\t%s\t%s\n",
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s/%s\t%d\t%d\t%d\t%d\t%s\t%s\n",
 				run.GetRunId(), run.GetPlaybookId(), run.GetSessionId(), run.GetActorKind(), run.GetActorId(),
-				run.GetSubmitted(), run.GetFailed(), run.GetSkipped(), run.GetTraceId(),
+				run.GetSubmitted(), run.GetCompleted(), run.GetFailed(), run.GetSkipped(), run.GetTraceId(),
 				time.UnixMilli(run.GetStartedAt()).UTC().Format(time.RFC3339))
 		}
 		return w.Flush()
@@ -267,13 +271,13 @@ func printPlaybookRun(run *pb.PlaybookRun) {
 	if run == nil {
 		return
 	}
-	fmt.Printf("playbook run %s playbook=%s session=%s trace=%s actor=%s/%s submitted=%d failed=%d skipped=%d\n",
+	fmt.Printf("playbook run %s playbook=%s session=%s trace=%s actor=%s/%s submitted=%d completed=%d failed=%d skipped=%d\n",
 		run.GetRunId(), run.GetPlaybookId(), run.GetSessionId(), run.GetTraceId(),
-		run.GetActorKind(), run.GetActorId(), run.GetSubmitted(), run.GetFailed(), run.GetSkipped())
+		run.GetActorKind(), run.GetActorId(), run.GetSubmitted(), run.GetCompleted(), run.GetFailed(), run.GetSkipped())
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "NODE\tCAPABILITY\tSTATUS\tSTATE\tTASK\tERROR")
+	fmt.Fprintln(w, "NODE\tKIND\tCAPABILITY\tSTATUS\tSTATE\tTASK\tERROR")
 	for _, nr := range run.GetResults() {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", nr.GetNodeId(), nr.GetCapabilityId(),
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", nr.GetNodeId(), nr.GetKind(), nr.GetCapabilityId(),
 			nr.GetStatus(), nr.GetState(), nr.GetTaskId(), nr.GetError())
 	}
 	_ = w.Flush()

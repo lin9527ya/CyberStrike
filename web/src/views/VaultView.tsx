@@ -185,7 +185,7 @@ interface PlaybookInfo {
   description?: string;
   errorPolicy?: string;
   maxNoiseTier?: number;
-  nodes?: { id: string; capabilityId: string; label?: string }[];
+  nodes?: { id: string; capabilityId: string; label?: string; kind?: string; condition?: string; delayMs?: number }[];
 }
 
 function CapabilitiesTab() {
@@ -257,11 +257,12 @@ function CapabilitiesTab() {
     setRunningBook(pb.id);
     try {
       const resp = await webApi<{
-        run?: { submitted?: number; failed?: number; order?: string[]; traceId?: string };
+        run?: { submitted?: number; completed?: number; failed?: number; order?: string[]; traceId?: string };
       }>('/api/web/playbook', { method: 'POST', body });
       const r = resp.run || {};
+      const ctrl = r.completed ? ` / 完成 ${r.completed} 个控制节点` : '';
       useAppStore.getState().toast(
-        `Playbook ${pb.id} 已提交 ${r.submitted ?? 0} 步（失败 ${r.failed ?? 0}）`,
+        `Playbook ${pb.id} 已提交 ${r.submitted ?? 0} 步${ctrl}（失败 ${r.failed ?? 0}）`,
         (r.failed ?? 0) > 0 ? 'info' : 'ok',
       );
       void useAppStore.getState().loadTasks().catch(() => {});
@@ -321,11 +322,18 @@ function CapabilitiesTab() {
                 </div>
                 <div className="mt-1 text-[11.5px] text-muted">{pb.description || '-'}</div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1 font-mono text-[10.5px] text-muted">
-                  {(pb.nodes || []).map((n, idx) => (
-                    <span key={n.id} className="rounded bg-panel px-1.5 py-px border border-line-soft">
-                      {idx + 1}.{n.capabilityId}
-                    </span>
-                  ))}
+                  {(pb.nodes || []).map((n, idx) => {
+                    const label = n.kind === 'condition'
+                      ? `条件 ${(n.condition || '').slice(0, 22)}${(n.condition || '').length > 22 ? '…' : ''}`
+                      : n.kind === 'delay'
+                        ? `延迟 ${n.delayMs ?? 0}ms`
+                        : n.capabilityId;
+                    return (
+                      <span key={n.id} title={n.condition || n.capabilityId} className="max-w-[190px] truncate rounded bg-panel px-1.5 py-px border border-line-soft">
+                        {idx + 1}.{label}
+                      </span>
+                    );
+                  })}
                 </div>
               </button>
             ))}

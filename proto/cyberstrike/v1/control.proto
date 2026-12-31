@@ -1433,11 +1433,21 @@ message PlaybookNode {
   repeated string requires_params = 5;
   bool continue_on_error = 6;
   bool optional = 7;
+  // Control-flow node kind: ""/"task" (default capability step), "condition"
+  // (deterministic expression branching) or "delay" (bounded timer gate).
+  string kind = 8;
+  // Deterministic condition expression for kind=condition.
+  string condition = 9;
+  // Bounded delay in milliseconds for kind=delay (1..300000).
+  int32 delay_ms = 10;
 }
 
 message PlaybookEdge {
   string from_node = 1;
   string to_node = 2;
+  // Branch/trigger label: ""/"always" (default), "success", "failure",
+  // "true" or "false" (condition sources only).
+  string when = 3;
 }
 
 message Playbook {
@@ -1497,6 +1507,8 @@ message PlaybookNodeResult {
   string state = 5;
   string error = 6;
   string warning = 7;
+  // Non-task control-flow kind ("condition" or "delay") when applicable.
+  string kind = 8;
 }
 
 message PlaybookRun {
@@ -1513,6 +1525,7 @@ message PlaybookRun {
   string actor_id = 11;
   int64 started_at = 12;
   int64 finished_at = 13;
+  int32 completed = 14;
 }
 
 message RunPlaybookResponse {

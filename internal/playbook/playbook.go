@@ -22,9 +22,24 @@ const (
 	PolicyContinueOnError = "continue_on_error"
 	PolicyStopOnError     = "stop_on_error"
 	maxPlaybookNodes      = 32
+	maxPlaybookDelayMs    = 300000 // 5 minutes per delay node
+
+	NodeKindTask      = "task"
+	NodeKindCondition = "condition"
+	NodeKindDelay     = "delay"
+
+	EdgeWhenAlways  = "always"
+	EdgeWhenSuccess = "success"
+	EdgeWhenFailure = "failure"
+	EdgeWhenTrue    = "true"
+	EdgeWhenFalse   = "false"
 )
 
-// Node is one capability step inside a Playbook DAG.
+// Node is one step inside a Playbook DAG. Kind ""/"task" is a capability task
+// submitted through the governed task pipeline. Kind "condition" evaluates a
+// deterministic boolean expression over params and upstream node results and
+// routes through true/false edges. Kind "delay" waits delay_ms (bounded by the
+// context) before downstream nodes proceed.
 type Node struct {
 	ID            string         `json:"id"`
 	CapabilityID  string         `json:"capabilityId"`
@@ -33,12 +48,20 @@ type Node struct {
 	RequiresParam []string       `json:"requiresParams,omitempty"`
 	ContinueOnErr bool           `json:"continueOnError,omitempty"`
 	Optional      bool           `json:"optional,omitempty"`
+	Kind          string         `json:"kind,omitempty"`
+	Condition     string         `json:"condition,omitempty"`
+	DelayMs       int            `json:"delayMs,omitempty"`
 }
 
-// Edge declares an ordering dependency: From must run before To.
+// Edge declares ordering/branch flow: From must run before To. When labels a
+// branch trigger: ""/"always" (default: all default incoming edges must not
+// fail), "success"/"failure" (task or delay sources) or "true"/"false"
+// (condition sources). Nodes with labeled incoming edges run when any labeled
+// edge matches.
 type Edge struct {
 	From string `json:"from"`
 	To   string `json:"to"`
+	When string `json:"when,omitempty"`
 }
 
 // Playbook is a deterministic capability DAG.
@@ -135,11 +158,12 @@ func isSuccessPlaybookState(state string) bool {
 type NodeResult struct {
 	NodeID       string `json:"nodeId"`
 	CapabilityID string `json:"capabilityId"`
-	Status       string `json:"status"` // submitted | failed | skipped
+	Status       string `json:"status"` // submitted | completed | failed | skipped
 	TaskID       string `json:"taskId,omitempty"`
 	State        string `json:"state,omitempty"`
 	Error        string `json:"error,omitempty"`
 	Warning      string `json:"warning,omitempty"`
+	Kind         string `json:"kind,omitempty"`
 }
 
 // RunResult summarizes one playbook execution pass.
@@ -150,6 +174,7 @@ type RunResult struct {
 	TraceID    string       `json:"traceId"`
 	Order      []string     `json:"order"`
 	Submitted  int          `json:"submitted"`
+	Completed  int          `json:"completed,omitempty"`
 	Failed     int          `json:"failed"`
 	Skipped    int          `json:"skipped"`
 	Results    []NodeResult `json:"results"`
@@ -232,7 +257,7 @@ func Register(pb Playbook) error {
 	if err := Validate(pb); err != nil {
 		return err
 	}
-	pb.ErrorPolicy = normalizePolicy(pb.ErrorPolicy)
+	pb = normalizePlaybook(pb)
 	registryMu.Lock()
 	registry[pb.ID] = clonePlaybook(pb)
 	registryMu.Unlock()
@@ -291,9 +316,85 @@ func normalizePolicy(policy string) string {
 	}
 }
 
+func parseNodeKind(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", NodeKindTask:
+		return NodeKindTask, nil
+	case NodeKindCondition:
+		return NodeKindCondition, nil
+	case NodeKindDelay:
+		return NodeKindDelay, nil
+	default:
+		return "", fmt.Errorf("unsupported node kind %q (allowed: task, condition, delay)", raw)
+	}
+}
+
+func canonicalNodeKind(parsed string) string {
+	if parsed == NodeKindTask {
+		return ""
+	}
+	return parsed
+}
+
+func parseEdgeWhen(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", EdgeWhenAlways:
+		return EdgeWhenAlways, nil
+	case EdgeWhenSuccess:
+		return EdgeWhenSuccess, nil
+	case EdgeWhenFailure:
+		return EdgeWhenFailure, nil
+	case EdgeWhenTrue:
+		return EdgeWhenTrue, nil
+	case EdgeWhenFalse:
+		return EdgeWhenFalse, nil
+	default:
+		return "", fmt.Errorf("unsupported edge when %q (allowed: always, success, failure, true, false)", raw)
+	}
+}
+
+func canonicalEdgeWhen(parsed string) string {
+	if parsed == EdgeWhenAlways {
+		return ""
+	}
+	return parsed
+}
+
+// normalizePlaybook returns a copy with canonical (lowercase/empty-default)
+// kind, when and error policy values. Invalid values are preserved so Validate
+// can report them.
+func normalizePlaybook(pb Playbook) Playbook {
+	cp := clonePlaybook(pb)
+	cp.ErrorPolicy = normalizePolicy(cp.ErrorPolicy)
+	for i := range cp.Nodes {
+		if parsed, err := parseNodeKind(cp.Nodes[i].Kind); err == nil {
+			cp.Nodes[i].Kind = canonicalNodeKind(parsed)
+		} else {
+			cp.Nodes[i].Kind = strings.ToLower(strings.TrimSpace(cp.Nodes[i].Kind))
+		}
+	}
+	for i := range cp.Edges {
+		if parsed, err := parseEdgeWhen(cp.Edges[i].When); err == nil {
+			cp.Edges[i].When = canonicalEdgeWhen(parsed)
+		} else {
+			cp.Edges[i].When = strings.ToLower(strings.TrimSpace(cp.Edges[i].When))
+		}
+	}
+	return cp
+}
+
+func nodeKindOf(n Node) string {
+	if parsed, err := parseNodeKind(n.Kind); err == nil {
+		return parsed
+	}
+	return NodeKindTask
+}
+
 // Validate checks structural integrity, capability existence, static params,
-// acyclicity and dependency consistency.
+// control-flow node definitions, branch edge labels, acyclicity and
+// dependency consistency.
 func Validate(pb Playbook) error {
+	pb = normalizePlaybook(pb)
 	pbID := strings.TrimSpace(pb.ID)
 	if pbID == "" {
 		return errors.New("playbook: id required")
@@ -311,6 +412,8 @@ func Validate(pb Playbook) error {
 		return errors.New("playbook: too many edges")
 	}
 	nodeIDs := make(map[string]bool, len(pb.Nodes))
+	nodeKinds := make(map[string]string, len(pb.Nodes))
+	totalDelayMs := 0
 	for _, n := range pb.Nodes {
 		nid := strings.TrimSpace(n.ID)
 		if nid == "" {
@@ -320,31 +423,84 @@ func Validate(pb Playbook) error {
 			return fmt.Errorf("playbook: duplicate node id %q", nid)
 		}
 		nodeIDs[nid] = true
-		capID := strings.TrimSpace(n.CapabilityID)
-		if capID == "" {
-			return fmt.Errorf("playbook: node %q capability_id required", nid)
+		kind, kerr := parseNodeKind(n.Kind)
+		if kerr != nil {
+			return fmt.Errorf("playbook: node %q: %w", nid, kerr)
 		}
-		desc, ok := capability.Lookup(capID)
-		if !ok {
-			return fmt.Errorf("playbook: node %q references unknown capability %q", nid, capID)
-		}
-		if pb.MaxNoiseTier > 0 && int(desc.NoiseTier) > pb.MaxNoiseTier {
-			return fmt.Errorf("playbook: node %q capability %q noise tier %d exceeds playbook max %d", nid, desc.ID, desc.NoiseTier, pb.MaxNoiseTier)
-		}
-		if len(n.RequiresParam) == 0 && !paramsHaveTemplate(n.Params) {
-			rawParams := []byte("{}")
-			if len(n.Params) > 0 {
-				b, err := json.Marshal(n.Params)
-				if err != nil {
+		nodeKinds[nid] = kind
+		switch kind {
+		case NodeKindTask:
+			if strings.TrimSpace(n.Condition) != "" {
+				return fmt.Errorf("playbook: node %q condition is only allowed on condition nodes", nid)
+			}
+			if n.DelayMs != 0 {
+				return fmt.Errorf("playbook: node %q delay_ms is only allowed on delay nodes", nid)
+			}
+			capID := strings.TrimSpace(n.CapabilityID)
+			if capID == "" {
+				return fmt.Errorf("playbook: node %q capability_id required", nid)
+			}
+			desc, ok := capability.Lookup(capID)
+			if !ok {
+				return fmt.Errorf("playbook: node %q references unknown capability %q", nid, capID)
+			}
+			if pb.MaxNoiseTier > 0 && int(desc.NoiseTier) > pb.MaxNoiseTier {
+				return fmt.Errorf("playbook: node %q capability %q noise tier %d exceeds playbook max %d", nid, desc.ID, desc.NoiseTier, pb.MaxNoiseTier)
+			}
+			if len(n.RequiresParam) == 0 && !paramsHaveTemplate(n.Params) {
+				rawParams := []byte("{}")
+				if len(n.Params) > 0 {
+					b, err := json.Marshal(n.Params)
+					if err != nil {
+						return fmt.Errorf("playbook: node %q params invalid: %w", nid, err)
+					}
+					rawParams = b
+				}
+				if err := capability.ValidateParams(desc, rawParams); err != nil {
 					return fmt.Errorf("playbook: node %q params invalid: %w", nid, err)
 				}
-				rawParams = b
 			}
-			if err := capability.ValidateParams(desc, rawParams); err != nil {
-				return fmt.Errorf("playbook: node %q params invalid: %w", nid, err)
+		case NodeKindCondition:
+			if strings.TrimSpace(n.CapabilityID) != "" {
+				return fmt.Errorf("playbook: condition node %q must not set capability_id", nid)
+			}
+			if n.DelayMs != 0 {
+				return fmt.Errorf("playbook: node %q delay_ms is only allowed on delay nodes", nid)
+			}
+			cond := strings.TrimSpace(n.Condition)
+			if cond == "" {
+				return fmt.Errorf("playbook: condition node %q requires condition", nid)
+			}
+			if len(cond) > maxConditionLength {
+				return fmt.Errorf("playbook: condition node %q condition exceeds %d characters", nid, maxConditionLength)
+			}
+			if len(n.Params) > 0 {
+				if _, err := json.Marshal(n.Params); err != nil {
+					return fmt.Errorf("playbook: node %q params invalid: %w", nid, err)
+				}
+			}
+		case NodeKindDelay:
+			if strings.TrimSpace(n.CapabilityID) != "" {
+				return fmt.Errorf("playbook: delay node %q must not set capability_id", nid)
+			}
+			if strings.TrimSpace(n.Condition) != "" {
+				return fmt.Errorf("playbook: delay node %q must not set condition", nid)
+			}
+			if len(n.Params) > 0 || len(n.RequiresParam) > 0 {
+				return fmt.Errorf("playbook: delay node %q does not accept params", nid)
+			}
+			if n.DelayMs < 1 || n.DelayMs > maxPlaybookDelayMs {
+				return fmt.Errorf("playbook: delay node %q delay_ms must be 1..%d", nid, maxPlaybookDelayMs)
+			}
+			totalDelayMs += n.DelayMs
+			if totalDelayMs > maxPlaybookDelayMs {
+				return fmt.Errorf("playbook: total delay %d ms exceeds limit %d ms", totalDelayMs, maxPlaybookDelayMs)
 			}
 		}
 	}
+	outgoing := make(map[string]int, len(pb.Nodes))
+	incomingLabeled := make(map[string]int, len(pb.Nodes))
+	incomingDefault := make(map[string]int, len(pb.Nodes))
 	for _, e := range pb.Edges {
 		if !nodeIDs[e.From] {
 			return fmt.Errorf("playbook: edge from unknown node %q", e.From)
@@ -354,6 +510,39 @@ func Validate(pb Playbook) error {
 		}
 		if e.From == e.To {
 			return fmt.Errorf("playbook: self edge on node %q", e.From)
+		}
+		when, werr := parseEdgeWhen(e.When)
+		if werr != nil {
+			return fmt.Errorf("playbook: edge %s->%s: %w", e.From, e.To, werr)
+		}
+		srcKind := nodeKinds[e.From]
+		if srcKind == NodeKindCondition {
+			if when != EdgeWhenTrue && when != EdgeWhenFalse {
+				return fmt.Errorf("playbook: edge from condition node %q must use when=true or false", e.From)
+			}
+		} else if when == EdgeWhenTrue || when == EdgeWhenFalse {
+			return fmt.Errorf("playbook: edge from %s node %q cannot use when=%s", srcKind, e.From, when)
+		}
+		outgoing[e.From]++
+		if when == EdgeWhenAlways {
+			incomingDefault[e.To]++
+		} else {
+			incomingLabeled[e.To]++
+		}
+	}
+	for _, n := range pb.Nodes {
+		if nodeKinds[n.ID] == NodeKindCondition && outgoing[n.ID] == 0 {
+			return fmt.Errorf("playbook: condition node %q requires at least one true/false outgoing edge", n.ID)
+		}
+		if incomingLabeled[n.ID] > 0 && incomingDefault[n.ID] > 0 {
+			return fmt.Errorf("playbook: node %q mixes labeled and default incoming edges", n.ID)
+		}
+	}
+	for _, n := range pb.Nodes {
+		if nodeKinds[n.ID] == NodeKindCondition {
+			if err := validateConditionExpression(strings.TrimSpace(n.Condition), n.ID, pb); err != nil {
+				return fmt.Errorf("playbook: node %q condition: %w", n.ID, err)
+			}
 		}
 	}
 	if err := validatePlaybookTemplates(pb); err != nil {
@@ -422,8 +611,10 @@ func TopoOrder(pb Playbook) ([]Node, error) {
 }
 
 // Execute runs a playbook in deterministic topological order against one
-// session. Every step passes through submit (the normal policy/task engine).
-// Pass WithDependencyWait to block on upstream task completion instead of
+// session. Task nodes pass through submit (the normal policy/task engine);
+// condition nodes evaluate deterministic boolean expressions locally and delay
+// nodes wait bounded timers without submitting anything. Pass
+// WithDependencyWait to block on upstream task completion instead of
 // submitting all nodes immediately.
 func Execute(ctx context.Context, pb Playbook, sessionID string, paramsByNode map[string]map[string]any, submit SubmitFunc, opts ...ExecuteOption) (RunResult, error) {
 	if submit == nil {
@@ -439,6 +630,7 @@ func Execute(ctx context.Context, pb Playbook, sessionID string, paramsByNode ma
 			opt(&eo)
 		}
 	}
+	pb = normalizePlaybook(pb)
 	// Validate without failing when the caller supplied required params.
 	checkPB := clonePlaybook(pb)
 	for i := range checkPB.Nodes {
@@ -478,10 +670,6 @@ func Execute(ctx context.Context, pb Playbook, sessionID string, paramsByNode ma
 		Results:    make([]NodeResult, 0, len(order)),
 		StartedAt:  time.Now().UTC().UnixMilli(),
 	}
-	// Track dependency results by node ID so upstream failures can propagate
-	// to children (skipping non-optional children, while Optional/ContinueOnErr
-	// nodes continue with a warning) and downstream nodes wait for upstream
-	// terminal states when configured.
 	nodeState := make(map[string]NodeResult, len(order))
 	stopped := false
 	for _, node := range order {
@@ -489,33 +677,78 @@ func Execute(ctx context.Context, pb Playbook, sessionID string, paramsByNode ma
 		if stopped {
 			result.Skipped++
 			nr := NodeResult{
-				NodeID: node.ID, CapabilityID: node.CapabilityID, Status: "skipped",
-				Error: "skipped after earlier step failure (stop_on_error)",
+				NodeID: node.ID, CapabilityID: node.CapabilityID, Kind: nodeResultKind(node),
+				Status: "skipped", Error: "skipped after earlier step failure (stop_on_error)",
 			}
 			result.Results = append(result.Results, nr)
 			nodeState[node.ID] = nr
 			continue
 		}
-		// Dependency gate: if any upstream node failed/was skipped, skip this
-		// node unless it is explicitly Optional or ContinueOnErr (in which
-		// case it still executes with a warning).
-		depsFailed := upstreamFailure(pb, node, nodeState)
-		upstreamWarning := ""
-		if depsFailed != "" {
-			if !node.Optional && !node.ContinueOnErr {
+		allow, upstreamWarning, skipReason, stopOnSkip := evaluateIncomingGates(pb, node, nodeState)
+		if !allow {
+			nr := NodeResult{
+				NodeID: node.ID, CapabilityID: node.CapabilityID, Kind: nodeResultKind(node),
+				Status: "skipped", Error: skipReason,
+			}
+			result.Skipped++
+			result.Results = append(result.Results, nr)
+			nodeState[node.ID] = nr
+			if stopOnSkip && policy == PolicyStopOnError {
+				stopped = true
+			}
+			continue
+		}
+		switch nodeKindOf(node) {
+		case NodeKindCondition:
+			params, terr := resolveNodeParams(node.Params, paramsByNode[node.ID], nodeState)
+			if terr != nil {
 				nr := NodeResult{
-					NodeID: node.ID, CapabilityID: node.CapabilityID, Status: "skipped",
-					Error: "upstream " + depsFailed,
+					NodeID: node.ID, Kind: NodeKindCondition, Status: "failed",
+					Error: "resolve condition params: " + terr.Error(), Warning: upstreamWarning,
 				}
-				result.Skipped++
-				result.Results = append(result.Results, nr)
-				nodeState[node.ID] = nr
-				if policy == PolicyStopOnError {
-					stopped = true
-				}
+				markNodeFailure(&result, &stopped, nodeState, node, nr, policy)
 				continue
 			}
-			upstreamWarning = "continued after upstream " + depsFailed
+			condResult, cerr := evalConditionExpression(strings.TrimSpace(node.Condition), conditionEvalEnv{
+				Params: params, NodeState: nodeState,
+			})
+			if cerr != nil {
+				nr := NodeResult{
+					NodeID: node.ID, Kind: NodeKindCondition, Status: "failed",
+					Error: "condition: " + cerr.Error(), Warning: upstreamWarning,
+				}
+				markNodeFailure(&result, &stopped, nodeState, node, nr, policy)
+				continue
+			}
+			state := "false"
+			if condResult {
+				state = "true"
+			}
+			nr := NodeResult{
+				NodeID: node.ID, Kind: NodeKindCondition, Status: "completed",
+				State: state, Warning: upstreamWarning,
+			}
+			result.Completed++
+			result.Results = append(result.Results, nr)
+			nodeState[node.ID] = nr
+			continue
+		case NodeKindDelay:
+			if derr := waitPlaybookDelay(ctx, node.DelayMs); derr != nil {
+				nr := NodeResult{
+					NodeID: node.ID, Kind: NodeKindDelay, Status: "failed",
+					Error: "delay canceled: " + derr.Error(), Warning: upstreamWarning,
+				}
+				markNodeFailure(&result, &stopped, nodeState, node, nr, policy)
+				continue
+			}
+			nr := NodeResult{
+				NodeID: node.ID, Kind: NodeKindDelay, Status: "completed",
+				State: "completed", Warning: upstreamWarning,
+			}
+			result.Completed++
+			result.Results = append(result.Results, nr)
+			nodeState[node.ID] = nr
+			continue
 		}
 		params, terr := resolveNodeParams(node.Params, paramsByNode[node.ID], nodeState)
 		if terr != nil {
@@ -595,17 +828,34 @@ func Execute(ctx context.Context, pb Playbook, sessionID string, paramsByNode ma
 				}
 			}
 		}
-		if nr.Error != "" && !isSuccessPlaybookState(nr.State) && node.Optional {
-			// Optional upstream failure counts as failed but does not block
-			// remaining nodes under continue_on_error; under stop_on_error an
-			// optional node's failure is also non-fatal to downstream.
-		}
 		result.Submitted++
 		result.Results = append(result.Results, nr)
 		nodeState[node.ID] = nr
 	}
 	result.FinishedAt = time.Now().UTC().UnixMilli()
 	return result, nil
+}
+
+func nodeResultKind(n Node) string {
+	kind := nodeKindOf(n)
+	if kind == NodeKindTask {
+		return ""
+	}
+	return kind
+}
+
+func waitPlaybookDelay(ctx context.Context, delayMs int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	timer := time.NewTimer(time.Duration(delayMs) * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func markNodeFailure(result *RunResult, stopped *bool, nodeState map[string]NodeResult, node Node, nr NodeResult, policy string) {
@@ -617,24 +867,147 @@ func markNodeFailure(result *RunResult, stopped *bool, nodeState map[string]Node
 	}
 }
 
-func upstreamFailure(pb Playbook, node Node, nodeState map[string]NodeResult) string {
-	for _, edge := range pb.Edges {
-		if edge.To != node.ID {
-			continue
+// evaluateIncomingGates decides whether a node is eligible to execute based
+// on its incoming edges. Nodes with no incoming edges always run. Nodes with
+// only labeled edges (condition branches or success/failure triggers) run when
+// any edge matches. Nodes with only default "always" edges preserve the
+// original AND-style dependency behavior: all upstream nodes must succeed;
+// failed/skipped upstreams skip the node unless it is optional or
+// continue_on_error (then it runs with a warning).
+func evaluateIncomingGates(pb Playbook, node Node, nodeState map[string]NodeResult) (allow bool, warning string, skipReason string, stopOnSkip bool) {
+	var incoming []Edge
+	for _, e := range pb.Edges {
+		if e.To == node.ID {
+			incoming = append(incoming, e)
 		}
-		up, ok := nodeState[edge.From]
+	}
+	if len(incoming) == 0 {
+		return true, "", "", false
+	}
+	labeled := 0
+	for _, e := range incoming {
+		if isLabeledEdge(e) {
+			labeled++
+		}
+	}
+	if labeled > 0 {
+		for _, e := range incoming {
+			if edgeMatchesSource(e, nodeState[e.From]) {
+				return true, "", "", false
+			}
+		}
+		return false, "", "no matching incoming branch condition", false
+	}
+	failedReason := ""
+	for _, e := range incoming {
+		up, ok := nodeState[e.From]
 		if !ok {
 			continue
 		}
-		if up.Status == "failed" || up.Status == "skipped" {
-			reason := edge.From
-			if up.Error != "" {
-				reason += ": " + up.Error
-			}
-			return reason
+		detail := playbookFailureDetail(up)
+		if detail == "" {
+			continue
 		}
-		if up.Status == "submitted" && up.State != "" && isTerminalPlaybookState(up.State) && !isSuccessPlaybookState(up.State) {
-			return edge.From + " ended in " + up.State
+		if failedReason == "" {
+			if strings.HasPrefix(detail, "ended in ") {
+				failedReason = e.From + " " + detail
+			} else if detail != "" {
+				failedReason = e.From + ": " + detail
+			} else {
+				failedReason = e.From
+			}
+		}
+	}
+	if failedReason == "" {
+		return true, "", "", false
+	}
+	if node.Optional || node.ContinueOnErr {
+		return true, "continued after upstream " + failedReason, "", false
+	}
+	return false, "", "upstream " + failedReason, true
+}
+
+func isLabeledEdge(e Edge) bool {
+	when, err := parseEdgeWhen(e.When)
+	if err != nil {
+		return strings.TrimSpace(e.When) != ""
+	}
+	return when != EdgeWhenAlways
+}
+
+func edgeMatchesSource(e Edge, up NodeResult) bool {
+	when, err := parseEdgeWhen(e.When)
+	if err != nil {
+		return false
+	}
+	switch when {
+	case EdgeWhenTrue:
+		return up.Status == "completed" && up.State == "true"
+	case EdgeWhenFalse:
+		return up.Status == "completed" && up.State == "false"
+	case EdgeWhenSuccess:
+		return playbookOutcomeSuccess(up)
+	case EdgeWhenFailure:
+		return playbookOutcomeFailure(up)
+	}
+	return false
+}
+
+func playbookOutcomeSuccess(nr NodeResult) bool {
+	switch nr.Status {
+	case "completed":
+		return nr.State == "completed" || nr.State == "true"
+	case "submitted":
+		if nr.State != "" && isTerminalPlaybookState(nr.State) {
+			return isSuccessPlaybookState(nr.State)
+		}
+		if nr.Error != "" {
+			return false
+		}
+		if nr.State == "WAIT_TIMEOUT" {
+			return false
+		}
+		return true
+	}
+	return false
+}
+
+func playbookOutcomeFailure(nr NodeResult) bool {
+	switch nr.Status {
+	case "failed":
+		return true
+	case "submitted":
+		if nr.State != "" && isTerminalPlaybookState(nr.State) {
+			return !isSuccessPlaybookState(nr.State)
+		}
+		if nr.State == "WAIT_TIMEOUT" || nr.Error != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func playbookFailureDetail(nr NodeResult) string {
+	switch nr.Status {
+	case "failed":
+		if nr.Error != "" {
+			return nr.Error
+		}
+		return "failed"
+	case "skipped":
+		if nr.Error != "" {
+			return nr.Error
+		}
+		return "skipped"
+	case "submitted":
+		if nr.State != "" && isTerminalPlaybookState(nr.State) && !isSuccessPlaybookState(nr.State) {
+			return "ended in " + nr.State
+		}
+		if nr.State == "WAIT_TIMEOUT" || nr.Error != "" {
+			if nr.Error != "" {
+				return nr.Error
+			}
+			return "WAIT_TIMEOUT"
 		}
 	}
 	return ""

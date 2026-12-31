@@ -11666,8 +11666,15 @@ type PlaybookNode struct {
 	RequiresParams  []string `protobuf:"bytes,5,rep,name=requires_params,json=requiresParams,proto3" json:"requires_params,omitempty"`
 	ContinueOnError bool     `protobuf:"varint,6,opt,name=continue_on_error,json=continueOnError,proto3" json:"continue_on_error,omitempty"`
 	Optional        bool     `protobuf:"varint,7,opt,name=optional,proto3" json:"optional,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Control-flow node kind: ""/"task" (default capability step), "condition"
+	// (deterministic expression branching) or "delay" (bounded timer gate).
+	Kind string `protobuf:"bytes,8,opt,name=kind,proto3" json:"kind,omitempty"`
+	// Deterministic condition expression for kind=condition.
+	Condition string `protobuf:"bytes,9,opt,name=condition,proto3" json:"condition,omitempty"`
+	// Bounded delay in milliseconds for kind=delay (1..300000).
+	DelayMs       int32 `protobuf:"varint,10,opt,name=delay_ms,json=delayMs,proto3" json:"delay_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PlaybookNode) Reset() {
@@ -11749,10 +11756,34 @@ func (x *PlaybookNode) GetOptional() bool {
 	return false
 }
 
+func (x *PlaybookNode) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *PlaybookNode) GetCondition() string {
+	if x != nil {
+		return x.Condition
+	}
+	return ""
+}
+
+func (x *PlaybookNode) GetDelayMs() int32 {
+	if x != nil {
+		return x.DelayMs
+	}
+	return 0
+}
+
 type PlaybookEdge struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	FromNode      string                 `protobuf:"bytes,1,opt,name=from_node,json=fromNode,proto3" json:"from_node,omitempty"`
-	ToNode        string                 `protobuf:"bytes,2,opt,name=to_node,json=toNode,proto3" json:"to_node,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	FromNode string                 `protobuf:"bytes,1,opt,name=from_node,json=fromNode,proto3" json:"from_node,omitempty"`
+	ToNode   string                 `protobuf:"bytes,2,opt,name=to_node,json=toNode,proto3" json:"to_node,omitempty"`
+	// Branch/trigger label: ""/"always" (default), "success", "failure",
+	// "true" or "false" (condition sources only).
+	When          string `protobuf:"bytes,3,opt,name=when,proto3" json:"when,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11797,6 +11828,13 @@ func (x *PlaybookEdge) GetFromNode() string {
 func (x *PlaybookEdge) GetToNode() string {
 	if x != nil {
 		return x.ToNode
+	}
+	return ""
+}
+
+func (x *PlaybookEdge) GetWhen() string {
+	if x != nil {
+		return x.When
 	}
 	return ""
 }
@@ -12316,14 +12354,16 @@ func (x *RunPlaybookRequest) GetWaitDependencies() bool {
 }
 
 type PlaybookNodeResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	CapabilityId  string                 `protobuf:"bytes,2,opt,name=capability_id,json=capabilityId,proto3" json:"capability_id,omitempty"`
-	Status        string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
-	TaskId        string                 `protobuf:"bytes,4,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	State         string                 `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
-	Error         string                 `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
-	Warning       string                 `protobuf:"bytes,7,opt,name=warning,proto3" json:"warning,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	NodeId       string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	CapabilityId string                 `protobuf:"bytes,2,opt,name=capability_id,json=capabilityId,proto3" json:"capability_id,omitempty"`
+	Status       string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	TaskId       string                 `protobuf:"bytes,4,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	State        string                 `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
+	Error        string                 `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	Warning      string                 `protobuf:"bytes,7,opt,name=warning,proto3" json:"warning,omitempty"`
+	// Non-task control-flow kind ("condition" or "delay") when applicable.
+	Kind          string `protobuf:"bytes,8,opt,name=kind,proto3" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12407,6 +12447,13 @@ func (x *PlaybookNodeResult) GetWarning() string {
 	return ""
 }
 
+func (x *PlaybookNodeResult) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
 type PlaybookRun struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RunId         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
@@ -12422,6 +12469,7 @@ type PlaybookRun struct {
 	ActorId       string                 `protobuf:"bytes,11,opt,name=actor_id,json=actorId,proto3" json:"actor_id,omitempty"`
 	StartedAt     int64                  `protobuf:"varint,12,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
 	FinishedAt    int64                  `protobuf:"varint,13,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"`
+	Completed     int32                  `protobuf:"varint,14,opt,name=completed,proto3" json:"completed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12543,6 +12591,13 @@ func (x *PlaybookRun) GetStartedAt() int64 {
 func (x *PlaybookRun) GetFinishedAt() int64 {
 	if x != nil {
 		return x.FinishedAt
+	}
+	return 0
+}
+
+func (x *PlaybookRun) GetCompleted() int32 {
+	if x != nil {
+		return x.Completed
 	}
 	return 0
 }
@@ -17426,7 +17481,7 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\aconfirm\x18\x01 \x01(\bR\aconfirm\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"2\n" +
 	"\x14FreezeServerResponse\x12\x1a\n" +
-	"\baccepted\x18\x01 \x01(\bR\baccepted\"\xeb\x01\n" +
+	"\baccepted\x18\x01 \x01(\bR\baccepted\"\xb8\x02\n" +
 	"\fPlaybookNode\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rcapability_id\x18\x02 \x01(\tR\fcapabilityId\x12\x14\n" +
@@ -17435,10 +17490,15 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"paramsJson\x12'\n" +
 	"\x0frequires_params\x18\x05 \x03(\tR\x0erequiresParams\x12*\n" +
 	"\x11continue_on_error\x18\x06 \x01(\bR\x0fcontinueOnError\x12\x1a\n" +
-	"\boptional\x18\a \x01(\bR\boptional\"D\n" +
+	"\boptional\x18\a \x01(\bR\boptional\x12\x12\n" +
+	"\x04kind\x18\b \x01(\tR\x04kind\x12\x1c\n" +
+	"\tcondition\x18\t \x01(\tR\tcondition\x12\x19\n" +
+	"\bdelay_ms\x18\n" +
+	" \x01(\x05R\adelayMs\"X\n" +
 	"\fPlaybookEdge\x12\x1b\n" +
 	"\tfrom_node\x18\x01 \x01(\tR\bfromNode\x12\x17\n" +
-	"\ato_node\x18\x02 \x01(\tR\x06toNode\"\xba\x02\n" +
+	"\ato_node\x18\x02 \x01(\tR\x06toNode\x12\x12\n" +
+	"\x04when\x18\x03 \x01(\tR\x04when\"\xba\x02\n" +
 	"\bPlaybook\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -17476,7 +17536,7 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\x11wait_dependencies\x18\x04 \x01(\bR\x10waitDependencies\x1a=\n" +
 	"\x0fParamsJsonEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc9\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xdd\x01\n" +
 	"\x12PlaybookNodeResult\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12#\n" +
 	"\rcapability_id\x18\x02 \x01(\tR\fcapabilityId\x12\x16\n" +
@@ -17484,7 +17544,8 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\atask_id\x18\x04 \x01(\tR\x06taskId\x12\x14\n" +
 	"\x05state\x18\x05 \x01(\tR\x05state\x12\x14\n" +
 	"\x05error\x18\x06 \x01(\tR\x05error\x12\x18\n" +
-	"\awarning\x18\a \x01(\tR\awarning\"\x9d\x03\n" +
+	"\awarning\x18\a \x01(\tR\awarning\x12\x12\n" +
+	"\x04kind\x18\b \x01(\tR\x04kind\"\xbb\x03\n" +
 	"\vPlaybookRun\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1f\n" +
 	"\vplaybook_id\x18\x02 \x01(\tR\n" +
@@ -17504,7 +17565,8 @@ const file_cyberstrike_v1_control_proto_rawDesc = "" +
 	"\n" +
 	"started_at\x18\f \x01(\x03R\tstartedAt\x12\x1f\n" +
 	"\vfinished_at\x18\r \x01(\x03R\n" +
-	"finishedAt\"e\n" +
+	"finishedAt\x12\x1c\n" +
+	"\tcompleted\x18\x0e \x01(\x05R\tcompleted\"e\n" +
 	"\x13RunPlaybookResponse\x12\x1f\n" +
 	"\vplaybook_id\x18\x01 \x01(\tR\n" +
 	"playbookId\x12-\n" +

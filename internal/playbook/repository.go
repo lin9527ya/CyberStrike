@@ -71,7 +71,7 @@ func NewRepository(st *store.Store) (*Repository, error) {
 		if err := Validate(pb); err != nil {
 			return nil, fmt.Errorf("playbook: persisted definition %q invalid: %w", pb.ID, err)
 		}
-		pb.ErrorPolicy = normalizePolicy(pb.ErrorPolicy)
+		pb = normalizePlaybook(pb)
 		r.custom[pb.ID] = clonePlaybook(pb)
 	}
 	if err := rows.Err(); err != nil {
@@ -144,7 +144,7 @@ func (r *Repository) Upsert(ctx context.Context, pb Playbook, actorKind, actorID
 	if err := Validate(pb); err != nil {
 		return Playbook{}, err
 	}
-	pb.ErrorPolicy = normalizePolicy(pb.ErrorPolicy)
+	pb = normalizePlaybook(pb)
 	now := time.Now().UTC().UnixMilli()
 	pb.UpdatedAt = now
 	raw, err := json.Marshal(clonePlaybook(pb))
@@ -273,8 +273,8 @@ func (r *Repository) RecordRun(ctx context.Context, run *RunResult, actorKind, a
 	}
 	summary, _ := json.Marshal(map[string]any{
 		"run_id": run.RunID, "playbook_id": run.PlaybookID, "session_id": run.SessionID,
-		"trace_id": run.TraceID, "submitted": run.Submitted, "failed": run.Failed,
-		"skipped": run.Skipped, "order": run.Order,
+		"trace_id": run.TraceID, "submitted": run.Submitted, "completed": run.Completed,
+		"failed": run.Failed, "skipped": run.Skipped, "order": run.Order,
 	})
 	now := run.FinishedAt
 	err = r.st.Write(ctx, func(tx *sql.Tx) error {
@@ -295,8 +295,8 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		for _, nr := range run.Results {
 			stepDetail, _ := json.Marshal(map[string]any{
 				"run_id": run.RunID, "playbook_id": run.PlaybookID, "node_id": nr.NodeID,
-				"capability_id": nr.CapabilityID, "status": nr.Status, "task_id": nr.TaskID,
-				"state": nr.State, "error": nr.Error, "warning": nr.Warning,
+				"capability_id": nr.CapabilityID, "kind": nr.Kind, "status": nr.Status,
+				"task_id": nr.TaskID, "state": nr.State, "error": nr.Error, "warning": nr.Warning,
 			})
 			action := "playbook.step." + nr.Status
 			if err := store.AppendAudit(ctx, tx, run.TraceID, actorKind, actorID, action, "playbook_run", run.RunID, stepDetail, now); err != nil {
