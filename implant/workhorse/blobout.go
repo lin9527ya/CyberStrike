@@ -399,6 +399,30 @@ func (b *outboundBlob) uploadOOB(ctx context.Context, client *http.Client, limit
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
+	// OOB hubs hosting chunks in external object storage may answer the
+	// bearer-authenticated PUT with a 307 redirect to a presigned URL. Follow
+	// up to five HTTP(S) hops but never forward the hub bearer token (or
+	// cookies) to a different host/port.
+	uploadClient := *client
+	prevRedirect := client.CheckRedirect
+	uploadClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return fmt.Errorf("oob upload: too many redirects")
+		}
+		if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
+			return fmt.Errorf("oob upload: unsupported redirect scheme %q", req.URL.Scheme)
+		}
+		if len(via) > 0 {
+			// The hub bearer token authenticates only the initial PUT; redirected
+			// presigned URLs carry their own query signature and never need it.
+			req.Header.Del("Authorization")
+			req.Header.Del("Cookie")
+		}
+		if prevRedirect != nil {
+			return prevRedirect(req, via)
+		}
+		return nil
+	}
 	if b.oobNextChunk < 0 {
 		b.oobNextChunk = 0
 	}
@@ -425,7 +449,7 @@ func (b *outboundBlob) uploadOOB(ctx context.Context, client *http.Client, limit
 		}
 		req.Header.Set("Authorization", "Bearer "+b.oobToken)
 		req.Header.Set("Content-Type", "application/octet-stream")
-		resp, err := client.Do(req)
+		resp, err := uploadClient.Do(req)
 		if err != nil {
 			return false, fmt.Errorf("oob PUT %d: %w", i, err)
 		}

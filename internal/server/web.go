@@ -294,6 +294,18 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.RecordPayloadRequest { return &pb.RecordPayloadRequest{} }, w.control.RecordPayload)
 	case "DiffPayloads":
 		handleJSONUnary(rw, r, ctx, func() *pb.DiffPayloadsRequest { return &pb.DiffPayloadsRequest{} }, w.control.DiffPayloads)
+	case "CreateWebhookSubscription":
+		handleJSONUnary(rw, r, ctx, func() *pb.CreateWebhookSubscriptionRequest { return &pb.CreateWebhookSubscriptionRequest{} }, w.control.CreateWebhookSubscription)
+	case "ListWebhookSubscriptions":
+		handleJSONUnary(rw, r, ctx, func() *pb.ListWebhookSubscriptionsRequest { return &pb.ListWebhookSubscriptionsRequest{} }, w.control.ListWebhookSubscriptions)
+	case "DeleteWebhookSubscription":
+		handleJSONUnary(rw, r, ctx, func() *pb.DeleteWebhookSubscriptionRequest { return &pb.DeleteWebhookSubscriptionRequest{} }, w.control.DeleteWebhookSubscription)
+	case "ListWebhookDeliveries":
+		handleJSONUnary(rw, r, ctx, func() *pb.ListWebhookDeliveriesRequest { return &pb.ListWebhookDeliveriesRequest{} }, w.control.ListWebhookDeliveries)
+	case "RedeliverWebhookDelivery":
+		handleJSONUnary(rw, r, ctx, func() *pb.RedeliverWebhookDeliveryRequest { return &pb.RedeliverWebhookDeliveryRequest{} }, w.control.RedeliverWebhookDelivery)
+	case "TestWebhookSubscription":
+		handleJSONUnary(rw, r, ctx, func() *pb.TestWebhookSubscriptionRequest { return &pb.TestWebhookSubscriptionRequest{} }, w.control.TestWebhookSubscription)
 	case "ListJobs":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListJobsRequest { return &pb.ListJobsRequest{} }, w.control.ListJobs)
 	case "CancelJob":

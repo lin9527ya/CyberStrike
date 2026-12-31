@@ -84,6 +84,18 @@ type Config struct {
 	// the package defaults (1024 offers / 1 GiB); negative disables the bound.
 	OOBMaxOffers  int
 	OOBMaxTotalMB int64
+	// Optional S3-compatible external OOB chunk storage. When OOBS3Endpoint is
+	// set the hub keeps offer metadata locally but stores ciphertext chunks in
+	// <bucket>/<prefix><transfer>/chunk-<index>.bin via presigned direct uploads
+	// and signed server-side fetches. Empty endpoint keeps the default local hub.
+	OOBS3Endpoint     string
+	OOBS3Bucket       string
+	OOBS3Region       string
+	OOBS3AccessKey    string
+	OOBS3SecretKey    string
+	OOBS3SessionToken string
+	OOBS3Prefix       string
+	OOBS3PathStyle    bool
 	// BackupDir enables periodic verified backups into this directory.
 	// BackupInterval defaults to 24h; BackupRetention keeps the newest N
 	// teamserver-*.tar.gz archives (default 7).
@@ -158,6 +170,7 @@ type App struct {
 	reconcilerDone    chan struct{}
 	oobCleanupDone    chan struct{}
 	backupDone        chan struct{}
+	webhookDone       chan struct{}
 	done              chan struct{}
 	deadManTimeout    time.Duration
 	lastActivity      atomic.Int64
@@ -625,9 +638,33 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	if cfg.OOBMaxTotalMB != 0 {
 		oobOpts.MaxTotalBytes = cfg.OOBMaxTotalMB << 20
 	}
-	oobHub, err := oob.OpenHub(filepath.Join(cfg.DataDir, "oob"), oobOpts)
-	if err != nil {
-		return nil, fmt.Errorf("server: open persistent OOB hub: %w", err)
+	oobBackendName := "local"
+	var oobHub *oob.Hub
+	s3Endpoint := strings.TrimSpace(cfg.OOBS3Endpoint)
+	if s3Endpoint != "" {
+		backend, backendErr := oob.NewS3Backend(oob.S3Options{
+			Endpoint: s3Endpoint, Bucket: cfg.OOBS3Bucket, Region: cfg.OOBS3Region,
+			AccessKey: cfg.OOBS3AccessKey, SecretKey: cfg.OOBS3SecretKey,
+			SessionToken: cfg.OOBS3SessionToken, Prefix: cfg.OOBS3Prefix, PathStyle: cfg.OOBS3PathStyle,
+		})
+		if backendErr != nil {
+			return nil, fmt.Errorf("server: OOB S3 backend: %w", backendErr)
+		}
+		oobHub, err = oob.OpenHubWithBackend(filepath.Join(cfg.DataDir, "oob"), oobOpts, backend)
+		if err != nil {
+			return nil, fmt.Errorf("server: open persistent OOB hub with s3 backend: %w", err)
+		}
+		oobBackendName = "s3"
+	} else {
+		if strings.TrimSpace(cfg.OOBS3Bucket) != "" || strings.TrimSpace(cfg.OOBS3AccessKey) != "" ||
+			strings.TrimSpace(cfg.OOBS3SecretKey) != "" || strings.TrimSpace(cfg.OOBS3SessionToken) != "" ||
+			strings.TrimSpace(cfg.OOBS3Prefix) != "" {
+			return nil, errors.New("server: --oob-s3-endpoint is required when other --oob-s3 options are set")
+		}
+		oobHub, err = oob.OpenHub(filepath.Join(cfg.DataDir, "oob"), oobOpts)
+		if err != nil {
+			return nil, fmt.Errorf("server: open persistent OOB hub: %w", err)
+		}
 	}
 	if cfg.OOBHandoffBytes >= 0 {
 		blobTransfers.ConfigureOOB(oobHub, cfg.OOBHandoffBytes)
@@ -732,6 +769,8 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	}
 	app.rolloutDone = make(chan struct{})
 	go runShapingRolloutWorker(appCtx, rolloutSvc, app.rolloutDone)
+	app.webhookDone = make(chan struct{})
+	go runWebhookWorker(appCtx, app, app.webhookDone)
 	app.httpServer = &http.Server{Handler: gw, ReadHeaderTimeout: 10 * time.Second}
 	webHandler := newConnectWeb(app).handler()
 	if webLn != nil {
@@ -828,7 +867,7 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	logger.Info("teamserver started", "admin_addr", app.AdminAddr(), "admin_mtls_addr", app.AdminMTLSAddr(),
 		"web_addr", app.WebAddr(), "web_mtls_addr", app.WebMTLSAddr(), "implant_addr", app.ImplantAddr(),
 		"implant_tcp_addr", tcpCarrier, "implant_dns_addr", dnsCarrier, "edge_addr", app.EdgeAddr(), "envelope_encrypted", envelopeEncrypted,
-		"operator_token_file", app.operatorTokenPath)
+		"oob_backend", oobBackendName, "operator_token_file", app.operatorTokenPath)
 	return app, nil
 }
 
@@ -1027,6 +1066,9 @@ func (a *App) Close() error {
 		}
 		if a.rolloutDone != nil {
 			<-a.rolloutDone
+		}
+		if a.webhookDone != nil {
+			<-a.webhookDone
 		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

@@ -66,6 +66,14 @@ func main() {
 		"maximum concurrent active OOB offers persisted under <data-dir>/oob (negative disables the bound)")
 	flag.Int64Var(&cfg.OOBMaxTotalMB, "oob-max-total-mb", 1024,
 		"maximum total OOB ciphertext bytes persisted under <data-dir>/oob in MiB (negative disables the bound)")
+	flag.StringVar(&cfg.OOBS3Endpoint, "oob-s3-endpoint", "", "S3-compatible OOB chunk backend endpoint (http/https URL; empty keeps local persistent hub)")
+	flag.StringVar(&cfg.OOBS3Bucket, "oob-s3-bucket", "", "S3 bucket for OOB ciphertext chunks")
+	flag.StringVar(&cfg.OOBS3Region, "oob-s3-region", "us-east-1", "S3 region for OOB chunk backend")
+	flag.StringVar(&cfg.OOBS3AccessKey, "oob-s3-access-key", "", "S3 access key id (fallback env CYBERSTRIKE_OOB_S3_ACCESS_KEY)")
+	flag.StringVar(&cfg.OOBS3SecretKey, "oob-s3-secret-key", "", "S3 secret access key (fallback env CYBERSTRIKE_OOB_S3_SECRET_KEY; never logged)")
+	flag.StringVar(&cfg.OOBS3SessionToken, "oob-s3-session-token", "", "optional S3 session token (fallback env CYBERSTRIKE_OOB_S3_SESSION_TOKEN)")
+	flag.StringVar(&cfg.OOBS3Prefix, "oob-s3-prefix", "", "optional key prefix inside the bucket (e.g. cyberstrike/oob)")
+	flag.BoolVar(&cfg.OOBS3PathStyle, "oob-s3-path-style", true, "use endpoint/bucket/key path-style addressing (recommended for MinIO; false uses bucket.endpoint/key)")
 	flag.StringVar(&cfg.BackupDir, "backup-dir", "", "directory for periodic verified backups (empty disables scheduled backups)")
 	flag.DurationVar(&cfg.BackupInterval, "backup-interval", 24*time.Hour, "interval between scheduled backups when --backup-dir is set")
 	flag.IntVar(&cfg.BackupRetention, "backup-retention", 7, "number of scheduled teamserver-*.tar.gz backups to retain")
@@ -86,6 +94,15 @@ func main() {
 	flag.Parse()
 	cfg.DeadManTimeout = deadMan
 	cfg.ImplantDNSTTL = uint32(dnsTTL)
+	if strings.TrimSpace(cfg.OOBS3AccessKey) == "" {
+		cfg.OOBS3AccessKey = os.Getenv("CYBERSTRIKE_OOB_S3_ACCESS_KEY")
+	}
+	if strings.TrimSpace(cfg.OOBS3SecretKey) == "" {
+		cfg.OOBS3SecretKey = os.Getenv("CYBERSTRIKE_OOB_S3_SECRET_KEY")
+	}
+	if strings.TrimSpace(cfg.OOBS3SessionToken) == "" {
+		cfg.OOBS3SessionToken = os.Getenv("CYBERSTRIKE_OOB_S3_SESSION_TOKEN")
+	}
 	if *showVersion {
 		fmt.Printf("teamserver %s\n", server.Version)
 		return

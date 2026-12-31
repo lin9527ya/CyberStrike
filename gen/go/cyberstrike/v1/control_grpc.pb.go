@@ -99,6 +99,12 @@ const (
 	ControlService_DeletePlaybook_FullMethodName            = "/cyberstrike.v1.ControlService/DeletePlaybook"
 	ControlService_RunPlaybook_FullMethodName               = "/cyberstrike.v1.ControlService/RunPlaybook"
 	ControlService_ListPlaybookRuns_FullMethodName          = "/cyberstrike.v1.ControlService/ListPlaybookRuns"
+	ControlService_CreateWebhookSubscription_FullMethodName = "/cyberstrike.v1.ControlService/CreateWebhookSubscription"
+	ControlService_ListWebhookSubscriptions_FullMethodName  = "/cyberstrike.v1.ControlService/ListWebhookSubscriptions"
+	ControlService_DeleteWebhookSubscription_FullMethodName = "/cyberstrike.v1.ControlService/DeleteWebhookSubscription"
+	ControlService_ListWebhookDeliveries_FullMethodName     = "/cyberstrike.v1.ControlService/ListWebhookDeliveries"
+	ControlService_RedeliverWebhookDelivery_FullMethodName  = "/cyberstrike.v1.ControlService/RedeliverWebhookDelivery"
+	ControlService_TestWebhookSubscription_FullMethodName   = "/cyberstrike.v1.ControlService/TestWebhookSubscription"
 	ControlService_ListArsenalEntries_FullMethodName        = "/cyberstrike.v1.ControlService/ListArsenalEntries"
 	ControlService_UpsertArsenalEntry_FullMethodName        = "/cyberstrike.v1.ControlService/UpsertArsenalEntry"
 	ControlService_DeleteArsenalEntry_FullMethodName        = "/cyberstrike.v1.ControlService/DeleteArsenalEntry"
@@ -246,6 +252,14 @@ type ControlServiceClient interface {
 	DeletePlaybook(ctx context.Context, in *DeletePlaybookRequest, opts ...grpc.CallOption) (*DeletePlaybookResponse, error)
 	RunPlaybook(ctx context.Context, in *RunPlaybookRequest, opts ...grpc.CallOption) (*RunPlaybookResponse, error)
 	ListPlaybookRuns(ctx context.Context, in *ListPlaybookRunsRequest, opts ...grpc.CallOption) (*ListPlaybookRunsResponse, error)
+	// P1/M13 automation: outbox event webhook subscriptions with HMAC-SHA256
+	// signatures, bounded retries and dead-letter listing/redelivery.
+	CreateWebhookSubscription(ctx context.Context, in *CreateWebhookSubscriptionRequest, opts ...grpc.CallOption) (*CreateWebhookSubscriptionResponse, error)
+	ListWebhookSubscriptions(ctx context.Context, in *ListWebhookSubscriptionsRequest, opts ...grpc.CallOption) (*ListWebhookSubscriptionsResponse, error)
+	DeleteWebhookSubscription(ctx context.Context, in *DeleteWebhookSubscriptionRequest, opts ...grpc.CallOption) (*DeleteWebhookSubscriptionResponse, error)
+	ListWebhookDeliveries(ctx context.Context, in *ListWebhookDeliveriesRequest, opts ...grpc.CallOption) (*ListWebhookDeliveriesResponse, error)
+	RedeliverWebhookDelivery(ctx context.Context, in *RedeliverWebhookDeliveryRequest, opts ...grpc.CallOption) (*RedeliverWebhookDeliveryResponse, error)
+	TestWebhookSubscription(ctx context.Context, in *TestWebhookSubscriptionRequest, opts ...grpc.CallOption) (*TestWebhookSubscriptionResponse, error)
 	// M10 arsenal / private 0-day contract registry and deterministic matching.
 	ListArsenalEntries(ctx context.Context, in *ListArsenalEntriesRequest, opts ...grpc.CallOption) (*ListArsenalEntriesResponse, error)
 	UpsertArsenalEntry(ctx context.Context, in *UpsertArsenalEntryRequest, opts ...grpc.CallOption) (*UpsertArsenalEntryResponse, error)
@@ -1113,6 +1127,66 @@ func (c *controlServiceClient) ListPlaybookRuns(ctx context.Context, in *ListPla
 	return out, nil
 }
 
+func (c *controlServiceClient) CreateWebhookSubscription(ctx context.Context, in *CreateWebhookSubscriptionRequest, opts ...grpc.CallOption) (*CreateWebhookSubscriptionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateWebhookSubscriptionResponse)
+	err := c.cc.Invoke(ctx, ControlService_CreateWebhookSubscription_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListWebhookSubscriptions(ctx context.Context, in *ListWebhookSubscriptionsRequest, opts ...grpc.CallOption) (*ListWebhookSubscriptionsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListWebhookSubscriptionsResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListWebhookSubscriptions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) DeleteWebhookSubscription(ctx context.Context, in *DeleteWebhookSubscriptionRequest, opts ...grpc.CallOption) (*DeleteWebhookSubscriptionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteWebhookSubscriptionResponse)
+	err := c.cc.Invoke(ctx, ControlService_DeleteWebhookSubscription_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) ListWebhookDeliveries(ctx context.Context, in *ListWebhookDeliveriesRequest, opts ...grpc.CallOption) (*ListWebhookDeliveriesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListWebhookDeliveriesResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListWebhookDeliveries_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) RedeliverWebhookDelivery(ctx context.Context, in *RedeliverWebhookDeliveryRequest, opts ...grpc.CallOption) (*RedeliverWebhookDeliveryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RedeliverWebhookDeliveryResponse)
+	err := c.cc.Invoke(ctx, ControlService_RedeliverWebhookDelivery_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) TestWebhookSubscription(ctx context.Context, in *TestWebhookSubscriptionRequest, opts ...grpc.CallOption) (*TestWebhookSubscriptionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TestWebhookSubscriptionResponse)
+	err := c.cc.Invoke(ctx, ControlService_TestWebhookSubscription_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *controlServiceClient) ListArsenalEntries(ctx context.Context, in *ListArsenalEntriesRequest, opts ...grpc.CallOption) (*ListArsenalEntriesResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListArsenalEntriesResponse)
@@ -1555,6 +1629,14 @@ type ControlServiceServer interface {
 	DeletePlaybook(context.Context, *DeletePlaybookRequest) (*DeletePlaybookResponse, error)
 	RunPlaybook(context.Context, *RunPlaybookRequest) (*RunPlaybookResponse, error)
 	ListPlaybookRuns(context.Context, *ListPlaybookRunsRequest) (*ListPlaybookRunsResponse, error)
+	// P1/M13 automation: outbox event webhook subscriptions with HMAC-SHA256
+	// signatures, bounded retries and dead-letter listing/redelivery.
+	CreateWebhookSubscription(context.Context, *CreateWebhookSubscriptionRequest) (*CreateWebhookSubscriptionResponse, error)
+	ListWebhookSubscriptions(context.Context, *ListWebhookSubscriptionsRequest) (*ListWebhookSubscriptionsResponse, error)
+	DeleteWebhookSubscription(context.Context, *DeleteWebhookSubscriptionRequest) (*DeleteWebhookSubscriptionResponse, error)
+	ListWebhookDeliveries(context.Context, *ListWebhookDeliveriesRequest) (*ListWebhookDeliveriesResponse, error)
+	RedeliverWebhookDelivery(context.Context, *RedeliverWebhookDeliveryRequest) (*RedeliverWebhookDeliveryResponse, error)
+	TestWebhookSubscription(context.Context, *TestWebhookSubscriptionRequest) (*TestWebhookSubscriptionResponse, error)
 	// M10 arsenal / private 0-day contract registry and deterministic matching.
 	ListArsenalEntries(context.Context, *ListArsenalEntriesRequest) (*ListArsenalEntriesResponse, error)
 	UpsertArsenalEntry(context.Context, *UpsertArsenalEntryRequest) (*UpsertArsenalEntryResponse, error)
@@ -1846,6 +1928,24 @@ func (UnimplementedControlServiceServer) RunPlaybook(context.Context, *RunPlaybo
 }
 func (UnimplementedControlServiceServer) ListPlaybookRuns(context.Context, *ListPlaybookRunsRequest) (*ListPlaybookRunsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListPlaybookRuns not implemented")
+}
+func (UnimplementedControlServiceServer) CreateWebhookSubscription(context.Context, *CreateWebhookSubscriptionRequest) (*CreateWebhookSubscriptionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateWebhookSubscription not implemented")
+}
+func (UnimplementedControlServiceServer) ListWebhookSubscriptions(context.Context, *ListWebhookSubscriptionsRequest) (*ListWebhookSubscriptionsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListWebhookSubscriptions not implemented")
+}
+func (UnimplementedControlServiceServer) DeleteWebhookSubscription(context.Context, *DeleteWebhookSubscriptionRequest) (*DeleteWebhookSubscriptionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteWebhookSubscription not implemented")
+}
+func (UnimplementedControlServiceServer) ListWebhookDeliveries(context.Context, *ListWebhookDeliveriesRequest) (*ListWebhookDeliveriesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListWebhookDeliveries not implemented")
+}
+func (UnimplementedControlServiceServer) RedeliverWebhookDelivery(context.Context, *RedeliverWebhookDeliveryRequest) (*RedeliverWebhookDeliveryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RedeliverWebhookDelivery not implemented")
+}
+func (UnimplementedControlServiceServer) TestWebhookSubscription(context.Context, *TestWebhookSubscriptionRequest) (*TestWebhookSubscriptionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method TestWebhookSubscription not implemented")
 }
 func (UnimplementedControlServiceServer) ListArsenalEntries(context.Context, *ListArsenalEntriesRequest) (*ListArsenalEntriesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListArsenalEntries not implemented")
@@ -3378,6 +3478,114 @@ func _ControlService_ListPlaybookRuns_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_CreateWebhookSubscription_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateWebhookSubscriptionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).CreateWebhookSubscription(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_CreateWebhookSubscription_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).CreateWebhookSubscription(ctx, req.(*CreateWebhookSubscriptionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListWebhookSubscriptions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListWebhookSubscriptionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListWebhookSubscriptions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListWebhookSubscriptions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListWebhookSubscriptions(ctx, req.(*ListWebhookSubscriptionsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_DeleteWebhookSubscription_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteWebhookSubscriptionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).DeleteWebhookSubscription(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_DeleteWebhookSubscription_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).DeleteWebhookSubscription(ctx, req.(*DeleteWebhookSubscriptionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_ListWebhookDeliveries_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListWebhookDeliveriesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListWebhookDeliveries(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListWebhookDeliveries_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListWebhookDeliveries(ctx, req.(*ListWebhookDeliveriesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_RedeliverWebhookDelivery_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RedeliverWebhookDeliveryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).RedeliverWebhookDelivery(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_RedeliverWebhookDelivery_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).RedeliverWebhookDelivery(ctx, req.(*RedeliverWebhookDeliveryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_TestWebhookSubscription_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TestWebhookSubscriptionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).TestWebhookSubscription(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_TestWebhookSubscription_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).TestWebhookSubscription(ctx, req.(*TestWebhookSubscriptionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ControlService_ListArsenalEntries_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListArsenalEntriesRequest)
 	if err := dec(in); err != nil {
@@ -4286,6 +4494,30 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListPlaybookRuns",
 			Handler:    _ControlService_ListPlaybookRuns_Handler,
+		},
+		{
+			MethodName: "CreateWebhookSubscription",
+			Handler:    _ControlService_CreateWebhookSubscription_Handler,
+		},
+		{
+			MethodName: "ListWebhookSubscriptions",
+			Handler:    _ControlService_ListWebhookSubscriptions_Handler,
+		},
+		{
+			MethodName: "DeleteWebhookSubscription",
+			Handler:    _ControlService_DeleteWebhookSubscription_Handler,
+		},
+		{
+			MethodName: "ListWebhookDeliveries",
+			Handler:    _ControlService_ListWebhookDeliveries_Handler,
+		},
+		{
+			MethodName: "RedeliverWebhookDelivery",
+			Handler:    _ControlService_RedeliverWebhookDelivery_Handler,
+		},
+		{
+			MethodName: "TestWebhookSubscription",
+			Handler:    _ControlService_TestWebhookSubscription_Handler,
 		},
 		{
 			MethodName: "ListArsenalEntries",

@@ -1039,6 +1039,21 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     与 `internal/server/inproc_restart_test.go`（死手锁后同进程口令重启）。
   - M11 后续仍待：SSO/外部身份、团队级数据库分区、72h 真实长稳运行与更大规模
     压测、FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 外部托管化。
+- **P1/M13 第三批：Outbox 事件 Webhook 订阅（HMAC-SHA256 签名、重试/死信/重投，2026-12-31）**：
+  - 契约与迁移：`proto/cyberstrike/v1/control.proto` 增量新增 `CreateWebhookSubscription`/`ListWebhookSubscriptions`/`DeleteWebhookSubscription`/`ListWebhookDeliveries`/`RedeliverWebhookDelivery`/`TestWebhookSubscription` 及消息（`WebhookSubscription{subscription_id,name,url,event_patterns,status,created_seq,created_at,updated_at,secret}`、`WebhookDelivery{delivery_id,subscription_id,event_seq,topic,state,attempts,next_attempt_at,last_status_code,last_error,payload_size,created_at,updated_at,delivered_at}`、`TestWebhookSubscriptionResponse{ok,status_code,error,duration_ms}` 等，`secret` 仅在创建响应返回一次）；已 `buf generate`/`buf lint`/`buf breaking` 通过。迁移 `internal/store/migrations/0027_event_webhook_subscriptions.sql` 新增 `webhook_subscriptions`、`webhook_deliveries`（`UNIQUE(subscription_id,event_seq)`、按到期时间/订阅/创建时间索引、保存 `payload_json` 快照）与单行 `webhook_worker_state`（持久化 outbox 扫描游标）。
+  - 控制面与安全边界（`internal/server/control_webhooks.go`、`operators.go`、`web.go`）：创建校验名称 1..128、URL 仅 http/https 且无 userinfo/≤2048、事件模式 1..32 个（允许字母数字 `.`/`_`/`-`，`*` 仅可单独或尾部 `.*`，去重）；服务端生成 32 字节随机签名密钥（base64url），仅在创建响应返回；`created_seq` 取创建时 outbox 最大 seq（不投递订阅前历史事件）；删除订阅同步清理其投递记录；`ListWebhookSubscriptions` 永不返回密钥，`ListWebhookDeliveries` 仅返回元数据与 payload 字节数（不返回 payload 体）并支持 `subscription_id`/合法 `state` 过滤（默认 100、上限 500）；`RedeliverWebhookDelivery` 将记录重置为 `PENDING`/attempts=0/清空错误并重新进入重试预算；`TestWebhookSubscription` 同步发送一条带签名的 `webhook.test` 信封（不落投递台账，返回 `ok/status_code/error/duration_ms`）。Connect-JSON 已映射 6 个方法；RBAC：命名账户写操作（Create/Delete/Redeliver/Test）纳入 `operatorDeniedMethods` 仅 admin 可调用，`ListWebhookSubscriptions`/`ListWebhookDeliveries` 允许 operator 与 auditor 只读，MCP/AI/builder/analyzer 角色无权限；每次创建/删除/重投/测试与死信均由 `store.AppendAudit` 记审计（`webhook.subscription.create|delete|test`、`webhook.delivery.redeliver|dead`），不写 outbox 事件以避免投递回环。
+  - 投递 worker（`internal/server/webhook_worker.go`，`App.Start` 启动并由 `Close` 等待 `webhookDone` 退出）：按持久化游标从 outbox 增量扫描（单批 20），跳过 `webhook.*` 主题避免回环，按 `*`/`prefix.*`/精确匹配为 ACTIVE 订阅快照生成 `PENDING` 投递（`INSERT OR IGNORE` 依赖唯一键幂等；超 1 MiB payload 快照为 `{"truncated":true}` 并记录 `original_bytes`/`payload_truncated`）；信封 JSON 含 `delivery_id/subscription_id/event_seq/topic/aggregate_type/aggregate_id/trace_id/occurred_at/payload`；HTTP POST 头 `X-CyberStrike-Signature: sha256=hex(HMAC-SHA256(secret, timestamp+"."+body))`、`X-CyberStrike-Timestamp`（Unix 秒）、`X-CyberStrike-Delivery`、`X-CyberStrike-Event`，`Content-Type: application/json`，`User-Agent: CyberStrike-Webhook/1`，5s 超时、禁止跟随重定向（返回 3xx 视为失败且不泄漏签名密钥）；状态机 `PENDING→DELIVERING→DELIVERED` 或失败 `RETRY` 指数退避（默认最大 5 次尝试，基础 2s 翻倍、封顶 5m）至 `DEAD`；重启时 `DELIVERING` 恢复为 `RETRY`；投递 payload 快照保证每次重试/人工重投请求体一致；`runWebhookWorkerWithConfig` 支持测试注入轮询/退避/尝试次数/超时参数。
+  - CLI：`cmd/c2ctl/webhook.go` 新增 `c2ctl webhook create --name --url --pattern <可重复>`（打印订阅 ID/URL/模式与一次性 secret 及签名说明）、`list`、`delete <id>`、`deliveries [--subscription --state --limit --json]`、`redeliver <delivery_id>`、`test <subscription_id>`（非 2xx 返回错误）。
+  - 验证：新增 `internal/server/webhooks_test.go`（CRUD 校验/secret 一次返回/列表脱敏/删除级联/审计，Web Connect JSON admin 成功与 operator 403，RBAC 矩阵；worker 匹配 `*`/`task.*`、跳过 `webhook.*`、订阅前历史事件不投递、HMAC 签名与信封/头校验；500×2→200 重试 3 次同快照成功；2 次失败死信与审计、状态过滤、重投成功、同步 test ping 成功/503 且信封/头部投递 ID 一致、删除清理；worker 重启持久化游标继续投递）；`internal/server/webhooks_test.go` `-race` 通过；全量非 e2e `go test ./internal/... ./pkg/... ./cmd/... -count=1`、`go vet ./internal/... ./pkg/... ./cmd/...`、`buf lint`/`buf breaking`、Linux/Windows amd64（workhorse 普通与 ghost、teamserver、c2ctl）交叉构建、`GOOS=linux go test -c ./tests/e2e`、`cd web && npm run typecheck` 通过；真实 Teamserver + 本地 HTTP 接收端 + `c2ctl` 实机闭环：`login` → `webhook create`（一次性 secret）→ `webhook list` → `webhook test`（200，接收端收到 `webhook.test`，HMAC 签名验签通过且头/信封投递 ID 一致）→ `webhook delete`。
+  - 边界：订阅与投递台账为全局控制面对象，不按项目/VRF 分区（仅 admin 可创建/删除/重投/测试，operator/auditor 可读元数据但不得读取 payload 体）；签名密钥以明文列存于 SQLite（启用信封加密时随数据库静态加密），暂无密钥轮换/多密钥版本、订阅 update/pause、按 payload 条件过滤或每订阅独立重试/退避配置；不投递订阅创建前历史事件，首次启动游标从当前 outbox 尾部开始；worker 串行扫描与投递（无并发 fanout），禁止 HTTP 重定向并视 3xx 为失败；payload 超过 1 MiB 截断；死信/重试只写审计不写 outbox（防止 Webhook 回环）；无 Web UI 管理页与 OpenAPI 导出；未做真实外部接收端公网联调。
+
+- **P1/M13 第二批：OOB 外部对象存储后端（S3 兼容分片直传 + 预签名 URL，2026-12-31）**：
+  - `internal/oob/s3.go` 新增 `ChunkBackend` 接口与零依赖 S3 兼容后端（AWS SigV4，标准库 HMAC-SHA256，无新依赖）：`S3Options{Endpoint,Bucket,Region,AccessKey,SecretKey,SessionToken,Prefix,PathStyle,HTTPClient}`；严格校验 http/https endpoint（不允许 path/query/fragment）、bucket 名、prefix 字符、access/secret 必填；支持 path-style（`endpoint/bucket/key`，MinIO 推荐，默认）与 virtual-host（`bucket.endpoint/key`）；对象键 `<prefix><transferID>/chunk-<index>.bin`；`PresignPut` 生成带 `X-Amz-Algorithm/Credential/Date/Expires/SignedHeaders=host/Security-Token?/Signature` 的查询签名 PUT URL（`UNSIGNED-PAYLOAD`，TTL 1s..7d）；`Get`/`DeleteTransfer` 使用标准 Authorization 头签名请求（`SignedHeaders=host;x-amz-content-sha256;x-amz-date`，可选 `x-amz-security-token`）；GET 限量读取 ≤`MaxChunkLen`，404 视为对象不存在；DELETE 对 404/204/200 幂等，逐分片顺序删除（上限 16384，返回首个错误）；secret 仅驻留内存、不记录日志。
+  - `internal/oob/oob.go` Hub 扩展：新增 `NewHubWithBackend`/`OpenHubWithBackend`（`OpenHub`/本地持久化默认行为不变）；Offer 元数据仍保存在 `<data-dir>/oob/<transfer>/meta.json`（仅 token SHA-256 哈希与 chunk 数/TTL，重启可恢复），密文分片写入/读取外部后端；`PUT /oob/<transfer>/<index>` 在载体校验 bearer token/过期/索引后（不读取请求体）返回 `307 Temporary Redirect` + `Location: <presigned PUT URL>` + `X-CS-OOB-Direct: <backend>`，由 Workhorse 直接向对象存储发送密文；`GET` 仍经 Hub bearer 鉴权并由服务端签名拉取；`DELETE`/过期清理/`FetchChunks` 后删除均同步清理本地元数据与远端对象（best-effort）；`UsageStats` 增加 `remote`/`backend` 字段并出现在 `/api/web/data-plane`；活动 offer 数/TTL 本地强制，Offer 阶段按 `chunkCount*MaxChunkLen <= MaxTotalBytes` 校验单 offer 上界，拉取时再次限制单分片 ≤`MaxChunkLen`；零知识边界保持：Workhorse 使用仅存在于控制通道的 transfer key 做 XChaCha20-Poly1305 分片密封，Hub/S3 只见密文。
+  - Workhorse 重定向安全加固（`implant/workhorse/blobout.go`）：OOB 上传使用克隆的 `http.Client` 与自定义 `CheckRedirect`，最多跟随 5 次 HTTP(S) 重定向，并在任何重定向请求上剥离 `Authorization`（Hub bearer token）与 `Cookie`，只使用预签名 URL 自身的查询签名，确保跨主机/端口上传到 S3 时不泄漏 Hub 令牌；307 保留 PUT 方法与密封分片请求体；既有上传失败回退带内 Blob 分片路径不变。
+  - Teamserver 配置与接线：`Config` 与 `cmd/teamserver` 新增 `--oob-s3-endpoint`、`--oob-s3-bucket`、`--oob-s3-region`（默认 us-east-1）、`--oob-s3-access-key`、`--oob-s3-secret-key`、`--oob-s3-session-token`、`--oob-s3-prefix`、`--oob-s3-path-style`（默认 true）；access/secret/session token 支持环境变量回退 `CYBERSTRIKE_OOB_S3_ACCESS_KEY`/`CYBERSTRIKE_OOB_S3_SECRET_KEY`/`CYBERSTRIKE_OOB_S3_SESSION_TOKEN`；仅当 `--oob-s3-endpoint` 非空时启用 S3 后端（`OpenHubWithBackend`），否则保持本地持久化 Hub；若配置了其他 `--oob-s3*` 选项却缺少 endpoint 或后端配置非法则启动 fail-closed 报错；启动日志记录 `oob_backend=local|s3`（不记录密钥）；无 proto/迁移改动。
+  - 验证：新增 `internal/oob/s3_test.go`（假 S3 服务验证 307 直传保留方法/请求体、预签名查询与签名 Authorization 头、错误 token 在重定向之前 403、Hub GET 代理与 `FetchChunks` 拉取、XChaCha20 解密一致、Offer 元数据重启重载后仍可从 S3 拉取、删除与过期清理移除远端对象、`UsageStats` remote/backend、path-style/virtual-host 地址与非法配置矩阵）；`internal/server/oobs3_wiring_test.go`（`Start` 带假 S3 启用 s3 后端、`/api/web/data-plane` 可用 Usage 字段、缺失 endpoint/非法 endpoint 启动失败）；`implant/workhorse/blobout_redirect_test.go`（模拟 Hub 307 → 存储服务，验证 Workhorse 跟随重定向保留 PUT 体、不转发 `Authorization`、密文可用 transfer key 解密）；`go test ./internal/... ./pkg/... ./cmd/... -count=1`、`go vet`、Linux/Windows amd64/ghost/arm64 交叉构建与 `GOOS=linux go test -c ./tests/e2e` 通过。
+  - 边界：S3 后端为单桶原型：仅 AWS SigV4 + PUT/GET/DELETE 单对象 API，无分片上传（multipart）、无批量 DeleteObjects（逐分片顺序删除，超大传输清理较慢）、无桶生命周期/CORS 自动配置、无 SSE/KMS 头、无重试/退避（失败沿用 Workhorse OOB 失败回退带内分片）；S3 模式下 `used_bytes` 本地不统计直传字节（活动 offer 数/TTL/单 offer 上界仍强制）；`GET /oob` 由 Hub 在持锁状态下同步拉取远端对象；预签名 PUT 未签名 Content-Length/校验和（拉取时校验单分片上限，Workhorse 始终发送 ≤`MaxChunkLen` 密文）；未在真实 MinIO/AWS S3/OSS 环境实跑（仅假 S3 集成测试）；使用 Workhorse 共享 `http.Client` Transport，若构建配置 TLS 指纹设置了覆盖 `server_name` 且 S3 endpoint 为不同 HTTPS 主机，重定向到 S3 时 SNI 可能不匹配；`--oob-s3-secret-key` 仅建议通过环境变量提供。
 - **P1/M13 第一批：字节码 VM 执行轨道（三轨执行完整化第一步，2026-12-31）**：
   - `internal/bytecode` 纯数据字节码与受限 DSL 编译器：定义紧凑 `CSVM v1` 二进制格式（magic/version/flags/max_steps/max_stack/locals/常量池/指令流；常量支持 null/bool/float64/string；指令集含常量/参数/字段/下标/局部/算术/比较/逻辑/跳转/数组/对象/`len`/返回，共 29 个 opcode），硬上限 code 64 KiB、module 128 KiB、常量 1024、局部 64、栈 256、`max_steps` 默认 200000/硬上限 1,000,000、字符串 64 KiB、数组 4096、对象键 1024、输出 1 MiB；`Encode/Decode/Validate` 校验指令边界、常量/局部下标与跳转目标，`Disassemble` 输出可读列表；编译结果确定性（同源同 SHA-256）。受限类 C DSL 语法：`function main(params) { ... }`、`let`、局部赋值、`i++/--`、`if/else`、`while`、`for`、`return`、`|| && == != < <= > >= + - * / % ! -`、成员/下标访问、数组/对象字面量、`len(expr)` 内建；无函数定义/调用（除 `len`）、无宿主/IO/syscall/文件/网络/并发原语，仅局部变量可赋值；静态分析输出 `params_used`（`params.x` 访问集合）；`Lint` 报告错误与告警（无 return、静态恒真/空条件循环依赖步数限制、大字符串常量、未使用局部变量等），源码 ≤64 KiB。
   - `internal/bytecode/vm.go` 纯 Go 只读解释器（Workhorse 内置共享同一实现，零新增可执行/RX 页）：严格类型与边界检查（除零/取模零、非数值运算、越界下标、非对象字段访问、重复对象键、非有限数等均返回结构化错误），每 256 条指令检查 `context` 取消/超时，步数上限取 `min(header.max_steps, task.max_steps, 1,000,000)`；结果值校验为 JSON-safe 且 ≤1 MiB；`ErrStepLimit`/`ErrStack`/`ErrType`/`ErrRuntime` 具名错误。
@@ -1160,7 +1175,7 @@ internal/bytecode/      BYTECODE_VM 轨道：CSVM v1 紧凑格式、受限 DSL �
 internal/dohwire/        RFC 8484 DNS 线格式编解码（TXT cs.doh + EDNS0 选项 65001 分片）
 internal/dnstunnel/      DNS TXT 隧道线格式（QNAME 头/base32 标签、TXT 分片响应、消息分片）
 internal/pivot/         服务端 L3 Pivot/SOCKS/RELAY 流管理、信用窗口流控
-internal/oob/           OOB 加密分片数据面（XChaCha20-Poly1305、Hub/客户端）
+internal/oob/           OOB 加密分片数据面（XChaCha20-Poly1305、Hub/客户端、可选 S3 兼容外部对象存储后端）
 internal/transfer/      分片 SACK 位图、缺失范围与编码
 internal/coffload/      x86-64 COFF 加载器与 MS x64 ABI 调用（Linux/Windows）
 internal/beacon/        Windows Beacon API 兼容子集（BOF 回调）
@@ -1170,7 +1185,7 @@ internal/pki/           控制面/边缘分域 CA、角色证书、冷端 Ed2551
 internal/shaping/       结构化 L1 流量 Profile（可逆 transforms、json/form/template/raw 放置、模板、Lint/Diff/DryRun）、时间窗 HMAC 令牌
 internal/edge/          边缘准入、JA3、防重放、诱饵、回源流与 WebSocket
 internal/policy/        CEL 五阶段策略引擎、默认规则包、回归与替代推荐
-internal/server/        Teamserver 启动、gRPC 控制面、鉴权与令牌
+internal/server/        Teamserver 启动、gRPC 控制面、鉴权与令牌、Outbox Webhook 订阅与投递 worker
 internal/noisechan/     Noise_IK 配置与显式 nonce 封装
 internal/blob/          内容寻址 Blob 存储
 internal/blobxfer/      M8-3 流式 Blob 传输（带内 SACK 位图 + OOB 自动交接、暂存文件、checkpoint、去重提交）
@@ -1853,6 +1868,53 @@ go test ./internal/policy -run TestExtraDLLImports -count=1 -v
 go test ./internal/task -run TestBOFPECapabilityExtraDLLGovernance -count=1 -v
 go test ./implant/workhorse -run 'TestTransportDriverSelection|TestHTTPConnectProxy|TestSOCKS5Proxy|TestImplantClientCarrierUsesProxy|TestCapsBOFPE' -count=1 -v
 go test ./internal/beacon -count=1 -v
+```
+
+## P1/M13 Outbox 事件 Webhook 订阅快速验证
+
+```bash
+# 1) 启动 Teamserver（operator-token 经 Login 映射为 bootstrap/admin 角色）
+./bin/teamserver --data-dir ./var/teamserver --operator-token devtoken
+./bin/c2ctl login --server 127.0.0.1:7443 --token devtoken
+
+# 2) 创建订阅（secret 仅本次输出，请妥善保存）并做同步签名 ping
+./bin/c2ctl webhook create --name demo --url http://127.0.0.1:18080/hook --pattern 'task.*' --pattern 'playbook.*'
+./bin/c2ctl webhook list
+./bin/c2ctl webhook test <subscription_id>
+
+# 3) 生成事件（例如通过 c2ctl/Web 创建任务、运行 Playbook），查看投递与死信并重投
+./bin/c2ctl webhook deliveries --subscription <subscription_id> --state delivered
+./bin/c2ctl webhook deliveries --state dead
+./bin/c2ctl webhook redeliver <delivery_id>
+./bin/c2ctl webhook delete <subscription_id>
+
+# 接收端验签（timestamp/body 为请求头与原始请求体）：
+#   expected = "sha256=" + hex(HMAC_SHA256(secret, timestamp + "." + body))
+#   compare with X-CyberStrike-Signature; headers also include X-CyberStrike-Timestamp/Delivery/Event
+
+go test ./internal/server -run 'TestWebhook' -count=1 -v
+go test ./internal/server -run 'TestWebhook' -count=1 -race
+```
+
+## P1/M13 OOB 外部对象存储后端快速验证
+
+```bash
+# 启动时启用 S3 兼容 OOB 分片存储（敏感密钥建议用环境变量，不落命令行历史）
+export CYBERSTRIKE_OOB_S3_ACCESS_KEY=minioadmin
+export CYBERSTRIKE_OOB_S3_SECRET_KEY=minioadmin
+./bin/teamserver --data-dir ./var/teamserver --operator-token devtoken \
+  --oob-s3-endpoint http://127.0.0.1:9000 --oob-s3-bucket cyberstrike-oob \
+  --oob-s3-region us-east-1 --oob-s3-prefix cs/oob --oob-s3-path-style=true
+# 启动日志应出现 oob_backend=s3；不配置 --oob-s3-endpoint 时保持本地 Hub（oob_backend=local）
+
+# 生成 OOB offer 并观察 307 直传（Workhorse 自动 PUT /oob/<id>/<idx> 跟随预签名 URL 上传密文）
+./bin/c2ctl sessions ls                  # 让大结果任务（> --oob-handoff-bytes 或 prefer_oob listener）触发 OOB 交接
+curl -s http://127.0.0.1:7446/api/web/data-plane -H "Authorization: Bearer <token>" | grep -E 'oobUsage|remote|backend'
+# 大结果任务完成后在 S3 桶中仅见 XChaCha20-Poly1305 密文分片，任务结果提交后远端对象自动删除
+
+go test ./internal/oob -run 'TestS3|TestPersistent' -count=1 -v
+go test ./internal/server -run TestStartWithOOBFS3 -count=1 -v
+go test ./implant/workhorse -run 'TestBlobOutboxOOB' -count=1 -v
 ```
 
 ## P1/M13 字节码 VM 执行轨道快速验证

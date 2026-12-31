@@ -131,6 +131,15 @@ service ControlService {
   rpc RunPlaybook(RunPlaybookRequest) returns (RunPlaybookResponse);
   rpc ListPlaybookRuns(ListPlaybookRunsRequest) returns (ListPlaybookRunsResponse);
 
+  // P1/M13 automation: outbox event webhook subscriptions with HMAC-SHA256
+  // signatures, bounded retries and dead-letter listing/redelivery.
+  rpc CreateWebhookSubscription(CreateWebhookSubscriptionRequest) returns (CreateWebhookSubscriptionResponse);
+  rpc ListWebhookSubscriptions(ListWebhookSubscriptionsRequest) returns (ListWebhookSubscriptionsResponse);
+  rpc DeleteWebhookSubscription(DeleteWebhookSubscriptionRequest) returns (DeleteWebhookSubscriptionResponse);
+  rpc ListWebhookDeliveries(ListWebhookDeliveriesRequest) returns (ListWebhookDeliveriesResponse);
+  rpc RedeliverWebhookDelivery(RedeliverWebhookDeliveryRequest) returns (RedeliverWebhookDeliveryResponse);
+  rpc TestWebhookSubscription(TestWebhookSubscriptionRequest) returns (TestWebhookSubscriptionResponse);
+
   // M10 arsenal / private 0-day contract registry and deterministic matching.
   rpc ListArsenalEntries(ListArsenalEntriesRequest) returns (ListArsenalEntriesResponse);
   rpc UpsertArsenalEntry(UpsertArsenalEntryRequest) returns (UpsertArsenalEntryResponse);
@@ -1820,3 +1829,92 @@ message ReleaseTargetRateLockRequest {
 }
 
 message ReleaseTargetRateLockResponse {}
+
+// P1/M13 webhook event subscriptions ----------------------------------------
+
+message WebhookSubscription {
+  string subscription_id = 1;
+  string name = 2;
+  string url = 3;
+  // Event topic patterns: exact ("task.state_changed"), prefix wildcard
+  // ("task.*") or "*" for all outbox topics.
+  repeated string event_patterns = 4;
+  string status = 5;
+  int64 created_seq = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp updated_at = 8;
+  // Signing secret (base64url, 32 random bytes). Populated only in the create
+  // response; list/delete responses leave it empty.
+  string secret = 9;
+}
+
+message CreateWebhookSubscriptionRequest {
+  string name = 1;
+  string url = 2;
+  repeated string event_patterns = 3;
+}
+
+message CreateWebhookSubscriptionResponse {
+  WebhookSubscription subscription = 1;
+}
+
+message ListWebhookSubscriptionsRequest {}
+
+message ListWebhookSubscriptionsResponse {
+  repeated WebhookSubscription subscriptions = 1;
+}
+
+message DeleteWebhookSubscriptionRequest {
+  string subscription_id = 1;
+}
+
+message DeleteWebhookSubscriptionResponse {
+  string subscription_id = 1;
+  bool deleted = 2;
+}
+
+message WebhookDelivery {
+  string delivery_id = 1;
+  string subscription_id = 2;
+  uint64 event_seq = 3;
+  string topic = 4;
+  // PENDING | RETRY | DELIVERED | DEAD
+  string state = 5;
+  int32 attempts = 6;
+  google.protobuf.Timestamp next_attempt_at = 7;
+  int32 last_status_code = 8;
+  string last_error = 9;
+  uint32 payload_size = 10;
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+  google.protobuf.Timestamp delivered_at = 13;
+}
+
+message ListWebhookDeliveriesRequest {
+  string subscription_id = 1;
+  string state = 2;
+  uint32 limit = 3;
+}
+
+message ListWebhookDeliveriesResponse {
+  repeated WebhookDelivery deliveries = 1;
+}
+
+message RedeliverWebhookDeliveryRequest {
+  string delivery_id = 1;
+}
+
+message RedeliverWebhookDeliveryResponse {
+  WebhookDelivery delivery = 1;
+}
+
+message TestWebhookSubscriptionRequest {
+  string subscription_id = 1;
+}
+
+message TestWebhookSubscriptionResponse {
+  bool ok = 1;
+  int32 status_code = 2;
+  string error = 3;
+  int64 duration_ms = 4;
+}

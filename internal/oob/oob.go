@@ -162,6 +162,7 @@ type Hub struct {
 	dir       string
 	opts      HubOptions
 	usedBytes int64
+	backend   ChunkBackend
 }
 
 func NewHub() *Hub {
@@ -173,12 +174,23 @@ func NewHubWithOptions(opts HubOptions) *Hub {
 	return newHub("", opts)
 }
 
+// NewHubWithBackend creates an in-memory offer hub that stores ciphertext
+// chunks in an external backend (for example S3-compatible object storage).
+func NewHubWithBackend(opts HubOptions, backend ChunkBackend) *Hub {
+	return newHubWithBackend("", opts, backend)
+}
+
 func newHub(dir string, opts HubOptions) *Hub {
+	return newHubWithBackend(dir, opts, nil)
+}
+
+func newHubWithBackend(dir string, opts HubOptions, backend ChunkBackend) *Hub {
 	return &Hub{
 		transfers: map[string]*transferState{},
 		Now:       func() time.Time { return time.Now().UTC() },
 		dir:       dir,
 		opts:      normalizeHubOptions(opts),
+		backend:   backend,
 	}
 }
 
@@ -186,6 +198,17 @@ func newHub(dir string, opts HubOptions) *Hub {
 // unexpired offers and chunk ciphertext are reloaded; expired or malformed
 // offer directories are removed.
 func OpenHub(dir string, opts HubOptions) (*Hub, error) {
+	return openHub(dir, opts, nil)
+}
+
+// OpenHubWithBackend opens a persistent hub whose offer metadata lives under
+// dir while ciphertext chunks are stored in backend. The default local chunk
+// storage is used only when backend is nil.
+func OpenHubWithBackend(dir string, opts HubOptions, backend ChunkBackend) (*Hub, error) {
+	return openHub(dir, opts, backend)
+}
+
+func openHub(dir string, opts HubOptions, backend ChunkBackend) (*Hub, error) {
 	if strings.TrimSpace(dir) == "" {
 		return nil, errors.New("oob: hub directory required")
 	}
@@ -196,7 +219,7 @@ func OpenHub(dir string, opts HubOptions) (*Hub, error) {
 	if err := os.MkdirAll(abs, 0o700); err != nil {
 		return nil, err
 	}
-	h := newHub(abs, opts)
+	h := newHubWithBackend(abs, opts, backend)
 	entries, err := os.ReadDir(abs)
 	if err != nil {
 		return nil, err
@@ -409,6 +432,11 @@ func (h *Hub) removeStateLocked(id string, st *transferState) {
 		}
 	}
 	delete(h.transfers, id)
+	if h.backend != nil && st != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		_ = h.backend.DeleteTransfer(ctx, id, st.chunkCount)
+		cancel()
+	}
 	if h.dir != "" {
 		_ = os.RemoveAll(h.offerDir(id))
 	}
@@ -460,6 +488,18 @@ func (h *Hub) getChunkLocked(id string, st *transferState, idx uint32) ([]byte, 
 	if st == nil {
 		return nil, os.ErrNotExist
 	}
+	if h.backend != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		data, err := h.backend.Get(ctx, id, idx)
+		if err != nil {
+			return nil, err
+		}
+		if len(data) > MaxChunkLen {
+			return nil, fmt.Errorf("%w: remote chunk exceeds max length", ErrQuotaExceeded)
+		}
+		return data, nil
+	}
 	if h.dir == "" {
 		data, ok := st.chunks[idx]
 		if !ok {
@@ -471,6 +511,9 @@ func (h *Hub) getChunkLocked(id string, st *transferState, idx uint32) ([]byte, 
 }
 
 func (h *Hub) putChunkLocked(id string, st *transferState, idx uint32, data []byte) error {
+	if h.backend != nil {
+		return errors.New("oob: external backend uses presigned direct upload")
+	}
 	oldSize := st.chunkSizes[idx]
 	newUsed := h.usedBytes - oldSize + int64(len(data))
 	if opts := h.options(); opts.MaxTotalBytes > 0 && newUsed > opts.MaxTotalBytes {
@@ -545,6 +588,25 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodPut:
+		if h.backend != nil {
+			ttl := time.Until(st.expires)
+			if ttl > 15*time.Minute {
+				ttl = 15 * time.Minute
+			}
+			if ttl < time.Second {
+				ttl = time.Second
+			}
+			presigned, presignErr := h.backend.PresignPut(context.Background(), id, uint32(idx), ttl)
+			h.mu.Unlock()
+			if presignErr != nil {
+				http.Error(w, "oob direct upload signing failed", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Location", presigned)
+			w.Header().Set("X-CS-OOB-Direct", h.backend.Name())
+			w.WriteHeader(http.StatusTemporaryRedirect)
+			return
+		}
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxChunkLen))
 		if err != nil || len(data) == 0 || len(data) > MaxChunkLen {
 			h.mu.Unlock()
@@ -644,11 +706,13 @@ type Summary struct {
 
 // UsageStats exposes bounded quota usage for the data-plane view (never tokens).
 type UsageStats struct {
-	ActiveOffers    int   `json:"active_offers"`
-	MaxActiveOffers int   `json:"max_active_offers"`
-	UsedBytes       int64 `json:"used_bytes"`
-	MaxTotalBytes   int64 `json:"max_total_bytes"`
-	Persistent      bool  `json:"persistent"`
+	ActiveOffers    int    `json:"active_offers"`
+	MaxActiveOffers int    `json:"max_active_offers"`
+	UsedBytes       int64  `json:"used_bytes"`
+	MaxTotalBytes   int64  `json:"max_total_bytes"`
+	Persistent      bool   `json:"persistent"`
+	Remote          bool   `json:"remote,omitempty"`
+	Backend         string `json:"backend,omitempty"`
 }
 
 // Usage returns a point-in-time quota snapshot.
@@ -658,10 +722,15 @@ func (h *Hub) Usage() UsageStats {
 	defer h.mu.Unlock()
 	h.cleanupExpiredLocked(now)
 	opts := h.options()
-	return UsageStats{
+	stats := UsageStats{
 		ActiveOffers: len(h.transfers), MaxActiveOffers: opts.MaxActiveOffers,
 		UsedBytes: h.usedBytes, MaxTotalBytes: opts.MaxTotalBytes, Persistent: h.dir != "",
 	}
+	if h.backend != nil {
+		stats.Remote = true
+		stats.Backend = h.backend.Name()
+	}
+	return stats
 }
 
 // ActiveOffers returns a snapshot of non-expired OOB offers sorted by expiry.
