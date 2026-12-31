@@ -2,11 +2,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use prost::Message;
 use tokio::sync::{mpsc, oneshot, Notify};
 
 use crate::capability;
 use crate::pb;
+use crate::ratelimit::TaskStartLimiter;
 
 const RING_LIMIT: usize = 128;
 const RING_BYTE_BUDGET: usize = 16 << 20;
@@ -135,6 +135,9 @@ pub struct TaskRuntime {
     max_workers: usize,
     tx: mpsc::UnboundedSender<CompletedTask>,
     notify: Arc<Notify>,
+    start_limiter: TaskStartLimiter,
+    tasks_completed: u64,
+    tasks_failed: u64,
 }
 
 impl TaskRuntime {
@@ -150,16 +153,34 @@ impl TaskRuntime {
             max_workers: max_workers.clamp(1, 32),
             tx,
             notify: notify.clone(),
+            start_limiter: TaskStartLimiter::new(),
+            tasks_completed: 0,
+            tasks_failed: 0,
         };
         (rt, rx, notify)
     }
 
-    pub fn active(&self) -> bool {
-        !self.running.is_empty() || !self.queued.is_empty()
+    /// Applies a TrafficPolicy tasks_per_min bound (0 = unlimited).
+    pub fn set_tasks_per_min(&mut self, per_min: u32) {
+        self.start_limiter.set(per_min);
+    }
+
+    /// Returns (running, queued) task counts for telemetry.
+    pub fn snapshot(&self) -> (usize, usize) {
+        (self.running.len(), self.queued.len())
+    }
+
+    /// Returns (completed, failed) cumulative task counts.
+    pub fn task_counts(&self) -> (u64, u64) {
+        (self.tasks_completed, self.tasks_failed)
     }
 
     pub fn interactive_boosted(&self) -> bool {
         !self.boosted.is_empty()
+    }
+
+    pub fn active(&self) -> bool {
+        !self.running.is_empty() || !self.queued.is_empty()
     }
 
     pub fn cached(&self, task_id: &str) -> Option<pb::TaskResult> {
@@ -198,8 +219,22 @@ impl TaskRuntime {
         }
         let tx = self.tx.clone();
         let notify = self.notify.clone();
+        let (allowed, pace_wait) = self.start_limiter.allow(std::time::Instant::now());
+        let pace_wait = if allowed { Duration::ZERO } else { pace_wait };
         tokio::spawn(async move {
             let timeout_secs = deadline_secs(&dispatch);
+            let mut cancel_rx = cancel_rx;
+            if !pace_wait.is_zero() {
+                tokio::select! {
+                    _ = &mut cancel_rx => {
+                        let out = error_result(&id, pb::SemanticErrorCode::Cancelled, "task cancelled");
+                        let _ = tx.send(CompletedTask { task_id: id.clone(), result: out });
+                        notify.notify_waiters();
+                        return;
+                    }
+                    _ = tokio::time::sleep(pace_wait) => {}
+                }
+            }
             let fut = capability::execute(&dispatch.capability_id, &dispatch.params);
             let result = tokio::select! {
                 _ = cancel_rx => Err(capability::CapError::cancelled("task cancelled")),
@@ -231,6 +266,11 @@ impl TaskRuntime {
         if self.cancelled.contains(&done.task_id) {
             // Operator cancel won: drop the final result.
         } else {
+            if done.result.error_code == pb::SemanticErrorCode::Ok as i32 {
+                self.tasks_completed += 1;
+            } else {
+                self.tasks_failed += 1;
+            }
             self.ring.put(done.result.clone());
             pending.push(done.result);
         }

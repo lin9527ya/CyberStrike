@@ -52,6 +52,13 @@ pub struct ImplantConfig {
     pub config_path: String,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct EndpointState {
+    pub url: String,
+    pub transport: String,
+    pub priority: u32,
+}
+
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct EndpointConfig {
     #[serde(default)]
@@ -132,6 +139,13 @@ impl ImplantConfig {
         if !self.cold_root_public_key.trim().is_empty() {
             let _ = decode_fixed::<32>(&self.cold_root_public_key, "cold_root_public_key")?;
         }
+        if let Some(raw) = self.proxy_url.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            let _ = crate::proxy::ProxyConfig::parse(raw)?;
+            self.proxy_url = Some(raw.to_string());
+        } else {
+            self.proxy_url = None;
+        }
+        let _ = crate::tls::TlsFingerprintConfig::parse_option(&self.tls_fingerprint)?;
         Ok(self)
     }
 
@@ -163,32 +177,65 @@ impl ImplantConfig {
         self.kill_date_unix > 0 && now_unix > self.kill_date_unix
     }
 
-    /// HTTP-family carrier base URLs in configured order (Phase 1: http/https only).
-    pub fn http_endpoints(&self) -> Vec<String> {
-        let mut list: Vec<(u32, String)> = self
-            .endpoints
-            .iter()
-            .filter(|e| !e.url.trim().is_empty())
-            .filter(|e| {
-                let tr = e.transport.to_lowercase();
-                let lower = e.url.to_lowercase();
-                (tr.is_empty() || tr == "http") && (lower.starts_with("http://") || lower.starts_with("https://"))
-            })
-            .map(|e| (e.priority, e.url.trim_end_matches('/').to_string()))
-            .collect();
-        if list.is_empty() && !self.server_url.trim().is_empty() {
-            let lower = self.server_url.to_lowercase();
-            if lower.starts_with("http://") || lower.starts_with("https://") {
-                list.push((0, self.server_url.trim_end_matches('/').to_string()));
-            }
+    pub fn derive_transport(url: &str, explicit: &str) -> String {
+        let tr = explicit.trim().to_lowercase();
+        if !tr.is_empty() {
+            return match tr.as_str() {
+                "dohs" | "doh+http" => "doh".to_string(),
+                other => other.to_string(),
+            };
         }
-        list.sort_by_key(|(p, _)| *p);
-        list.into_iter().map(|(_, u)| u).collect()
+        let lower = url.trim().to_lowercase();
+        if lower.starts_with("ws://") || lower.starts_with("wss://") {
+            "ws".into()
+        } else if lower.starts_with("tcp://") {
+            "tcp".into()
+        } else if lower.starts_with("doh://") || lower.starts_with("dohs://") || lower.starts_with("doh+http://") {
+            "doh".into()
+        } else if lower.starts_with("dns://") {
+            "dns".into()
+        } else {
+            "http".into()
+        }
+    }
+
+    pub fn endpoint_states(&self) -> Vec<EndpointState> {
+        let mut list: Vec<EndpointState> = Vec::new();
+        for e in &self.endpoints {
+            let uri = e.url.trim().trim_end_matches('/').to_string();
+            if uri.is_empty() {
+                continue;
+            }
+            list.push(EndpointState {
+                transport: Self::derive_transport(&uri, &e.transport),
+                url: uri,
+                priority: e.priority,
+            });
+        }
+        if list.is_empty() && !self.server_url.trim().is_empty() {
+            let uri = self.server_url.trim().trim_end_matches('/').to_string();
+            list.push(EndpointState {
+                transport: Self::derive_transport(&uri, ""),
+                url: uri,
+                priority: 0,
+            });
+        }
+        list.sort_by_key(|e| e.priority);
+        list
+    }
+
+    /// HTTP-family carrier base URLs in configured order.
+    pub fn http_endpoints(&self) -> Vec<String> {
+        self.endpoint_states()
+            .into_iter()
+            .filter(|e| e.transport == "http" && (e.url.starts_with("http://") || e.url.starts_with("https://")))
+            .map(|e| e.url)
+            .collect()
     }
 
     pub fn target_host(&self) -> Option<String> {
-        let first = self.http_endpoints().into_iter().next()?;
-        url::Url::parse(&first).ok()?.host_str().map(|s| s.to_string())
+        let first = self.endpoint_states().into_iter().next()?;
+        url::Url::parse(&first.url).ok()?.host_str().map(|s| s.to_string())
     }
 }
 
