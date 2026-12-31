@@ -170,19 +170,22 @@ implant/workhorse-rs/
 - 既有 `implant/workhorse-rs` 原型通过 `cargo test --locked`，并补齐 Rust 工具链验证（Rust 1.101.0 stable `x86_64-pc-windows-gnu` + WinLibs MinGW-w64 16.2；注意 TDM-GCC 缺 `libgcc_eh`）。
 - 真实临时 Go Teamserver 联调通过：`c2ctl build --implant-lang rust` 生成约 4.7 MB 单文件载荷，HTTP 载体上线；`linux.whoami/hostname/sysinfo/env/users/netstat/ps/cron/reg/cred_enum/ls/port_check` 均 `TASK_STATE_COMMITTED`；`linux.exec` 经人工审批后返回结构化 stdout。
 
-### Phase 2 第一批（2026-12-31）
+### Phase 2（2026-12-31 完成）
 
 已完成：
 - WS（自实现 RFC6455）、TCP length-prefixed、DoH（RFC 8484/EDNS0 codec）、DNS TXT 隧道（base32 QNAME + ACK/分片回复 + UDP→TCP 回退）；
 - 端点 transport 推导/优先级排序与 `UpdateEndpoints` 过滤（仅接受 Rust 已实现载体）；
 - 出站单跳 HTTP CONNECT / SOCKS5 代理（raw 载体使用自实现 dialer，HTTP/DoH 使用 reqwest 代理；`proxy_url` 校验、支持 userinfo 且不记录明文日志）；
 - TLS 指纹 rustls 子集（ALPN、TLS 1.2/1.3 边界、cipher suite、X25519/P-256/P-384、SNI、session tickets；不支持项明确拒绝）；
-- `HeartbeatPolicy` 工作时段（IANA 时区）与 `TrafficPolicy` `tasks_per_min` 任务启动限速、首次+15 分钟遥测帧（JSON 快照）。
+- `HeartbeatPolicy` 工作时段（IANA 时区）与 `TrafficPolicy` `tasks_per_min` 任务启动限速、首次+15 分钟遥测帧（JSON 快照）；
+- 塑形：`src/shaping.rs` 移植 profile 解析/规范化、gate token（HMAC-SHA256）、gzip/xor/xchacha20 变换管线、base64url/base64std/hex 编码、JSON/form/template/raw 放置与请求/响应编解码；
+- edge L1 / beacon shaping：typed `EdgeClientConfig`/`BeaconShapingConfig` 配置，shaped HTTP 与 shaped WS carrier（支持 Host/路径/令牌 header 或 query、X-CS-Transport 透传、edge WS 裸 protobuf 回复兼容）；
+- 塑形金丝雀：`ShapingProfileDirective` STAGE/COMMIT/ROLLBACK 状态机、`ShapingProbeResult` 成功/失败上报、重试/回滚/直接采纳、主循环 25ms/250ms 探测调度；`c2ctl build`/BuildFactory 对 Rust 开放 `--edge-url`/`--beacon-shaping`；
+- 顺带修复 Go Workhorse `postEdgeWS` 对 edge 回程裸成功回复的兼容（`decodeShapedWSGatewayReply`）。
 
-未完成（后续批次）：
-- edge L1（HTTP/WS）与 beacon shaping（`shaping` profile/codec/gate token）、`ShapingProfileDirective` 金丝雀探测与 `ShapingProbeResult`；
+未完成（后续阶段）：
 - Blob 大结果/OOB、PTY/Pivot/BOF/字节码 VM、sleepmask/Ghost、`linux.bof_pe`；
-- `client.rs` 目前对配置了 `edge`/`beacon_shaping` 的载荷返回明确错误，避免静默降级；
-- 尚无自动化真实 Teamserver Rust e2e（当前为手工实跑 + 假服务端单测），Linux 目标仅完成 `cargo check`（未实跑）。
+- 自动化真实 Teamserver Rust e2e（当前为手工实跑 + 假服务端单测），Linux 目标仅完成 `cargo check`（未实跑）；
+- TLS 指纹仍为 rustls 子集（无 GREASE/扩展顺序）。
 
-验证：`cargo test --locked` 22 项通过；`./scripts/supply-chain-check.sh` 通过；真实 Teamserver 下 HTTP/WS/TCP/DoH/DNS 五种载体均上线并可执行任务；Linux 目标 `cargo check --target x86_64-unknown-linux-gnu` 通过（构建脚本借用 MinGW 交叉编译器，仅元数据检查）。
+验证：`cargo test --locked` 27 项通过；`./scripts/supply-chain-check.sh` 通过；真实 Teamserver 下 HTTP/WS/TCP/DoH/DNS、直连塑形 HTTP/WS、edge HTTP/WS 均上线并可执行任务；塑形金丝雀 v2（hex+xor）由 Rust 探测成功并自动提交，提交后任务继续 COMMITTED；Linux 目标 `cargo check --target x86_64-unknown-linux-gnu` 通过（构建脚本借用 MinGW 交叉编译器，仅元数据检查）。
