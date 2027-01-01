@@ -408,3 +408,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - 仅 Rust 实现 `src/capability/pam.rs`（`capability/mod.rs` 注册别名 `pam_enum`/`pam-enum`/`pam` 并分发）：Linux 只读解析 `/etc/pam.d/*`（最多 128 文件、单文件 ≤256 KiB、跳过隐藏文件，source `pam_d`，service 取文件名）与 `/etc/pam.conf`（旧式 `service type control module [args]`，source `pam_conf`）；支持 `auth`/`account`/`password`/`session` 类型（剥离旧式 `-` 前缀小写化）、方括号复合 control 与参数，忽略空行/`#` 注释、跳过 `@include` 等非标准行，`sources` 仅记录实际产生规则的来源；非 Linux 返回 `{supported:false, os, note}`；统一字段裁剪、去重排序、`max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝。
 - 测试：Rust `pam_enum_parsers_and_capability` 覆盖 pam.d/pam.conf 解析、复合 control、终态化排序截断去重、非法参数与能力调用；Windows 75/69、Linux（WSL2）68/63 项 Rust 单测通过；Linux e2e `TestM10PamEnumCapability` 验证非法参数拒绝、低噪声无审批 COMMITTED 与 `pam_d` 来源；Go 契约/治理/报告单测通过。
+
+### 后渗透能力：`linux.kernel_config_enum`（2027-01-01）
+
+- 仅 Rust 实现 `src/capability/kernel_config.rs`（`capability/mod.rs` 注册别名 `kernel_config_enum`/`kernel-config-enum`/`kconfig` 并分发）：Linux 只读优先读取并解压 `/proc/config.gz`（压缩 ≤1 MiB、解压 ≤4 MiB，source `proc_config_gz`），不可用时回退 `/boot/config-<uname release>` 与按名排序的 `/boot/config*`（普通文件 ≤4 MiB，source `boot_config`，取首个解析出条目的文件）；解析 `CONFIG_*` 行（`# CONFIG_X is not set` 归一化为 `"n"`），字段裁剪、去重排序、`max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝；非 Linux 返回 `{supported:false, os, note}`。
+- 测试：Rust `kernel_config_enum_parsers_and_capability` 覆盖配置行解析、gzip 解压解析、非法 gzip 返回空、终态化排序截断去重、非法参数与能力调用；Windows 76/70、Linux（WSL2）69/64 项 Rust 单测通过；Linux e2e `TestM10KernelConfigEnumCapability` 验证非法参数拒绝、低噪声无审批 COMMITTED 与 `proc_config_gz` 来源；Go 契约/治理/报告单测通过。

@@ -168,6 +168,13 @@ func TestM12CapabilityPackV3GovernanceAndRegistryCleanup(t *testing.T) {
 	if err != nil || pamTask.GetState() != pb.TaskState_TASK_STATE_QUEUED {
 		t.Fatalf("pam_enum human state=%v err=%v verdict=%+v", pamTask.GetState(), err, pamTask.GetPolicyVerdict())
 	}
+	kconfigTask, err := h.eng.Create(h.ctx, CreateInput{
+		SessionID: sid, CapabilityID: "linux.kernel_config_enum", ParamsJSON: []byte(`{"max_items":16}`),
+		IdempotencyKey: "idem-v3-kconfig", TraceID: "trace-v3-kconfig", ActorID: "alice",
+	})
+	if err != nil || kconfigTask.GetState() != pb.TaskState_TASK_STATE_QUEUED {
+		t.Fatalf("kernel_config_enum human state=%v err=%v verdict=%+v", kconfigTask.GetState(), err, kconfigTask.GetPolicyVerdict())
+	}
 
 	// registry_write footprint is bound to the registry_delete cleanup recipe.
 	hClean := newHarness(t)

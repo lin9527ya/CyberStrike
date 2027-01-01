@@ -5574,3 +5574,99 @@ async fn pam_enum_parsers_and_capability() {
         assert_eq!(ext_bool(&st, "supported"), false);
     }
 }
+
+#[tokio::test]
+async fn kernel_config_enum_parsers_and_capability() {
+    use crate::capability::kernel_config::{
+        finalize_kernel_config_entries, parse_gzip_config, parse_kernel_config,
+        KernelConfigEntry,
+    };
+
+    let sample = "#\n# Automatically generated file; DO NOT EDIT.\n#\nCONFIG_64BIT=y\nCONFIG_MODULES=y\n# CONFIG_STATIC_USERMODEHELPER is not set\nCONFIG_DEFAULT_HOSTNAME=\"(none)\"\nCONFIG_NR_CPUS=8192\nnot a config line\nCONFIG_EMPTY=\n";
+    let entries = parse_kernel_config(sample, "boot_config");
+    assert_eq!(entries.len(), 5);
+    assert_eq!(entries[0].key, "CONFIG_64BIT");
+    assert_eq!(entries[0].value, "y");
+    assert_eq!(entries[0].source, "boot_config");
+    assert_eq!(entries[1].key, "CONFIG_MODULES");
+    assert_eq!(entries[2].key, "CONFIG_STATIC_USERMODEHELPER");
+    assert_eq!(entries[2].value, "n");
+    assert_eq!(entries[3].key, "CONFIG_DEFAULT_HOSTNAME");
+    assert_eq!(entries[3].value, "\"(none)\"");
+    assert_eq!(entries[4].key, "CONFIG_NR_CPUS");
+    assert_eq!(entries[4].value, "8192");
+
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+    use std::io::Write;
+    let mut enc = GzEncoder::new(Vec::new(), Compression::default());
+    enc.write_all(b"CONFIG_GZIP_TEST=y\n# CONFIG_GZIP_OFF is not set\n").expect("gzip write");
+    let gz = enc.finish().expect("gzip finish");
+    let gz_entries = parse_gzip_config(&gz, "proc_config_gz");
+    assert_eq!(gz_entries.len(), 2);
+    assert_eq!(gz_entries[0].key, "CONFIG_GZIP_TEST");
+    assert_eq!(gz_entries[0].value, "y");
+    assert_eq!(gz_entries[1].key, "CONFIG_GZIP_OFF");
+    assert_eq!(gz_entries[1].value, "n");
+    assert!(parse_gzip_config(b"not gzip", "proc_config_gz").is_empty());
+
+    let a = KernelConfigEntry {
+        key: "CONFIG_64BIT".into(),
+        value: "y".into(),
+        source: "boot_config".into(),
+    };
+    let b = KernelConfigEntry {
+        key: "CONFIG_MODULES".into(),
+        value: "y".into(),
+        source: "boot_config".into(),
+    };
+    let c = KernelConfigEntry {
+        key: "CONFIG_64BIT".into(),
+        value: "y".into(),
+        source: "proc_config_gz".into(),
+    };
+    let v = finalize_kernel_config_entries(
+        "linux",
+        vec!["proc_config_gz".into(), "boot_config".into(), "boot_config".into()],
+        vec![c.clone(), b.clone(), a.clone(), a.clone()],
+        2,
+    );
+    assert_eq!(v["count"], 2);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["boot_config", "proc_config_gz"]));
+    assert_eq!(v["entries"][0]["key"], "CONFIG_64BIT");
+    assert_eq!(v["entries"][0]["source"], "boot_config");
+    assert_eq!(v["entries"][1]["key"], "CONFIG_MODULES");
+    let dedup = finalize_kernel_config_entries(
+        "linux",
+        vec!["boot_config".into()],
+        vec![a.clone(), a],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.kernel_config_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.kernel_config_enum", serde_json::json!({"max_items":8}))
+        .await
+        .expect("kernel_config_enum");
+    if cfg!(target_os = "linux") {
+        assert!(ext_bool(&st, "supported"));
+        assert_eq!(ext_str(&st, "os"), "linux");
+        let count = ext_num(&st, "count");
+        assert!(count <= 8.0, "count={count}");
+    } else {
+        assert_eq!(ext_bool(&st, "supported"), false);
+    }
+}

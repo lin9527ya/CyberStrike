@@ -668,3 +668,30 @@ func TestPamEnumBuiltin(t *testing.T) {
 		}
 	}
 }
+
+func TestKernelConfigEnumBuiltin(t *testing.T) {
+	for _, alias := range []string{"kernel_config_enum", "kernel-config-enum", "kconfig", "linux.kernel_config_enum"} {
+		b, ok := Lookup(alias)
+		if !ok || b.ID != "linux.kernel_config_enum" {
+			t.Fatalf("alias %q resolved to %q (ok=%v)", alias, b.ID, ok)
+		}
+		if err := LintBuiltin(b, knownCleanupSet()); err != nil {
+			t.Fatalf("linux.kernel_config_enum fails linter: %v", err)
+		}
+		if b.NoiseTier != 1 || b.AIAllowed != true || b.LeaseMode.String() != "LEASE_MODE_SHARED_READ" ||
+			len(b.OS) != 1 || b.OS[0] != "linux" {
+			t.Fatalf("unexpected kernel_config_enum metadata: %+v", b)
+		}
+	}
+	kc, _ := Lookup("linux.kernel_config_enum")
+	for _, ok := range []string{`{}`, `{"max_items":1}`, `{"max_items":512}`} {
+		if err := ValidateParams(kc, []byte(ok)); err != nil {
+			t.Fatalf("valid kernel_config_enum params rejected: %s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{`{"max_items":0}`, `{"max_items":513}`, `{"max_items":"many"}`, `{"unknown":true}`} {
+		if err := ValidateParams(kc, []byte(bad)); err == nil {
+			t.Fatalf("invalid kernel_config_enum params accepted: %s", bad)
+		}
+	}
+}

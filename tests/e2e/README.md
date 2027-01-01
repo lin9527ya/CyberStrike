@@ -1015,3 +1015,11 @@ Starts the M8 Linux lab environment and verifies `linux.pam_enum`: invalid
 low-noise read-only task is queued without HITL approval and commits; the
 result contains the expected top-level fields and reports the `pam_d` source
 when `/etc/pam.d` contains regular files.
+
+## kernel configuration enumeration capability (`TestM10KernelConfigEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.kernel_config_enum`:
+invalid `max_items` and unknown parameters are rejected before task creation;
+the low-noise read-only task is queued without HITL approval and commits; the
+result contains the expected top-level fields and reports `proc_config_gz` or
+`boot_config` when `/proc/config.gz` or `/boot/config*` exists.
