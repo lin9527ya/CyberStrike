@@ -983,3 +983,11 @@ invalid `max_items` and unknown parameters are rejected before task creation;
 the low-noise read-only task is queued without HITL approval and commits; the
 result contains the expected top-level fields and reports the `proc_net_unix`
 source when `/proc/net/unix` exists.
+
+## systemd unit enumeration capability (`TestM10SystemdUnitEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.systemd_unit_enum`:
+invalid `max_items` and unknown parameters are rejected before task creation;
+the low-noise read-only task is queued without HITL approval and commits; the
+result contains the expected top-level fields and reports a unit source when
+systemd unit directories contain files.

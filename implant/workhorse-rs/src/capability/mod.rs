@@ -18,6 +18,7 @@ pub(crate) mod interface;
 pub(crate) mod modules;
 pub(crate) mod share;
 pub(crate) mod software;
+pub(crate) mod systemd;
 pub(crate) mod unix_socket;
 
 #[cfg(windows)]
@@ -245,6 +246,7 @@ fn normalize_capability_id(id: &str) -> &str {
         "interface_enum" | "interface-enum" | "ifconfig" => "linux.interface_enum",
         "dns_enum" | "dns-enum" | "dns" => "linux.dns_enum",
         "unix_socket_enum" | "unix-socket-enum" | "unix_sockets" => "linux.unix_socket_enum",
+        "systemd_unit_enum" | "systemd-unit-enum" | "systemd_units" => "linux.systemd_unit_enum",
         "token_enum" => "linux.token_enum",
         "cred_collect" => "linux.cred_collect",
         "persist_install" => "linux.persist_install",
@@ -308,6 +310,7 @@ pub async fn execute(capability_id: &str, raw_params: &[u8]) -> Result<CapResult
         "linux.interface_enum" => interface::run(&params),
         "linux.dns_enum" => dns::run(&params),
         "linux.unix_socket_enum" => unix_socket::run(&params),
+        "linux.systemd_unit_enum" => systemd::run(&params),
         "linux.token_enum" => extras::token_enum(),
         "linux.cred_collect" => extras::cred_collect(&params),
         "linux.persist_install" => extras::persist_install(&params),

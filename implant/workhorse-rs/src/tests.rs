@@ -5184,3 +5184,76 @@ async fn unix_socket_enum_parsers_and_capability() {
         assert_eq!(ext_bool(&st, "supported"), false);
     }
 }
+
+#[tokio::test]
+async fn systemd_unit_enum_parsers_and_capability() {
+    use crate::capability::systemd::{
+        finalize_systemd_units, parse_unit_text, SystemdUnit,
+    };
+
+    let unit = "[Unit]\nDescription=OpenSSH server daemon\nAfter=network.target\n# comment\n\n[Service]\nType=notify\nExecStart=/usr/sbin/sshd -D $SSHD_OPTS\nExecStart=/usr/sbin/sshd -T\nUser=root\nEnvironment=FOO=bar \\\n  BAZ=qux\n\n[Install]\nWantedBy=multi-user.target\nRequiredBy=ssh.service\n";
+    let fields = parse_unit_text(unit);
+    assert_eq!(fields.description, "OpenSSH server daemon");
+    assert_eq!(fields.exec_start, "/usr/sbin/sshd -D $SSHD_OPTS ; /usr/sbin/sshd -T");
+    assert_eq!(fields.user, "root");
+    assert_eq!(fields.wanted_by, "multi-user.target ssh.service");
+
+    let mk = |name: &str, source: &str, kind: &str, desc: &str| SystemdUnit {
+        name: name.into(),
+        source: source.into(),
+        kind: kind.into(),
+        path: format!("/{}/{}.{}", source, name, kind),
+        description: desc.into(),
+        exec_start: format!("/usr/bin/{}", name),
+        user: "root".into(),
+        wanted_by: "multi-user.target".into(),
+    };
+    let a = mk("alpha", "usr_lib", "service", "Alpha");
+    let b = mk("beta", "usr_lib", "timer", "Beta");
+    let c = mk("gamma", "etc", "service", "Gamma");
+    let mut all = vec![a.clone(), b.clone(), c.clone(), a.clone()];
+    let v = finalize_systemd_units(
+        "linux",
+        vec!["usr_lib".into(), "etc".into(), "usr_lib".into()],
+        all.split_off(0),
+        2,
+    );
+    assert_eq!(v["count"], 2);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["etc", "usr_lib"]));
+    assert_eq!(v["units"][0]["name"], "gamma");
+    assert_eq!(v["units"][0]["source"], "etc");
+    assert_eq!(v["units"][1]["name"], "alpha");
+    let dedup = finalize_systemd_units(
+        "linux",
+        vec!["usr_lib".into()],
+        vec![a.clone(), a],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.systemd_unit_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.systemd_unit_enum", serde_json::json!({"max_items":4}))
+        .await
+        .expect("systemd_unit_enum");
+    if cfg!(target_os = "linux") {
+        assert!(ext_bool(&st, "supported"));
+        assert_eq!(ext_str(&st, "os"), "linux");
+        let count = ext_num(&st, "count");
+        assert!(count <= 4.0, "count={count}");
+    } else {
+        assert_eq!(ext_bool(&st, "supported"), false);
+    }
+}

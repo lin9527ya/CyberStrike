@@ -388,3 +388,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - 仅 Rust 实现 `src/capability/unix_socket.rs`（`capability/mod.rs` 注册别名 `unix_socket_enum`/`unix-socket-enum`/`unix_sockets` 并分发）：Linux 解析 `/proc/net/unix` 的命名套接字（跳过匿名/表头，支持 `@` 抽象套接字，Type 映射与 RefCount/Flags/St/Inode 规范化），source `proc_net_unix`；非 Linux 返回 supported=false；统一字段裁剪、去重排序、`max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝。
 - 测试：Rust `unix_socket_enum_parsers_and_capability` 覆盖解析、匿名跳过、抽象套接字、排序截断去重、非法参数与能力调用（Linux 断言 sources 含 `proc_net_unix`，非 Linux 断言 supported=false）；Windows 71/65、Linux（WSL2）64/59 项 Rust 单测通过；Linux e2e `TestM10UnixSocketEnumCapability` 验证低噪声无审批 COMMITTED 与 `proc_net_unix` 来源；Go 契约/治理/报告单测通过。
+
+### 后渗透能力：`linux.systemd_unit_enum`（2027-01-01）
+
+- 仅 Rust 实现 `src/capability/systemd.rs`（`capability/mod.rs` 注册别名 `systemd_unit_enum`/`systemd-unit-enum`/`systemd_units` 并分发）：Linux 只读扫描 `/etc/systemd/system`、`/run/systemd/system`、`/usr/lib/systemd/system`、`/lib/systemd/system`（source `etc`/`run`/`usr_lib`/`lib`，按此优先级按单元名去重，每目录最多 4096 项，普通文件 ≤256 KiB），仅收录 `service`/`timer`/`socket`/`mount`/`path`/`automount`；解析 `[Unit] Description`、`[Service] ExecStart`（多条以 ` ; ` 连接）/`User`、`[Install] WantedBy`/`RequiredBy`（去重空格连接），支持反斜杠续行与 `#`/`;` 注释；非 Linux 返回 `{supported:false, os, note}`；统一字段裁剪、去重排序、`max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝。
+- 测试：Rust `systemd_unit_enum_parsers_and_capability` 覆盖单元文件解析/续行/多 ExecStart、终态化排序截断去重、非法参数与能力调用；Windows 72/66、Linux（WSL2）65/60 项 Rust 单测通过；Linux e2e `TestM10SystemdUnitEnumCapability` 验证非法参数拒绝、低噪声无审批 COMMITTED 与单元来源；Go 契约/治理/报告单测通过。
