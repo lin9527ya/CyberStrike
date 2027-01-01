@@ -53,6 +53,13 @@ mutation: {level: 2, seed: 42}
 	if _, err := ParseSpec([]byte("listener_id: l-1\nhygiene:\n  rules:\n    - {id: bad, pattern: '['}\n")); err == nil {
 		t.Fatal("bad regex accepted")
 	}
+	delayed, err := ParseSpec([]byte("listener_id: l-1\ncheckin_delay_sec: 7\n"))
+	if err != nil || delayed.CheckinDelaySec != 7 {
+		t.Fatalf("checkin_delay_sec spec = %+v err=%v", delayed, err)
+	}
+	if _, err := ParseSpec([]byte("listener_id: l-1\ncheckin_delay_sec: 3601\n")); err == nil {
+		t.Fatal("checkin_delay_sec above max accepted")
+	}
 }
 
 func TestParseSpecRejectsGoLanguageAndAllowsTemplateWithRustDefault(t *testing.T) {

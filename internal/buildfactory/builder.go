@@ -224,8 +224,9 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 		ServerKeyEpoch:    info.GetServerKeyEpoch(),
 		ColdRootPublicKey: base64.StdEncoding.EncodeToString(info.GetColdRootPublicKey()),
 		SleepSec:          spec.SleepSec, JitterPct: spec.JitterPct,
-		KillDateUnix: killDate.Unix(),
-		Endpoints:    endpoints, Edge: edgeConfig,
+		CheckinDelaySec: spec.CheckinDelaySec,
+		KillDateUnix:    killDate.Unix(),
+		Endpoints:       endpoints, Edge: edgeConfig,
 	}
 	cfgBytes, err := provision.MarshalConfig(cfg)
 	if err != nil {

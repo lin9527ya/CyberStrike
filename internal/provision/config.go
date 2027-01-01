@@ -35,7 +35,11 @@ type ImplantConfig struct {
 	ColdRootPublicKey string `json:"cold_root_public_key,omitempty"`
 	SleepSec          uint32 `json:"sleep_sec"`
 	JitterPct         uint32 `json:"jitter_pct"`
-	KillDateUnix      int64  `json:"kill_date_unix"`
+	// CheckinDelaySec inserts a quiet period between process start and the
+	// first network handshake (the first Noise_IK check-in). Zero disables it.
+	// Bounded by MaxCheckinDelaySec to avoid an unbounded accidental delay.
+	CheckinDelaySec uint32 `json:"checkin_delay_sec,omitempty"`
+	KillDateUnix    int64  `json:"kill_date_unix"`
 	// MaxConcurrentTasks bounds how many capabilities execute simultaneously.
 	// Zero selects the implant default (4).
 	MaxConcurrentTasks uint32 `json:"max_concurrent_tasks,omitempty"`
@@ -128,6 +132,8 @@ const (
 	// transport rekey thresholds used when the config leaves them zero.
 	DefaultRekeyAfterSec   = 6 * 60 * 60
 	DefaultRekeyAfterBytes = 64 << 20
+	// MaxCheckinDelaySec bounds the optional pre-check-in quiet period.
+	MaxCheckinDelaySec = 3600
 )
 
 // EffectiveRekeyAfterSec returns the implant-initiated rekey age threshold.
@@ -295,6 +301,9 @@ func ParseConfig(data []byte) (ImplantConfig, error) {
 	}
 	if cfg.JitterPct == 0 {
 		cfg.JitterPct = 10
+	}
+	if cfg.CheckinDelaySec > MaxCheckinDelaySec {
+		return ImplantConfig{}, fmt.Errorf("provision: checkin_delay_sec must be <= %d", MaxCheckinDelaySec)
 	}
 	if cfg.MaxConcurrentTasks > 32 {
 		return ImplantConfig{}, errors.New("provision: max_concurrent_tasks must be <= 32")

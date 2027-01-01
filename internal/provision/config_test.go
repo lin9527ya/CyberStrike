@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/cyberstrike/cyberstrike/internal/shaping"
@@ -62,6 +63,43 @@ func TestRekeyThresholdDefaultsAndRoundTrip(t *testing.T) {
 	data, _ := MarshalConfig(cfg)
 	if _, err := ParseConfig(data); err == nil {
 		t.Fatal("rekey_after_sec above 30 days should be rejected")
+	}
+}
+
+func TestCheckinDelayConfigRoundTripAndBounds(t *testing.T) {
+	cfg := ImplantConfig{
+		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",
+		PrivateKey:      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ServerPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		CheckinDelaySec: 12,
+	}
+	path := filepath.Join(t.TempDir(), "implant.json")
+	if err := SaveConfig(path, cfg); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	got, err := LoadConfig(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if got.CheckinDelaySec != 12 {
+		t.Fatalf("checkin_delay_sec roundtrip = %d, want 12", got.CheckinDelaySec)
+	}
+	zero := cfg
+	zero.CheckinDelaySec = 0
+	if data, err := MarshalConfig(zero); err != nil || strings.Contains(string(data), "checkin_delay_sec") {
+		t.Fatalf("zero checkin delay should be omitted: data=%s err=%v", data, err)
+	}
+	maxCfg := cfg
+	maxCfg.CheckinDelaySec = MaxCheckinDelaySec
+	data, _ := MarshalConfig(maxCfg)
+	if _, err := ParseConfig(data); err != nil {
+		t.Fatalf("max checkin delay rejected: %v", err)
+	}
+	tooBig := cfg
+	tooBig.CheckinDelaySec = MaxCheckinDelaySec + 1
+	data, _ = MarshalConfig(tooBig)
+	if _, err := ParseConfig(data); err == nil || !strings.Contains(err.Error(), "checkin_delay_sec") {
+		t.Fatalf("checkin_delay_sec above max accepted: err=%v", err)
 	}
 }
 

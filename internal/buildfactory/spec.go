@@ -16,23 +16,27 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/cyberstrike/cyberstrike/internal/provision"
 	"gopkg.in/yaml.v3"
 )
 
 type Spec struct {
-	SpecVersion   string           `yaml:"spec_version" json:"spec_version"`
-	ListenerID    string           `yaml:"listener_id" json:"listener_id"`
-	ServerURL     string           `yaml:"server_url,omitempty" json:"server_url,omitempty"`
-	EdgeURLs      []string         `yaml:"edge_urls,omitempty" json:"edge_urls,omitempty"`
-	Target        TargetSpec       `yaml:"target" json:"target"`
-	Source        string           `yaml:"source,omitempty" json:"source,omitempty"`
-	Template      TemplateSpec     `yaml:"template,omitempty" json:"template,omitempty"`
-	Mutation      MutationSpec     `yaml:"mutation,omitempty" json:"mutation,omitempty"`
-	Verification  VerificationSpec `yaml:"verification,omitempty" json:"verification,omitempty"`
-	Hygiene       HygieneSpec      `yaml:"hygiene,omitempty" json:"hygiene,omitempty"`
-	SleepSec      uint32           `yaml:"sleep_sec,omitempty" json:"sleep_sec,omitempty"`
-	JitterPct     uint32           `yaml:"jitter_pct,omitempty" json:"jitter_pct,omitempty"`
-	KillDateHours uint32           `yaml:"kill_date_hours,omitempty" json:"kill_date_hours,omitempty"`
+	SpecVersion  string           `yaml:"spec_version" json:"spec_version"`
+	ListenerID   string           `yaml:"listener_id" json:"listener_id"`
+	ServerURL    string           `yaml:"server_url,omitempty" json:"server_url,omitempty"`
+	EdgeURLs     []string         `yaml:"edge_urls,omitempty" json:"edge_urls,omitempty"`
+	Target       TargetSpec       `yaml:"target" json:"target"`
+	Source       string           `yaml:"source,omitempty" json:"source,omitempty"`
+	Template     TemplateSpec     `yaml:"template,omitempty" json:"template,omitempty"`
+	Mutation     MutationSpec     `yaml:"mutation,omitempty" json:"mutation,omitempty"`
+	Verification VerificationSpec `yaml:"verification,omitempty" json:"verification,omitempty"`
+	Hygiene      HygieneSpec      `yaml:"hygiene,omitempty" json:"hygiene,omitempty"`
+	SleepSec     uint32           `yaml:"sleep_sec,omitempty" json:"sleep_sec,omitempty"`
+	JitterPct    uint32           `yaml:"jitter_pct,omitempty" json:"jitter_pct,omitempty"`
+	// CheckinDelaySec is the optional quiet period before the first network
+	// handshake (0 disables; bounded by provision.MaxCheckinDelaySec).
+	CheckinDelaySec uint32 `yaml:"checkin_delay_sec,omitempty" json:"checkin_delay_sec,omitempty"`
+	KillDateHours   uint32 `yaml:"kill_date_hours,omitempty" json:"kill_date_hours,omitempty"`
 }
 
 type TargetSpec struct {
@@ -262,6 +266,9 @@ func (s *Spec) Normalize() error {
 	}
 	if s.JitterPct == 0 {
 		s.JitterPct = 10
+	}
+	if s.CheckinDelaySec > provision.MaxCheckinDelaySec {
+		return fmt.Errorf("buildfactory: checkin_delay_sec must be <= %d", provision.MaxCheckinDelaySec)
 	}
 	if s.KillDateHours == 0 {
 		s.KillDateHours = 168

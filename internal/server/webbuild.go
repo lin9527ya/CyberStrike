@@ -40,18 +40,19 @@ const (
 var webBuildFileNameUnsafe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 type webBuildRequest struct {
-	ListenerID    string  `json:"listener_id"`
-	Name          string  `json:"name"`
-	GOOS          string  `json:"goos"`
-	GOARCH        string  `json:"goarch"`
-	Ghost         bool    `json:"ghost"`
-	MutationLevel int     `json:"mutation_level"`
-	MutationSeed  int64   `json:"seed"`
-	SleepSec      uint32  `json:"sleep_sec"`
-	JitterPct     *uint32 `json:"jitter_pct"`
-	KillDate      string  `json:"kill_date"`
-	ServerURL     string  `json:"server_url"`
-	ImplantLang   string  `json:"implant_lang"`
+	ListenerID      string  `json:"listener_id"`
+	Name            string  `json:"name"`
+	GOOS            string  `json:"goos"`
+	GOARCH          string  `json:"goarch"`
+	Ghost           bool    `json:"ghost"`
+	MutationLevel   int     `json:"mutation_level"`
+	MutationSeed    int64   `json:"seed"`
+	SleepSec        uint32  `json:"sleep_sec"`
+	JitterPct       *uint32 `json:"jitter_pct"`
+	CheckinDelaySec uint32  `json:"checkin_delay_sec"`
+	KillDate        string  `json:"kill_date"`
+	ServerURL       string  `json:"server_url"`
+	ImplantLang     string  `json:"implant_lang"`
 }
 
 type webPayloadBuild struct {
@@ -161,6 +162,13 @@ func normalizeWebImplantLang(raw string) (string, error) {
 		return "", errors.New("implant_lang 仅支持 rust")
 	}
 	return implantLang, nil
+}
+
+func validateCheckinDelaySec(v uint32) error {
+	if v > provision.MaxCheckinDelaySec {
+		return fmt.Errorf("首次回连延迟不能超过 %d 秒", provision.MaxCheckinDelaySec)
+	}
+	return nil
 }
 
 func (w *connectWeb) webBuildEnvironment() (sourceDir string, enabled bool, reason string) {
@@ -315,6 +323,9 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	if jitterPct > 100 {
 		return nil, http.StatusBadRequest, errors.New("抖动百分比必须在 0 到 100 之间")
 	}
+	if err := validateCheckinDelaySec(req.CheckinDelaySec); err != nil {
+		return nil, http.StatusBadRequest, err
+	}
 	serverURL := strings.TrimSpace(req.ServerURL)
 	if serverURL == "" {
 		serverURL = listenerURL
@@ -358,7 +369,9 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 		ServerPublicKey:   base64.StdEncoding.EncodeToString(w.app.ServerPublicKey()),
 		ServerKeyEpoch:    w.app.ServerKeyEpoch(),
 		ColdRootPublicKey: base64.StdEncoding.EncodeToString(w.app.ColdRootPublicKey()),
-		SleepSec:          sleepSec, JitterPct: jitterPct, KillDateUnix: killDate.Unix(),
+		SleepSec:          sleepSec, JitterPct: jitterPct,
+		CheckinDelaySec: req.CheckinDelaySec,
+		KillDateUnix:    killDate.Unix(),
 	}
 	cfgBytes, err := provision.MarshalConfig(cfg)
 	if err != nil {
@@ -425,7 +438,7 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 		SpecVersion: "1", ListenerID: listenerID,
 		Target:   buildfactory.TargetSpec{GOOS: goos, GOARCH: goarch, Ghost: req.Ghost, ImplantLang: implantLang},
 		Mutation: buildfactory.MutationSpec{Level: req.MutationLevel, Seed: req.MutationSeed},
-		SleepSec: sleepSec, JitterPct: jitterPct,
+		SleepSec: sleepSec, JitterPct: jitterPct, CheckinDelaySec: req.CheckinDelaySec,
 	}
 	preCheck := &buildfactory.Scorecard{Target: goos + "/" + goarch, Seed: req.MutationSeed}
 	checks := buildfactory.RunPreflight(binary, sourceDir, preflightSpec)
@@ -448,7 +461,7 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	specJSON, _ := json.Marshal(map[string]any{
 		"implant_lang": implantLang, "goos": goos, "goarch": goarch, "ghost": req.Ghost,
 		"mutation_level": req.MutationLevel, "seed": req.MutationSeed,
-		"sleep_sec": sleepSec, "jitter_pct": jitterPct,
+		"sleep_sec": sleepSec, "jitter_pct": jitterPct, "checkin_delay_sec": req.CheckinDelaySec,
 		"kill_date_unix": killDate.Unix(), "source": "web-build", "listener_id": listenerID,
 		"scorecard": preCheck,
 	})

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use base64::Engine;
 use serde::Deserialize;
@@ -30,6 +31,8 @@ pub struct ImplantConfig {
     pub sleep_sec: u32,
     #[serde(default)]
     pub jitter_pct: u32,
+    #[serde(default)]
+    pub checkin_delay_sec: u32,
     #[serde(default)]
     pub kill_date_unix: i64,
     #[serde(default)]
@@ -152,6 +155,9 @@ impl ImplantConfig {
         if self.jitter_pct == 0 {
             self.jitter_pct = 10;
         }
+        if self.checkin_delay_sec > 3600 {
+            return Err("config: checkin_delay_sec must be <= 3600".into());
+        }
         if self.max_concurrent_tasks == 0 {
             self.max_concurrent_tasks = 4;
         }
@@ -225,6 +231,10 @@ impl ImplantConfig {
 
     pub fn kill_date_reached(&self, now_unix: i64) -> bool {
         self.kill_date_unix > 0 && now_unix > self.kill_date_unix
+    }
+
+    pub fn checkin_delay(&self) -> Duration {
+        Duration::from_secs(self.checkin_delay_sec as u64)
     }
 
     pub fn derive_transport(url: &str, explicit: &str) -> String {

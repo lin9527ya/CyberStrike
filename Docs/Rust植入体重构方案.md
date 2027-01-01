@@ -418,3 +418,9 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - 仅 Rust 实现 `src/capability/container.rs`（`capability/mod.rs` 注册别名 `container_enum`/`container-enum`/`container` 并分发）：Linux 只读检查 `/proc/self/cgroup` 运行时标记（docker/kubepods/kubernetes/containerd/libpod/podman/crio，source `proc_cgroup`）、标记文件 `/.dockerenv`（`dockerenv`）与 `/run/.containerenv`（`containerenv`）、`/run/systemd/container` 规范化（`systemd_container`）；探测 containerd/crio/docker/podman Unix 套接字存在性（仅 `symlink_metadata`，不连接）；`containerized` 由 indicators 非空推导，`sources` 仅记录产生指示的来源；非 Linux 返回 `{supported:false, os, note}`；指示按 `(source,path,detail)` 去重排序并按 `max_items`（1..512，默认 64）截断，套接字按 `(runtime,path,exists)` 去重排序，未知参数由 `Params::reject_unknown` 拒绝。
 - 测试：Rust `container_enum_parsers_and_capability` 覆盖 cgroup 标记解析、运行时名称规范化、终态化排序截断去重、空指示 containerized=false、非法参数与能力调用；Windows 77/71、Linux（WSL2）70/65 项 Rust 单测通过；Linux e2e `TestM10ContainerEnumCapability` 验证非法参数拒绝、低噪声无审批 COMMITTED 与字段/标记文件来源；Go 契约/治理/报告单测通过。
+
+### 隐蔽基线：首次回连延迟 `checkin_delay`（2027-01-01）
+
+- `provision.ImplantConfig.CheckinDelaySec`（JSON `checkin_delay_sec`，`MaxCheckinDelaySec=3600`）与 Rust `ImplantConfig.checkin_delay_sec`/`checkin_delay()`：校验 0..3600；`main()` 在 kill-date 检查后、首次 `Client::new`/握手前 `tokio::time::sleep`，`--self-test` 提前返回不等待，仅启动等待一次，不改变重连退避/睡眠/心跳。
+- 入口：`c2ctl build`/`implant enroll --checkin-delay-sec`、BuildFactory `Spec.CheckinDelaySec`（YAML/JSON `checkin_delay_sec`）、Web `/api/web/build`/`/api/web/preflight` 与 `PayloadsView` 输入；写入嵌入配置与 payload lineage。
+- 测试：Go `provision`/`buildfactory`/`server` 单测、Rust `config_checkin_delay_default_and_bounds`（Windows 78/72、Linux 71/66）、Linux e2e `TestM10CheckinDelayConfig`（700ms 无 ONLINE、2s 延迟上线、whoami COMMITTED）。

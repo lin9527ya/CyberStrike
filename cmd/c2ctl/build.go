@@ -30,6 +30,7 @@ import (
 var buildFlags struct {
 	listener, name, out, serverURL, source, goos, goarch, killDate string
 	sleep, jitter, maxConcurrent                                   uint32
+	checkinDelay                                                   uint32
 	rekeyAfterSec                                                  uint32
 	rekeyAfterBytes                                                uint64
 	ghost                                                          bool
@@ -221,6 +222,7 @@ var buildCmd = &cobra.Command{
 			ServerKeyEpoch:    info.GetServerKeyEpoch(),
 			ColdRootPublicKey: base64.StdEncoding.EncodeToString(info.GetColdRootPublicKey()),
 			SleepSec:          buildFlags.sleep, JitterPct: buildFlags.jitter,
+			CheckinDelaySec:    buildFlags.checkinDelay,
 			KillDateUnix:       killDate.Unix(),
 			MaxConcurrentTasks: buildFlags.maxConcurrent,
 			RekeyAfterSec:      buildFlags.rekeyAfterSec,
@@ -313,7 +315,8 @@ var buildCmd = &cobra.Command{
 			"goos": goos, "goarch": goarch, "ghost": ghostProfile,
 			"ghost_native": buildFlags.ghostNative, "ghost_env_bind": ghostBindName,
 			"sleep_sec": buildFlags.sleep, "jitter_pct": buildFlags.jitter,
-			"rekey_after_sec": cfg.EffectiveRekeyAfterSec(), "rekey_after_bytes": cfg.EffectiveRekeyAfterBytes(),
+			"checkin_delay_sec": cfg.CheckinDelaySec,
+			"rekey_after_sec":   cfg.EffectiveRekeyAfterSec(), "rekey_after_bytes": cfg.EffectiveRekeyAfterBytes(),
 			"kill_date_unix": killDate.Unix(), "source": source,
 			"edge": len(endpoints) > 0, "edge_endpoints": len(endpoints), "beacon_shaping": beaconConfig != nil,
 			"proxy": cfg.ProxyURL != "", "tls_fingerprint": cfg.TLSFingerprint != nil,
@@ -373,6 +376,7 @@ func init() {
 	buildCmd.Flags().StringVar(&buildFlags.killDate, "kill-date", "", "absolute RFC3339 death date (default now+7d)")
 	buildCmd.Flags().Uint32Var(&buildFlags.sleep, "sleep", 1, "sleep seconds")
 	buildCmd.Flags().Uint32Var(&buildFlags.jitter, "jitter", 10, "jitter percent")
+	buildCmd.Flags().Uint32Var(&buildFlags.checkinDelay, "checkin-delay-sec", 0, "quiet seconds between process start and first network handshake (0 = disabled, max 3600)")
 	buildCmd.Flags().Uint32Var(&buildFlags.maxConcurrent, "max-concurrent", 0, "maximum concurrent capability executions (0 = implant default 4, max 32)")
 	buildCmd.Flags().Uint32Var(&buildFlags.rekeyAfterSec, "rekey-after-sec", 0, "implant-initiated transport rekey age in seconds (0 = default 21600)")
 	buildCmd.Flags().Uint64Var(&buildFlags.rekeyAfterBytes, "rekey-after-bytes", 0, "implant-initiated transport rekey byte volume (0 = default 64 MiB)")

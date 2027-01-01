@@ -561,6 +561,12 @@ async fn main() {
         eprintln!("kill date reached");
         std::process::exit(1);
     }
+    if !cfg.checkin_delay().is_zero() {
+        // Stealth baseline: optional quiet period between process start and
+        // the first network handshake. Self-test exits above and kill-date is
+        // checked both before and inside the poll loop.
+        tokio::time::sleep(cfg.checkin_delay()).await;
+    }
     let client = match Client::new(cfg.clone()) {
         Ok(c) => c,
         Err(e) => {

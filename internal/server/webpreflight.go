@@ -15,14 +15,15 @@ import (
 )
 
 type webPreflightRequest struct {
-	GOOS        string `json:"goos"`
-	GOARCH      string `json:"goarch"`
-	Ghost       bool   `json:"ghost"`
-	Mutation    int    `json:"mutation_level"`
-	Seed        int64  `json:"seed"`
-	SleepSec    uint32 `json:"sleep_sec"`
-	JitterPct   uint32 `json:"jitter_pct"`
-	ImplantLang string `json:"implant_lang"`
+	GOOS            string `json:"goos"`
+	GOARCH          string `json:"goarch"`
+	Ghost           bool   `json:"ghost"`
+	Mutation        int    `json:"mutation_level"`
+	Seed            int64  `json:"seed"`
+	SleepSec        uint32 `json:"sleep_sec"`
+	JitterPct       uint32 `json:"jitter_pct"`
+	CheckinDelaySec uint32 `json:"checkin_delay_sec"`
+	ImplantLang     string `json:"implant_lang"`
 }
 
 func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request) {
@@ -70,6 +71,10 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 	}
 	if req.Ghost && goos != "windows" {
 		writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": "Ghost 裁剪档当前仅支持 Windows"})
+		return
+	}
+	if err := validateCheckinDelaySec(req.CheckinDelaySec); err != nil {
+		writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
 	implantLang, langErr := normalizeWebImplantLang(req.ImplantLang)
@@ -133,12 +138,13 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		return
 	}
 	spec := buildfactory.Spec{
-		SpecVersion: "1",
-		ListenerID:  "preflight",
-		Target:      buildfactory.TargetSpec{GOOS: goos, GOARCH: goarch, Ghost: req.Ghost, ImplantLang: implantLang},
-		Mutation:    buildfactory.MutationSpec{Level: req.Mutation, Seed: req.Seed},
-		SleepSec:    req.SleepSec,
-		JitterPct:   req.JitterPct,
+		SpecVersion:     "1",
+		ListenerID:      "preflight",
+		Target:          buildfactory.TargetSpec{GOOS: goos, GOARCH: goarch, Ghost: req.Ghost, ImplantLang: implantLang},
+		Mutation:        buildfactory.MutationSpec{Level: req.Mutation, Seed: req.Seed},
+		SleepSec:        req.SleepSec,
+		JitterPct:       req.JitterPct,
+		CheckinDelaySec: req.CheckinDelaySec,
 	}
 	if spec.SleepSec == 0 {
 		spec.SleepSec = 5
@@ -158,15 +164,16 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		Target: goos + "/" + goarch, Seed: req.Seed, Checks: checks, Passed: !failed,
 	}
 	writeWebJSON(rw, http.StatusOK, map[string]any{
-		"passed":      !failed,
-		"implantLang": implantLang,
-		"goos":        goos,
-		"goarch":      goarch,
-		"ghost":       req.Ghost,
-		"sizeBytes":   len(binary),
-		"checks":      checks,
-		"scorecard":   scorecard,
-		"mutation":    req.Mutation,
-		"seed":        req.Seed,
+		"passed":          !failed,
+		"implantLang":     implantLang,
+		"goos":            goos,
+		"goarch":          goarch,
+		"ghost":           req.Ghost,
+		"checkinDelaySec": req.CheckinDelaySec,
+		"sizeBytes":       len(binary),
+		"checks":          checks,
+		"scorecard":       scorecard,
+		"mutation":        req.Mutation,
+		"seed":            req.Seed,
 	})
 }

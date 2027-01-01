@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cyberstrike/cyberstrike/internal/provision"
 )
 
 func TestWebBuildInfoRequiresAuthAndReportsDisabledSource(t *testing.T) {
@@ -65,6 +67,17 @@ func TestNormalizeWebImplantLang(t *testing.T) {
 	}
 	if _, err := normalizeWebImplantLang("python"); err == nil || !strings.Contains(err.Error(), "仅支持 rust") {
 		t.Fatalf("unknown language error = %v, want only rust", err)
+	}
+}
+
+func TestValidateCheckinDelaySec(t *testing.T) {
+	for _, ok := range []uint32{0, 1, provision.MaxCheckinDelaySec} {
+		if err := validateCheckinDelaySec(ok); err != nil {
+			t.Fatalf("valid checkin delay %d rejected: %v", ok, err)
+		}
+	}
+	if err := validateCheckinDelaySec(provision.MaxCheckinDelaySec + 1); err == nil || !strings.Contains(err.Error(), "首次回连延迟") {
+		t.Fatalf("checkin delay above max error = %v", err)
 	}
 }
 

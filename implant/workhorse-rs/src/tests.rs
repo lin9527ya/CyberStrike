@@ -48,6 +48,64 @@ fn config_parse_endpoints_and_keys() {
 }
 
 #[test]
+fn config_checkin_delay_default_and_bounds() {
+    use std::time::Duration;
+
+    let base = serde_json::json!({
+        "listener_id": "l-1",
+        "server_url": "http://127.0.0.1:8080",
+        "implant_uuid": "imp-1",
+        "key_id": "k1",
+        "private_key": b64(&[1u8; 32]),
+        "server_public_key": b64(&[2u8; 32])
+    });
+    let cfg: ImplantConfig = serde_json::from_value(base.clone()).expect("config default");
+    assert_eq!(cfg.checkin_delay_sec, 0);
+    assert_eq!(cfg.checkin_delay(), Duration::ZERO);
+
+    let delayed = serde_json::json!({
+        "listener_id": "l-1",
+        "server_url": "http://127.0.0.1:8080",
+        "implant_uuid": "imp-1",
+        "key_id": "k1",
+        "private_key": b64(&[1u8; 32]),
+        "server_public_key": b64(&[2u8; 32]),
+        "checkin_delay_sec": 12
+    });
+    let cfg: ImplantConfig = serde_json::from_value(delayed).expect("config delayed");
+    assert_eq!(cfg.checkin_delay_sec, 12);
+    assert_eq!(cfg.checkin_delay(), Duration::from_secs(12));
+
+    let dir = std::env::temp_dir().join(format!(
+        "cs-checkin-delay-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let max_path = dir.join("max.json");
+    let mut max_cfg = base.clone();
+    max_cfg["checkin_delay_sec"] = serde_json::json!(3600);
+    std::fs::write(&max_path, max_cfg.to_string()).expect("write max config");
+    let loaded = ImplantConfig::load(Some(max_path.to_str().unwrap())).expect("max delay accepted");
+    assert_eq!(loaded.checkin_delay_sec, 3600);
+    assert_eq!(loaded.checkin_delay(), Duration::from_secs(3600));
+
+    let bad_path = dir.join("bad.json");
+    let mut bad_cfg = base;
+    bad_cfg["checkin_delay_sec"] = serde_json::json!(3601);
+    std::fs::write(&bad_path, bad_cfg.to_string()).expect("write bad config");
+    let err = ImplantConfig::load(Some(bad_path.to_str().unwrap()))
+        .err()
+        .expect("delay above max accepted");
+    assert!(err.contains("checkin_delay_sec"), "unexpected error: {err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn config_rejects_bad_key_length() {
     let raw = serde_json::json!({
         "implant_uuid": "imp-1", "server_url": "http://127.0.0.1:8080",

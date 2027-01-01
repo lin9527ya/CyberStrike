@@ -76,4 +76,12 @@ func TestWebPreflightRequiresAuthAndValidatesInput(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Go 构建路径已删除") {
 		t.Fatalf("go language preflight status=%d body=%s, want 400 Go-removed error", rec.Code, rec.Body.String())
 	}
+	// checkin_delay_sec is bounded before any cargo invocation.
+	req = httptest.NewRequest(http.MethodPost, "/api/web/preflight", strings.NewReader(`{"goos":"linux","checkin_delay_sec":3601}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	env.web.handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "首次回连延迟") {
+		t.Fatalf("bad checkin delay preflight status=%d body=%s, want 400", rec.Code, rec.Body.String())
+	}
 }

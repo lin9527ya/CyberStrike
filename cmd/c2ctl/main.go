@@ -317,6 +317,7 @@ var enrollFlags struct {
 	listener, name, out, serverURL string
 	proxy                          string
 	sleep, jitter, maxConcurrent   uint32
+	checkinDelay                   uint32
 	rekeyAfterSec                  uint32
 	rekeyAfterBytes                uint64
 	beaconShaping                  bool
@@ -415,6 +416,7 @@ var enrollImplantCmd = &cobra.Command{
 			ServerKeyEpoch:    info.GetServerKeyEpoch(),
 			ColdRootPublicKey: base64.StdEncoding.EncodeToString(info.GetColdRootPublicKey()),
 			SleepSec:          enrollFlags.sleep, JitterPct: enrollFlags.jitter,
+			CheckinDelaySec:    enrollFlags.checkinDelay,
 			MaxConcurrentTasks: enrollFlags.maxConcurrent,
 			RekeyAfterSec:      enrollFlags.rekeyAfterSec,
 			RekeyAfterBytes:    enrollFlags.rekeyAfterBytes,
@@ -805,6 +807,7 @@ func init() {
 	enrollImplantCmd.Flags().StringVar(&enrollFlags.tlsFingerprint, "tls-fingerprint", "", "outer-TLS fingerprint JSON file (alpn/min_version/max_version/cipher_suites/curves/server_name/disable_session_tickets/disable_http2)")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.sleep, "sleep", 1, "sleep seconds")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.jitter, "jitter", 10, "jitter percent")
+	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.checkinDelay, "checkin-delay-sec", 0, "quiet seconds between process start and first network handshake (0 = disabled, max 3600)")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.maxConcurrent, "max-concurrent", 0, "maximum concurrent capability executions (0 = implant default 4, max 32)")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.rekeyAfterSec, "rekey-after-sec", 0, "implant-initiated transport rekey age in seconds (0 = default 21600)")
 	enrollImplantCmd.Flags().Uint64Var(&enrollFlags.rekeyAfterBytes, "rekey-after-bytes", 0, "implant-initiated transport rekey byte volume (0 = default 64 MiB)")

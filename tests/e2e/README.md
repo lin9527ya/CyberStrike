@@ -1031,3 +1031,11 @@ invalid `max_items` and unknown parameters are rejected before task creation;
 the low-noise read-only task is queued without HITL approval and commits; the
 result contains the expected top-level fields and reports `dockerenv` /
 `containerenv` indicators when those marker files exist.
+
+## checkin delay configuration (`TestM10CheckinDelayConfig`, Linux)
+
+Starts the M10 lab environment and verifies the stealth-baseline pre-check-in
+quiet period: `implant enroll --checkin-delay-sec 2` persists
+`checkin_delay_sec: 2` in the embedded config, the Workhorse stays offline at
+700ms, the first session comes online only after the ~2s delay, and a
+subsequent `linux.whoami` task commits.

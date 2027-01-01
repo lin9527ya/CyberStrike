@@ -38,6 +38,7 @@ export function PayloadsView() {
   const [ghost, setGhost] = useState(false);
   const [sleepSec, setSleepSec] = useState('5');
   const [jitterPct, setJitterPct] = useState('20');
+  const [checkinDelaySec, setCheckinDelaySec] = useState('0');
   const [killDate, setKillDate] = useState(() => localDateTimeValue(new Date(Date.now() + 7 * 24 * 3600 * 1000)));
   const [serverURL, setServerURL] = useState('');
   const [busy, setBusy] = useState(false);
@@ -93,7 +94,7 @@ export function PayloadsView() {
     try {
       const resp = await webApi<PreflightResp>('/api/web/preflight', {
         method: 'POST',
-        body: { goos, goarch, ghost, sleep_sec: Number(sleepSec || 5), jitter_pct: Number(jitterPct || 0) },
+        body: { goos, goarch, ghost, sleep_sec: Number(sleepSec || 5), jitter_pct: Number(jitterPct || 0), checkin_delay_sec: Number(checkinDelaySec || 0) },
       });
       setPreflight(resp);
       useAppStore.getState().toast(resp.passed ? '投递前预检通过' : '投递前预检发现告警/失败项', resp.passed ? 'ok' : 'info');
@@ -130,6 +131,7 @@ export function PayloadsView() {
           ghost,
           sleep_sec: Number(sleepSec || 5),
           jitter_pct: Number(jitterPct || 0),
+          checkin_delay_sec: Number(checkinDelaySec || 0),
           kill_date: killDate ? new Date(killDate).toISOString() : '',
           server_url: serverURL.trim(),
         },
@@ -273,6 +275,19 @@ export function PayloadsView() {
                   />
                 </Field>
               </div>
+              <Field
+                label="首次回连延迟（秒）"
+                hint="启动完成到首次握手的静默等待，用于打断加载与外联的时序关联；0 关闭（最大 3600）"
+              >
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  max={3600}
+                  value={checkinDelaySec}
+                  onChange={(e) => setCheckinDelaySec(e.target.value)}
+                />
+              </Field>
               <Field label="失效时间">
                 <input
                   className="input"
