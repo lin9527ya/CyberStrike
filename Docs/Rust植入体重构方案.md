@@ -383,3 +383,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - 仅 Rust 实现 `src/capability/dns.rs`（`capability/mod.rs` 注册别名 `dns_enum`/`dns-enum`/`dns` 并分发）：Linux 解析 `/etc/resolv.conf`（nameserver/search/domain/options）与 `/etc/hosts`；Windows 读取系统 hosts 文件并通过 advapi32 枚举 `Tcpip\Parameters\Interfaces` 注册表中的 NameServer/DhcpNameServer/Domain/DhcpDomain/SearchList；统一排序/去重/截断、`max_items`（1..512，默认 64）同时作用于各列表，未知参数由 `Params::reject_unknown` 拒绝。
 - 测试：Rust `dns_enum_parsers_and_capability` 覆盖 resolv.conf/hosts/nameserver 列表解析、终态化排序截断去重、非法参数与能力调用（Windows 实机断言 hosts_file 来源并读取注册表 DNS 配置）；Windows 70/64、Linux（WSL2）63/58 项 Rust 单测通过；Linux e2e `TestM10DNSEnumCapability` 验证低噪声无审批 COMMITTED 与 hosts_file/resolv_conf 来源；Go 契约/治理/报告单测通过。
+
+### 后渗透能力：`linux.unix_socket_enum`（2027-01-01）
+
+- 仅 Rust 实现 `src/capability/unix_socket.rs`（`capability/mod.rs` 注册别名 `unix_socket_enum`/`unix-socket-enum`/`unix_sockets` 并分发）：Linux 解析 `/proc/net/unix` 的命名套接字（跳过匿名/表头，支持 `@` 抽象套接字，Type 映射与 RefCount/Flags/St/Inode 规范化），source `proc_net_unix`；非 Linux 返回 supported=false；统一字段裁剪、去重排序、`max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝。
+- 测试：Rust `unix_socket_enum_parsers_and_capability` 覆盖解析、匿名跳过、抽象套接字、排序截断去重、非法参数与能力调用（Linux 断言 sources 含 `proc_net_unix`，非 Linux 断言 supported=false）；Windows 71/65、Linux（WSL2）64/59 项 Rust 单测通过；Linux e2e `TestM10UnixSocketEnumCapability` 验证低噪声无审批 COMMITTED 与 `proc_net_unix` 来源；Go 契约/治理/报告单测通过。

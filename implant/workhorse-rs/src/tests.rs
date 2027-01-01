@@ -5094,3 +5094,93 @@ async fn dns_enum_parsers_and_capability() {
     };
     assert!(has_source, "dns_enum sources missing hosts_file");
 }
+
+#[tokio::test]
+async fn unix_socket_enum_parsers_and_capability() {
+    use crate::capability::unix_socket::{
+        finalize_unix_sockets, parse_proc_net_unix, UnixSocketEntry,
+    };
+
+    let sample = "Num       RefCount Protocol Flags    Type St Inode Path\n0000000000000000: 00000003 00000000 00000000 0001 03  6565 /run/systemd/journal/stdout\n0000000000000000: 00000002 00000000 00010000 0001 01  1067 /run/WSL/1_interop\n0000000000000000: 00000002 00000000 00000000 0002 01  8494 @abstract.sock\n0000000000000000: 00000002 00000000 00000000 0002 01   538\n0000000000000000: 00000002 00000000 00010000 0005 01  2703 /mnt/wslg/weston-notify.sock\n";
+    let socks = parse_proc_net_unix(sample);
+    assert_eq!(socks.len(), 4);
+    assert_eq!(socks[0].path, "/run/systemd/journal/stdout");
+    assert_eq!(socks[0].kind, "stream");
+    assert_eq!(socks[0].state, "0x03");
+    assert_eq!(socks[0].flags, "0x00000000");
+    assert_eq!(socks[0].refcount, 3);
+    assert_eq!(socks[0].inode, 6565);
+    assert_eq!(socks[0].source, "proc_net_unix");
+    assert_eq!(socks[1].path, "/run/WSL/1_interop");
+    assert_eq!(socks[1].flags, "0x00010000");
+    assert_eq!(socks[1].state, "0x01");
+    assert_eq!(socks[2].path, "@abstract.sock");
+    assert_eq!(socks[2].kind, "dgram");
+    assert_eq!(socks[3].path, "/mnt/wslg/weston-notify.sock");
+    assert_eq!(socks[3].kind, "seqpacket");
+
+    let extra = UnixSocketEntry {
+        path: "/tmp/extra.sock".into(),
+        kind: "stream".into(),
+        state: "0x01".into(),
+        flags: "0x00010000".into(),
+        refcount: 2,
+        inode: 9999,
+        source: "proc_net_unix".into(),
+    };
+    let mut all = socks.clone();
+    all.push(extra.clone());
+    all.push(extra.clone());
+    let v = finalize_unix_sockets(
+        "linux",
+        vec!["proc_net_unix".into(), "proc_net_unix".into()],
+        all,
+        3,
+    );
+    assert_eq!(v["count"], 3);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["proc_net_unix"]));
+    // Sorted by path: "/mnt/..." < "/run/WSL/..." < "/run/systemd/..."
+    assert_eq!(v["sockets"][0]["path"], "/mnt/wslg/weston-notify.sock");
+    assert_eq!(v["sockets"][1]["path"], "/run/WSL/1_interop");
+    assert_eq!(v["sockets"][2]["path"], "/run/systemd/journal/stdout");
+    let dedup = finalize_unix_sockets(
+        "linux",
+        vec!["proc_net_unix".into()],
+        vec![extra.clone(), extra],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.unix_socket_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.unix_socket_enum", serde_json::json!({"max_items":4}))
+        .await
+        .expect("unix_socket_enum");
+    if cfg!(target_os = "linux") {
+        assert!(ext_bool(&st, "supported"));
+        assert_eq!(ext_str(&st, "os"), "linux");
+        let count = ext_num(&st, "count");
+        assert!(count <= 4.0, "count={count}");
+        let has_source = match bc_field(&st, "sources") {
+            prost_types::value::Kind::ListValue(list) => list.values.iter().any(|v| {
+                matches!(v.kind.as_ref(), Some(prost_types::value::Kind::StringValue(s)) if s == "proc_net_unix")
+            }),
+            _ => false,
+        };
+        assert!(has_source, "unix_socket_enum sources missing proc_net_unix");
+    } else {
+        assert_eq!(ext_bool(&st, "supported"), false);
+    }
+}

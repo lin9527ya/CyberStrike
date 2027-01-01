@@ -975,3 +975,11 @@ Starts the M8 Linux lab environment and verifies `linux.dns_enum`: invalid
 low-noise read-only task is queued without HITL approval and commits; the
 result contains the expected top-level fields and reports the `hosts_file` /
 `resolv_conf` sources when `/etc/hosts` and `/etc/resolv.conf` exist.
+
+## Unix domain socket enumeration capability (`TestM10UnixSocketEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.unix_socket_enum`:
+invalid `max_items` and unknown parameters are rejected before task creation;
+the low-noise read-only task is queued without HITL approval and commits; the
+result contains the expected top-level fields and reports the `proc_net_unix`
+source when `/proc/net/unix` exists.
