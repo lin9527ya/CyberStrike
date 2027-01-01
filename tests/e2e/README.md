@@ -1040,3 +1040,14 @@ quiet period and Drip Loading config: `implant enroll --checkin-delay-sec 2
 in the embedded config, the Workhorse stays offline at 700ms, the first
 session comes online only after the ~2s delay, and a subsequent
 `linux.whoami` task commits.
+
+## Pure-memory Ghost native loading (`TestRustWorkhorseDefaultBuildSmoke`, opt-in)
+
+When `CYBERSTRIKE_RUST_E2E=1` is set, `TestRustWorkhorseDefaultBuildSmoke` also
+covers `c2ctl build --ghost-native` on the host platform: Windows wraps the
+Rust Ghost core in the C Stage-0/Stage-1 reflective PE chain (no temporary
+executable), and Linux wraps it in the Go `memfd_create` ELF loader executed
+via `/proc/self/fd/N`. In both cases the built payload must connect to the
+real Teamserver and commit a `linux.whoami` task. Unit-level coverage for the
+same chains lives in `internal/ghostbuild` (`TestGhostNativeChainBuildAndRun`,
+`TestGhostLinuxMemfdBuildAndRun`).

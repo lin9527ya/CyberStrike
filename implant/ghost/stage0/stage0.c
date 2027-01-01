@@ -449,6 +449,13 @@ static int ghost_run_packaged(void) {
     api.CreateProcessW = CreateProcessW;
     api.GetLastError = GetLastError;
     api.Sleep = Sleep;
+    api.VirtualProtect = VirtualProtect;
+    api.FlushInstructionCache = FlushInstructionCache;
+    api.LoadLibraryA = LoadLibraryA;
+    api.GetProcAddress = GetProcAddress;
+    api.CreateThread = CreateThread;
+    api.GetCurrentProcess = GetCurrentProcess;
+    api.VirtualQuery = VirtualQuery;
 
     ghost_stage1_request_t req;
     req.core_blob = pkg + hdr->core_off;

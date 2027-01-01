@@ -53,12 +53,24 @@ func compileTestCore(t *testing.T, compiler, dir string) string {
 	exe := filepath.Join(dir, "testcore.exe")
 	code := `#include <stdio.h>
 #include <stdlib.h>
+#include <windows.h>
+__thread int cs_test_tls = 77;
+static DWORD WINAPI cs_test_worker(LPVOID p) {
+    *(int *)p = cs_test_tls;
+    return 0;
+}
 int main(void) {
     const char *m = getenv("CS_GHOST_TEST_MARKER");
     if (!m) return 0;
+    int thread_tls = -1;
+    HANDLE h = CreateThread(NULL, 0, cs_test_worker, &thread_tls, 0, NULL);
+    if (h) {
+        WaitForSingleObject(h, 5000);
+        CloseHandle(h);
+    }
     FILE *f = fopen(m, "wb");
     if (!f) return 1;
-    fputs("core-ok-marker-unique:hello-from-staged-core", f);
+    fprintf(f, "core-ok-marker-unique:hello-from-staged-core tls=%d thread=%d", cs_test_tls, thread_tls);
     fclose(f);
     return 0;
 }
@@ -215,6 +227,16 @@ func TestGhostNativeChainBuildAndRun(t *testing.T) {
 	data := waitMarker(t, markerOK, true, 8*time.Second)
 	if !strings.Contains(data, "hello-from-staged-core") {
 		t.Fatalf("marker content = %q", data)
+	}
+	if !strings.Contains(data, "tls=77") || !strings.Contains(data, "thread=77") {
+		t.Fatalf("reflective loader static TLS/thread hook failed: %q", data)
+	}
+	if entries, err := os.ReadDir(tmp); err == nil {
+		for _, ent := range entries {
+			if strings.HasPrefix(strings.ToLower(ent.Name()), "csg") {
+				t.Fatalf("reflective loader left temp staging file %s", ent.Name())
+			}
+		}
 	}
 
 	// Tampering with the sealed core ciphertext must fail GCM authentication

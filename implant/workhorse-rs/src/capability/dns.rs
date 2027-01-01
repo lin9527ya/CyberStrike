@@ -77,7 +77,6 @@ pub(crate) fn parse_resolv_conf(text: &str) -> (Vec<String>, Vec<String>, Vec<St
     (nameservers, search_domains, options)
 }
 
-#[cfg(any(target_os = "linux", test))]
 pub(crate) fn parse_hosts_file(text: &str) -> Vec<HostEntry> {
     let mut out = Vec::new();
     for raw_line in text.split('\n') {

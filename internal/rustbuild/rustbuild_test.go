@@ -35,6 +35,12 @@ func TestValidateTargetHostAndCross(t *testing.T) {
 	if err := ValidateTarget("windows", "amd64", true, true, "x86_64-pc-windows-gnu"); err != nil {
 		t.Fatalf("ghost-native windows/amd64 with target rejected: %v", err)
 	}
+	if err := ValidateTarget("linux", "amd64", true, true, "x86_64-unknown-linux-gnu"); err != nil {
+		t.Fatalf("ghost-native linux/amd64 with target rejected: %v", err)
+	}
+	if err := ValidateTarget("linux", "arm64", true, true, "aarch64-unknown-linux-gnu"); err == nil {
+		t.Fatal("ghost-native linux/arm64 accepted")
+	}
 }
 
 func TestCargoRegistryRemapFlags(t *testing.T) {

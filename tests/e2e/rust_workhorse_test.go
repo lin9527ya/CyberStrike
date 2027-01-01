@@ -103,6 +103,9 @@ func TestRustWorkhorseDefaultBuildSmoke(t *testing.T) {
 		if len(extra) > 0 && extra[0] == "--ghost" && !strings.Contains(specOut, `"ghost":true`) {
 			t.Fatalf("ghost build did not record ghost=true:\n%s", specOut)
 		}
+		if strings.Contains(strings.Join(extra, " "), "--ghost-native") && !strings.Contains(specOut, `"ghost_native":true`) {
+			t.Fatalf("ghost-native build did not record ghost_native=true:\n%s", specOut)
+		}
 		logFile, err := os.OpenFile(filepath.Join(e.dir, name+".log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
 			t.Fatal(err)
@@ -141,5 +144,26 @@ func TestRustWorkhorseDefaultBuildSmoke(t *testing.T) {
 		"--wait", "--timeout", "30s")
 	if !strings.Contains(p2pOut, "TASK_STATE_FAILED") || !strings.Contains(p2pOut, "not available in the Ghost build profile") {
 		t.Fatalf("Ghost profile p2p_listen should be unavailable:\n%s", p2pOut)
+	}
+	if runtime.GOOS == "windows" {
+		if _, err := exec.LookPath("x86_64-w64-mingw32-gcc"); err != nil {
+			t.Logf("skipping ghost-native reflective smoke: mingw-w64 gcc not on PATH: %v", err)
+			return
+		}
+		nativeSession, _ := buildAndRun("rust-ghost-native", "--ghost", "--ghost-native")
+		nativeWho := e.mustCtl("run", nativeSession, "linux.whoami", "--wait", "--timeout", "30s")
+		if !strings.Contains(nativeWho, "TASK_STATE_COMMITTED") || !strings.Contains(nativeWho, `"username"`) {
+			t.Fatalf("Ghost native reflective Rust Workhorse task failed:\n%s", nativeWho)
+		}
+	}
+	if runtime.GOOS == "linux" {
+		if _, err := exec.LookPath("go"); err != nil {
+			t.Fatalf("ghost-native Linux memfd loader requires go in PATH: %v", err)
+		}
+		nativeSession, _ := buildAndRun("rust-ghost-native", "--ghost", "--ghost-native")
+		nativeWho := e.mustCtl("run", nativeSession, "linux.whoami", "--wait", "--timeout", "30s")
+		if !strings.Contains(nativeWho, "TASK_STATE_COMMITTED") || !strings.Contains(nativeWho, `"username"`) {
+			t.Fatalf("Ghost native memfd Rust Workhorse task failed:\n%s", nativeWho)
+		}
 	}
 }

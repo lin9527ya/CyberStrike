@@ -440,3 +440,11 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 - `sleepmask.rs`：`SleepGuard` sealed state 迁入 `SecretPage`，`cloak_for_deep_sleep`/`uncloak_deep` 协同 secret page 与 CodeCloak，`rotate` 在遮蔽中临时恢复 secret page 后重新遮蔽，`restore`/Drop 先解除遮蔽。
 - `memledger.rs`：新增 `RegionProtect` 与 `parked`；BOF/BOF-PE/COFF 仍为 Mixed/parked=false，活跃代码不被遮蔽。
 - 测试：Rust 新增 `sleepmask_deep_cloak_safepoint_and_memcloak`；Windows 81/75、Linux（WSL2）74/69；Linux e2e `TestM10CheckinDelayConfig` + `TestM8ConcurrentTasksKeepBeaconResponsive` 通过。边界：主二进制 `.text` 自加密未启用（多线程 tokio 运行时）；CodeCloak 目前仅对显式 parked 统一保护区段生效。
+
+### 隐蔽基线：纯内存反射 Ghost/ELF 加载（2027-01-02）
+
+- **Windows**：`implant/ghost/stage1/stage1.c` 改为进程内反射 PE64 加载器：解密核心后 Drip 分片拷贝头/节、DIR64/HIGHLOW 重定位、解析导入（LoadLibraryA/GetProcAddress）、`CreateThread` IAT hook + 每线程扩展 TEB TLS 数组/`_tls_index=1024`/线程退出恢复原 TEB TLS 指针 + TLS 回调、`RtlAddFunctionTable`、W^X 节与只读头、`FlushInstructionCache`、直接调用核心入口；不再写临时 EXE。`ghost_abi.h`/Stage-0 增加 `VirtualProtect`/`FlushInstructionCache`/`LoadLibraryA`/`GetProcAddress`/`CreateThread`/`GetCurrentProcess`/`VirtualQuery` 函数指针。
+- **Linux memfd ELF**：新增 `implant/ghost/loader-linux/` Go loader 与 `internal/ghostbuild.BuildLinux`：读取 `/proc/self/exe` 附加的 `[CSGHOST1 flags=1 header][sealed core ELF][CSGHOSTF footer]`，按 env binding 或嵌入 lab 主密钥派生 K2，AES-256-GCM 解密校验 ELF x86-64，Drip 分片写入 `memfd_create` 匿名 fd，通过 `/proc/self/fd/N` exec；不落磁盘临时文件，失败静默退出。`c2ctl build --ghost-native --goos linux --goarch amd64` 选择 `BuildLinux`；`rustbuild.ValidateTarget` 允许 windows/linux amd64。
+- **修复**：`capability/dns.rs` `parse_hosts_file` 改为所有平台编译（修复 Windows release 构建失败）。
+- **测试**：`internal/ghostbuild` Windows 测试核心带 `__thread`+`CreateThread` 并断言 `tls=77 thread=77`、无临时文件；`TestGhostLinuxMemfdBuildAndRun`（WSL）覆盖构建/环境绑定/无临时文件/篡改；opt-in Rust e2e 在 Windows（210.75s）与 Linux（141.28s）均含真实 `--ghost-native` 核心上线并执行 `linux.whoami`；Rust Windows 81/75、Linux 74/69。
+- **边界**：Windows 加载器非完整 OS loader（无 delay import/CFG/CET/非 hook 线程 TLS，映像常驻）；Linux 为 memfd+`/proc/self/fd/N` exec 而非同进程 ELF 反射，`current_exe()` 为 memfd 路径，事务性 BOF 子进程隔离未验证；依赖 mingw/Go 工具链。

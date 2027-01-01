@@ -262,8 +262,8 @@ var buildCmd = &cobra.Command{
 		}
 		ghostProfile := buildFlags.ghost || buildFlags.ghostNative
 		if buildFlags.ghostNative {
-			if !strings.EqualFold(goos, "windows") || !strings.EqualFold(goarch, "amd64") {
-				return errors.New("--ghost-native requires --goos windows --goarch amd64")
+			if (!strings.EqualFold(goos, "windows") && !strings.EqualFold(goos, "linux")) || !strings.EqualFold(goarch, "amd64") {
+				return errors.New("--ghost-native requires --goos windows|linux --goarch amd64")
 			}
 		}
 		outAbs, err := filepath.Abs(buildFlags.out)
@@ -284,7 +284,11 @@ var buildCmd = &cobra.Command{
 				return err
 			}
 			defer os.RemoveAll(ghostTempDir)
-			buildOutPath = filepath.Join(ghostTempDir, "ghost-core.exe")
+			coreName := "ghost-core"
+			if strings.EqualFold(goos, "windows") {
+				coreName = "ghost-core.exe"
+			}
+			buildOutPath = filepath.Join(ghostTempDir, coreName)
 		}
 		if _, err := rustbuild.Build(cmd.Context(), rustbuild.Options{
 			SourceRoot: source, OutPath: buildOutPath, EmbeddedConfigB64: embedded,
@@ -294,11 +298,18 @@ var buildCmd = &cobra.Command{
 		}
 		if buildFlags.ghostNative {
 			wrapCtx, cancelWrap := context.WithTimeout(context.Background(), 2*time.Minute)
-			wrapRes, wrapErr := ghostbuild.Build(wrapCtx, ghostbuild.Options{
+			wrapOpts := ghostbuild.Options{
 				CorePath: buildOutPath, OutputPath: outAbs, SourceRoot: sourceAbs,
 				Compiler: buildFlags.ghostCC, EnvBindName: ghostBindName, EnvBindValue: ghostBindValue,
 				DripDelayMs: buildFlags.dripDelayMs,
-			})
+			}
+			var wrapRes *ghostbuild.Result
+			var wrapErr error
+			if strings.EqualFold(goos, "linux") {
+				wrapRes, wrapErr = ghostbuild.BuildLinux(wrapCtx, wrapOpts)
+			} else {
+				wrapRes, wrapErr = ghostbuild.Build(wrapCtx, wrapOpts)
+			}
 			cancelWrap()
 			if wrapErr != nil {
 				return fmt.Errorf("native Ghost wrap failed: %w", wrapErr)
@@ -385,7 +396,7 @@ func init() {
 	buildCmd.Flags().Uint32Var(&buildFlags.rekeyAfterSec, "rekey-after-sec", 0, "implant-initiated transport rekey age in seconds (0 = default 21600)")
 	buildCmd.Flags().Uint64Var(&buildFlags.rekeyAfterBytes, "rekey-after-bytes", 0, "implant-initiated transport rekey byte volume (0 = default 64 MiB)")
 	buildCmd.Flags().BoolVar(&buildFlags.ghost, "ghost", false, "build the Ghost profile (no pivot/P2P engine)")
-	buildCmd.Flags().BoolVar(&buildFlags.ghostNative, "ghost-native", false, "wrap the Windows amd64 Ghost core in a native C Stage-0/Stage-1 chain (requires mingw-w64 gcc)")
+	buildCmd.Flags().BoolVar(&buildFlags.ghostNative, "ghost-native", false, "wrap the amd64 Ghost core in a native loader (Windows C Stage-0/Stage-1 requires mingw-w64 gcc; Linux memfd ELF loader requires go)")
 	buildCmd.Flags().StringVar(&buildFlags.ghostBindEnv, "ghost-bind-env", "", "native Ghost environmental key binding as NAME=VALUE (value is never embedded; Stage-0 reads NAME at runtime)")
 	buildCmd.Flags().StringVar(&buildFlags.ghostCC, "ghost-cc", "", "C compiler used for native Ghost Stage-0/Stage-1 (default CYBERSTRIKE_GHOST_CC or x86_64-w64-mingw32-gcc)")
 	buildCmd.Flags().StringArrayVar(&buildFlags.edgeURLs, "edge-url", nil, "edge gateway base URL (repeat for primary/backup failover)")

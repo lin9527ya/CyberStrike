@@ -138,12 +138,13 @@ func withRustflagsRemap(env []string, extra []string) []string {
 
 // ValidateTarget rejects target combinations Rust does not support yet.
 // Ghost (--features ghost) is supported on every Rust target; --ghost-native
-// wraps a Windows amd64 PE core so it requires goos=windows/goarch=amd64.
+// wraps an amd64 core in a native loader (Windows PE Stage-0/Stage-1 chain or
+// Linux memfd ELF loader) so it requires goos=windows|linux and goarch=amd64.
 func ValidateTarget(goos, goarch string, ghost, ghostNative bool, target string) error {
 	_ = ghost
 	if ghostNative {
-		if goos != "" && goos != "windows" {
-			return fmt.Errorf("Rust Workhorse --ghost-native requires goos=windows, got %s", goos)
+		if goos != "" && goos != "windows" && goos != "linux" {
+			return fmt.Errorf("Rust Workhorse --ghost-native requires goos=windows or linux, got %s", goos)
 		}
 		if goarch != "" && goarch != "amd64" {
 			return fmt.Errorf("Rust Workhorse --ghost-native requires goarch=amd64, got %s", goarch)
