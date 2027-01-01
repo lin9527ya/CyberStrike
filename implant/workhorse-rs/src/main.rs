@@ -1,6 +1,10 @@
+mod beacon;
 mod blobout;
+mod bof;
+mod bytecode;
 mod capability;
 mod carrier;
+mod coff;
 mod client;
 mod config;
 mod dnstunnel;
@@ -8,6 +12,7 @@ mod dohwire;
 mod hbpolicy;
 mod noise;
 mod pb;
+mod pe;
 mod pipe;
 mod pivot;
 mod proxy;
@@ -443,6 +448,9 @@ async fn run(mut client: Client, cfg: &ImplantConfig) -> Result<(), String> {
 
 #[tokio::main]
 async fn main() {
+    if bof::maybe_run_helper() {
+        return;
+    }
     let (config_path, self_test) = parse_args();
     let cfg = match ImplantConfig::load(config_path.as_deref()) {
         Ok(c) => c,

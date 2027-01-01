@@ -6,6 +6,8 @@ use serde_json::{json, Value};
 
 use crate::pb;
 
+mod extras;
+
 #[cfg(windows)]
 #[path = "platform_windows.rs"]
 mod platform;
@@ -97,7 +99,7 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-fn msg_result<M: Message>(msg: &M, type_name: &str) -> CapResult {
+pub(crate) fn msg_result<M: Message>(msg: &M, type_name: &str) -> CapResult {
     CapResult { payload: msg.encode_to_vec(), payload_type: type_name.to_string() }
 }
 
@@ -116,7 +118,7 @@ fn json_to_prost_value(v: &Value) -> prost_types::Value {
     prost_types::Value { kind: Some(kind) }
 }
 
-fn struct_result(value: Value) -> CapResult {
+pub(crate) fn struct_result(value: Value) -> CapResult {
     let fields = match value {
         Value::Object(map) => map.iter().map(|(k, v)| (k.clone(), json_to_prost_value(v))).collect(),
         other => {
@@ -129,7 +131,7 @@ fn struct_result(value: Value) -> CapResult {
     CapResult { payload: st.encode_to_vec(), payload_type: "google.protobuf.Struct".to_string() }
 }
 
-struct Params {
+pub(crate) struct Params {
     map: serde_json::Map<String, Value>,
 }
 
@@ -146,14 +148,14 @@ impl Params {
         }
     }
 
-    fn raw(&self, key: &str) -> Option<&Value> {
+    pub(crate) fn raw(&self, key: &str) -> Option<&Value> {
         match self.map.get(key) {
             Some(Value::Null) | None => None,
             Some(v) => Some(v),
         }
     }
 
-    fn string(&self, key: &str, default: &str) -> Result<String, CapError> {
+    pub(crate) fn string(&self, key: &str, default: &str) -> Result<String, CapError> {
         match self.raw(key) {
             None => Ok(default.to_string()),
             Some(Value::String(s)) => Ok(s.clone()),
@@ -170,7 +172,7 @@ impl Params {
         }
     }
 
-    fn i64(&self, key: &str, default: i64) -> Result<i64, CapError> {
+    pub(crate) fn i64(&self, key: &str, default: i64) -> Result<i64, CapError> {
         match self.raw(key) {
             None => Ok(default),
             Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)).ok_or_else(|| CapError::invalid(format!("{key} must be an integer"))),
@@ -209,6 +211,22 @@ fn normalize_capability_id(id: &str) -> &str {
         "cron" => "linux.cron",
         "reg" => "linux.reg",
         "p2p_listen" | "p2p-listen" => "linux.p2p_listen",
+        "bytecode" => "linux.bytecode",
+        "token_enum" => "linux.token_enum",
+        "cred_collect" => "linux.cred_collect",
+        "persist_install" => "linux.persist_install",
+        "persist_remove" => "linux.persist_remove",
+        "inject" => "linux.inject",
+        "process_control" => "linux.process_control",
+        "service_enum" => "linux.service_enum",
+        "registry_write" => "linux.registry_write",
+        "registry_delete" => "linux.registry_delete",
+        "port_scan" => "linux.port_scan",
+        "screenshot" => "linux.screenshot",
+        "clipboard" => "linux.clipboard",
+        "token_impersonate" => "linux.token_impersonate",
+        "bof" => "linux.bof",
+        "bof_pe" | "bof-pe" => "linux.bof_pe",
         other => other,
     }
 }
@@ -244,8 +262,107 @@ pub async fn execute(capability_id: &str, raw_params: &[u8]) -> Result<CapResult
         "linux.cron" => run_cron(&params),
         "linux.reg" => run_reg(&params),
         "linux.p2p_listen" => run_p2p_listen(&params),
+        "linux.bytecode" => run_bytecode(&params),
+        "linux.token_enum" => extras::token_enum(),
+        "linux.cred_collect" => extras::cred_collect(&params),
+        "linux.persist_install" => extras::persist_install(&params),
+        "linux.persist_remove" => extras::persist_remove(&params),
+        "linux.inject" => extras::inject(&params),
+        "linux.process_control" => extras::process_control(&params),
+        "linux.service_enum" => extras::service_enum(),
+        "linux.registry_write" => extras::registry_write(&params),
+        "linux.registry_delete" => extras::registry_delete(&params),
+        "linux.port_scan" => extras::port_scan(&params).await,
+        "linux.screenshot" => extras::screenshot(&params),
+        "linux.clipboard" => extras::clipboard(&params),
+        "linux.token_impersonate" => extras::token_impersonate(&params),
+        "linux.bof" => crate::bof::run_bof(&params).await,
+        "linux.bof_pe" => crate::bof::run_bof_pe(&params),
         other => Err(CapError::internal(format!("capability {other:?} not implemented"))),
     }
+}
+
+fn read_bytecode_module(p: &Params) -> Result<Vec<u8>, CapError> {
+    let path = p.string("path", "")?.trim().to_string();
+    let b64 = p.string("bytecode_base64", "")?;
+    let has_path = !path.is_empty();
+    let has_b64 = !b64.is_empty();
+    if has_path == has_b64 {
+        return Err(CapError::invalid(
+            "linux.bytecode requires exactly one of path or bytecode_base64",
+        ));
+    }
+    let max_len = crate::bytecode::MAX_MODULE_BYTES;
+    if has_b64 {
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(b64.as_bytes())
+            .map_err(|_| CapError::invalid("bytecode_base64 is not valid base64"))?;
+        if data.is_empty() || data.len() > max_len {
+            return Err(CapError::invalid(format!(
+                "bytecode module size {} out of range (1..{max_len})",
+                data.len()
+            )));
+        }
+        return Ok(data);
+    }
+    let meta = std::fs::metadata(&path).map_err(CapError::from)?;
+    if meta.len() > max_len as u64 {
+        return Err(CapError::invalid(format!(
+            "bytecode module file exceeds {max_len} bytes"
+        )));
+    }
+    let data = std::fs::read(&path).map_err(CapError::from)?;
+    if data.is_empty() || data.len() > max_len {
+        return Err(CapError::invalid(format!(
+            "bytecode module size {} out of range (1..{max_len})",
+            data.len()
+        )));
+    }
+    Ok(data)
+}
+
+fn run_bytecode(p: &Params) -> Result<CapResult, CapError> {
+    let data = read_bytecode_module(p)?;
+    let params_val: Value = match p.raw("params") {
+        None => Value::Object(serde_json::Map::new()),
+        Some(v) => {
+            if !v.is_object() {
+                return Err(CapError::invalid("params must be a JSON object"));
+            }
+            let raw_len = serde_json::to_vec(v).map(|b| b.len()).unwrap_or(0);
+            if raw_len > 256 << 10 {
+                return Err(CapError::invalid(format!(
+                    "params exceeds {} bytes",
+                    256 << 10
+                )));
+            }
+            v.clone()
+        }
+    };
+    let max_steps = p.i64("max_steps", 0)?;
+    if max_steps < 0 || max_steps > crate::bytecode::MAX_STEPS_HARD as i64 {
+        return Err(CapError::invalid(format!(
+            "max_steps must be in 1..{}",
+            crate::bytecode::MAX_STEPS_HARD
+        )));
+    }
+    let prog = crate::bytecode::Program::decode(&data)
+        .map_err(|e| CapError::invalid(format!("invalid bytecode module: {e}")))?;
+    let started = std::time::Instant::now();
+    let vm_params = crate::bytecode::VmValue::from_json(&params_val);
+    let res = crate::bytecode::run_program(&prog, &vm_params, max_steps as u32)
+        .map_err(CapError::internal)?;
+    let duration_ms = started.elapsed().as_millis() as u64;
+    Ok(struct_result(json!({
+        "supported": true,
+        "exec_unit": "bytecode_vm",
+        "vm_version": prog.version,
+        "value": res.value.to_json(),
+        "steps": res.steps,
+        "max_steps": res.max_steps,
+        "module_bytes": res.module_bytes,
+        "duration_ms": duration_ms,
+    })))
 }
 
 fn run_p2p_listen(p: &Params) -> Result<CapResult, CapError> {
