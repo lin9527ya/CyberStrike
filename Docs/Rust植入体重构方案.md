@@ -222,3 +222,19 @@ implant/workhorse-rs/
 未完成（后续批次）：
 - BOF/BOF-PE/Bytecode VM、剩余后渗透能力、sleepmask/Ghost、VirtualLock、TLS GREASE 与自动化 Rust e2e；
 - Linux PTY 仅交叉编译（未实机）；P2P RELAY/SMB 命名管道由单测假服务端覆盖（未用第二个 Rust 子植入体经真实 Teamserver 走完整 RELAY 链路）；反向转发目标需在流打开期间回包（与 Go 相同：读到 EOF 后植入体立即回收该流，不保留半关闭后的反向回程）。
+
+
+### Phase 3 第三批（2027-01-01 完成）：Bytecode VM、BOF/BOF-PE 与剩余后渗透能力
+
+已完成：
+- `src/bytecode.rs`：CSVM v1 解码/校验/编码与纯数据解释器（f64 数字语义、Unicode rune 字符串长度/索引、结构相等、对象键顺序无关、步数/栈/数组/对象/输出上限），`linux.bytecode` 能力（`path`/`bytecode_base64` 二选一、对象 `params`、`max_steps`、Struct 结果字段与 Go 对齐；编译/DSL 仍在服务端 `internal/bytecode`）。
+- `src/coff.rs` / `src/beacon.rs` / `src/bof.rs`：Windows COFF 加载器（VirtualAlloc、段对齐 ≥4KiB、W^X/RWX 段保护、`__imp_` 8 字节槽、`DLL$Proc[@N]` 解析缓存、ADDR64/ADDR32/REL32..+5 重定位）与 Linux mmap 加载器（ADDR32NB、无解析器）；28 个 Beacon API 回调经运行时 trampoline 跳转到 `global_asm` 编写的 x64 分发器（`cs_bof_dispatch` 手工整理栈参数 → `cs_bof_dispatch_rust`），含 Data/Format/Output/Value/Spawn/Token/`toWideChar` 语义与 printf 子集格式化；`linux.bof` 通过当前可执行文件子进程隔离执行（`CS_WORKHORSE_BOF_HELPER=1` 在 main 入口优先处理 stdin/stdout JSON 协议），父进程限制输出大小、超时 kill（`timeout_ms` 1..600000）、崩溃/畸形响应转为 `INTERNAL`/`TIMEOUT`。
+- `src/pe.rs`：BOF-PE 内存加载器（PE32+ 头/导出/导入校验、DIR64 重定位、导入按序号/名称经 LoadLibraryA/GetProcAddress 缓存解析、按页设置只读/读写/执行保护并拒绝 RWX 页、拒绝转发导出、调用导出入口 `int go(const char*, int)`、关闭时清零并释放）与 `linux.bof_pe`（`path`/`pe_base64`、`args`/`args_base64`、入口字符校验；非 Windows 返回 supported:false）。
+- `src/capability/extras.rs`：剩余后渗透能力 —— `linux.token_enum`、`linux.cred_collect`、`linux.persist_install`/`persist_remove`（file/cron 文件 0600，Windows run_key 注册表）、`linux.inject`（远程线程注入并释放缓冲区）、`linux.process_control`（Linux 信号；Windows TerminateProcess + ntdll NtSuspend/NtResumeProcess）、`linux.service_enum`（Windows EnumServicesStatusExW、Linux systemd/init.d 扫描）、`linux.registry_write`/`registry_delete`（HKLM/HKCU、string/expand_string/dword/qword、写入后读回校验、Go base-0 无符号解析）、`linux.port_scan`（端口 ≤64、IPv4 /16+ 与 IPv6 /112+ 前缀限制、主机 ≤64、并发 1..32、单目标超时 50..3000ms、排序结果）、`linux.screenshot`（GDI 截屏 + 最近邻缩放 + 内置 stored-zlib PNG 编码）、`linux.clipboard`（CF_UNICODETEXT 64 KiB 上限读写）、`linux.token_impersonate`（独立 OS 线程一次性模拟并在返回前恢复：SID 字符串/账户/提权/特权列表）。
+
+验证：`cargo test --locked` 57 项通过（新增 15 项，包含真实 Windows 注册表/令牌/注入/截屏/进程控制/服务枚举，与使用仓库 BOF fixture 的 Beacon API 回调测试、实时编译 DLL 的 BOF-PE 内存调用测试）；Linux 目标 `cargo check` 通过；`./scripts/supply-chain-check.sh` 通过（无新依赖）；真实 Teamserver + Rust Workhorse 下 `linux.bytecode`、`linux.bof`（正常/Beacon API/崩溃隔离/超时隔离且后续 BOF 继续成功）、`linux.bof_pe`（DLL 实际写文件并返回 4000+长度）、`token_enum`/`cred_collect`/`persist_install`+`persist_remove`/`port_scan`/`registry_write`+`registry_delete`/`screenshot`/`clipboard`/`token_impersonate`/`service_enum`/`process_control` 全部 `COMMITTED`（高噪声能力使用人工 `--force` OPSEC 降级，策略判决为 ALLOW_WITH_WARNING，RoE/审计/审批链路未变）。
+
+未完成（后续批次）：
+- sleepmask/VirtualLock 睡眠保护与 `ghost` feature / `ghost-native` 包装 Rust 核心；
+- Phase 4：切换 `c2ctl build`/BuildFactory/Web 构建默认语言到 Rust（保留 `--implant-lang go` 回退）、parity 矩阵与自动化 Rust e2e、Linux 实机验证；
+- `linux.bof` 在 Linux 上无 Beacon API 解析器（与 Go linux 一致）；BOF-PE 仅 Windows/amd64；Linux 端新能力仅交叉编译未实跑。

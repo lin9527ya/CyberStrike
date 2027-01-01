@@ -2155,6 +2155,8 @@ cargo build --release --manifest-path implant/workhorse-rs/Cargo.toml --locked
 ./bin/c2ctl build --listener <listener_id> --implant-lang rust --edge-url https://127.0.0.1:9443 --edge-transport ws --out rust-edge-ws.exe
 # 塑形金丝雀：Rust 支持 STAGE/COMMIT/ROLLBACK 指令与探测上报，可用 profile rollout start 自动提交/回滚
 # Pivot/P2P/PTY：c2ctl portfwd（本地/反向）、c2ctl pty（Windows ConPTY）、linux.p2p_listen（tcp / relay / smb pipe）已由 Rust 支持；
+# 执行轨道与后渗透：linux.bytecode（纯数据 VM）、linux.bof（COFF+Beacon API+子进程崩溃/超时隔离）、linux.bof_pe（内存 PE 加载）、
+# linux.token_enum/cred_collect/persist_install/persist_remove/inject/process_control/service_enum/registry_write/registry_delete/port_scan/screenshot/clipboard/token_impersonate 均已迁移
 # 子植入体可用 pipe://<name> 作为载体经父植入体命名管道走 L3 RELAY
 # 大结果（>256KiB）自动走 Blob 分片（SACK/重传/重连 BLOB_INIT 重同步）；监听器 --prefer-oob 或超过 --oob-handoff-bytes 时
 # 服务端经 BlobInitAck 下发 OOB offer，Rust 以 XChaCha20-Poly1305 封装分片 PUT /oob/<id>/<index>（307 预签名重定向手动跟随且不转发 Bearer）
@@ -2168,7 +2170,7 @@ cargo build --release --manifest-path implant/workhorse-rs/Cargo.toml --locked
 go test ./... -count=1   # Go 服务端/构建回归仍保持
 ```
 
-> 边界：Rust 已支持 edge L1 / beacon shaping（HTTP/WS）、塑形金丝雀探测、Blob/OOB 大结果与 `TrafficPolicy.blob_kbps` 字节限速，以及 Pivot/Relay/PTY（Windows ConPTY 实测、Linux 仅交叉编译）与 P2P 监听（TCP/RELAY/Windows 命名管道）；BOF/BOF-PE/Bytecode、剩余后渗透能力、Ghost 与 sleepmask 仍在 Go Workhorse 或后续 Rust 阶段，`--ghost` 会被明确拒绝；Linux 端目前仅做 `cargo check` 交叉元数据检查。
+> 边界：Rust 已支持 edge L1 / beacon shaping（HTTP/WS）、塑形金丝雀探测、Blob/OOB 大结果与 `TrafficPolicy.blob_kbps` 字节限速，Pivot/Relay/PTY（Windows ConPTY 实测、Linux 仅交叉编译）与 P2P 监听（TCP/RELAY/Windows 命名管道），Bytecode VM、BOF（COFF + Beacon API + 子进程隔离）、BOF-PE 内存加载与全部内置后渗透能力；Ghost 与 sleepmask/VirtualLock 仍在后续 Rust 阶段，`--ghost` 会被明确拒绝；Linux 端目前仅做 `cargo check` 交叉元数据检查。
 
 ## 本地 Wine 运行环境
 
