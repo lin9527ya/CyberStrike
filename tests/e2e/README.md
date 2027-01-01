@@ -1007,3 +1007,11 @@ Starts the M8 Linux lab environment and verifies `linux.sysctl_enum`: invalid
 low-noise read-only task is queued without HITL approval and commits; the
 result contains the expected top-level fields and reports the `proc_sys`
 source when `/proc/sys` exists.
+
+## PAM configuration enumeration capability (`TestM10PamEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.pam_enum`: invalid
+`max_items` and unknown parameters are rejected before task creation; the
+low-noise read-only task is queued without HITL approval and commits; the
+result contains the expected top-level fields and reports the `pam_d` source
+when `/etc/pam.d` contains regular files.

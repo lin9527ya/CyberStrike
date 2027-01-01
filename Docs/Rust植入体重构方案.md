@@ -403,3 +403,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - 仅 Rust 实现 `src/capability/sysctl.rs`（`capability/mod.rs` 注册别名 `sysctl_enum`/`sysctl-enum`/`sysctl` 并分发）：Linux 只读递归扫描 `/proc/sys`（目录深度 ≤6、每目录 4096 项、文件 ≤4 KiB、全局 8192 项，路径 `/`→`.` 键名小写，source `proc_sys`），解析 `/etc/sysctl.conf`（source `sysctl_conf`）与 `/etc/sysctl.d/*.conf`（最多 64 文件，source `sysctl_d`；单行 `key = value`/`key=value`、忽略空行与 `#`/`;` 注释、剥离 `-` 前缀、键 `/`→`.` 小写化），`sources` 仅记录实际产生条目的来源；非 Linux 返回 `{supported:false, os, note}`；统一字段裁剪、去重排序、`max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝。
 - 测试：Rust `sysctl_enum_parsers_and_capability` 覆盖 sysctl.conf 解析、临时 proc_sys 目录递归扫描、终态化排序截断去重、非法参数与能力调用；Windows 74/68、Linux（WSL2）67/62 项 Rust 单测通过；Linux e2e `TestM10SysctlEnumCapability` 验证非法参数拒绝、低噪声无审批 COMMITTED 与 `proc_sys` 来源；Go 契约/治理/报告单测通过。
+
+### 后渗透能力：`linux.pam_enum`（2027-01-01）
+
+- 仅 Rust 实现 `src/capability/pam.rs`（`capability/mod.rs` 注册别名 `pam_enum`/`pam-enum`/`pam` 并分发）：Linux 只读解析 `/etc/pam.d/*`（最多 128 文件、单文件 ≤256 KiB、跳过隐藏文件，source `pam_d`，service 取文件名）与 `/etc/pam.conf`（旧式 `service type control module [args]`，source `pam_conf`）；支持 `auth`/`account`/`password`/`session` 类型（剥离旧式 `-` 前缀小写化）、方括号复合 control 与参数，忽略空行/`#` 注释、跳过 `@include` 等非标准行，`sources` 仅记录实际产生规则的来源；非 Linux 返回 `{supported:false, os, note}`；统一字段裁剪、去重排序、`max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝。
+- 测试：Rust `pam_enum_parsers_and_capability` 覆盖 pam.d/pam.conf 解析、复合 control、终态化排序截断去重、非法参数与能力调用；Windows 75/69、Linux（WSL2）68/63 项 Rust 单测通过；Linux e2e `TestM10PamEnumCapability` 验证非法参数拒绝、低噪声无审批 COMMITTED 与 `pam_d` 来源；Go 契约/治理/报告单测通过。

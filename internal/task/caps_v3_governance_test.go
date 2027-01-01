@@ -161,6 +161,13 @@ func TestM12CapabilityPackV3GovernanceAndRegistryCleanup(t *testing.T) {
 	if err != nil || sysctlTask.GetState() != pb.TaskState_TASK_STATE_QUEUED {
 		t.Fatalf("sysctl_enum human state=%v err=%v verdict=%+v", sysctlTask.GetState(), err, sysctlTask.GetPolicyVerdict())
 	}
+	pamTask, err := h.eng.Create(h.ctx, CreateInput{
+		SessionID: sid, CapabilityID: "linux.pam_enum", ParamsJSON: []byte(`{"max_items":16}`),
+		IdempotencyKey: "idem-v3-pam", TraceID: "trace-v3-pam", ActorID: "alice",
+	})
+	if err != nil || pamTask.GetState() != pb.TaskState_TASK_STATE_QUEUED {
+		t.Fatalf("pam_enum human state=%v err=%v verdict=%+v", pamTask.GetState(), err, pamTask.GetPolicyVerdict())
+	}
 
 	// registry_write footprint is bound to the registry_delete cleanup recipe.
 	hClean := newHarness(t)

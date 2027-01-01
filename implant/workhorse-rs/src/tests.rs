@@ -5472,3 +5472,105 @@ async fn sysctl_enum_parsers_and_capability() {
         assert_eq!(ext_bool(&st, "supported"), false);
     }
 }
+
+#[tokio::test]
+async fn pam_enum_parsers_and_capability() {
+    use crate::capability::pam::{
+        finalize_pam_rules, parse_pam_conf, parse_pam_service_file, PamRule,
+    };
+
+    let sshd = "# PAM config\nauth       required     pam_env.so\nauth       [success=1 default=ignore] pam_unix.so nullok try_first_pass\naccount    required     pam_unix.so\n-session    optional     pam_systemd.so\n@include common-auth\n";
+    let rules = parse_pam_service_file("sshd", sshd, "pam_d");
+    assert_eq!(rules.len(), 4);
+    assert_eq!(rules[0].service, "sshd");
+    assert_eq!(rules[0].rule_type, "auth");
+    assert_eq!(rules[0].control, "required");
+    assert_eq!(rules[0].module, "pam_env.so");
+    assert_eq!(rules[0].args, "");
+    assert_eq!(rules[0].source, "pam_d");
+    assert_eq!(rules[1].control, "[success=1 default=ignore]");
+    assert_eq!(rules[1].module, "pam_unix.so");
+    assert_eq!(rules[1].args, "nullok try_first_pass");
+    assert_eq!(rules[2].rule_type, "account");
+    assert_eq!(rules[3].rule_type, "session");
+    assert_eq!(rules[3].control, "optional");
+
+    let conf = "ftp auth required pam_unix.so\nlogin session [success=ok] pam_systemd.so debug\n";
+    let legacy = parse_pam_conf(conf, "pam_conf");
+    assert_eq!(legacy.len(), 2);
+    assert_eq!(legacy[0].service, "ftp");
+    assert_eq!(legacy[0].rule_type, "auth");
+    assert_eq!(legacy[1].service, "login");
+    assert_eq!(legacy[1].control, "[success=ok]");
+    assert_eq!(legacy[1].module, "pam_systemd.so");
+    assert_eq!(legacy[1].args, "debug");
+
+    let a = PamRule {
+        service: "login".into(),
+        rule_type: "auth".into(),
+        control: "required".into(),
+        module: "pam_unix.so".into(),
+        args: "".into(),
+        source: "pam_d".into(),
+    };
+    let b = PamRule {
+        service: "sshd".into(),
+        rule_type: "auth".into(),
+        control: "required".into(),
+        module: "pam_env.so".into(),
+        args: "".into(),
+        source: "pam_d".into(),
+    };
+    let c = PamRule {
+        service: "ftp".into(),
+        rule_type: "auth".into(),
+        control: "required".into(),
+        module: "pam_unix.so".into(),
+        args: "".into(),
+        source: "pam_conf".into(),
+    };
+    let v = finalize_pam_rules(
+        "linux",
+        vec!["pam_d".into(), "pam_conf".into(), "pam_d".into()],
+        vec![a.clone(), b.clone(), c.clone(), a.clone()],
+        2,
+    );
+    assert_eq!(v["count"], 2);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["pam_conf", "pam_d"]));
+    assert_eq!(v["rules"][0]["service"], "ftp");
+    assert_eq!(v["rules"][0]["source"], "pam_conf");
+    assert_eq!(v["rules"][1]["service"], "login");
+    let dedup = finalize_pam_rules(
+        "linux",
+        vec!["pam_d".into()],
+        vec![a.clone(), a],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.pam_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.pam_enum", serde_json::json!({"max_items":8}))
+        .await
+        .expect("pam_enum");
+    if cfg!(target_os = "linux") {
+        assert!(ext_bool(&st, "supported"));
+        assert_eq!(ext_str(&st, "os"), "linux");
+        let count = ext_num(&st, "count");
+        assert!(count <= 8.0, "count={count}");
+    } else {
+        assert_eq!(ext_bool(&st, "supported"), false);
+    }
+}

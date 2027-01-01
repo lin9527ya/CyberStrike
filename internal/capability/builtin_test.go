@@ -641,3 +641,30 @@ func TestSysctlEnumBuiltin(t *testing.T) {
 		}
 	}
 }
+
+func TestPamEnumBuiltin(t *testing.T) {
+	for _, alias := range []string{"pam_enum", "pam-enum", "pam", "linux.pam_enum"} {
+		b, ok := Lookup(alias)
+		if !ok || b.ID != "linux.pam_enum" {
+			t.Fatalf("alias %q resolved to %q (ok=%v)", alias, b.ID, ok)
+		}
+		if err := LintBuiltin(b, knownCleanupSet()); err != nil {
+			t.Fatalf("linux.pam_enum fails linter: %v", err)
+		}
+		if b.NoiseTier != 1 || b.AIAllowed != true || b.LeaseMode.String() != "LEASE_MODE_SHARED_READ" ||
+			len(b.OS) != 1 || b.OS[0] != "linux" {
+			t.Fatalf("unexpected pam_enum metadata: %+v", b)
+		}
+	}
+	pam, _ := Lookup("linux.pam_enum")
+	for _, ok := range []string{`{}`, `{"max_items":1}`, `{"max_items":512}`} {
+		if err := ValidateParams(pam, []byte(ok)); err != nil {
+			t.Fatalf("valid pam_enum params rejected: %s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{`{"max_items":0}`, `{"max_items":513}`, `{"max_items":"many"}`, `{"unknown":true}`} {
+		if err := ValidateParams(pam, []byte(bad)); err == nil {
+			t.Fatalf("invalid pam_enum params accepted: %s", bad)
+		}
+	}
+}
