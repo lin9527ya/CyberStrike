@@ -14,7 +14,7 @@ import (
 
 func TestWebBuildInfoRequiresAuthAndReportsDisabledSource(t *testing.T) {
 	app := &App{
-		cfg:    Config{WebBuildSource: t.TempDir(), WebBuildGoBinary: "go", WebBuildTimeout: time.Minute},
+		cfg:    Config{WebBuildSource: t.TempDir(), WebBuildTimeout: time.Minute},
 		tokens: newTokenStore(),
 		logger: slog.Default(),
 	}
@@ -50,6 +50,21 @@ func TestWebBuildInfoRequiresAuthAndReportsDisabledSource(t *testing.T) {
 	}
 	if !strings.Contains(body.Reason, "Web 载荷构建未启用") {
 		t.Fatalf("disabled build reason=%q", body.Reason)
+	}
+}
+
+func TestNormalizeWebImplantLang(t *testing.T) {
+	for _, ok := range []string{"", "rust", "RUST", " rust "} {
+		got, err := normalizeWebImplantLang(ok)
+		if err != nil || got != "rust" {
+			t.Fatalf("normalizeWebImplantLang(%q) = %q, %v; want rust, nil", ok, got, err)
+		}
+	}
+	if _, err := normalizeWebImplantLang("go"); err == nil || !strings.Contains(err.Error(), "Go 构建路径已删除") {
+		t.Fatalf("go language error = %v, want Go build path removed", err)
+	}
+	if _, err := normalizeWebImplantLang("python"); err == nil || !strings.Contains(err.Error(), "仅支持 rust") {
+		t.Fatalf("unknown language error = %v, want only rust", err)
 	}
 }
 

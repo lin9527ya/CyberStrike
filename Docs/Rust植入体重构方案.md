@@ -4,7 +4,7 @@
 > 适用：`implant/workhorse`（Go Workhorse）→ Rust Workhorse 重构  
 > 定位：仅用于有明确授权的红队演练与渗透测试；控制面/策略/RoE/审批/租约/审计边界不变。
 >
-> 状态（2027-01-01）：Phase 0–4 已完成并收口，`c2ctl build`/BuildFactory/Web build/preflight 默认植入体已切换为 Rust，Go Workhorse 保留为 `--implant-lang go` 兼容回退；`tests/e2e` 已完成 Phase 1 迁移，全部用例默认构建并运行 Rust Workhorse；Linux 端已在 WSL2 Ubuntu 26.04.1 实机完成构建、Rust 单测、Go 全包短测、完整 e2e 与 Rust opt-in e2e 验证（见文末 Linux 实证小节）。
+> 状态（2027-01-01）：Phase 0–4 已完成并收口，`c2ctl build`/BuildFactory/Web build/preflight 默认植入体已切换为 Rust；Phase 1 已将 `tests/e2e` 全部迁移到 Rust Workhorse；Phase 2 已移除 Go 植入体构建路径（Rust 为唯一构建实现，`--implant-lang go` 报错），Go Workhorse 源码/单测暂留仓库待 Phase 3 清理决策。Linux 端已在 WSL2 Ubuntu 26.04.1 实机完成构建、Rust 单测、Go 全包短测、完整 e2e 与 Rust opt-in e2e 验证（见文末 Linux 实证小节）。
 
 ## 1. 背景与目标
 
@@ -277,7 +277,7 @@ Parity 验收矩阵（相对 Go Workhorse，Windows amd64 实测 + 单测；Linu
 - 睡眠掩码与 Go 一样是在进程内密封密钥状态与 ring 缓存 payload（XChaCha20-Poly1305 + Windows `VirtualLock`），不是 Go `.text`/栈代码页加密（Ekko/Foliage 式代码页保护仍未实现）；Ghost 档的 4 切片睡眠与掩码轮换为定时器驱动，非 APC/定时器回调执行加密。
 - Ghost 原生链仍将解密后的核心写入 `%TEMP%` 隐藏临时可执行文件启动（Stage-1 尽力删除/延迟删除），不是完全无文件反射加载；`ghost-native` 仅支持 Windows amd64，需要 mingw-w64。
 - Rust release 构建仍有编译警告（未逐项清理）；Web 构建 UI 未新增语言/幽灵选择控件（服务端默认 Rust 并接受 `implant_lang` 字段，Ghost 画面复选框已可用）。
-- Go Workhorse 保留为兼容回退；是否删除 Go 源码待后续单独决策（Phase 1 已将全部 e2e 切换到 Rust Workhorse 验证，见下节）。Phase 3 计划中提到的“控制台基础命令包”（pwd/find/grep 等）在 Go 内置能力中亦不存在，未新增为 capability（Rust 内置能力集合与 Go 对齐）。
+- Phase 2 已移除 Go 构建路径（`--implant-lang go` 被拒绝），Go Workhorse 源码/单测暂留待 Phase 3 清理决策；Rust 为唯一构建实现。Phase 3 计划中提到的“控制台基础命令包”（pwd/find/grep 等）在 Go 内置能力中亦不存在，未新增为 capability（Rust 内置能力集合与 Go 对齐）。
 
 ### Linux/WSL2 实机验证与修复（2027-01-01）
 
@@ -331,3 +331,12 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 - 删除 11 个 e2e 文件中的 `--implant-lang go` 固定参数（改为默认 Rust），`webui_test.go` 的 Web 构建请求移除 `implant_lang:"go"`；Wine 用例（`windows_test.go`、`m2_pipe_test.go`）在非 Windows 主机追加 `--rust-target x86_64-pc-windows-gnu`（需安装该 target 与 mingw 链接器）。
 - Go Workhorse 源码、`--implant-lang go` 回退与构建工厂/服务端 Go 分支保持不动；`tests/e2e/README.md` 同步说明 e2e 已默认使用 Rust Workhorse。
 - 验证：WSL2 Ubuntu 26.04.1（2 vCPU）`go test ./tests/e2e -count=1 -v -timeout 40m` 全量运行 **39 PASS / 0 FAIL / 4 SKIP**，耗时 1220.16s（约 20 分 20 秒）；4 个跳过为 `TestM2WindowsNamedPipeP2P`/`TestWindowsGhostBOF`（Wine 未安装）、`TestM2GhostStage0NativeLoader`（缺 mingw stage0 环境）与 opt-in `TestRustWorkhorseDefaultBuildSmoke`（未设 `CYBERSTRIKE_RUST_E2E=1`）。M5 232.67s、M1 118.58s、M3Edge 106.00s、M9Canary 96.70s、M9Beacon 94.62s、M9Heartbeat 69.83s。共享 helper 仅首次编译 release（~45s），其余用例复用；每次 `c2ctl build` 因配置/变异环境变量变化触发增量重建（约 20s/次）。为避免超时，文档记录使用 `-timeout 30m`/`40m`。
+
+### Phase 2：移除 Go 植入体构建路径（2027-01-01）
+
+- `cmd/c2ctl/build.go`：删除 `go build -ldflags -X main.embeddedConfigB64` 分支与 `os/exec` 依赖；`--implant-lang` 仅接受 `rust` 或留空，`--implant-lang go` 与 `CYBERSTRIKE_IMPLANT_LANG=go` 返回明确错误“Go 构建路径已删除”，其他值报错 `only rust is supported`；`--ghost-native` 继续使用 `rustbuild` 构建核心并由 `internal/ghostbuild` 包装；新增 `cmd/c2ctl/build_lang_test.go`。
+- `internal/server`：`webbuild.go`/`webpreflight.go` 删除 Go 分支、`runGoBuild` 与 `exec` 依赖；新增 `normalizeWebImplantLang`（仅 `rust`/空，`go` 返回 400 已移除提示，其他 400 仅支持 rust）；`webBuildEnvironment` 改为检查 `implant/workhorse-rs/Cargo.toml` 与 `rustbuild.Available`（cargo 可用）；`Config.WebBuildGoBinary` 与 `cmd/teamserver --web-build-go` 删除；`webbuild_test.go`/`webpreflight_test.go` 使用 fake cargo/新源检查并测试 `go` 拒绝。
+- `internal/buildfactory`：删除 `Builder.GoBinary`、Go overlay 变异 `mutationSetup`/`mutation_generated.go` 引用、`buildTags` 与 Go 编译分支；`Target.implant_lang` 仅支持 `rust`（`go`/其他在 `Normalize` 报错）；`Spec.SourceRoot()` 检查 `implant/workhorse-rs/Cargo.toml`；原生模板 `c-stage0`/`asm-stub` 与 Go 解耦，可在默认 `implant_lang=rust` 下继续编译 C/ASM 自检载荷；`cmd/builder -go` 标志删除；更新 `factory_test.go`/`m10_factory_test.go`。
+- Web UI：`web/src/views/PayloadsView.tsx` 构建启用提示改为 Rust/cargo 工具链，`web/dist` 重新构建。
+- 保留：Phase 2 仅移除构建路径；`implant/workhorse/` Go 源码、Go 单测、`--implant-lang` 兼容字段名（值为 rust）暂留，Phase 3 决策删除。
+- 验证：Windows/WSL `go build ./...`、`go vet`、`go test ./cmd/c2ctl ./cmd/teamserver ./cmd/builder ./internal/server ./internal/buildfactory` 通过；`npm run typecheck` 与 Vite 构建通过并更新 `web/dist`；WSL2 定向 e2e（Rust Workhorse）`TestM1ManualLifecycle` 198.00s、`TestM3EdgeEnvelopeLifecycle` 141.35s、`TestM5BuildFactoryAnalyzerAndCleanup` 278.59s、`TestM9BeaconShapingDirect` 102.98s、`TestM4WebGovernanceConsole` 62.66s 全部 PASS（783.60s）。`TestM5` 覆盖 Rust BuildFactory 变异/self-test/预检/清理与模板路径；`TestM4Web` 覆盖 Web 构建/预检/下载与 Rust 默认构建；`TestM3Edge`/`TestM9Beacon` 覆盖 c2ctl 默认 Rust 的 edge/beacon 塑形构建。

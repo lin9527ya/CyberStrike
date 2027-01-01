@@ -109,7 +109,6 @@ type Config struct {
 	// static key epoch may be retired after an announced rotation.
 	ServerKeyRetireGrace    time.Duration
 	WebBuildSource          string
-	WebBuildGoBinary        string
 	WebBuildTimeout         time.Duration
 	ShredHardwarePubKeyFile string
 	Logger                  *slog.Logger

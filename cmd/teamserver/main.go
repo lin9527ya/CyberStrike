@@ -82,8 +82,7 @@ func main() {
 	flag.DurationVar(&cfg.ServerKeyRetireGrace, "server-key-retire-grace", 24*time.Hour,
 		"grace period before a previous server static key epoch may be retired after rotation")
 	flag.StringVar(&cfg.WebBuildSource, "web-build-source", ".",
-		"source directory for browser-triggered payload builds (must contain go.mod and implant/workhorse; empty disables)")
-	flag.StringVar(&cfg.WebBuildGoBinary, "web-build-go", "go", "Go toolchain binary for browser-triggered payload builds")
+		"source directory for browser-triggered payload builds (must contain implant/workhorse-rs/Cargo.toml; empty disables)")
 	flag.DurationVar(&cfg.WebBuildTimeout, "web-build-timeout", 3*time.Minute, "timeout for one browser-triggered payload build")
 	flag.StringVar(&cfg.PolicyFile, "policy-file", "", "YAML policy bundle (default: built-in M4 bundle)")
 	flag.StringVar(&cfg.ShredHardwarePubKeyFile, "shred-pubkey", "", "Ed25519 PKIX public key PEM required to authorize irreversible key-envelope shredding")

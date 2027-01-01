@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -61,8 +60,11 @@ var buildCmd = &cobra.Command{
 		if implantLang == "" {
 			implantLang = "rust"
 		}
-		if implantLang != "go" && implantLang != "rust" {
-			return fmt.Errorf("invalid --implant-lang %q (want go or rust)", implantLang)
+		if implantLang == "go" {
+			return errors.New("--implant-lang go 已移除：Go 构建路径已删除，当前仅支持 rust")
+		}
+		if implantLang != "rust" {
+			return fmt.Errorf("invalid --implant-lang %q (only rust is supported)", implantLang)
 		}
 		var ghostBindName, ghostBindValue string
 		if raw := strings.TrimSpace(buildFlags.ghostBindEnv); raw != "" {
@@ -268,55 +270,28 @@ var buildCmd = &cobra.Command{
 			return err
 		}
 
-		goBuildOut := outAbs
-		if implantLang == "rust" {
-			if err := rustbuild.ValidateTarget(strings.ToLower(goos), strings.ToLower(goarch), buildFlags.ghost, buildFlags.ghostNative, buildFlags.rustTarget); err != nil {
+		if err := rustbuild.ValidateTarget(strings.ToLower(goos), strings.ToLower(goarch), buildFlags.ghost, buildFlags.ghostNative, buildFlags.rustTarget); err != nil {
+			return err
+		}
+		buildOutPath := outAbs
+		if buildFlags.ghostNative {
+			ghostTempDir, err := os.MkdirTemp("", "cs-ghost-native-*")
+			if err != nil {
 				return err
 			}
-			if buildFlags.ghostNative {
-				ghostTempDir, err := os.MkdirTemp("", "cs-ghost-native-*")
-				if err != nil {
-					return err
-				}
-				defer os.RemoveAll(ghostTempDir)
-				goBuildOut = filepath.Join(ghostTempDir, "ghost-core.exe")
-			}
-			if _, err := rustbuild.Build(cmd.Context(), rustbuild.Options{
-				SourceRoot: source, OutPath: goBuildOut, EmbeddedConfigB64: embedded,
-				CargoBinary: buildFlags.rustCargo, Target: buildFlags.rustTarget, Ghost: ghostProfile,
-			}); err != nil {
-				return err
-			}
-		} else {
-			ghostTempDir := ""
-			if buildFlags.ghostNative {
-				ghostTempDir, err = os.MkdirTemp("", "cs-ghost-native-*")
-				if err != nil {
-					return err
-				}
-				defer os.RemoveAll(ghostTempDir)
-				goBuildOut = filepath.Join(ghostTempDir, "ghost-core.exe")
-			}
-			buildArgs := []string{"build", "-trimpath"}
-			if ghostProfile {
-				buildArgs = append(buildArgs, "-tags", "ghost")
-			}
-			buildArgs = append(buildArgs,
-				"-o", goBuildOut,
-				"-ldflags", "-X main.embeddedConfigB64="+embedded,
-				"./implant/workhorse",
-			)
-			build := exec.Command("go", buildArgs...)
-			build.Dir = source
-			build.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
-			if combined, err := build.CombinedOutput(); err != nil {
-				return fmt.Errorf("go build failed: %v\n%s", err, combined)
-			}
+			defer os.RemoveAll(ghostTempDir)
+			buildOutPath = filepath.Join(ghostTempDir, "ghost-core.exe")
+		}
+		if _, err := rustbuild.Build(cmd.Context(), rustbuild.Options{
+			SourceRoot: source, OutPath: buildOutPath, EmbeddedConfigB64: embedded,
+			CargoBinary: buildFlags.rustCargo, Target: buildFlags.rustTarget, Ghost: ghostProfile,
+		}); err != nil {
+			return err
 		}
 		if buildFlags.ghostNative {
 			wrapCtx, cancelWrap := context.WithTimeout(context.Background(), 2*time.Minute)
 			wrapRes, wrapErr := ghostbuild.Build(wrapCtx, ghostbuild.Options{
-				CorePath: goBuildOut, OutputPath: outAbs, SourceRoot: sourceAbs,
+				CorePath: buildOutPath, OutputPath: outAbs, SourceRoot: sourceAbs,
 				Compiler: buildFlags.ghostCC, EnvBindName: ghostBindName, EnvBindValue: ghostBindValue,
 			})
 			cancelWrap()
@@ -392,7 +367,7 @@ func init() {
 	buildCmd.Flags().StringVar(&buildFlags.serverURL, "server-url", "", "override listener URL embedded in config")
 	buildCmd.Flags().StringVar(&buildFlags.proxy, "proxy", "", "outbound proxy URL embedded in config (http/https CONNECT or socks5/socks5h; credentials in userinfo are never logged)")
 	buildCmd.Flags().StringVar(&buildFlags.tlsFingerprint, "tls-fingerprint", "", "outer-TLS fingerprint JSON file (alpn/min_version/max_version/cipher_suites/curves/server_name/disable_session_tickets/disable_http2)")
-	buildCmd.Flags().StringVar(&buildFlags.source, "source", ".", "repository root used for go build")
+	buildCmd.Flags().StringVar(&buildFlags.source, "source", ".", "repository root containing implant/workhorse-rs")
 	buildCmd.Flags().StringVar(&buildFlags.goos, "goos", "", "target GOOS (default host)")
 	buildCmd.Flags().StringVar(&buildFlags.goarch, "goarch", "", "target GOARCH (default host)")
 	buildCmd.Flags().StringVar(&buildFlags.killDate, "kill-date", "", "absolute RFC3339 death date (default now+7d)")
@@ -408,7 +383,7 @@ func init() {
 	buildCmd.Flags().StringArrayVar(&buildFlags.edgeURLs, "edge-url", nil, "edge gateway base URL (repeat for primary/backup failover)")
 	buildCmd.Flags().StringVar(&buildFlags.edgeTransport, "edge-transport", "http", "edge carrier transport: http (shaped request/response) or ws (shaped RFC6455 /v1/ws action frames)")
 	buildCmd.Flags().BoolVar(&buildFlags.beaconShaping, "beacon-shaping", false, "embed the listener's active shaping profile for direct beacon-level HTTP/WS shaping (no edge gateway)")
-	buildCmd.Flags().StringVar(&buildFlags.implantLang, "implant-lang", "", "implant implementation to build: rust (default) or go (legacy fallback; env CYBERSTRIKE_IMPLANT_LANG)")
+	buildCmd.Flags().StringVar(&buildFlags.implantLang, "implant-lang", "", "implant implementation to build: rust (only supported; Go build path removed; env CYBERSTRIKE_IMPLANT_LANG)")
 	buildCmd.Flags().StringVar(&buildFlags.rustCargo, "rust-cargo", "", "cargo binary for --implant-lang rust (default CYBERSTRIKE_CARGO / CARGO / cargo)")
 	buildCmd.Flags().StringVar(&buildFlags.rustTarget, "rust-target", "", "optional Rust target triple (e.g. x86_64-pc-windows-gnu)")
 }

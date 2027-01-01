@@ -172,7 +172,7 @@ func TestYaraEngineConditionsAndPreflight(t *testing.T) {
 		t.Fatalf("matches = %+v, want all three", hit)
 	}
 	// ParseSpec accepts YAML inline YARA rules and rejects malformed ones.
-	spec, err := ParseSpec([]byte("listener_id: l-1\ntarget: {goos: windows, goarch: amd64, implant_lang: go}\ntemplate: {name: c-stage0}\nhygiene:\n  yara_rules:\n    - name: r\n      source: |\n        rule r {\n          strings:\n            $a = \"evil\"\n          condition:\n            $a\n        }\n"))
+	spec, err := ParseSpec([]byte("listener_id: l-1\ntarget: {goos: windows, goarch: amd64}\ntemplate: {name: c-stage0}\nhygiene:\n  yara_rules:\n    - name: r\n      source: |\n        rule r {\n          strings:\n            $a = \"evil\"\n          condition:\n            $a\n        }\n"))
 	if err != nil {
 		t.Fatalf("ParseSpec valid YARA: %v", err)
 	}

@@ -3,11 +3,9 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -27,15 +25,6 @@ type webPreflightRequest struct {
 	ImplantLang string `json:"implant_lang"`
 }
 
-func runGoBuild(ctx context.Context, goBinary, sourceDir, goos, goarch string, args []string) (string, error) {
-	cmd := exec.CommandContext(ctx, goBinary, args...)
-	cmd.Dir = sourceDir
-	cmd.Env = append(os.Environ(),
-		"GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS=")
-	out, err := cmd.CombinedOutput()
-	return strings.TrimSpace(string(out)), err
-}
-
 func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeWebJSON(rw, http.StatusMethodNotAllowed, map[string]any{"error": "仅支持 POST"})
@@ -46,7 +35,7 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		writeWebAuthError(rw, err)
 		return
 	}
-	sourceDir, goBinary, enabled, reason := w.webBuildEnvironment()
+	sourceDir, enabled, reason := w.webBuildEnvironment()
 	if !enabled {
 		writeWebJSON(rw, http.StatusServiceUnavailable, map[string]any{"error": reason})
 		return
@@ -83,19 +72,14 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": "Ghost 裁剪档当前仅支持 Windows"})
 		return
 	}
-	implantLang := strings.ToLower(strings.TrimSpace(req.ImplantLang))
-	if implantLang == "" {
-		implantLang = "rust"
-	}
-	if implantLang != "go" && implantLang != "rust" {
-		writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": "implant_lang 仅支持 go 或 rust"})
+	implantLang, langErr := normalizeWebImplantLang(req.ImplantLang)
+	if langErr != nil {
+		writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": langErr.Error()})
 		return
 	}
-	if implantLang == "rust" {
-		if err := rustbuild.ValidateTarget(goos, goarch, req.Ghost, false, ""); err != nil {
-			writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": err.Error()})
-			return
-		}
+	if err := rustbuild.ValidateTarget(goos, goarch, req.Ghost, false, ""); err != nil {
+		writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
 	}
 	if req.Mutation < 0 || req.Mutation > 3 {
 		writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": "mutation_level 必须在 0 到 3 之间"})
@@ -123,10 +107,6 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 	tmpFile := tmpFileObj.Name()
 	_ = tmpFileObj.Close()
 	defer func() { _ = os.Remove(tmpFile) }()
-	args := []string{"build", "-trimpath", "-buildvcs=false", "-o", tmpFile}
-	if req.Ghost {
-		args = append(args, "-tags", "ghost")
-	}
 	salt := ""
 	if req.Mutation >= 1 {
 		if req.Seed != 0 {
@@ -135,34 +115,17 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 			salt = "0"
 		}
 	}
-	if implantLang == "rust" {
-		out, buildErr := rustbuild.Build(buildCtx, rustbuild.Options{
-			SourceRoot: sourceDir, OutPath: tmpFile, EmbeddedConfigB64: "",
-			MutationSalt: salt, MutationLevel: uint32(req.Mutation), Ghost: req.Ghost, Offline: true,
-		})
-		if buildErr != nil {
-			if buildCtx.Err() == context.DeadlineExceeded {
-				writeWebJSON(rw, http.StatusGatewayTimeout, map[string]any{"error": "预检编译超时", "output": out})
-				return
-			}
-			writeWebJSON(rw, http.StatusInternalServerError, map[string]any{"error": "预检编译失败：" + buildErr.Error(), "output": out})
+	out, buildErr := rustbuild.Build(buildCtx, rustbuild.Options{
+		SourceRoot: sourceDir, OutPath: tmpFile, EmbeddedConfigB64: "",
+		MutationSalt: salt, MutationLevel: uint32(req.Mutation), Ghost: req.Ghost, Offline: true,
+	})
+	if buildErr != nil {
+		if buildCtx.Err() == context.DeadlineExceeded {
+			writeWebJSON(rw, http.StatusGatewayTimeout, map[string]any{"error": "预检编译超时", "output": out})
 			return
 		}
-	} else {
-		ldflags := "-s -w -buildid="
-		if salt != "" {
-			ldflags += " -X main.mutationSalt=" + salt
-		}
-		ldflags += fmt.Sprintf(" -X main.mutationLevel=%d", req.Mutation)
-		args = append(args, "-ldflags", ldflags, "./implant/workhorse")
-		if out, buildErr := runGoBuild(buildCtx, goBinary, sourceDir, goos, goarch, args); buildErr != nil {
-			if buildCtx.Err() == context.DeadlineExceeded {
-				writeWebJSON(rw, http.StatusGatewayTimeout, map[string]any{"error": "预检编译超时", "output": out})
-				return
-			}
-			writeWebJSON(rw, http.StatusInternalServerError, map[string]any{"error": "预检编译失败：" + buildErr.Error(), "output": out})
-			return
-		}
+		writeWebJSON(rw, http.StatusInternalServerError, map[string]any{"error": "预检编译失败：" + buildErr.Error(), "output": out})
+		return
 	}
 	binary, err := os.ReadFile(tmpFile)
 	if err != nil {

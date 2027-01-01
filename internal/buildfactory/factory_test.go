@@ -3,7 +3,6 @@ package buildfactory
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -56,50 +55,16 @@ mutation: {level: 2, seed: 42}
 	}
 }
 
-func TestMutationSetupDeterministicAndSeedDependent(t *testing.T) {
-	dir1, dir2 := t.TempDir(), t.TempDir()
-	salt1, overlay1, sum1, err := mutationSetup(dir1, "/src", 2, 101)
+func TestParseSpecRejectsGoLanguageAndAllowsTemplateWithRustDefault(t *testing.T) {
+	if _, err := ParseSpec([]byte("listener_id: l-1\ntarget: {goos: linux, goarch: amd64, implant_lang: go}\n")); err == nil || !strings.Contains(err.Error(), "Go build path removed") {
+		t.Fatalf("implant_lang=go error = %v, want Go build path removed", err)
+	}
+	spec, err := ParseSpec([]byte("listener_id: l-1\ntarget: {goos: windows, goarch: amd64}\ntemplate: {name: c-stage0}\n"))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("template spec with default rust rejected: %v", err)
 	}
-	_, _, sum1Again, err := mutationSetup(t.TempDir(), "/src", 2, 101)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sum1 != sum1Again {
-		t.Fatalf("mutation summary not deterministic: %s vs %s", sum1, sum1Again)
-	}
-	salt2, overlay2, sum2, err := mutationSetup(dir2, "/src", 2, 102)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sum1 == sum2 || salt1 == salt2 || overlay1 == overlay2 {
-		t.Fatalf("different seeds produced identical mutation: %s %s", sum1, sum2)
-	}
-	raw, err := os.ReadFile(overlay1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ov struct{ Replace map[string]string }
-	if err := json.Unmarshal(raw, &ov); err != nil {
-		t.Fatal(err)
-	}
-	var gen string
-	for k, v := range ov.Replace {
-		if strings.TrimPrefix(filepath.ToSlash(k), "//") == "/src/implant/workhorse/mutation_generated.go" ||
-			filepath.ToSlash(k) == "/src/implant/workhorse/mutation_generated.go" {
-			gen = v
-		}
-	}
-	if gen == "" {
-		t.Fatalf("overlay does not replace mutation generated file: %s", raw)
-	}
-	if st, err := os.Stat(gen); err != nil || st.Size() == 0 {
-		t.Fatalf("generated mutation table missing: %v", err)
-	}
-	salt0, overlay0, sum0, err := mutationSetup(t.TempDir(), "/src", 0, 101)
-	if err != nil || salt0 != "" || overlay0 != "" || sum0 != "L0" {
-		t.Fatalf("L0 mutation setup = %q %q %q %v", salt0, overlay0, sum0, err)
+	if spec.Template.Name != TemplateCStage0 || spec.Target.ImplantLang != "rust" {
+		t.Fatalf("template spec = %+v", spec)
 	}
 }
 

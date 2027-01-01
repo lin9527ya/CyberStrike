@@ -5,10 +5,25 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
+
+func fakeCargoBinary(t *testing.T) string {
+	t.Helper()
+	name := "cargo"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(p, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CYBERSTRIKE_CARGO", p)
+	return p
+}
 
 func TestWebPreflightRequiresAuthAndValidatesInput(t *testing.T) {
 	env := newWebTestEnv(t)
@@ -36,21 +51,29 @@ func TestWebPreflightRequiresAuthAndValidatesInput(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("disabled preflight status=%d body=%s, want 503", rec.Code, rec.Body.String())
 	}
-	// Invalid JSON -> 400 (simulate enabled environment pointing at a temp dir with go.mod + implant/workhorse)
+	// Invalid JSON -> 400 (simulate enabled environment pointing at a temp dir with implant/workhorse-rs/Cargo.toml)
 	srcDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(srcDir, "go.mod"), []byte("module test\n"), 0o600); err != nil {
+	if err := os.MkdirAll(filepath.Join(srcDir, "implant", "workhorse-rs"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(srcDir, "implant", "workhorse"), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(srcDir, "implant", "workhorse-rs", "Cargo.toml"), []byte("[package]\nname = \"workhorse\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	fakeCargoBinary(t)
 	env.app.cfg.WebBuildSource = srcDir
-	env.app.cfg.WebBuildGoBinary = "go"
 	req = httptest.NewRequest(http.MethodPost, "/api/web/preflight", strings.NewReader(`not-json`))
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec = httptest.NewRecorder()
 	env.web.handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad JSON status=%d body=%s, want 400", rec.Code, rec.Body.String())
+	}
+	// Explicit implant_lang=go is rejected now that the Go build path is removed.
+	req = httptest.NewRequest(http.MethodPost, "/api/web/preflight", strings.NewReader(`{"goos":"linux","implant_lang":"go"}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	env.web.handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Go 构建路径已删除") {
+		t.Fatalf("go language preflight status=%d body=%s, want 400 Go-removed error", rec.Code, rec.Body.String())
 	}
 }

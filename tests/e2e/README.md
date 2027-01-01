@@ -879,8 +879,9 @@ helper (`rust_workhorse_helper_test.go`) builds the release binary once per
 test process and copies it for `-config` launches, payload builds omit
 `--implant-lang` (default Rust), and Wine tests on non-Windows hosts request
 `--rust-target x86_64-pc-windows-gnu` (requires that Rust target and a
-MinGW-w64 linker). The Go Workhorse source and `--implant-lang go` fallback
-remain for later removal decisions. The smoke test also reads each built binary
+MinGW-w64 linker). Phase 2 removed the Go build paths: `--implant-lang go` is
+rejected by `c2ctl build`, BuildFactory and Web build/preflight; the Go
+Workhorse source remains pending a later cleanup decision. The smoke test also reads each built binary
 and asserts it does not embed Cargo registry source paths (`.cargo/registry`,
 `index.crates.io`, or the host Cargo home path). On Linux/WSL2 the full `tests/e2e` package now runs against the Rust
 Workhorse and took 1220.16s (~20m20s) on a 2-vCPU VM (39 passed, 0 failed,

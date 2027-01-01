@@ -304,7 +304,7 @@ export function PayloadsView() {
                   ? buildInfo.reason || 'Web 载荷构建未启用。'
                   : activeListeners.length === 0
                     ? 'Web 载荷构建已启用。请先创建一个启用中的监听器。'
-                    : `Web 载荷构建已启用（Go 工具链可用，单次构建超时 ${buildInfo.timeoutSeconds || 180} 秒）。`}
+                    : `Web 载荷构建已启用（Rust/cargo 工具链可用，单次构建超时 ${buildInfo.timeoutSeconds || 180} 秒）。`}
               </div>
 
               <div className="flex items-center gap-2">

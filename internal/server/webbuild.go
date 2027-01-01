@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -150,32 +149,39 @@ func writeWebAuthError(rw http.ResponseWriter, err error) {
 	writeWebJSON(rw, httpStatus, map[string]any{"error": err.Error()})
 }
 
-func (w *connectWeb) webBuildEnvironment() (sourceDir, goBinary string, enabled bool, reason string) {
+func normalizeWebImplantLang(raw string) (string, error) {
+	implantLang := strings.ToLower(strings.TrimSpace(raw))
+	if implantLang == "" {
+		implantLang = "rust"
+	}
+	if implantLang == "go" {
+		return "", errors.New("implant_lang=go 已移除：Go 构建路径已删除，当前仅支持 rust")
+	}
+	if implantLang != "rust" {
+		return "", errors.New("implant_lang 仅支持 rust")
+	}
+	return implantLang, nil
+}
+
+func (w *connectWeb) webBuildEnvironment() (sourceDir string, enabled bool, reason string) {
 	if w.app == nil {
-		return "", "", false, "Teamserver 实例不可用"
+		return "", false, "Teamserver 实例不可用"
 	}
 	sourceDir = strings.TrimSpace(w.app.cfg.WebBuildSource)
 	if sourceDir == "" {
-		return "", "", false, "Web 载荷构建未启用：启动 Teamserver 时设置 --web-build-source 指向 CyberStrike 源码目录"
+		return "", false, "Web 载荷构建未启用：启动 Teamserver 时设置 --web-build-source 指向 CyberStrike 源码目录"
 	}
 	abs, err := filepath.Abs(sourceDir)
 	if err != nil {
-		return "", "", false, "Web 载荷构建源目录无效"
+		return "", false, "Web 载荷构建源目录无效"
 	}
-	if _, err := os.Stat(filepath.Join(abs, "go.mod")); err != nil {
-		return "", "", false, "Web 载荷构建未启用：源目录缺少 go.mod"
+	if _, err := os.Stat(filepath.Join(abs, "implant", "workhorse-rs", "Cargo.toml")); err != nil {
+		return "", false, "Web 载荷构建未启用：源目录缺少 implant/workhorse-rs/Cargo.toml"
 	}
-	if _, err := os.Stat(filepath.Join(abs, "implant", "workhorse")); err != nil {
-		return "", "", false, "Web 载荷构建未启用：源目录缺少 implant/workhorse"
+	if err := rustbuild.Available(abs, ""); err != nil {
+		return "", false, "Web 载荷构建未启用：" + err.Error()
 	}
-	goBinary = strings.TrimSpace(w.app.cfg.WebBuildGoBinary)
-	if goBinary == "" {
-		goBinary = "go"
-	}
-	if _, err := exec.LookPath(goBinary); err != nil {
-		return "", "", false, "Web 载荷构建未启用：找不到 Go 工具链 " + goBinary
-	}
-	return abs, goBinary, true, ""
+	return abs, true, ""
 }
 
 func (w *connectWeb) handleWebBuildInfo(rw http.ResponseWriter, r *http.Request) {
@@ -187,7 +193,7 @@ func (w *connectWeb) handleWebBuildInfo(rw http.ResponseWriter, r *http.Request)
 		writeWebAuthError(rw, err)
 		return
 	}
-	_, _, enabled, reason := w.webBuildEnvironment()
+	_, enabled, reason := w.webBuildEnvironment()
 	timeout := w.app.cfg.WebBuildTimeout
 	if timeout <= 0 {
 		timeout = 3 * time.Minute
@@ -248,7 +254,7 @@ func (w *connectWeb) handleWebBuild(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (*webPayloadBuild, int, error) {
-	sourceDir, goBinary, enabled, reason := w.webBuildEnvironment()
+	sourceDir, enabled, reason := w.webBuildEnvironment()
 	if !enabled {
 		return nil, http.StatusServiceUnavailable, errors.New(reason)
 	}
@@ -282,17 +288,12 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	if req.Ghost && goos != "windows" {
 		return nil, http.StatusBadRequest, errors.New("Ghost 裁剪档当前仅支持 Windows")
 	}
-	implantLang := strings.ToLower(strings.TrimSpace(req.ImplantLang))
-	if implantLang == "" {
-		implantLang = "rust"
+	implantLang, langErr := normalizeWebImplantLang(req.ImplantLang)
+	if langErr != nil {
+		return nil, http.StatusBadRequest, langErr
 	}
-	if implantLang != "go" && implantLang != "rust" {
-		return nil, http.StatusBadRequest, fmt.Errorf("implant_lang 仅支持 go 或 rust")
-	}
-	if implantLang == "rust" {
-		if err := rustbuild.ValidateTarget(goos, goarch, req.Ghost, false, ""); err != nil {
-			return nil, http.StatusBadRequest, err
-		}
+	if err := rustbuild.ValidateTarget(goos, goarch, req.Ghost, false, ""); err != nil {
+		return nil, http.StatusBadRequest, err
 	}
 	if req.MutationLevel < 0 || req.MutationLevel > 3 {
 		return nil, http.StatusBadRequest, errors.New("mutation_level 必须在 0 到 3 之间")
@@ -381,10 +382,6 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	}
 	outPath := filepath.Join(buildDir, buildID+ext)
 	defer func() { _ = os.Remove(outPath) }()
-	args := []string{"build", "-trimpath", "-buildvcs=false", "-o", outPath}
-	if req.Ghost {
-		args = append(args, "-tags", "ghost")
-	}
 	salt := ""
 	if req.MutationLevel >= 1 {
 		if req.MutationSeed != 0 {
@@ -393,42 +390,19 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 			salt = "0"
 		}
 	}
-	if implantLang == "rust" {
-		output, buildErr := rustbuild.Build(buildCtx, rustbuild.Options{
-			SourceRoot: sourceDir, OutPath: outPath, EmbeddedConfigB64: embeddedConfig,
-			MutationSalt: salt, MutationLevel: uint32(req.MutationLevel), Ghost: req.Ghost, Offline: true,
-		})
-		if buildErr != nil {
-			detail := strings.TrimSpace(output)
-			if len(detail) > 4096 {
-				detail = detail[len(detail)-4096:]
-			}
-			if buildCtx.Err() == context.DeadlineExceeded {
-				return nil, http.StatusGatewayTimeout, fmt.Errorf("载荷构建超时（%s）", timeout)
-			}
-			return nil, http.StatusInternalServerError, fmt.Errorf("载荷构建失败：%v\n%s", buildErr, detail)
+	output, buildErr := rustbuild.Build(buildCtx, rustbuild.Options{
+		SourceRoot: sourceDir, OutPath: outPath, EmbeddedConfigB64: embeddedConfig,
+		MutationSalt: salt, MutationLevel: uint32(req.MutationLevel), Ghost: req.Ghost, Offline: true,
+	})
+	if buildErr != nil {
+		detail := strings.TrimSpace(output)
+		if len(detail) > 4096 {
+			detail = detail[len(detail)-4096:]
 		}
-	} else {
-		ldflags := "-s -w -buildid= -X main.embeddedConfigB64=" + embeddedConfig
-		if salt != "" {
-			ldflags += " -X main.mutationSalt=" + salt
+		if buildCtx.Err() == context.DeadlineExceeded {
+			return nil, http.StatusGatewayTimeout, fmt.Errorf("载荷构建超时（%s）", timeout)
 		}
-		ldflags += fmt.Sprintf(" -X main.mutationLevel=%d", req.MutationLevel)
-		args = append(args, "-ldflags", ldflags, "./implant/workhorse")
-		buildCmd := exec.CommandContext(buildCtx, goBinary, args...)
-		buildCmd.Dir = sourceDir
-		buildCmd.Env = append(os.Environ(),
-			"GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS=")
-		if output, buildErr := buildCmd.CombinedOutput(); buildErr != nil {
-			detail := strings.TrimSpace(string(output))
-			if len(detail) > 4096 {
-				detail = detail[len(detail)-4096:]
-			}
-			if buildCtx.Err() == context.DeadlineExceeded {
-				return nil, http.StatusGatewayTimeout, fmt.Errorf("载荷构建超时（%s）", timeout)
-			}
-			return nil, http.StatusInternalServerError, fmt.Errorf("载荷构建失败：%v\n%s", buildErr, detail)
-		}
+		return nil, http.StatusInternalServerError, fmt.Errorf("载荷构建失败：%v\n%s", buildErr, detail)
 	}
 	info, err := os.Stat(outPath)
 	if err != nil {

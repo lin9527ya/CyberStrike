@@ -40,10 +40,11 @@ type TargetSpec struct {
 	GOARCH   string   `yaml:"goarch,omitempty" json:"goarch,omitempty"`
 	Ghost    bool     `yaml:"ghost,omitempty" json:"ghost,omitempty"`
 	Features []string `yaml:"features,omitempty" json:"features,omitempty"`
-	// ImplantLang selects the Workhorse implementation: "go" (default) or
-	// "rust" (Phase 1 HTTP core; requires cargo + implant/workhorse-rs).
+	// ImplantLang selects the Workhorse implementation. Only "rust" is
+	// supported; empty defaults to "rust" (requires cargo + implant/workhorse-rs).
+	// The legacy Go build path was removed in Phase 2.
 	ImplantLang string `yaml:"implant_lang,omitempty" json:"implant_lang,omitempty"`
-	// RustTarget optionally selects a cargo target triple for implant_lang=rust.
+	// RustTarget optionally selects a cargo target triple.
 	RustTarget string `yaml:"rust_target,omitempty" json:"rust_target,omitempty"`
 }
 
@@ -75,9 +76,9 @@ type BehaviorSpec struct {
 	MaxDurationMS    uint32   `yaml:"max_duration_ms,omitempty" json:"max_duration_ms,omitempty"`
 }
 
-// TemplateSpec selects a native C or ASM template instead of the Go workhorse
-// build. Empty Name keeps the default workhorse pipeline. Supported names:
-// "c-stage0" (or "c") and "asm-stub" (or "asm").
+// TemplateSpec selects a native C or ASM template instead of the Rust
+// Workhorse build. Empty Name keeps the default Rust Workhorse pipeline.
+// Supported names: "c-stage0" (or "c") and "asm-stub" (or "asm").
 type TemplateSpec struct {
 	Name     string `yaml:"name,omitempty" json:"name,omitempty"`
 	Compiler string `yaml:"compiler,omitempty" json:"compiler,omitempty"`
@@ -214,11 +215,11 @@ func (s *Spec) Normalize() error {
 	if s.Target.ImplantLang == "" {
 		s.Target.ImplantLang = "rust"
 	}
-	if s.Target.ImplantLang != "go" && s.Target.ImplantLang != "rust" {
-		return fmt.Errorf("buildfactory: unsupported target.implant_lang %q (want go or rust)", s.Target.ImplantLang)
+	if s.Target.ImplantLang == "go" {
+		return errors.New("buildfactory: target.implant_lang=go is no longer supported (Go build path removed); use rust")
 	}
-	if s.Target.ImplantLang == "rust" && s.Template.Name != "" {
-		return errors.New("buildfactory: native templates require target.implant_lang=go")
+	if s.Target.ImplantLang != "rust" {
+		return fmt.Errorf("buildfactory: unsupported target.implant_lang %q (only rust is supported)", s.Target.ImplantLang)
 	}
 	if s.Source == "" {
 		s.Source = "."
@@ -355,8 +356,8 @@ func (s Spec) SourceRoot() (string, error) {
 	if !info.IsDir() {
 		return "", fmt.Errorf("buildfactory: source %s is not a directory", abs)
 	}
-	if _, err := os.Stat(filepath.Join(abs, "implant", "workhorse")); err != nil {
-		return "", fmt.Errorf("buildfactory: source %s does not contain implant/workhorse", abs)
+	if _, err := os.Stat(filepath.Join(abs, "implant", "workhorse-rs", "Cargo.toml")); err != nil {
+		return "", fmt.Errorf("buildfactory: source %s does not contain implant/workhorse-rs/Cargo.toml", abs)
 	}
 	return abs, nil
 }

@@ -221,8 +221,9 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     与载荷血缘。创建 HTTP 监听器时 Teamserver 会立即在本机绑定 URL 对应的
     `host:port`（`--implant-addr` 已覆盖则复用该端口，否则启动新的 HTTP 入口）；
     绑定失败会回滚监听器创建，Teamserver 重启会自动恢复已有 ACTIVE 监听器端口。
-    构建接口由 `--web-build-source`（默认 `.`，需源码与 Go 工具链，
-    目录无效时禁用并提示）、`--web-build-go`、`--web-build-timeout` 控制。
+    构建接口由 `--web-build-source`（默认 `.`，需源码包含
+    `implant/workhorse-rs/Cargo.toml` 且 cargo 可用，目录无效时禁用并提示）与
+    `--web-build-timeout` 控制；Phase 2 已移除 Go 构建路径。
     C2 控制台支持 `whoami/hostname/ps/ls/cat/stat/rm/bof`、`run [--force] <能力>
     [JSON]`、`use/task/tasks/cancel/claim/release/events/help`，会在所选会话上创建
     任务、轮询状态并展示结果。任务结果经 `/api/web/tasks/<id>/result` 解码为
@@ -1241,7 +1242,7 @@ internal/harden/        进程硬化（Linux RLIMIT_CORE=0）
 internal/runbook/       M7 五级失陷处置 Runbook 定义
 cmd/{teamserver,c2ctl,agentd,builder,analyzer,analyzer-worker,soak}
                         Teamserver / CLI / AI 运行时与 MCP / 构建工厂 / 解析协调器与 worker / 规模基线
-implant/workhorse/      Linux Workhorse 与 Windows/Ghost Go 构建档（含命名管道/中继）
+implant/workhorse/      legacy Go Workhorse 源码（构建路径已移除，待 Phase 3 清理）
 implant/ghost/{common,stage0,stage1}/
                         Ghost 原生链：共享包/ABI 头、C Stage-0 加载器、无导入 Stage-1
 internal/ghostbuild/    Ghost 原生链打包器（--ghost-native，Stage-1/核心加密与 PE 附加包）
@@ -2159,7 +2160,7 @@ PYTHONPATH=sdk/python python -m cyberstrike events --since 0 --limit 5
 #   c.run_task("<session_id>", "linux.whoami", {}, timeout=30, raise_on_error=True)
 ```
 
-## Rust Workhorse 快速验证（Phase 1–4 完成，默认植入体已切换为 Rust）
+## Rust Workhorse 快速验证（Phase 1–4 完成，Phase 2 移除 Go 构建路径，Rust 为唯一植入体构建实现）
 
 ```bash
 # 工具链：Rust stable（Windows GNU target）需要带 libgcc_eh 的 MinGW-w64（如 WinLibs）；
@@ -2167,11 +2168,11 @@ PYTHONPATH=sdk/python python -m cyberstrike events --since 0 --limit 5
 cargo test --manifest-path implant/workhorse-rs/Cargo.toml --locked
 cargo build --release --manifest-path implant/workhorse-rs/Cargo.toml --locked
 
-# 默认植入体已切换为 Rust：c2ctl build / BuildFactory / Web build & preflight 未指定语言时构建 Rust Workhorse；
-# 保留回退：--implant-lang go 或环境变量 CYBERSTRIKE_IMPLANT_LANG=go
+# Rust 为唯一植入体构建实现（Phase 2 已移除 Go 构建路径）：c2ctl build / BuildFactory /
+# Web build & preflight 仅构建 Rust Workhorse；--implant-lang 仅接受 rust（或留空），
+# --implant-lang go / CYBERSTRIKE_IMPLANT_LANG=go 会直接报错
 ./bin/c2ctl build --listener <listener_id> --goos windows --goarch amd64 \
   --out rust-agent.exe --sleep 1 --jitter 10
-./bin/c2ctl build --listener <listener_id> --implant-lang go --out go-agent.exe
 # Rust 支持 HTTP/WS/TCP/DoH/DNS/pipe 载体、代理、心跳工作时段、塑形与 Blob/OOB 大结果
 # Ghost 裁剪档（--features ghost，裁剪 Pivot/RELAY/命名管道服务端与 P2P 监听）与 Windows amd64 原生 Ghost 包装：
 ./bin/c2ctl build --listener <listener_id> --ghost --out ghost-agent.exe
@@ -2204,7 +2205,7 @@ CYBERSTRIKE_RUST_E2E=1 go test ./tests/e2e -run TestRustWorkhorseDefaultBuildSmo
 go test ./... -count=1   # Go 服务端/构建回归仍保持
 ```
 
-> 边界：Rust 为默认植入体，已覆盖 edge L1 / beacon shaping（HTTP/WS）、塑形金丝雀探测、Blob/OOB 大结果与 `TrafficPolicy.blob_kbps` 字节限速，Pivot/Relay/PTY（Windows ConPTY 与 Linux PTY 均已实跑）与 P2P 监听（TCP/RELAY/Windows 命名管道），Bytecode VM、BOF（COFF + Beacon API + 子进程隔离）、BOF-PE 内存加载、全部内置后渗透能力、sleepmask/VirtualLock（客户端密钥状态与 ring 缓存密封、Ghost 切片轮换、Windows `VirtualLock`）以及 `--features ghost`/`--ghost-native`（经 `internal/ghostbuild` 包装 Rust PE 核心；Ghost 档 `linux.p2p_listen` 返回不可用）。Go Workhorse 保留为 `--implant-lang go` 兼容回退，未删除；`tests/e2e` 已全部切换到 Rust Workhorse（共享 helper 每进程构建一次 release 二进制并以 `-config` 启动，构建调用默认 Rust、不再固定 `--implant-lang go`），Go 源码去留待后续决策。Linux 端已在 WSL2 Ubuntu 26.04.1（内核 6.18 WSL2、Go 1.26.8、Rust 1.101.0、gcc 15.2、mingw-w64 13）实机验证：`cargo test --locked` 56 passed、`--features ghost` 51 passed、release 构建、Go 全包短测以及 `CYBERSTRIKE_RUST_E2E=1 go test ./tests/e2e -run TestRustWorkhorseDefaultBuildSmoke` Linux 原生通过。Phase 1 迁移后 `tests/e2e` 全量默认运行 Rust Workhorse：完整套件在 WSL2 实跑 **39 PASS / 0 FAIL / 4 SKIP**（Wine 未安装跳过 2 个、mingw stage0 用例跳过、opt-in smoke 跳过），耗时 1220.16s（约 20 分 20 秒，2 vCPU WSL，建议 `go test ./tests/e2e -timeout 30m` 或分段运行）；此前 Go Workhorse 基线约 11–12 分钟。
+> 边界：Rust 为默认植入体，已覆盖 edge L1 / beacon shaping（HTTP/WS）、塑形金丝雀探测、Blob/OOB 大结果与 `TrafficPolicy.blob_kbps` 字节限速，Pivot/Relay/PTY（Windows ConPTY 与 Linux PTY 均已实跑）与 P2P 监听（TCP/RELAY/Windows 命名管道），Bytecode VM、BOF（COFF + Beacon API + 子进程隔离）、BOF-PE 内存加载、全部内置后渗透能力、sleepmask/VirtualLock（客户端密钥状态与 ring 缓存密封、Ghost 切片轮换、Windows `VirtualLock`）以及 `--features ghost`/`--ghost-native`（经 `internal/ghostbuild` 包装 Rust PE 核心；Ghost 档 `linux.p2p_listen` 返回不可用）。Phase 2 已移除全部 Go 构建路径（`c2ctl build` / BuildFactory / Web build & preflight 仅支持 Rust，`--implant-lang go` 明确报错；`--web-build-go` 与 BuildFactory `--go` 标志删除，原生 C/ASM 模板与 Rust 构建解耦）；`tests/e2e` 已全部切换到 Rust Workhorse（共享 helper 每进程构建一次 release 二进制并以 `-config` 启动，构建调用默认 Rust）。Go Workhorse 源码/单测暂留仓库，待 Phase 3 决策清理。Linux 端已在 WSL2 Ubuntu 26.04.1（内核 6.18 WSL2、Go 1.26.8、Rust 1.101.0、gcc 15.2、mingw-w64 13）实机验证：`cargo test --locked` 56 passed、`--features ghost` 51 passed、release 构建、Go 全包短测以及 `CYBERSTRIKE_RUST_E2E=1 go test ./tests/e2e -run TestRustWorkhorseDefaultBuildSmoke` Linux 原生通过。Phase 1 迁移后 `tests/e2e` 全量默认运行 Rust Workhorse：完整套件在 WSL2 实跑 **39 PASS / 0 FAIL / 4 SKIP**（Wine 未安装跳过 2 个、mingw stage0 用例跳过、opt-in smoke 跳过），耗时 1220.16s（约 20 分 20 秒，2 vCPU WSL，建议 `go test ./tests/e2e -timeout 30m` 或分段运行）；此前 Go Workhorse 基线约 11–12 分钟。
 
 > 路径清理：`internal/rustbuild` 通过 `CARGO_ENCODED_RUSTFLAGS` 注入 `--remap-path-prefix`，把 `CARGO_HOME/registry/src/*` 与 `registry/git/checkouts/*` 映射为虚拟前缀 `cargo-registry`/`cargo-git`（保留已有 `RUSTFLAGS`/`CARGO_ENCODED_RUSTFLAGS`），并通过 Go 单测与 opt-in Rust e2e 断言校验；Windows/Linux release 载荷不再嵌入 `C:\Users\...\.cargo\registry`、`/home/.../.cargo/registry` 或 `index.crates.io` 源路径。
 
@@ -2246,7 +2247,7 @@ go test ./tests/e2e -run 'TestM2WindowsNamedPipeP2P|TestM2GhostStage0NativeLoade
 
 ```bash
 # 需 Windows amd64 目标与 mingw-w64 gcc（或 --ghost-cc / CYBERSTRIKE_GHOST_CC）
-# 单文件 native Ghost：Stage-0 -> 内存 Stage-1 -> 解密的 Ghost 核心（默认 Rust，--implant-lang go 回退 Go）
+# 单文件 native Ghost：Stage-0 -> 内存 Stage-1 -> 解密的 Ghost 核心（Rust 唯一构建实现）
 ./bin/c2ctl build --listener <listener_id> --goos windows --goarch amd64 \
   --ghost-native --ghost-bind-env TARGET_ENV=winlab-123 \
   --sleep 6 --jitter 0 --out ./ghost-native.exe
