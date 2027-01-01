@@ -141,7 +141,7 @@ func TestM9ShapingCanaryRollout(t *testing.T) {
 		t.Helper()
 		outPath := filepath.Join(e.dir, name)
 		killDate := time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339)
-		e.mustCtl("build", "--implant-lang", "go", "--listener", listenerID, "--out", outPath, "--source", e.root,
+		e.mustCtl("build", "--listener", listenerID, "--out", outPath, "--source", e.root,
 			"--server-url", serverURL, "--beacon-shaping", "--sleep", "1", "--jitter", "10", "--kill-date", killDate)
 		logPath := filepath.Join(e.dir, name+".log")
 		logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)

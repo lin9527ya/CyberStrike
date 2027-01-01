@@ -222,7 +222,7 @@ func TestM6MCPAndAgentRuntime(t *testing.T) {
 	}
 	teamserver := buildBinary(t, root, binDir, "./cmd/teamserver", "teamserver")
 	c2ctl := buildBinary(t, root, binDir, "./cmd/c2ctl", "c2ctl")
-	workhorse := buildBinary(t, root, binDir, "./implant/workhorse", "workhorse")
+	workhorse := buildRustWorkhorse(t, root, binDir)
 	agentd := buildBinary(t, root, binDir, "./cmd/agentd", "agentd")
 
 	adminAddr := "127.0.0.1:" + itoa(freePort(t))

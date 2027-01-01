@@ -874,12 +874,19 @@ it builds a payload with no `--implant-lang`, asserts `payloads show` records
 `implant_lang=rust` and `ghost=true`, runs the default and `--ghost` payloads
 against a real Teamserver, verifies `linux.whoami` commits on both, and asserts
 Ghost-profile `linux.p2p_listen` fails with the Ghost build profile message.
-All other legacy e2e tests that expect Go Workhorse behavior pass
-`--implant-lang go` explicitly. The smoke test also reads each built binary
+All other e2e tests now run against the Rust Workhorse by default: the shared
+helper (`rust_workhorse_helper_test.go`) builds the release binary once per
+test process and copies it for `-config` launches, payload builds omit
+`--implant-lang` (default Rust), and Wine tests on non-Windows hosts request
+`--rust-target x86_64-pc-windows-gnu` (requires that Rust target and a
+MinGW-w64 linker). The Go Workhorse source and `--implant-lang go` fallback
+remain for later removal decisions. The smoke test also reads each built binary
 and asserts it does not embed Cargo registry source paths (`.cargo/registry`,
-`index.crates.io`, or the host Cargo home path). On Linux/WSL2 the full `tests/e2e` package takes
-about 11–12 minutes on a 2-vCPU VM (run with `-timeout 20m` or run M5
-separately); Wine-dependent cases skip when the local Wine runtime is absent.
+`index.crates.io`, or the host Cargo home path). On Linux/WSL2 the full `tests/e2e` package now runs against the Rust
+Workhorse and took 1220.16s (~20m20s) on a 2-vCPU VM (39 passed, 0 failed,
+4 skipped; run with `-timeout 30m`/`40m` or run M5 separately — M5 alone takes
+about 4 minutes). Wine-dependent cases skip when the local Wine runtime (and
+for Windows payloads the `x86_64-pc-windows-gnu` Rust target) is absent.
 
 ## Software inventory capability (`TestM10SoftwareEnumCapability`, Linux)
 

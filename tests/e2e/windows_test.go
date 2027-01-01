@@ -78,10 +78,12 @@ func TestWindowsGhostBOF(t *testing.T) {
 	listenerID := fields[1]
 
 	exePath := filepath.Join(dir, "ghost-windows.exe")
-	buildOut := e.mustCtl("build", "--implant-lang", "go", "--listener", listenerID, "--out", exePath,
+	buildArgs := []string{"build", "--listener", listenerID, "--out", exePath,
 		"--source", root, "--goos", "windows", "--goarch", "amd64", "--ghost",
 		"--sleep", "1", "--jitter", "10",
-		"--kill-date", time.Now().UTC().Add(24*time.Hour).Format(time.RFC3339))
+		"--kill-date", time.Now().UTC().Add(24*time.Hour).Format(time.RFC3339)}
+	buildArgs = append(buildArgs, rustCrossTargetArgs("windows", "amd64")...)
+	buildOut := e.mustCtl(buildArgs...)
 	parseBuildOutput(t, buildOut)
 
 	logFile, err := os.OpenFile(e.whLog, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)

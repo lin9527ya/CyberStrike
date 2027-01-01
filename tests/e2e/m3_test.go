@@ -272,7 +272,7 @@ func TestM3EdgeEnvelopeLifecycle(t *testing.T) {
 	killDate := time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339)
 	buildEdgePayload := func(outPath string) string {
 		t.Helper()
-		buildOut := e.mustCtl("build", "--implant-lang", "go", "--listener", listenerID, "--out", outPath, "--source", root,
+		buildOut := e.mustCtl("build", "--listener", listenerID, "--out", outPath, "--source", root,
 			"--edge-url", "https://"+primaryListen, "--edge-url", "https://"+backupListen,
 			"--sleep", "1", "--jitter", "10", "--kill-date", killDate)
 		payloadID, _ := parseBuildOutput(t, buildOut)

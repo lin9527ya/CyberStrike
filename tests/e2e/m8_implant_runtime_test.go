@@ -35,7 +35,7 @@ func m8StartEnv(t *testing.T, name string) (*e2eEnv, string) {
 	}
 	e.teamserver = buildBinary(t, root, binDir, "./cmd/teamserver", "teamserver")
 	e.c2ctl = buildBinary(t, root, binDir, "./cmd/c2ctl", "c2ctl")
-	e.workhorse = buildBinary(t, root, binDir, "./implant/workhorse", "workhorse")
+	e.workhorse = buildRustWorkhorse(t, root, binDir)
 	e.adminAddr = "127.0.0.1:" + itoa(freePort(t))
 	e.implantAddr = "127.0.0.1:" + itoa(freePort(t))
 

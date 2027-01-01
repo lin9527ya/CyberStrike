@@ -142,7 +142,7 @@ func TestM9BeaconShapingDirect(t *testing.T) {
 		t.Helper()
 		outPath := filepath.Join(e.dir, name)
 		killDate := time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339)
-		buildOut := e.mustCtl("build", "--implant-lang", "go", "--listener", listenerID, "--out", outPath, "--source", e.root,
+		buildOut := e.mustCtl("build", "--listener", listenerID, "--out", outPath, "--source", e.root,
 			"--server-url", serverURL, "--beacon-shaping", "--sleep", "1", "--jitter", "10", "--kill-date", killDate)
 		parseBuildOutput(t, buildOut)
 		logPath := filepath.Join(e.dir, name+".log")

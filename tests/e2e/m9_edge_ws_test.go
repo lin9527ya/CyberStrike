@@ -110,7 +110,7 @@ func TestM9EdgeWebSocketCarrier(t *testing.T) {
 
 	killDate := time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339)
 	payloadPath := filepath.Join(dir, "payload-edge-ws")
-	buildOut := e.mustCtl("build", "--implant-lang", "go", "--listener", listenerID, "--out", payloadPath, "--source", root,
+	buildOut := e.mustCtl("build", "--listener", listenerID, "--out", payloadPath, "--source", root,
 		"--edge-url", "https://"+edgeListen, "--edge-transport", "ws",
 		"--sleep", "1", "--jitter", "10", "--kill-date", killDate)
 	parseBuildOutput(t, buildOut)

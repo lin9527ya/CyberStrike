@@ -4,7 +4,7 @@
 > 适用：`implant/workhorse`（Go Workhorse）→ Rust Workhorse 重构  
 > 定位：仅用于有明确授权的红队演练与渗透测试；控制面/策略/RoE/审批/租约/审计边界不变。
 >
-> 状态（2027-01-01）：Phase 0–4 已完成并收口，`c2ctl build`/BuildFactory/Web build/preflight 默认植入体已切换为 Rust，Go Workhorse 保留为 `--implant-lang go` 兼容回退；Linux 端已在 WSL2 Ubuntu 26.04.1 实机完成构建、Rust 单测、Go 全包短测、完整 e2e 与 Rust opt-in e2e 验证（见文末 Linux 实证小节）。
+> 状态（2027-01-01）：Phase 0–4 已完成并收口，`c2ctl build`/BuildFactory/Web build/preflight 默认植入体已切换为 Rust，Go Workhorse 保留为 `--implant-lang go` 兼容回退；`tests/e2e` 已完成 Phase 1 迁移，全部用例默认构建并运行 Rust Workhorse；Linux 端已在 WSL2 Ubuntu 26.04.1 实机完成构建、Rust 单测、Go 全包短测、完整 e2e 与 Rust opt-in e2e 验证（见文末 Linux 实证小节）。
 
 ## 1. 背景与目标
 
@@ -277,7 +277,7 @@ Parity 验收矩阵（相对 Go Workhorse，Windows amd64 实测 + 单测；Linu
 - 睡眠掩码与 Go 一样是在进程内密封密钥状态与 ring 缓存 payload（XChaCha20-Poly1305 + Windows `VirtualLock`），不是 Go `.text`/栈代码页加密（Ekko/Foliage 式代码页保护仍未实现）；Ghost 档的 4 切片睡眠与掩码轮换为定时器驱动，非 APC/定时器回调执行加密。
 - Ghost 原生链仍将解密后的核心写入 `%TEMP%` 隐藏临时可执行文件启动（Stage-1 尽力删除/延迟删除），不是完全无文件反射加载；`ghost-native` 仅支持 Windows amd64，需要 mingw-w64。
 - Rust release 构建仍有编译警告（未逐项清理）；Web 构建 UI 未新增语言/幽灵选择控件（服务端默认 Rust 并接受 `implant_lang` 字段，Ghost 画面复选框已可用）。
-- Go Workhorse 保留为兼容回退；是否删除 Go 源码待后续单独决策。Phase 3 计划中提到的“控制台基础命令包”（pwd/find/grep 等）在 Go 内置能力中亦不存在，未新增为 capability（Rust 内置能力集合与 Go 对齐）。
+- Go Workhorse 保留为兼容回退；是否删除 Go 源码待后续单独决策（Phase 1 已将全部 e2e 切换到 Rust Workhorse 验证，见下节）。Phase 3 计划中提到的“控制台基础命令包”（pwd/find/grep 等）在 Go 内置能力中亦不存在，未新增为 capability（Rust 内置能力集合与 Go 对齐）。
 
 ### Linux/WSL2 实机验证与修复（2027-01-01）
 
@@ -286,7 +286,7 @@ Parity 验收矩阵（相对 Go Workhorse，Windows amd64 实测 + 单测；Linu
 验证结果：
 - Rust：`cargo test --locked` 52 passed（Linux cfg，跳过 Windows-only 测试）；`--features ghost` 47 passed；`cargo build --release --locked`（normal 与 ghost）通过；新增 `mutation_fingerprint_matches_buildfactory_contract` 等测试覆盖 BuildFactory 指纹契约。
 - Go：`go build ./...`、`go test -short -count=1 ./internal/... ./cmd/... ./pkg/... ./implant/... ./edge/...` 全部通过；`go test ./tests/e2e -count=1`（`-timeout 9m` 分两段执行）：39 个用例中 M5 `TestM5BuildFactoryAnalyzerAndCleanup` 单独通过（约 308s），其余 34 通过、4 跳过（2 个本地 Wine 缺失、`TestWindowsGhostBOF`、默认跳过的 opt-in `TestRustWorkhorseDefaultBuildSmoke`）；设置 `CYBERSTRIKE_RUST_E2E=1` 后 `TestRustWorkhorseDefaultBuildSmoke` 在 Linux 原生通过（119s）。
-- 说明：本 2 vCPU WSL 上完整 e2e 串行耗时约 11–12 分钟，超过 `go test` 默认 10 分钟包超时，需使用 `-timeout 20m` 或分段运行（文档/CLAUDE 已记录）。
+- 说明：Go Workhorse 基线在 2 vCPU WSL 上完整 e2e 串行约 11–12 分钟；Phase 1 切到 Rust Workhorse 后约 20 分 20 秒（1220.16s），超过 `go test` 默认 10 分钟包超时，需使用 `-timeout 30m`/`40m` 或分段运行（文档/CLAUDE 已记录）。
 
 Linux 实机暴露并修复的问题：
 1. **Rust 主机目标误判**：`internal/rustbuild.ValidateTarget` 原先拒绝所有非 Windows 目标且无 `--rust-target` 的构建，导致 Linux 主机上默认 Rust `c2ctl build` 直接失败；改为允许与 `runtime.GOOS/GOARCH` 匹配的主机目标，跨目标仍需显式 `--rust-target`；新增 `internal/rustbuild/rustbuild_test.go`。
@@ -297,7 +297,7 @@ Linux 实机暴露并修复的问题：
 
 Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包短测与 vet、`CYBERSTRIKE_RUST_E2E=1` Windows 原生 Rust e2e、`supply-chain-check.sh` 均通过。
 
-仍保留边界：WSL 未安装 Wine（2 个 Wine 用例跳过）；`TestWindowsGhostBOF` 在 Linux 跳过；Linux 下 `linux.bof` 仍无 Beacon API 解析器、BOF-PE 仅 Windows/amd64（与 Go 一致）；Rust 默认二进制的 Cargo registry 源路径已通过 `rustbuild` 的 `--remap-path-prefix` 清理（见下节）；完整 e2e 在 2 vCPU WSL 上耗时约 11–12 分钟，需要 `-timeout 20m`。
+仍保留边界：WSL 未安装 Wine（2 个 Wine 用例跳过）；`TestWindowsGhostBOF` 在 Linux 跳过；Linux 下 `linux.bof` 仍无 Beacon API 解析器、BOF-PE 仅 Windows/amd64（与 Go 一致）；Rust 默认二进制的 Cargo registry 源路径已通过 `rustbuild` 的 `--remap-path-prefix` 清理（见下节）；完整 e2e 在 2 vCPU WSL 上 Go 基线约 11–12 分钟、迁移 Rust Workhorse 后约 20 分 20 秒，需要 `-timeout 30m`/`40m`。
 
 ### Cargo registry 源路径清理（2027-01-01）
 
@@ -324,3 +324,10 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - Rust `src/capability/share.rs` 与 Go `implant/workhorse/caps_share*.go` 对齐：Linux 复用 `software::read_text_limited`（单文件 ≤16 MiB）只读解析 `/etc/samba/smb.conf`（忽略 `[global]`，节内 `path/comment/read only/writable/writeable/printable/printer/available`）、`/etc/exports` 与 `/etc/exports.d/*.exports`（最多 64 个文件，每个客户端规格生成一条记录并保留 `clients`/`options`）；Windows 通过 netapi32 `NetShareEnum` level 1（`#[link(name = "netapi32")] extern "system"`，`SHARE_INFO_1` 24 字节布局，`NetApiBufferFree` 释放）枚举本机 SMB 共享，类型映射 disk/print/device/ipc/unknown；去重排序与 `max_items`（1..512，默认 64）截断一致，未知参数由 `Params::reject_unknown` 拒绝。
 - 测试：Rust `share_enum_parsers_and_capability` 覆盖 Samba/NFS 解析、终态化排序截断去重、非法参数与能力调用（Windows 实机断言本机共享 ≥1 且 `sources` 含 `windows_smb`）；Windows 63/57、Linux（WSL2）56/51 项 Rust 单测全部通过；Linux e2e `TestM10ShareEnumCapability` 验证低噪声无审批 COMMITTED、空主机结果与临时写入 Samba/NFS 配置后的来源回显（验证后已清理）。
+
+### Phase 1：e2e 全量迁移到 Rust Workhorse（2027-01-01）
+
+- 新增 `tests/e2e/rust_workhorse_helper_test.go`：`TestMain` 管理共享缓存目录，`buildRustWorkhorse` 通过 `internal/rustbuild.Build` 每进程只做一次 release 构建，并复制到各测试 `binDir` 以 `-config` 启动；13 处直接 `buildBinary("./implant/workhorse")` 改为该 helper。
+- 删除 11 个 e2e 文件中的 `--implant-lang go` 固定参数（改为默认 Rust），`webui_test.go` 的 Web 构建请求移除 `implant_lang:"go"`；Wine 用例（`windows_test.go`、`m2_pipe_test.go`）在非 Windows 主机追加 `--rust-target x86_64-pc-windows-gnu`（需安装该 target 与 mingw 链接器）。
+- Go Workhorse 源码、`--implant-lang go` 回退与构建工厂/服务端 Go 分支保持不动；`tests/e2e/README.md` 同步说明 e2e 已默认使用 Rust Workhorse。
+- 验证：WSL2 Ubuntu 26.04.1（2 vCPU）`go test ./tests/e2e -count=1 -v -timeout 40m` 全量运行 **39 PASS / 0 FAIL / 4 SKIP**，耗时 1220.16s（约 20 分 20 秒）；4 个跳过为 `TestM2WindowsNamedPipeP2P`/`TestWindowsGhostBOF`（Wine 未安装）、`TestM2GhostStage0NativeLoader`（缺 mingw stage0 环境）与 opt-in `TestRustWorkhorseDefaultBuildSmoke`（未设 `CYBERSTRIKE_RUST_E2E=1`）。M5 232.67s、M1 118.58s、M3Edge 106.00s、M9Canary 96.70s、M9Beacon 94.62s、M9Heartbeat 69.83s。共享 helper 仅首次编译 release（~45s），其余用例复用；每次 `c2ctl build` 因配置/变异环境变量变化触发增量重建（约 20s/次）。为避免超时，文档记录使用 `-timeout 30m`/`40m`。

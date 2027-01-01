@@ -29,7 +29,7 @@ func TestM4P2PTopologyAndCascadeCancel(t *testing.T) {
 	}
 	e.teamserver = buildBinary(t, root, binDir, "./cmd/teamserver", "teamserver")
 	e.c2ctl = buildBinary(t, root, binDir, "./cmd/c2ctl", "c2ctl")
-	e.workhorse = buildBinary(t, root, binDir, "./implant/workhorse", "workhorse")
+	e.workhorse = buildRustWorkhorse(t, root, binDir)
 	e.adminAddr = "127.0.0.1:" + itoa(freePort(t))
 	e.implantAddr = "127.0.0.1:" + itoa(freePort(t))
 
@@ -81,7 +81,7 @@ func TestM4P2PTopologyAndCascadeCancel(t *testing.T) {
 
 	childExe := filepath.Join(dir, "child")
 	killDate := time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339)
-	childBuild := e.mustCtl("build", "--implant-lang", "go", "--listener", listenerID, "--out", childExe,
+	childBuild := e.mustCtl("build", "--listener", listenerID, "--out", childExe,
 		"--source", root, "--server-url", "http://"+relayAddr,
 		"--sleep", "30", "--jitter", "0", "--kill-date", killDate)
 	parseBuildOutput(t, childBuild)

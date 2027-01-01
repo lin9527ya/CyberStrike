@@ -33,7 +33,7 @@ func TestM7HardeningDiagnosticsChaosAndRunbooks(t *testing.T) {
 	}
 	teamserver := buildBinary(t, root, binDir, "./cmd/teamserver", "teamserver")
 	c2ctl := buildBinary(t, root, binDir, "./cmd/c2ctl", "c2ctl")
-	workhorse := buildBinary(t, root, binDir, "./implant/workhorse", "workhorse")
+	workhorse := buildRustWorkhorse(t, root, binDir)
 
 	// Hardware-key (Ed25519 offline signing) configuration for irreversible actions.
 	shredKey, err := pki.GenerateColdRoot()

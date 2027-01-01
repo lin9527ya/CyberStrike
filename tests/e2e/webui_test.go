@@ -319,7 +319,7 @@ func TestM4WebGovernanceConsole(t *testing.T) {
 
 	// Build and download a real payload entirely through the Web API.
 	buildBody, _ := json.Marshal(map[string]any{
-		"listener_id": listenerID, "name": "web-e2e", "goos": "linux", "goarch": "amd64", "implant_lang": "go",
+		"listener_id": listenerID, "name": "web-e2e", "goos": "linux", "goarch": "amd64",
 		"ghost": false, "sleep_sec": 1, "jitter_pct": 10,
 	})
 	buildReq, _ := http.NewRequest(http.MethodPost, baseURL+"/api/web/build", bytes.NewReader(buildBody))
