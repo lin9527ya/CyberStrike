@@ -147,6 +147,13 @@ func TestM12CapabilityPackV3GovernanceAndRegistryCleanup(t *testing.T) {
 	if err != nil || systemdTask.GetState() != pb.TaskState_TASK_STATE_QUEUED {
 		t.Fatalf("systemd_unit_enum human state=%v err=%v verdict=%+v", systemdTask.GetState(), err, systemdTask.GetPolicyVerdict())
 	}
+	suidTask, err := h.eng.Create(h.ctx, CreateInput{
+		SessionID: sid, CapabilityID: "linux.suid_enum", ParamsJSON: []byte(`{"max_items":16}`),
+		IdempotencyKey: "idem-v3-suid", TraceID: "trace-v3-suid", ActorID: "alice",
+	})
+	if err != nil || suidTask.GetState() != pb.TaskState_TASK_STATE_QUEUED {
+		t.Fatalf("suid_enum human state=%v err=%v verdict=%+v", suidTask.GetState(), err, suidTask.GetPolicyVerdict())
+	}
 
 	// registry_write footprint is bound to the registry_delete cleanup recipe.
 	hClean := newHarness(t)

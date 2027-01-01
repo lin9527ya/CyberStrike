@@ -98,6 +98,7 @@ var capabilityAttack = map[string][]string{
 	"linux.dns_enum":          {"T1016"},
 	"linux.unix_socket_enum":  {"T1049"},
 	"linux.systemd_unit_enum": {"T1007"},
+	"linux.suid_enum":         {"T1083"},
 	"linux.reg":               {"T1012"},
 	"linux.registry_write":    {"T1112"},
 	"linux.registry_delete":   {"T1070"},

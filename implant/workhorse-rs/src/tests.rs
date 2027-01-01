@@ -5257,3 +5257,109 @@ async fn systemd_unit_enum_parsers_and_capability() {
         assert_eq!(ext_bool(&st, "supported"), false);
     }
 }
+
+#[tokio::test]
+async fn suid_enum_parsers_and_capability() {
+    use crate::capability::suid::{
+        finalize_suid_entries, parse_id_names, SuidEntry,
+    };
+
+    let passwd = "root:x:0:0:root:/root:/bin/sh\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\n# comment\nbroken\n";
+    let owners = parse_id_names(passwd);
+    assert_eq!(owners.get(&0).map(String::as_str), Some("root"));
+    assert_eq!(owners.get(&33).map(String::as_str), Some("www-data"));
+    assert_eq!(owners.len(), 2);
+    let groups = parse_id_names("root:x:0:\nadm:x:4:syslog\n");
+    assert_eq!(groups.get(&4).map(String::as_str), Some("adm"));
+
+    let passwd_entry = SuidEntry {
+        path: "/usr/bin/passwd".into(),
+        source: "usr_bin".into(),
+        setuid: true,
+        setgid: false,
+        owner: "root".into(),
+        group: "root".into(),
+        uid: 0,
+        gid: 0,
+        mode: "4755".into(),
+        size_bytes: 68208,
+    };
+    let su_entry = SuidEntry {
+        path: "/usr/bin/su".into(),
+        source: "usr_bin".into(),
+        setuid: true,
+        setgid: false,
+        owner: "root".into(),
+        group: "root".into(),
+        uid: 0,
+        gid: 0,
+        mode: "4755".into(),
+        size_bytes: 55656,
+    };
+    let mount_entry = SuidEntry {
+        path: "/usr/sbin/mount".into(),
+        source: "usr_sbin".into(),
+        setuid: true,
+        setgid: true,
+        owner: "root".into(),
+        group: "root".into(),
+        uid: 0,
+        gid: 0,
+        mode: "6755".into(),
+        size_bytes: 43912,
+    };
+    let all = vec![
+        mount_entry.clone(),
+        su_entry.clone(),
+        passwd_entry.clone(),
+        passwd_entry.clone(),
+    ];
+    let v = finalize_suid_entries(
+        "linux",
+        vec!["usr_sbin".into(), "usr_bin".into(), "usr_bin".into()],
+        all.clone(),
+        2,
+    );
+    assert_eq!(v["count"], 2);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["usr_bin", "usr_sbin"]));
+    assert_eq!(v["entries"][0]["path"], "/usr/bin/passwd");
+    assert_eq!(v["entries"][0]["mode"], "4755");
+    assert_eq!(v["entries"][0]["setuid"], true);
+    assert_eq!(v["entries"][0]["setgid"], false);
+    assert_eq!(v["entries"][1]["path"], "/usr/bin/su");
+    assert_eq!(v["entries"][1]["size_bytes"], 55656);
+
+    let dedup = finalize_suid_entries(
+        "linux",
+        vec!["usr_bin".into()],
+        vec![passwd_entry.clone(), passwd_entry],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.suid_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.suid_enum", serde_json::json!({"max_items":8}))
+        .await
+        .expect("suid_enum");
+    if cfg!(target_os = "linux") {
+        assert!(ext_bool(&st, "supported"));
+        assert_eq!(ext_str(&st, "os"), "linux");
+        let count = ext_num(&st, "count");
+        assert!(count <= 8.0, "count={count}");
+    } else {
+        assert_eq!(ext_bool(&st, "supported"), false);
+    }
+}
