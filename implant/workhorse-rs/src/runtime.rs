@@ -260,9 +260,13 @@ impl TaskRuntime {
         });
     }
 
-    pub fn on_completed(&mut self, done: CompletedTask, pending: &mut Vec<pb::TaskResult>) {
+    /// Records one finished task result in the dedupe ring and returns it so
+    /// the poll loop can route large results into the blob outbox (inline
+    /// `pending` vs FRAME_TYPE_BLOB) mirroring Go's queueResult.
+    pub fn on_completed(&mut self, done: CompletedTask) -> Option<pb::TaskResult> {
         self.running.remove(&done.task_id);
         self.boosted.remove(&done.task_id);
+        let mut out = None;
         if self.cancelled.contains(&done.task_id) {
             // Operator cancel won: drop the final result.
         } else {
@@ -272,9 +276,10 @@ impl TaskRuntime {
                 self.tasks_failed += 1;
             }
             self.ring.put(done.result.clone());
-            pending.push(done.result);
+            out = Some(done.result);
         }
         self.pump();
+        out
     }
 
     fn pump(&mut self) {

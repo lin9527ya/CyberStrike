@@ -64,6 +64,9 @@ pub struct Client {
     cfg: ImplantConfig,
     keys: Keys,
     http: reqwest::Client,
+    /// Separate client for OOB chunk PUTs: redirects are followed manually in
+    /// blobout so the hub bearer token never leaks across redirects.
+    oob_http: reqwest::Client,
     carrier: CarrierState,
     endpoints: Vec<EndpointState>,
     endpoint_idx: usize,
@@ -98,6 +101,24 @@ pub struct Client {
     pub probe_due: bool,
     probe_retry_after_report: bool,
     rollout_deadline: Option<Instant>,
+}
+
+fn build_http_client(
+    cfg: &ImplantConfig,
+    tls_fp: Option<&crate::tls::TlsFingerprintConfig>,
+    timeout: Duration,
+    no_redirect: bool,
+) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder().timeout(timeout);
+    if let Some(raw) = cfg.proxy_url.as_ref().filter(|p| !p.trim().is_empty()) {
+        let p = reqwest::Proxy::all(raw.trim()).map_err(|e| format!("config: proxy: {e}"))?;
+        builder = builder.proxy(p);
+    }
+    builder = crate::tls::apply_to_reqwest(builder, tls_fp)?;
+    if no_redirect {
+        builder = builder.redirect(reqwest::redirect::Policy::none());
+    }
+    builder.build().map_err(|e| format!("http client: {e}"))
 }
 
 impl Client {
@@ -146,13 +167,8 @@ impl Client {
             edge_key = key;
             beacon = true;
         }
-        let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(20));
-        if let Some(raw) = cfg.proxy_url.as_ref().filter(|p| !p.trim().is_empty()) {
-            let p = reqwest::Proxy::all(raw.trim()).map_err(|e| format!("config: proxy: {e}"))?;
-            builder = builder.proxy(p);
-        }
-        builder = crate::tls::apply_to_reqwest(builder, tls_fp.as_ref())?;
-        let http = builder.build().map_err(|e| format!("http client: {e}"))?;
+        let http = build_http_client(&cfg, tls_fp.as_ref(), Duration::from_secs(20), false)?;
+        let oob_http = build_http_client(&cfg, tls_fp.as_ref(), Duration::from_secs(30), true)?;
         let endpoints = cfg.endpoint_states();
         if endpoints.is_empty() {
             return Err("config: no endpoint available for Rust Workhorse carrier".into());
@@ -162,7 +178,7 @@ impl Client {
         cfg.beacon_shaping = None;
         let carrier = CarrierState::new(proxy, tls_fp);
         let mut client = Self {
-            keys, http, carrier, endpoints, endpoint_idx: 0,
+            keys, http, oob_http, carrier, endpoints, endpoint_idx: 0,
             peer_static: keys_config_peer(&cfg)?,
             previous_peer_static: None,
             server_key_epoch: cfg.peer_static_epoch(),
@@ -619,6 +635,10 @@ fn endpoint_uses_ws_style(ep: &EndpointState) -> bool {
 }
 
 impl Client {
+    pub fn oob_http(&self) -> &reqwest::Client {
+        &self.oob_http
+    }
+
     pub fn candidate_active(&self) -> bool {
         self.candidate_active
     }
