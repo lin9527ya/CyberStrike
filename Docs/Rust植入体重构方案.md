@@ -432,3 +432,11 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 - Rust `memledger.rs`：线程安全区段账本（`id/base/size/tier/policy/tag`），`register_region`/`unregister_region`/`snapshot`/`find_containing`/`stats`；BOF-PE（`bof_pe`）与 COFF（`coff_bof`）以 `CodeModule/DeepEncrypt` 登记，错误路径/`Module::close`（清零释放后）/`Drop` 注销。
 - 原生 Ghost：`ghost_abi.h` 的 `ghost_stage1_api_t` 新增 `Sleep`；Stage-0 填充 `api.Sleep`；`ghostbuild.Options.DripDelayMs` 校验 ≤1000 并注入 `-DCS_GHOST_DRIP_DELAY_MS`/`-DCS_GHOST_DRIP_CHUNK_BYTES=65536u`；Stage-1 `cs_write_all` 以 64 KiB 分片写核心并在片间调用 `api->Sleep(delay)`（0 不调用）。
 - 测试：Go `provision`/`buildfactory`/`ghostbuild`（`TestDripDelayValidationAndStage1Flags`、原生链 `DripDelayMs=1`）/`server`；Rust `config_drip_delay_default_and_bounds`、`drip_chunked_copy_and_memory_ledger`；Windows Rust 80/74、Linux（WSL2）73/68；Linux e2e `TestM10CheckinDelayConfig` 增补 `--drip-delay-ms 25`。
+
+### 隐蔽基线：SleepMask 代码页/堆保护与安全点门控（2027-01-02）
+
+- `safepoint.rs`：`SleepTier::{Active,Light,Deep}`、`classify`、`WorkerGuard`（`TaskRuntime::spawn` 每个任务持有）、`begin_sleep`/`begin_sleep_with` 50ms 静默等待与超时/并发降级、`SleepPermit` RAII 维护 `DEEP_ACTIVE`；主循环 idle sleep 仅 Deep 许可执行深层保护，L1/L2 不做页翻转。
+- `memcloak.rs`：`SecretPage` 页对齐隔离堆页（mmap/VirtualAlloc、mlock/VirtualLock、Linux MADV_DONTDUMP，`memledger` Secret/DeepEncrypt/ReadWrite 注册，`PROT_NONE`/`PAGE_NOACCESS` 遮蔽与恢复，Drop 零化+释放+注销）；`CodeCloak` 对 parked CodeModule/DeepEncrypt 统一保护区段执行 XChaCha20-Poly1305 原地加密/恢复（临时密钥 ProtectedKey、tag 区段外、AAD `cyberstrike/workhorse/sleepmask/code/v1`、失败回滚、Drop 兜底）。
+- `sleepmask.rs`：`SleepGuard` sealed state 迁入 `SecretPage`，`cloak_for_deep_sleep`/`uncloak_deep` 协同 secret page 与 CodeCloak，`rotate` 在遮蔽中临时恢复 secret page 后重新遮蔽，`restore`/Drop 先解除遮蔽。
+- `memledger.rs`：新增 `RegionProtect` 与 `parked`；BOF/BOF-PE/COFF 仍为 Mixed/parked=false，活跃代码不被遮蔽。
+- 测试：Rust 新增 `sleepmask_deep_cloak_safepoint_and_memcloak`；Windows 81/75、Linux（WSL2）74/69；Linux e2e `TestM10CheckinDelayConfig` + `TestM8ConcurrentTasksKeepBeaconResponsive` 通过。边界：主二进制 `.text` 自加密未启用（多线程 tokio 运行时）；CodeCloak 目前仅对显式 parked 统一保护区段生效。

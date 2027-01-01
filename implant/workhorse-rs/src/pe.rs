@@ -431,6 +431,8 @@ mod win {
             size as u64,
             crate::memledger::RegionTier::CodeModule,
             crate::memledger::CloakPolicy::DeepEncrypt,
+            crate::memledger::RegionProtect::Mixed,
+            false,
             "bof_pe",
         );
         let cleanup = move |base: usize| {

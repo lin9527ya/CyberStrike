@@ -379,6 +379,8 @@ mod win {
             alloc_size as u64,
             crate::memledger::RegionTier::CodeModule,
             crate::memledger::CloakPolicy::DeepEncrypt,
+            crate::memledger::RegionProtect::Mixed,
+            false,
             "coff_bof",
         );
         struct SlotState {
@@ -587,6 +589,8 @@ mod unix {
             total as u64,
             crate::memledger::RegionTier::CodeModule,
             crate::memledger::CloakPolicy::DeepEncrypt,
+            crate::memledger::RegionProtect::Mixed,
+            false,
             "coff_bof",
         );
         let cleanup = move |ptr: *mut libc::c_void, len: usize| {

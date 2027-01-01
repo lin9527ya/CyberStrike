@@ -160,7 +160,7 @@ fn config_drip_delay_default_and_bounds() {
 fn drip_chunked_copy_and_memory_ledger() {
     use crate::memledger::{
         find_containing, register_region, snapshot, stats, unregister_region, CloakPolicy,
-        RegionTier,
+        RegionProtect, RegionTier,
     };
 
     let mut dst = vec![0u8; 30];
@@ -187,6 +187,8 @@ fn drip_chunked_copy_and_memory_ledger() {
         0x2000,
         RegionTier::CodeModule,
         CloakPolicy::DeepEncrypt,
+        RegionProtect::ExecuteRead,
+        false,
         "test_module",
     );
     let secret_id = register_region(
@@ -194,6 +196,8 @@ fn drip_chunked_copy_and_memory_ledger() {
         0x100,
         RegionTier::Secret,
         CloakPolicy::ZeroizeOnly,
+        RegionProtect::ReadWrite,
+        false,
         "test_secret",
     );
     assert_ne!(id, secret_id);
@@ -203,6 +207,8 @@ fn drip_chunked_copy_and_memory_ledger() {
     assert_eq!(rec.size, 0x2000);
     assert_eq!(rec.tier, RegionTier::CodeModule);
     assert_eq!(rec.policy, CloakPolicy::DeepEncrypt);
+    assert_eq!(rec.protect, RegionProtect::ExecuteRead);
+    assert!(!rec.parked);
     assert_eq!(rec.tag, "test_module");
     assert_eq!(find_containing(base + 0x100).map(|r| r.id), Some(id));
     assert_eq!(find_containing(base + 0x2000), None);
@@ -4051,7 +4057,7 @@ async fn sleepmask_seals_restores_rotates_client_and_ring() {
     // A tampered sealed blob fails restore and leaves the state masked.
     let mut guard2 = crate::sleepmask::seal_sleep_state(&mut client, &mut rt).expect("seal2");
     let masked_state2 = client.serialize_sleep_state();
-    guard2.sealed[30] ^= 0xff;
+    guard2.tamper_sealed(30);
     assert!(guard2.restore(&mut client, &mut rt).is_err());
     assert_eq!(client.serialize_sleep_state(), masked_state2);
     assert_ne!(rt.cached_payload("ring-task").unwrap(), b"cached-secret-payload");
@@ -4065,6 +4071,183 @@ async fn sleepmask_seals_restores_rotates_client_and_ring() {
     let mut probe = crate::client::Client::new(cfg2).expect("probe client");
     assert!(probe.restore_sleep_state(b"garbage").is_err());
     assert!(probe.restore_sleep_state(&[1u8; 5]).is_err());
+}
+
+#[tokio::test]
+async fn sleepmask_deep_cloak_safepoint_and_memcloak() {
+    use crate::memcloak::{CodeCloak, SecretPage};
+    use crate::memledger::{
+        register_region, snapshot, unregister_region, CloakPolicy, RegionProtect, RegionTier,
+    };
+    use crate::safepoint::{
+        active_workers, begin_sleep, begin_sleep_with, classify, deep_active, worker_enter,
+        SleepTier, DEEP_SLEEP_MIN,
+    };
+    use std::time::Duration;
+
+    // --- safepoint classification and bounded quiescence gate ---
+    assert_eq!(SleepTier::Active.as_str(), "L1_active");
+    assert_eq!(SleepTier::Light.as_str(), "L2_light");
+    assert_eq!(SleepTier::Deep.as_str(), "L3_deep");
+    assert_eq!(classify(Duration::ZERO, false, false, 0).0, SleepTier::Active);
+    assert_eq!(classify(DEEP_SLEEP_MIN, true, false, 0).0, SleepTier::Light);
+    assert_eq!(classify(DEEP_SLEEP_MIN, false, true, 0).0, SleepTier::Light);
+    assert_eq!(classify(DEEP_SLEEP_MIN, false, false, 1).0, SleepTier::Light);
+    assert_eq!(classify(Duration::from_secs(4), false, false, 0).0, SleepTier::Light);
+    assert_eq!(classify(DEEP_SLEEP_MIN, false, false, 0).0, SleepTier::Deep);
+    let before_workers = active_workers();
+    {
+        let _g = worker_enter();
+        assert!(active_workers() > before_workers);
+    }
+    assert_eq!(active_workers(), before_workers);
+    let active = begin_sleep(Duration::from_secs(5), true, false);
+    assert_eq!(active.tier(), SleepTier::Light);
+    drop(active);
+    let short = begin_sleep(Duration::from_millis(500), false, false);
+    assert_eq!(short.tier(), SleepTier::Light);
+    drop(short);
+    {
+        let deep = begin_sleep_with(Duration::from_secs(5), false, false, || 0, Duration::from_millis(10));
+        assert_eq!(deep.tier(), SleepTier::Deep);
+        assert!(deep.is_deep());
+        assert!(deep_active());
+        assert!(!deep.reason().is_empty());
+        drop(deep);
+        assert!(!deep_active());
+    }
+    // Bounded wait: worker appears between classification and the re-check ->
+    // downgrade to Light instead of waiting indefinitely.
+    let calls = std::cell::Cell::new(0usize);
+    let timed_out = begin_sleep_with(
+        Duration::from_secs(5),
+        false,
+        false,
+        || {
+            let n = calls.get();
+            calls.set(n + 1);
+            if n == 0 { 0 } else { 1 }
+        },
+        Duration::from_millis(5),
+    );
+    assert_eq!(timed_out.tier(), SleepTier::Light);
+    assert_eq!(timed_out.reason(), "safepoint timeout");
+    drop(timed_out);
+
+    // --- page-isolated secret heap protection ---
+    let mut page = SecretPage::new_zeroed(64, "test_secret_page").expect("secret page");
+    assert_eq!(page.len(), 0);
+    page.write(b"top-secret-state").expect("secret write");
+    assert_eq!(page.as_slice().expect("secret read"), b"top-secret-state");
+    let secret_id = page.region_id();
+    assert!(snapshot().iter().any(|r| r.id == secret_id && r.tier == RegionTier::Secret));
+    page.cloak_no_access().expect("secret cloak");
+    assert!(page.is_cloaked());
+    assert!(page.as_slice().is_err());
+    assert!(page.write(b"x").is_err());
+    page.uncloak_rw().expect("secret uncloak");
+    assert!(!page.is_cloaked());
+    assert_eq!(page.as_slice().expect("secret read2"), b"top-secret-state");
+    drop(page);
+    assert!(snapshot().iter().all(|r| r.id != secret_id));
+
+    // --- dormant code-region cloak (parked uniform-protection region) ---
+    let mut code_page = SecretPage::new_zeroed(4096, "test_code_page").expect("code page");
+    let pattern: Vec<u8> = (0..4096).map(|i| ((i * 37 + 11) & 0xff) as u8).collect();
+    code_page.write(&pattern).expect("code write");
+    let code_base = code_page.base_addr();
+    let parked_id = register_region(
+        code_base,
+        4096,
+        RegionTier::CodeModule,
+        CloakPolicy::DeepEncrypt,
+        RegionProtect::ReadWrite,
+        true,
+        "dormant_test_code",
+    );
+    // Active (non-parked) and mixed-protection regions must never be cloaked.
+    let active_id = register_region(
+        code_base,
+        4096,
+        RegionTier::CodeModule,
+        CloakPolicy::DeepEncrypt,
+        RegionProtect::ReadWrite,
+        false,
+        "active_test_code",
+    );
+    let mixed_id = register_region(
+        code_base,
+        4096,
+        RegionTier::CodeModule,
+        CloakPolicy::DeepEncrypt,
+        RegionProtect::Mixed,
+        true,
+        "dormant_mixed_code",
+    );
+    let mut cloak = CodeCloak::cloak_dormant().expect("code cloak");
+    assert_eq!(cloak.region_count(), 1);
+    assert!(cloak.is_cloaked());
+    let cloaked_bytes = code_page.as_slice().expect("cloaked read").to_vec();
+    assert_ne!(cloaked_bytes, pattern);
+    cloak.restore_all().expect("code uncloak");
+    assert!(!cloak.is_cloaked());
+    assert_eq!(code_page.as_slice().expect("restored read"), &pattern[..]);
+    unregister_region(parked_id);
+    unregister_region(active_id);
+    unregister_region(mixed_id);
+    let empty_cloak = CodeCloak::cloak_dormant().expect("empty cloak");
+    assert_eq!(empty_cloak.region_count(), 0);
+    drop(empty_cloak);
+    drop(code_page);
+
+    // --- SleepGuard deep cloak: secret page protected, rotate works while
+    // cloaked, uncloak restores access and the client state recovers ---
+    let raw = serde_json::json!({
+        "listener_id": "l-1",
+        "server_url": "http://127.0.0.1:1",
+        "implant_uuid": "imp-1",
+        "private_key": b64(&[1u8; 32]),
+        "server_public_key": b64(&[2u8; 32]),
+        "sleep_sec": 1,
+        "jitter_pct": 0,
+        "kill_date_unix": 0
+    });
+    let mut cfg: ImplantConfig = serde_json::from_value(raw).unwrap();
+    cfg.config_path = String::new();
+    let mut client = crate::client::Client::new(cfg).expect("client");
+    client.set_test_cipher_state(Some([9u8; 32]), Some([8u8; 32]), 7, 3);
+    let (mut rt, _rx, _notify) = crate::runtime::TaskRuntime::new(2);
+    let done = crate::runtime::CompletedTask {
+        task_id: "deep-ring-task".into(),
+        result: pb::TaskResult {
+            task_id: "deep-ring-task".into(),
+            error_code: pb::SemanticErrorCode::Ok as i32,
+            payload: b"deep-cached-secret".to_vec(),
+            payload_type: "x".into(),
+            result_artifact_id: String::new(),
+            completed_at: None,
+            detail: String::new(),
+        },
+    };
+    assert!(rt.on_completed(done).is_some());
+    let before_state = client.serialize_sleep_state();
+    let mut guard = crate::sleepmask::seal_sleep_state(&mut client, &mut rt).expect("seal deep");
+    guard.cloak_for_deep_sleep().expect("deep cloak");
+    assert!(guard.is_deep_cloaked());
+    assert!(guard.sealed_is_cloaked());
+    guard.rotate(&mut rt).expect("rotate while deep cloaked");
+    assert!(guard.is_deep_cloaked());
+    assert!(guard.sealed_is_cloaked());
+    guard.uncloak_deep().expect("deep uncloak");
+    assert!(!guard.is_deep_cloaked());
+    assert!(!guard.sealed_is_cloaked());
+    guard.restore(&mut client, &mut rt).expect("restore deep");
+    assert_eq!(client.serialize_sleep_state(), before_state);
+    assert_eq!(
+        rt.cached_payload("deep-ring-task").as_deref(),
+        Some(&b"deep-cached-secret"[..])
+    );
+    drop(guard);
 }
 
 fn ext_struct<'a>(st: &'a prost_types::Struct, key: &str) -> &'a prost_types::Struct {

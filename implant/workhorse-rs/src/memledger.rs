@@ -44,6 +44,17 @@ impl CloakPolicy {
     }
 }
 
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegionProtect {
+    ReadOnly,
+    ReadWrite,
+    ExecuteRead,
+    ExecuteReadWrite,
+    /// Region contains mixed per-page protections; cloak engine skips it.
+    Mixed,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RegionRecord {
     pub id: u64,
@@ -51,6 +62,9 @@ pub struct RegionRecord {
     pub size: u64,
     pub tier: RegionTier,
     pub policy: CloakPolicy,
+    pub protect: RegionProtect,
+    /// True when the region is parked/quiescent and safe for deep cloak.
+    pub parked: bool,
     pub tag: String,
 }
 
@@ -88,6 +102,8 @@ pub fn register_region(
     size: u64,
     tier: RegionTier,
     policy: CloakPolicy,
+    protect: RegionProtect,
+    parked: bool,
     tag: &str,
 ) -> u64 {
     let mut guard = lock_ledger();
@@ -99,6 +115,8 @@ pub fn register_region(
         size,
         tier,
         policy,
+        protect,
+        parked,
         tag: clip_tag(tag),
     });
     id

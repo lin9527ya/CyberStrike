@@ -222,6 +222,7 @@ impl TaskRuntime {
         let (allowed, pace_wait) = self.start_limiter.allow(std::time::Instant::now());
         let pace_wait = if allowed { Duration::ZERO } else { pace_wait };
         tokio::spawn(async move {
+            let _safepoint_worker = crate::safepoint::worker_enter();
             let timeout_secs = deadline_secs(&dispatch);
             let mut cancel_rx = cancel_rx;
             if !pace_wait.is_zero() {
