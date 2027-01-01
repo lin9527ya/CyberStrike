@@ -200,18 +200,13 @@ func (s *Spec) Normalize() error {
 	}
 	s.Target.ImplantLang = strings.ToLower(strings.TrimSpace(s.Target.ImplantLang))
 	if s.Target.ImplantLang == "" {
-		s.Target.ImplantLang = "go"
+		s.Target.ImplantLang = "rust"
 	}
 	if s.Target.ImplantLang != "go" && s.Target.ImplantLang != "rust" {
 		return fmt.Errorf("buildfactory: unsupported target.implant_lang %q (want go or rust)", s.Target.ImplantLang)
 	}
-	if s.Target.ImplantLang == "rust" {
-		if s.Target.Ghost {
-			return errors.New("buildfactory: Rust Workhorse does not support target.ghost yet")
-		}
-		if s.Template.Name != "" {
-			return errors.New("buildfactory: native templates require target.implant_lang=go")
-		}
+	if s.Target.ImplantLang == "rust" && s.Template.Name != "" {
+		return errors.New("buildfactory: native templates require target.implant_lang=go")
 	}
 	if s.Source == "" {
 		s.Source = "."

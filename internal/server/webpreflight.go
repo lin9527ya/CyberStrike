@@ -85,17 +85,13 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 	}
 	implantLang := strings.ToLower(strings.TrimSpace(req.ImplantLang))
 	if implantLang == "" {
-		implantLang = "go"
+		implantLang = "rust"
 	}
 	if implantLang != "go" && implantLang != "rust" {
 		writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": "implant_lang 仅支持 go 或 rust"})
 		return
 	}
 	if implantLang == "rust" {
-		if req.Ghost {
-			writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": "Rust Workhorse 暂不支持 Ghost"})
-			return
-		}
 		if err := rustbuild.ValidateTarget(goos, goarch, req.Ghost, false, ""); err != nil {
 			writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
@@ -142,7 +138,7 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 	if implantLang == "rust" {
 		out, buildErr := rustbuild.Build(buildCtx, rustbuild.Options{
 			SourceRoot: sourceDir, OutPath: tmpFile, EmbeddedConfigB64: "",
-			MutationSalt: salt, MutationLevel: uint32(req.Mutation), Offline: true,
+			MutationSalt: salt, MutationLevel: uint32(req.Mutation), Ghost: req.Ghost, Offline: true,
 		})
 		if buildErr != nil {
 			if buildCtx.Err() == context.DeadlineExceeded {

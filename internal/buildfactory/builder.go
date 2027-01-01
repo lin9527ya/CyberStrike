@@ -364,7 +364,7 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 			buildOut, buildErr := rustbuild.Build(ctx, rustbuild.Options{
 				SourceRoot: sourceRoot, OutPath: tempOut, EmbeddedConfigB64: embedded,
 				MutationSalt: salt, MutationLevel: uint32(spec.Mutation.Level),
-				CargoBinary: cargo, Target: spec.Target.RustTarget, Offline: true,
+				CargoBinary: cargo, Target: spec.Target.RustTarget, Ghost: spec.Target.Ghost, Offline: true,
 			})
 			if buildErr != nil {
 				detail := "rust cargo build failed"

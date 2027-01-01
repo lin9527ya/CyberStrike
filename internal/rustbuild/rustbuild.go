@@ -24,6 +24,7 @@ type Options struct {
 	MutationLevel     uint32
 	CargoBinary       string
 	Target            string
+	Ghost             bool
 	Offline           bool
 	ExtraEnv          map[string]string
 }
@@ -55,10 +56,18 @@ func Available(sourceRoot, cargoOverride string) error {
 	return nil
 }
 
-// ValidateTarget rejects combinations Rust does not support yet.
+// ValidateTarget rejects target combinations Rust does not support yet.
+// Ghost (--features ghost) is supported on every Rust target; --ghost-native
+// wraps a Windows amd64 PE core so it requires goos=windows/goarch=amd64.
 func ValidateTarget(goos, goarch string, ghost, ghostNative bool, target string) error {
-	if ghost || ghostNative {
-		return errors.New("Rust Workhorse does not support --ghost/--ghost-native yet; use --implant-lang go")
+	_ = ghost
+	if ghostNative {
+		if goos != "" && goos != "windows" {
+			return fmt.Errorf("Rust Workhorse --ghost-native requires goos=windows, got %s", goos)
+		}
+		if goarch != "" && goarch != "amd64" {
+			return fmt.Errorf("Rust Workhorse --ghost-native requires goarch=amd64, got %s", goarch)
+		}
 	}
 	if strings.TrimSpace(target) == "" {
 		if goos != "" && goos != "windows" {
@@ -99,6 +108,9 @@ func Build(ctx context.Context, opt Options) (string, error) {
 	}
 	if strings.TrimSpace(opt.Target) != "" {
 		args = append(args, "--target", strings.TrimSpace(opt.Target))
+	}
+	if opt.Ghost {
+		args = append(args, "--features", "ghost")
 	}
 	cargo := CargoBinary(opt.CargoBinary)
 	cmd := exec.CommandContext(ctx, cargo, args...)

@@ -73,6 +73,14 @@ impl CipherState {
         Self { key }
     }
 
+    pub(crate) fn key_bytes(&self) -> [u8; 32] {
+        self.key
+    }
+
+    pub(crate) fn wipe_key(&mut self) {
+        crate::stealth::zeroize(&mut self.key);
+    }
+
     fn nonce_for(seq: u64) -> [u8; 12] {
         let mut n = [0u8; 12];
         n[4..].copy_from_slice(&seq.to_le_bytes());

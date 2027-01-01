@@ -1979,6 +1979,7 @@ fn decode_relay_frames(frames: &[pb::Frame]) -> Vec<pb::relay_message::Body> {
     out
 }
 
+#[cfg(not(feature = "ghost"))]
 async fn collect_pivot_until<F>(
     mgr: &std::sync::Arc<crate::pivot::PivotManager>,
     seen: &mut Vec<(u32, pb::pivot_message::Body)>,
@@ -2027,6 +2028,7 @@ async fn spawn_echo_server() -> (u16, tokio::task::JoinHandle<()>) {
     (port, handle)
 }
 
+#[cfg(not(feature = "ghost"))]
 #[tokio::test]
 async fn pivot_tcp_stream_round_trip_credit_and_close() {
     use std::sync::Arc;
@@ -2122,6 +2124,7 @@ async fn pivot_tcp_stream_round_trip_credit_and_close() {
     mgr.close_all();
 }
 
+#[cfg(not(feature = "ghost"))]
 #[tokio::test]
 async fn pivot_reverse_listener_accepts_inbound_stream() {
     use std::sync::Arc;
@@ -2241,7 +2244,7 @@ fn config_pipe_endpoint_transport_and_target_host() {
     assert!(crate::pipe::normalize_pipe_path("  ").is_err());
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(all(not(feature = "ghost"), any(windows, target_os = "linux")))]
 #[tokio::test]
 async fn pivot_pty_stream_shell_round_trip_and_resize() {
     use std::sync::Arc;
@@ -2309,7 +2312,7 @@ async fn pivot_pty_stream_shell_round_trip_and_resize() {
     assert_eq!(mgr.pty_active(), 0);
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(all(not(feature = "ghost"), not(any(windows, target_os = "linux"))))]
 #[tokio::test]
 async fn pivot_pty_stream_unsupported_platform_reports_error() {
     use std::sync::Arc;
@@ -2324,6 +2327,7 @@ async fn pivot_pty_stream_unsupported_platform_reports_error() {
         && matches!(b, pb::pivot_message::Body::OpenResult(r) if !r.ok))).await);
 }
 
+#[cfg(not(feature = "ghost"))]
 #[tokio::test]
 async fn relay_manager_tcp_round_trip_and_limits() {
     use std::sync::Arc;
@@ -2434,6 +2438,7 @@ async fn relay_manager_tcp_round_trip_and_limits() {
     assert!(tokio::net::TcpStream::connect(&addr).await.is_err());
 }
 
+#[cfg(not(feature = "ghost"))]
 #[tokio::test]
 async fn p2p_listen_capability_tcp_forward_and_validation() {
     let _guard = P2P_GLOBAL_TEST_LOCK.lock().unwrap();
@@ -2500,6 +2505,7 @@ async fn p2p_listen_capability_tcp_forward_and_validation() {
 }
 
 #[cfg(windows)]
+#[cfg(not(feature = "ghost"))]
 #[tokio::test]
 async fn p2p_listen_pipe_relay_round_trip() {
     let _guard = P2P_GLOBAL_TEST_LOCK.lock().unwrap();
@@ -3775,4 +3781,87 @@ async fn bof_pe_in_memory_call_and_unknown_export() {
         .unwrap();
     assert_eq!(err.code, pb::SemanticErrorCode::Internal);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+
+// ---------------------------------------------------------------------------
+// Phase 3 final batch: sleep mask / stealth / ghost profile hooks
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn sleepmask_seals_restores_rotates_client_and_ring() {
+    let raw = serde_json::json!({
+        "listener_id": "l-1",
+        "server_url": "http://127.0.0.1:1",
+        "implant_uuid": "imp-1",
+        "private_key": b64(&[1u8; 32]),
+        "server_public_key": b64(&[2u8; 32]),
+        "cold_root_public_key": b64(&[3u8; 32]),
+        "sleep_sec": 1,
+        "jitter_pct": 0,
+        "kill_date_unix": 0
+    });
+    let mut cfg: ImplantConfig = serde_json::from_value(raw).unwrap();
+    cfg.config_path = String::new();
+    let cfg2 = cfg.clone();
+    let mut client = crate::client::Client::new(cfg).expect("client");
+    client.set_test_cipher_state(Some([9u8; 32]), Some([8u8; 32]), 7, 3);
+    let (mut rt, _rx, notify) = crate::runtime::TaskRuntime::new(2);
+    let done = crate::runtime::CompletedTask {
+        task_id: "ring-task".into(),
+        result: pb::TaskResult {
+            task_id: "ring-task".into(),
+            error_code: pb::SemanticErrorCode::Ok as i32,
+            payload: b"cached-secret-payload".to_vec(),
+            payload_type: "x".into(),
+            result_artifact_id: String::new(),
+            completed_at: None,
+            detail: String::new(),
+        },
+    };
+    assert!(rt.on_completed(done).is_some());
+    let before_state = client.serialize_sleep_state();
+    assert_eq!(
+        rt.cached_payload("ring-task").as_deref(),
+        Some(&b"cached-secret-payload"[..])
+    );
+
+    let mut guard = crate::sleepmask::seal_sleep_state(&mut client, &mut rt).expect("seal");
+    // Client key material and cached ring payload are masked while asleep.
+    let masked_state = client.serialize_sleep_state();
+    assert_ne!(masked_state, before_state);
+    assert_eq!(masked_state[1], 0, "send cipher flag must be cleared while sealed");
+    let sealed_ring = rt.cached_payload("ring-task").unwrap();
+    assert_ne!(sealed_ring, b"cached-secret-payload");
+
+    // Rotating re-encrypts the sealed blob and ring under a fresh pinned key.
+    guard.rotate(&mut rt).expect("rotate");
+    let rotated_ring = rt.cached_payload("ring-task").unwrap();
+    assert_ne!(rotated_ring, sealed_ring);
+    assert_ne!(rotated_ring, b"cached-secret-payload");
+    guard.restore(&mut client, &mut rt).expect("restore");
+    assert_eq!(client.serialize_sleep_state(), before_state);
+    assert_eq!(
+        rt.cached_payload("ring-task").as_deref(),
+        Some(&b"cached-secret-payload"[..])
+    );
+    drop(guard);
+
+    // A tampered sealed blob fails restore and leaves the state masked.
+    let mut guard2 = crate::sleepmask::seal_sleep_state(&mut client, &mut rt).expect("seal2");
+    let masked_state2 = client.serialize_sleep_state();
+    guard2.sealed[30] ^= 0xff;
+    assert!(guard2.restore(&mut client, &mut rt).is_err());
+    assert_eq!(client.serialize_sleep_state(), masked_state2);
+    assert_ne!(rt.cached_payload("ring-task").unwrap(), b"cached-secret-payload");
+    drop(guard2);
+
+    // Idle sleep helper honors a short duration, preflight is a no-op outside
+    // the ghost+windows build, and a tampered/garbage restore payload fails.
+    assert!(crate::ghost::sleep_with_guard(std::time::Duration::from_millis(1), &notify, None, &mut rt).await);
+    assert!(crate::ghost::sleep_with_guard(std::time::Duration::ZERO, &notify, None, &mut rt).await);
+    assert!(crate::ghost::preflight().is_ok());
+    let mut probe = crate::client::Client::new(cfg2).expect("probe client");
+    assert!(probe.restore_sleep_state(b"garbage").is_err());
+    assert!(probe.restore_sleep_state(&[1u8; 5]).is_err());
 }

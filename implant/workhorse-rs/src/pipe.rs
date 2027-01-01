@@ -374,4 +374,6 @@ mod imp {
     }
 }
 
-pub use imp::{pipe_http_exchange, PipeAcceptor, PipeStream};
+pub use imp::pipe_http_exchange;
+#[cfg(not(feature = "ghost"))]
+pub use imp::{PipeAcceptor, PipeStream};

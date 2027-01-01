@@ -60,7 +60,7 @@ func TestM2WindowsNamedPipeP2P(t *testing.T) {
 	killDate := time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339)
 
 	parentExe := filepath.Join(dir, "pipe-parent.exe")
-	if out := e.mustCtl("build", "--listener", listenerID, "--out", parentExe,
+	if out := e.mustCtl("build", "--implant-lang", "go", "--listener", listenerID, "--out", parentExe,
 		"--source", root, "--goos", "windows", "--goarch", "amd64",
 		"--sleep", "1", "--jitter", "10", "--kill-date", killDate); !strings.Contains(out, "payload ") {
 		t.Fatalf("build parent: %s", out)
@@ -87,7 +87,7 @@ func TestM2WindowsNamedPipeP2P(t *testing.T) {
 	}
 
 	childExe := filepath.Join(dir, "pipe-child.exe")
-	if out := e.mustCtl("build", "--listener", listenerID, "--out", childExe,
+	if out := e.mustCtl("build", "--implant-lang", "go", "--listener", listenerID, "--out", childExe,
 		"--source", root, "--goos", "windows", "--goarch", "amd64",
 		"--server-url", "pipe://"+pipeName, "--sleep", "1", "--jitter", "10", "--kill-date", killDate); !strings.Contains(out, "payload ") {
 		t.Fatalf("build child: %s", out)

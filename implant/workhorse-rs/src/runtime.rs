@@ -328,6 +328,11 @@ impl TaskRuntime {
         pb::TaskStateReply { task_id: task_id.to_string(), state: state as i32, cached_result: None }
     }
 
+    #[cfg(test)]
+    pub(crate) fn cached_payload(&self, task_id: &str) -> Option<Vec<u8>> {
+        self.ring.map.get(task_id).map(|r| r.payload.clone())
+    }
+
     pub fn abort_all(&mut self) {
         for (_, cancel) in self.running.drain() {
             let _ = cancel.send(());
@@ -359,4 +364,53 @@ fn deadline_secs(dispatch: &pb::TaskDispatch) -> u64 {
         return (remaining as u64).min(HARD_TIMEOUT_CAP_SECS);
     }
     HARD_TIMEOUT_CAP_SECS
+}
+
+impl TaskRuntime {
+    /// Task ids whose cached result has a non-empty payload, sorted for
+    /// deterministic sleep-mask sealing.
+    pub(crate) fn ring_ids_with_payload(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .ring
+            .map
+            .iter()
+            .filter(|(_, r)| !r.payload.is_empty())
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    /// Atomically replaces payloads of the listed ring entries with the
+    /// closure output. All transformations are computed before any payload is
+    /// replaced; on error the ring and previously prepared outputs are zeroed.
+    pub(crate) fn map_ring_payloads_for(
+        &mut self,
+        ids: &[String],
+        mut f: impl FnMut(&str, &[u8]) -> Result<Vec<u8>, String>,
+    ) -> Result<(), String> {
+        let mut updates: Vec<(String, Vec<u8>)> = Vec::new();
+        for id in ids {
+            let Some(res) = self.ring.map.get(id) else { continue };
+            if res.payload.is_empty() {
+                continue;
+            }
+            match f(id, &res.payload) {
+                Ok(new_payload) => updates.push((id.clone(), new_payload)),
+                Err(e) => {
+                    for (_, mut b) in updates {
+                        crate::stealth::zeroize(&mut b);
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        for (id, new_payload) in updates {
+            if let Some(res) = self.ring.map.get_mut(&id) {
+                crate::stealth::zeroize(&mut res.payload);
+                res.payload = new_payload;
+            }
+        }
+        Ok(())
+    }
 }

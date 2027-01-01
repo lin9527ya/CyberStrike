@@ -284,15 +284,12 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	}
 	implantLang := strings.ToLower(strings.TrimSpace(req.ImplantLang))
 	if implantLang == "" {
-		implantLang = "go"
+		implantLang = "rust"
 	}
 	if implantLang != "go" && implantLang != "rust" {
 		return nil, http.StatusBadRequest, fmt.Errorf("implant_lang 仅支持 go 或 rust")
 	}
 	if implantLang == "rust" {
-		if req.Ghost {
-			return nil, http.StatusBadRequest, errors.New("Rust Workhorse 暂不支持 Ghost")
-		}
 		if err := rustbuild.ValidateTarget(goos, goarch, req.Ghost, false, ""); err != nil {
 			return nil, http.StatusBadRequest, err
 		}
@@ -399,7 +396,7 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	if implantLang == "rust" {
 		output, buildErr := rustbuild.Build(buildCtx, rustbuild.Options{
 			SourceRoot: sourceDir, OutPath: outPath, EmbeddedConfigB64: embeddedConfig,
-			MutationSalt: salt, MutationLevel: uint32(req.MutationLevel), Offline: true,
+			MutationSalt: salt, MutationLevel: uint32(req.MutationLevel), Ghost: req.Ghost, Offline: true,
 		})
 		if buildErr != nil {
 			detail := strings.TrimSpace(output)

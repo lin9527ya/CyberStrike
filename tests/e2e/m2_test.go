@@ -82,7 +82,7 @@ func TestM2CreditFlowAndL3Relay(t *testing.T) {
 		t.Fatalf("L3 relay listen failed:\n%s", p2pOut)
 	}
 	childPath := filepath.Join(dir, "l3-child")
-	childBuild := e.mustCtl("build", "--listener", listenerID, "--out", childPath,
+	childBuild := e.mustCtl("build", "--implant-lang", "go", "--listener", listenerID, "--out", childPath,
 		"--source", root, "--server-url", "http://"+relayAddr, "--sleep", "1", "--jitter", "10",
 		"--kill-date", time.Now().UTC().Add(24*time.Hour).Format(time.RFC3339))
 	parseBuildOutput(t, childBuild)

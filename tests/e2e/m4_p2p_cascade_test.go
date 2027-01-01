@@ -81,7 +81,7 @@ func TestM4P2PTopologyAndCascadeCancel(t *testing.T) {
 
 	childExe := filepath.Join(dir, "child")
 	killDate := time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339)
-	childBuild := e.mustCtl("build", "--listener", listenerID, "--out", childExe,
+	childBuild := e.mustCtl("build", "--implant-lang", "go", "--listener", listenerID, "--out", childExe,
 		"--source", root, "--server-url", "http://"+relayAddr,
 		"--sleep", "30", "--jitter", "0", "--kill-date", killDate)
 	parseBuildOutput(t, childBuild)

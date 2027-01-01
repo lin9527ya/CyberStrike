@@ -3,6 +3,8 @@
 > 日期：2026-12-31  
 > 适用：`implant/workhorse`（Go Workhorse）→ Rust Workhorse 重构  
 > 定位：仅用于有明确授权的红队演练与渗透测试；控制面/策略/RoE/审批/租约/审计边界不变。
+>
+> 状态（2027-01-01）：Phase 0–4 已完成并收口，`c2ctl build`/BuildFactory/Web build/preflight 默认植入体已切换为 Rust，Go Workhorse 保留为 `--implant-lang go` 兼容回退；Linux 端仅做 `cargo check` 交叉元数据检查，尚未在 Linux 实机运行。
 
 ## 1. 背景与目标
 
@@ -238,3 +240,41 @@ implant/workhorse-rs/
 - sleepmask/VirtualLock 睡眠保护与 `ghost` feature / `ghost-native` 包装 Rust 核心；
 - Phase 4：切换 `c2ctl build`/BuildFactory/Web 构建默认语言到 Rust（保留 `--implant-lang go` 回退）、parity 矩阵与自动化 Rust e2e、Linux 实机验证；
 - `linux.bof` 在 Linux 上无 Beacon API 解析器（与 Go linux 一致）；BOF-PE 仅 Windows/amd64；Linux 端新能力仅交叉编译未实跑。
+
+### Phase 3 第四批与 Phase 4（2027-01-01 完成）：睡眠掩码、Ghost、默认切换与自动化 Rust e2e
+
+已完成（Phase 3 最后一批）：
+- `src/stealth.rs`：`zeroize` 内存清零、Windows `VirtualProtect` + `VirtualLock` 锁定临时密钥的 `ProtectedKey`（Drop 时先解锁/清零再释放）；非 Windows 平台退化为零化缓冲区。
+- `src/sleepmask.rs`：移植 Go 睡眠掩码语义 —— 空闲睡眠前把客户端瞬态密钥状态（send/recv CipherState 密钥、static/private/public、peer/previous peer、edge gate key、cold-root key、send_seq/last_recv_seq）序列化后与任务结果 ring 缓存 payload 一起以 XChaCha20-Poly1305 加密封装（AAD 域分离 `cyberstrike/workhorse/sleepmask/v1` 与 `.../ring/v1`，ring nonce 为 task_id 的 SHA-256 前 24 字节），原始明文全部清零/替换；`SleepGuard::rotate` 在保持 masked 状态的前提下用新临时密钥重新加密状态 blob 与 ring payload（旧 `ProtectedKey` 在新数据全部写入后才释放）；`restore` 先完整校验/解密再写回客户端状态，错误时保持 masked 且 guard 可重试；`Drop` 清零 sealed blob。
+- `src/ghost.rs` / `src/ghost_stub.rs`：`cargo --features ghost` 裁剪档 —— `ghost.rs` 在 ghost+windows 下睡眠前执行调试器预检（`IsDebuggerPresent`/`CheckRemoteDebuggerPresent`，命中则静默退出 0），`sleep_with_guard` 以 4 切片睡眠并在每切片清理，睡眠 ≥5s 时在切片边界调用 `guard.rotate`；非 ghost 构建仅普通睡眠。`ghost_stub.rs` 提供无操作 `PivotManager`/`RelayManager`（主循环按 cfg 选择），`pipe.rs` 隐藏命名管道服务端接受器，`main.rs` 在 ghost 下不编译/不路由 PIVOT/RELAY 帧，`capability/mod.rs` 的 `linux.p2p_listen` 在 ghost 档返回 `INTERNAL: p2p_listen is not available in the Ghost build profile`。
+- `src/noise.rs`：`CipherState::key_bytes`/`wipe_key`；`src/runtime.rs`：`ring_ids_with_payload`/`map_ring_payloads_for`（先全部计算再原子替换，失败清零已备数据）；`src/client.rs`：`serialize_sleep_state`/`wipe_sleep_state`/`restore_sleep_state`（含 cfg 中私钥/冷端公钥清零；cipher 槽格式为 flag+32B key + 尾部独立 u64 序列计数）。真实联调捕获并修复 sleep state 序列化/反序列化 cipher 槽长度不一致（32B vs 32+8B）导致唤醒后状态错乱的缺陷，单测补充带 send/recv 密钥与序列的往返覆盖。
+- 依赖：仅 `Cargo.toml` 增加 `[features] default = []` / `ghost = []`，`Cargo.lock`/`deps.lock` 未变。
+
+已完成（Phase 4）：
+- 构建集成：`internal/rustbuild` 增加 `Options.Ghost`（追加 `--features ghost`），`ValidateTarget` 放行 `--ghost` 且 `--ghost-native` 要求 windows/amd64；`cmd/c2ctl/build.go` Rust 分支支持 `--ghost` 与 `--ghost-native`（先构建 Rust Ghost 核心到临时文件，再由 `internal/ghostbuild` 包装 Stage-0/Stage-1 为单 PE，`build_spec_json` 记录 `ghost`/`ghost_native`）；`internal/buildfactory` 允许 Rust `target.ghost` 并透传 `Ghost`（原生 C/ASM 模板仍要求 `implant_lang=go`）；`internal/server/webbuild.go` 与 `webpreflight.go` 放行 Rust Ghost 并透传 `Ghost`。
+- 默认切换：`cmd/c2ctl build` 默认语言改为 `rust`（解析顺序：flag → `CYBERSTRIKE_IMPLANT_LANG` → `rust`，flag 默认空串使环境变量生效；`--implant-lang go` 回退保留）；`internal/buildfactory/spec.go` 默认 `rust`；Web `POST /api/web/build` 与 `/api/web/preflight` 未传 `implant_lang` 时默认 `rust`（请求仍可选 `go`）。Go Workhorse 源码保留，不删除。
+- e2e 收口：既有 Go 预期用例（`tests/e2e/*.go` 13 处 `c2ctl build` 与 `webui_test.go` Web 构建请求）显式指定 `--implant-lang go`/`implant_lang:"go"`；仅 Unix 可编译的 e2e 文件补 `//go:build !windows`（`m4_lifecycle_test.go`、`m7_test.go`，另两文件已有标签），`e2eEnv` 在停止 Teamserver 时关闭日志句柄；新增 opt-in 自动化 `tests/e2e/rust_workhorse_test.go` `TestRustWorkhorseDefaultBuildSmoke`（`CYBERSTRIKE_RUST_E2E=1`，Windows/Linux amd64 主机，需 cargo 与主机链接器）：构建默认 Rust 与 `--ghost` 载荷，校验 `payloads show` 中 `implant_lang=rust`/`ghost=true`，启动真实 Teamserver 上线并执行 `linux.whoami`，断言 Ghost 档 `linux.p2p_listen` 失败于 Ghost profile 提示。
+
+Parity 验收矩阵（相对 Go Workhorse，Windows amd64 实测 + 单测；Linux 仅交叉编译）：
+
+| 领域 | Rust 覆盖 | 验收证据 |
+|---|---|---|
+| 传输/载体 | HTTP(S)/WS/TCP/DoH/DNS/pipe/edge L1/beacon shaping、代理、TLS 指纹子集、密钥轮换/冷端签名、工作时段、限速 | Rust 单测 + 各批次真实 Teamserver 联调（HTTP/WS/TCP/DoH/DNS/shaped/edge/canary） |
+| 执行面 | 全部内置 `linux.*` 能力（文件/进程/网络/凭据/持久化/注入/注册表/扫描/截屏/剪贴板/令牌/字节码/COFF BOF/BOF-PE） | Rust 57+1 项单测（含真实 Windows 注册表/注入/BOF/BOF-PE）+ 真实 Teamserver 任务 COMMITTED |
+| 数据面 | Blob 分片/SACK/重传/重同步、OOB XChaCha20 封装+307 去 Bearer、`blob_kbps` 限速 | Rust 8 项单测 + 真实 600 KiB 带内/OOB/dedup 任务 |
+| 交互/P2P | Pivot 本地/反向、PTY Windows ConPTY、`linux.p2p_listen` tcp/relay/smb pipe、命名管道子植入体载体 | Rust 单测 + 真实 portfwd/PTY/p2p_listen 任务 |
+| 睡眠/Ghost | 睡眠状态密封/恢复/轮换、Ghost 裁剪档、`--ghost-native` 包装 Rust 核心 | Rust 单测 + 真实 payload 睡眠/恢复任务、Ghost 任务与 p2p 拒绝、ghost-native 上线任务 |
+| 构建链 | 默认 Rust、`--ghost`、`--ghost-native`、BuildFactory/Web build/preflight、Go 回退 | Go 单测 + 真实 c2ctl/Web 构建 + 自动化 opt-in e2e |
+
+验证记录（Windows amd64 主机）：
+- `cargo test --locked` 58 passed；`cargo test --locked --features ghost` 52 passed；`cargo build --release --locked` 与 `--features ghost` 通过；`cargo check --locked [--features ghost]` 主机与 `--target x86_64-unknown-linux-gnu` 均通过（Linux 未实跑）。
+- `go build ./...`、`go test -short -count=1 ./internal/... ./cmd/...`、`./scripts/supply-chain-check.sh` 通过；`GOOS=linux go test -c ./tests/e2e` 通过。
+- 真实临时 Teamserver（隔离端口/目录，已清理）：默认 `c2ctl build`（不带 `--implant-lang`）产出 5.69 MB Rust 载荷，`payloads show` 记录 `implant_lang:"rust"`；上线后在 1s 睡眠周期中反复密封/恢复状态，`linux.whoami` `TASK_STATE_COMMITTED`；`--ghost` 产出 5.44 MB（无 Pivot/RELAY），`linux.whoami` COMMITTED，`linux.p2p_listen` 返回 `TASK_STATE_FAILED`/`not available in the Ghost build profile`；`--ghost-native` 产出 5.50 MB 单 PE，Stage-0 解密并启动 `%TEMP%\csg*.tmp` Ghost 核心上线且 `linux.whoami` COMMITTED；Web `/api/web/preflight` 与 `/api/web/build` 未传 `implant_lang` 时 `implantLang=rust`、接受 `ghost:true`（preflight 通过，构建记录 5.44 MB/`ghost:true`）；`CYBERSTRIKE_IMPLANT_LANG=go --ghost` 回退构建 23.29 MB Go 载荷。
+- `CYBERSTRIKE_RUST_E2E=1 go test ./tests/e2e -run TestRustWorkhorseDefaultBuildSmoke -count=1 -v` 在 Windows 主机通过（默认 Rust + Ghost 构建、payload spec、whoami 与 Ghost p2p 拒绝断言）。
+
+仍保留的边界：
+- Linux 端所有新/既有 Rust 代码仅通过交叉 `cargo check`（含 `--features ghost`），未在 Linux 实机运行；自动化 Rust e2e 只在 Windows 主机实跑。
+- 睡眠掩码与 Go 一样是在进程内密封密钥状态与 ring 缓存 payload（XChaCha20-Poly1305 + Windows `VirtualLock`），不是 Go `.text`/栈代码页加密（Ekko/Foliage 式代码页保护仍未实现）；Ghost 档的 4 切片睡眠与掩码轮换为定时器驱动，非 APC/定时器回调执行加密。
+- Ghost 原生链仍将解密后的核心写入 `%TEMP%` 隐藏临时可执行文件启动（Stage-1 尽力删除/延迟删除），不是完全无文件反射加载；`ghost-native` 仅支持 Windows amd64，需要 mingw-w64。
+- Rust release 构建仍有编译警告（未逐项清理）；Web 构建 UI 未新增语言/幽灵选择控件（服务端默认 Rust 并接受 `implant_lang` 字段，Ghost 画面复选框已可用）。
+- Go Workhorse 保留为兼容回退；是否删除 Go 源码待后续单独决策。Phase 3 计划中提到的“控制台基础命令包”（pwd/find/grep 等）在 Go 内置能力中亦不存在，未新增为 capability（Rust 内置能力集合与 Go 对齐）。

@@ -59,7 +59,7 @@ var buildCmd = &cobra.Command{
 			implantLang = strings.ToLower(strings.TrimSpace(os.Getenv("CYBERSTRIKE_IMPLANT_LANG")))
 		}
 		if implantLang == "" {
-			implantLang = "go"
+			implantLang = "rust"
 		}
 		if implantLang != "go" && implantLang != "rust" {
 			return fmt.Errorf("invalid --implant-lang %q (want go or rust)", implantLang)
@@ -273,13 +273,20 @@ var buildCmd = &cobra.Command{
 			if err := rustbuild.ValidateTarget(strings.ToLower(goos), strings.ToLower(goarch), buildFlags.ghost, buildFlags.ghostNative, buildFlags.rustTarget); err != nil {
 				return err
 			}
+			if buildFlags.ghostNative {
+				ghostTempDir, err := os.MkdirTemp("", "cs-ghost-native-*")
+				if err != nil {
+					return err
+				}
+				defer os.RemoveAll(ghostTempDir)
+				goBuildOut = filepath.Join(ghostTempDir, "ghost-core.exe")
+			}
 			if _, err := rustbuild.Build(cmd.Context(), rustbuild.Options{
-				SourceRoot: source, OutPath: outAbs, EmbeddedConfigB64: embedded,
-				CargoBinary: buildFlags.rustCargo, Target: buildFlags.rustTarget,
+				SourceRoot: source, OutPath: goBuildOut, EmbeddedConfigB64: embedded,
+				CargoBinary: buildFlags.rustCargo, Target: buildFlags.rustTarget, Ghost: ghostProfile,
 			}); err != nil {
 				return err
 			}
-			ghostProfile = false
 		} else {
 			ghostTempDir := ""
 			if buildFlags.ghostNative {
@@ -401,7 +408,7 @@ func init() {
 	buildCmd.Flags().StringArrayVar(&buildFlags.edgeURLs, "edge-url", nil, "edge gateway base URL (repeat for primary/backup failover)")
 	buildCmd.Flags().StringVar(&buildFlags.edgeTransport, "edge-transport", "http", "edge carrier transport: http (shaped request/response) or ws (shaped RFC6455 /v1/ws action frames)")
 	buildCmd.Flags().BoolVar(&buildFlags.beaconShaping, "beacon-shaping", false, "embed the listener's active shaping profile for direct beacon-level HTTP/WS shaping (no edge gateway)")
-	buildCmd.Flags().StringVar(&buildFlags.implantLang, "implant-lang", "go", "implant implementation to build: go (default) or rust (multi-carrier + shaping)")
+	buildCmd.Flags().StringVar(&buildFlags.implantLang, "implant-lang", "", "implant implementation to build: rust (default) or go (legacy fallback; env CYBERSTRIKE_IMPLANT_LANG)")
 	buildCmd.Flags().StringVar(&buildFlags.rustCargo, "rust-cargo", "", "cargo binary for --implant-lang rust (default CYBERSTRIKE_CARGO / CARGO / cargo)")
 	buildCmd.Flags().StringVar(&buildFlags.rustTarget, "rust-target", "", "optional Rust target triple (e.g. x86_64-pc-windows-gnu)")
 }

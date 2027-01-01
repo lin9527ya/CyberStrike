@@ -21,6 +21,12 @@ mutation: {level: 2, seed: 42}
 		spec.Verification.MaxAttempts != 1 || spec.SleepSec != 1 || spec.JitterPct != 10 || spec.KillDateHours != 168 {
 		t.Fatalf("defaults not applied: %+v", spec)
 	}
+	if spec.Target.ImplantLang != "rust" {
+		t.Fatalf("default implant_lang = %q, want rust", spec.Target.ImplantLang)
+	}
+	if rustGhost, err := ParseSpec([]byte("listener_id: l-1\ntarget: {goos: windows, goarch: amd64, ghost: true}\n")); err != nil || rustGhost.Target.ImplantLang != "rust" || !rustGhost.Target.Ghost {
+		t.Fatalf("rust ghost spec rejected: %+v err=%v", rustGhost, err)
+	}
 	if _, err := ParseSpec([]byte("listener_id: l-1\nmutation: {level: 9}\n")); err == nil {
 		t.Fatal("mutation level 9 accepted")
 	}

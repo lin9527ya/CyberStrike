@@ -9,6 +9,10 @@ license = "MIT"
 name = "workhorse"
 path = "src/main.rs"
 
+[features]
+default = []
+ghost = []
+
 [dependencies]
 prost = "0.13"
 prost-types = "0.13"

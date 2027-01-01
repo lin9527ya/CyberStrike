@@ -365,6 +365,14 @@ fn run_bytecode(p: &Params) -> Result<CapResult, CapError> {
     })))
 }
 
+#[cfg(feature = "ghost")]
+fn run_p2p_listen(_p: &Params) -> Result<CapResult, CapError> {
+    Err(CapError::internal(
+        "p2p_listen is not available in the Ghost build profile",
+    ))
+}
+
+#[cfg(not(feature = "ghost"))]
 fn run_p2p_listen(p: &Params) -> Result<CapResult, CapError> {
     let listen = p.string("listen", "")?;
     let target = p.string("target", "")?;

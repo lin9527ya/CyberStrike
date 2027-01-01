@@ -36,6 +36,7 @@ type e2eEnv struct {
 	implantAddr  string
 	tsLog, whLog string
 	tsCmd, whCmd *exec.Cmd
+	tsLogFile    *os.File
 	tsExtraArgs  []string
 }
 
@@ -105,6 +106,7 @@ func (e *e2eEnv) startTeamserver() {
 		e.t.Fatalf("start teamserver: %v", err)
 	}
 	e.tsCmd = cmd
+	e.tsLogFile = logFile
 	waitTCP(e.t, e.adminAddr, 10*time.Second)
 	waitTCP(e.t, e.implantAddr, 10*time.Second)
 }
@@ -116,6 +118,10 @@ func (e *e2eEnv) stopTeamserver() {
 	_ = e.tsCmd.Process.Kill()
 	_, _ = e.tsCmd.Process.Wait()
 	e.tsCmd = nil
+	if e.tsLogFile != nil {
+		_ = e.tsLogFile.Close()
+		e.tsLogFile = nil
+	}
 }
 
 func (e *e2eEnv) ctl(args ...string) (string, error) {
@@ -543,7 +549,7 @@ func TestM1ManualLifecycle(t *testing.T) {
 
 	// M2 builder v0: compile an embedded-config payload with a kill date and record lineage.
 	builtPath := filepath.Join(e.dir, "built-workhorse")
-	buildOut := e.mustCtl("build", "--listener", listenerID, "--out", builtPath,
+	buildOut := e.mustCtl("build", "--implant-lang", "go", "--listener", listenerID, "--out", builtPath,
 		"--source", root, "--sleep", "1", "--jitter", "10",
 		"--kill-date", time.Now().UTC().Add(24*time.Hour).Format(time.RFC3339))
 	payloadID, implantUUID := parseBuildOutput(t, buildOut)
@@ -712,7 +718,7 @@ func TestM1ManualLifecycle(t *testing.T) {
 		t.Fatalf("p2p listen failed:\n%s", p2pOut)
 	}
 	childPath := filepath.Join(e.dir, "p2p-child")
-	childBuild := e.mustCtl("build", "--listener", listenerID, "--out", childPath,
+	childBuild := e.mustCtl("build", "--implant-lang", "go", "--listener", listenerID, "--out", childPath,
 		"--source", root, "--server-url", "http://"+p2pAddr, "--sleep", "1", "--jitter", "10",
 		"--kill-date", time.Now().UTC().Add(24*time.Hour).Format(time.RFC3339))
 	parseBuildOutput(t, childBuild)
