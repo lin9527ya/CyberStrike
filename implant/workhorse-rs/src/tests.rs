@@ -4106,3 +4106,100 @@ async fn cloud_metadata_capability_aws_gcp_azure_and_guards() {
     assert_eq!(err.code, pb::SemanticErrorCode::Internal);
     empty_handle.abort();
 }
+
+#[tokio::test]
+async fn software_enum_parsers_and_capability() {
+    use crate::capability::software::{
+        finalize_software_packages, parse_apk_installed, parse_dpkg_status, SoftwarePackage,
+    };
+    let dpkg = r#"Package: bash
+Status: install ok installed
+Architecture: amd64
+Version: 5.2.21-2
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Description: GNU Bourne Again SHell
+ continuation line: ignored
+
+Package: removed-pkg
+Status: deinstall ok config-files
+Version: 1.0
+Architecture: amd64
+
+Package: curl
+Status: install ok installed
+Architecture: amd64
+Version: 8.5.0-2
+Maintainer: Ubuntu Developers
+"#;
+    let pkgs = parse_dpkg_status(dpkg);
+    assert_eq!(pkgs.len(), 2);
+    assert_eq!(pkgs[0].name, "bash");
+    assert_eq!(pkgs[0].version, "5.2.21-2");
+    assert!(pkgs[0].publisher.starts_with("Ubuntu Developers"));
+    assert_eq!(pkgs[0].arch, "amd64");
+    assert_eq!(pkgs[0].source, "dpkg");
+    assert_eq!(pkgs[1].name, "curl");
+
+    let apk = "P:alpine-baselayout\nV:3.6.5-r0\nA:x86_64\nm:Natanael Copa <ncopa@alpinelinux.org>\n\nP:busybox\nV:1.36.1-r29\nA:x86_64\n";
+    let apk_pkgs = parse_apk_installed(apk);
+    assert_eq!(apk_pkgs.len(), 2);
+    assert_eq!(apk_pkgs[0].name, "alpine-baselayout");
+    assert_eq!(apk_pkgs[0].source, "apk");
+    assert_eq!(apk_pkgs[1].version, "1.36.1-r29");
+
+    let mut all = pkgs.clone();
+    all.extend(apk_pkgs);
+    all.push(pkgs[0].clone());
+    let v = finalize_software_packages(
+        "linux",
+        vec!["dpkg".into(), "apk".into(), "dpkg".into()],
+        all,
+        2,
+    );
+    assert_eq!(v["count"], 2);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["apk", "dpkg"]));
+    assert_eq!(v["packages"][0]["name"], "alpine-baselayout");
+    assert_eq!(v["packages"][1]["name"], "bash");
+
+    let dedup = finalize_software_packages(
+        "linux",
+        vec!["x".into()],
+        vec![
+            SoftwarePackage { name: "a".into(), version: "1".into(), publisher: String::new(), arch: String::new(), source: "x".into() },
+            SoftwarePackage { name: "a".into(), version: "1".into(), publisher: String::new(), arch: String::new(), source: "x".into() },
+        ],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.software_enum", bad.clone()).await.err().expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.software_enum", serde_json::json!({"max_items":4}))
+        .await
+        .expect("software_enum");
+    assert!(ext_bool(&st, "supported"));
+    assert_eq!(ext_str(&st, "os"), std::env::consts::OS);
+    let count = ext_num(&st, "count");
+    assert!(count <= 4.0, "count={count}");
+    if cfg!(windows) {
+        assert!(count >= 1.0, "windows software_enum returned no registry packages");
+    }
+    if cfg!(target_os = "linux") {
+        let has_dpkg = match bc_field(&st, "sources") {
+            prost_types::value::Kind::ListValue(list) => list.values.iter().any(|v| {
+                matches!(v.kind.as_ref(), Some(prost_types::value::Kind::StringValue(s)) if s == "dpkg")
+            }),
+            _ => false,
+        };
+        assert!(has_dpkg, "linux software_enum sources missing dpkg");
+    }
+}

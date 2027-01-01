@@ -880,3 +880,11 @@ and asserts it does not embed Cargo registry source paths (`.cargo/registry`,
 `index.crates.io`, or the host Cargo home path). On Linux/WSL2 the full `tests/e2e` package takes
 about 11–12 minutes on a 2-vCPU VM (run with `-timeout 20m` or run M5
 separately); Wine-dependent cases skip when the local Wine runtime is absent.
+
+## Software inventory capability (`TestM10SoftwareEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.software_enum`: invalid
+`max_items` is rejected before task creation; the low-noise read-only task is
+queued without HITL approval and commits; when the host has `/var/lib/dpkg/status`
+the result reports the `dpkg` source and includes the `bash` package (and the
+`apk` source when `/var/lib/apk/db/installed` exists).

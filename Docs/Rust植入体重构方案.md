@@ -309,3 +309,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - Rust `src/capability/cloud_meta.rs` 与 Go `internal/cloudmeta` 对齐实现云实例元数据探测（AWS IMDSv2/v1、GCP、Azure、auto），使用 `reqwest::ClientBuilder::no_proxy().redirect(Policy::none()).timeout()`，流式 `chunk()` 限制单响应 64 KiB，外层 `tokio::time::timeout` 施加整体预算；endpoint 校验采用 `url::Url` + 回环/链路本地/已知元数据主机允许列表（含 AWS IPv6 `fd00:ec2::254`）；`Params::reject_unknown` 同步拒绝未知参数。
 - 测试：Rust 新增 `cloud_metadata_capability_aws_gcp_azure_and_guards`，用 tokio 假 HTTP 服务覆盖 AWS（校验 IMDSv2 token 头）、auto 探测落到 GCP、Azure、拒绝重定向（302 不跟随）、空 endpoint auto 失败与 7 类非法参数；Windows 60/54、Linux 53/48 项 Rust 单测全部通过；Linux e2e `TestM10CloudMetadataCapability` 使用 Go Workhorse + fake AWS 元数据服务验证审批、COMMITTED 与事件不泄露凭据。
+
+### 后渗透能力双实现：`linux.software_enum`（2027-01-01）
+
+- Rust `src/capability/software.rs` 与 Go `implant/workhorse/caps_software*.go` 对齐：Linux 解析 `/var/lib/dpkg/status`（install ok installed）与 `/var/lib/apk/db/installed`（P/V/A/m，单文件 ≤16 MiB）；Windows 用 advapi32 `RegOpenKeyExW`/`RegEnumKeyExW`/`RegQueryValueExW` 枚举 HKLM（64 位 + WOW6432Node）与 HKCU Uninstall 子键，过滤空 DisplayName、SystemComponent=1、ParentKeyName 非空；统一去重、排序、`max_items`（1..512，默认 64）截断与字段裁剪。
+- 测试：Rust `software_enum_parsers_and_capability` 覆盖解析/终态化/参数校验/Windows 至少 1 项注册表结果；Go `caps_software_test.go` 同步；Linux e2e `TestM10SoftwareEnumCapability` 验证低噪声无审批 COMMITTED 与真实 dpkg 来源。

@@ -782,6 +782,29 @@ func (p *projectionContext) projectStructResult(ctx context.Context, tx *sql.Tx,
 				seen++
 			}
 		}
+	case "linux.software_enum":
+		if supported, _ := res["supported"].(bool); !supported {
+			return nil
+		}
+		packages, _ := res["packages"].([]any)
+		seen := 0
+		for _, item := range packages {
+			if seen >= 32 {
+				break
+			}
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			name, _ := m["name"].(string)
+			publisher, _ := m["publisher"].(string)
+			if ctrl := detectEDRFromText(name + " " + publisher); ctrl != "" {
+				if err := p.projectSecurityControl(ctx, tx, ctrl, "installed_software", "present", "HOST"); err != nil {
+					return err
+				}
+				seen++
+			}
+		}
 	case "linux.registry_write":
 		if supported, _ := res["supported"].(bool); !supported {
 			return nil

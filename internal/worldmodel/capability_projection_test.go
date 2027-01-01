@@ -427,3 +427,48 @@ func TestNormalizeResultProjectsCloudMetadataAsSecretClue(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeResultProjectsSoftwareEnumEDR(t *testing.T) {
+	svc, st, ctx := newTestService(t)
+	now := time.Date(2027, 1, 1, 13, 0, 0, 0, time.UTC)
+	sid, err := svc.RegisterCheckin(ctx, CheckinInput{
+		TraceID: "tr-sw", ListenerID: "l-1", VRFID: "vrf-1",
+		ImplantUUID: "imp-sw", Report: sampleReport(), Now: now,
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	payload, err := structpb.NewStruct(map[string]any{
+		"supported": true, "os": "windows", "sources": []any{"registry"}, "count": 2, "truncated": false,
+		"packages": []any{
+			map[string]any{"name": "CrowdStrike Falcon Sensor", "version": "7.10", "publisher": "CrowdStrike, Inc.", "arch": "amd64", "source": "registry"},
+			map[string]any{"name": "Notepad++", "version": "8.6", "publisher": "Notepad++ Team", "arch": "amd64", "source": "registry"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := proto.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Write(ctx, func(tx *sql.Tx) error {
+		_, err := svc.NormalizeResultTx(ctx, tx, ResultNormalization{
+			SessionID: sid, TaskID: "t-sw", CapabilityID: "linux.software_enum",
+			Payload: raw, PayloadType: "google.protobuf.Struct", TraceID: "tr-sw", Now: now.Add(time.Second),
+		})
+		return err
+	}); err != nil {
+		t.Fatalf("normalize: %v", err)
+	}
+	db := st.DB()
+	if n := count(t, db, `SELECT COUNT(1) FROM canonical_nodes WHERE entity_type = 8`); n != 1 {
+		t.Fatalf("SECURITY_CONTROL nodes = %d, want 1", n)
+	}
+	if n := count(t, db, `SELECT COUNT(1) FROM entity_anchors WHERE anchor_type = 'security_control' AND anchor_value = 'HOST:crowdstrike_falcon'`); n != 1 {
+		t.Fatalf("crowdstrike security control anchor missing (%d)", n)
+	}
+	if n := count(t, db, `SELECT COUNT(1) FROM canonical_edges WHERE edge_type = 'EDGE_TYPE_RUNS_ON'`); n != 1 {
+		t.Fatalf("RUNS_ON edges = %d, want 1", n)
+	}
+}
