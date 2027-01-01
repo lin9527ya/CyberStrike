@@ -129,6 +129,8 @@ func runCapability(ctx context.Context, capabilityID string, raw []byte) (capabi
 		return runSoftwareEnum(ctx, params)
 	case "linux.firewall_enum":
 		return runFirewallEnum(ctx, params)
+	case "linux.share_enum":
+		return runShareEnum(ctx, params)
 	case "linux.bof_pe":
 		return runBOFPE(ctx, params)
 	case "linux.p2p_listen":

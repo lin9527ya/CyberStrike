@@ -4326,3 +4326,105 @@ async fn firewall_enum_parsers_and_capability() {
         assert!(has_source, "windows firewall_enum sources missing windows_firewall");
     }
 }
+
+#[tokio::test]
+async fn share_enum_parsers_and_capability() {
+    use crate::capability::share::{finalize_shares, parse_nfs_exports, parse_samba_shares};
+
+    let smb = "# sample samba config\n[global]\n   workgroup = WORKGROUP\n   server string = test\n\n[public]\n   path = /srv/public\n   comment = Public files\n   read only = no\n\n[backup]\n   path = /srv/backup\n   comment = Nightly backup\n   writable = yes\n   available = no\n\n[printers]\n   path = /var/spool/samba\n   printable = yes\n   read only = yes\n";
+    let shares = parse_samba_shares(smb);
+    assert_eq!(shares.len(), 3);
+    assert_eq!(shares[0].name, "public");
+    assert_eq!(shares[0].path, "/srv/public");
+    assert_eq!(shares[0].comment, "Public files");
+    assert_eq!(shares[0].access, "rw");
+    assert_eq!(shares[0].share_type, "disk");
+    assert_eq!(shares[0].protocol, "smb");
+    assert_eq!(shares[0].source, "samba");
+    assert!(shares[0].enabled);
+    assert_eq!(shares[1].name, "backup");
+    assert_eq!(shares[1].access, "rw");
+    assert!(!shares[1].enabled);
+    assert_eq!(shares[2].name, "printers");
+    assert_eq!(shares[2].share_type, "print");
+    assert_eq!(shares[2].access, "ro");
+    assert!(shares[2].enabled);
+
+    let nfs = "# exported directories\n/srv/export 10.0.0.0/8(rw,sync,no_subtree_check) 192.168.1.5(ro)\n/data *(ro,root_squash)\n";
+    let nfs_shares = parse_nfs_exports(nfs);
+    assert_eq!(nfs_shares.len(), 3);
+    let n0 = &nfs_shares[0];
+    assert_eq!(n0.source, "nfs");
+    assert_eq!(n0.protocol, "nfs");
+    assert_eq!(n0.name, "/srv/export");
+    assert_eq!(n0.path, "/srv/export");
+    assert_eq!(n0.clients, "10.0.0.0/8");
+    assert_eq!(n0.options, "rw,sync,no_subtree_check");
+    assert_eq!(n0.access, "rw");
+    assert_eq!(n0.share_type, "export");
+    assert!(n0.enabled);
+    assert_eq!(nfs_shares[1].clients, "192.168.1.5");
+    assert_eq!(nfs_shares[1].options, "ro");
+    assert_eq!(nfs_shares[1].access, "ro");
+    assert_eq!(nfs_shares[2].path, "/data");
+    assert_eq!(nfs_shares[2].clients, "*");
+    assert_eq!(nfs_shares[2].access, "ro");
+    assert_eq!(nfs_shares[2].options, "ro,root_squash");
+
+    let mut all = shares.clone();
+    all.extend(nfs_shares.clone());
+    all.push(nfs_shares[0].clone());
+    let v = finalize_shares(
+        "linux",
+        vec!["samba".into(), "nfs".into(), "samba".into()],
+        all,
+        3,
+    );
+    assert_eq!(v["count"], 3);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["nfs", "samba"]));
+    assert_eq!(v["shares"][0]["source"], "nfs");
+    assert_eq!(v["shares"][1]["source"], "nfs");
+    assert_eq!(v["shares"][2]["source"], "nfs");
+    assert_eq!(v["shares"][0]["name"], "/data");
+    assert_eq!(v["shares"][1]["name"], "/srv/export");
+    assert_eq!(v["shares"][2]["name"], "/srv/export");
+    let dedup = finalize_shares(
+        "windows",
+        vec!["samba".into()],
+        vec![shares[0].clone(), shares[0].clone()],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.share_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.share_enum", serde_json::json!({"max_items":4}))
+        .await
+        .expect("share_enum");
+    assert!(ext_bool(&st, "supported"));
+    assert_eq!(ext_str(&st, "os"), std::env::consts::OS);
+    let count = ext_num(&st, "count");
+    assert!(count <= 4.0, "count={count}");
+    if cfg!(windows) {
+        assert!(count >= 1.0, "windows share_enum returned no shares");
+        let has_source = match bc_field(&st, "sources") {
+            prost_types::value::Kind::ListValue(list) => list.values.iter().any(|v| {
+                matches!(v.kind.as_ref(), Some(prost_types::value::Kind::StringValue(s)) if s == "windows_smb")
+            }),
+            _ => false,
+        };
+        assert!(has_source, "windows share_enum sources missing windows_smb");
+    }
+}

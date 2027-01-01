@@ -896,3 +896,12 @@ Starts the M8 Linux lab environment and verifies `linux.firewall_enum`: invalid
 low-noise read-only task is queued without HITL approval and commits; when the
 host has iptables/ufw/nftables configuration files the result reports the
 matching source, and when none exist the host returns an empty rule list.
+
+## Share enumeration capability (`TestM10ShareEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.share_enum`: invalid
+`max_items` and unknown parameters are rejected before task creation; the
+low-noise read-only task is queued without HITL approval and commits; when the
+host has `/etc/samba/smb.conf`, `/etc/exports` or `/etc/exports.d/*.exports`
+the result reports the matching `samba`/`nfs` source, and when none exist the
+host returns an empty share list.

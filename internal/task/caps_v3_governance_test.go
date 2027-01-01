@@ -77,6 +77,13 @@ func TestM12CapabilityPackV3GovernanceAndRegistryCleanup(t *testing.T) {
 	if err != nil || fwTask.GetState() != pb.TaskState_TASK_STATE_QUEUED {
 		t.Fatalf("firewall_enum human state=%v err=%v verdict=%+v", fwTask.GetState(), err, fwTask.GetPolicyVerdict())
 	}
+	shareTask, err := h.eng.Create(h.ctx, CreateInput{
+		SessionID: sid, CapabilityID: "linux.share_enum", ParamsJSON: []byte(`{"max_items":16}`),
+		IdempotencyKey: "idem-v3-share", TraceID: "trace-v3-share", ActorID: "alice",
+	})
+	if err != nil || shareTask.GetState() != pb.TaskState_TASK_STATE_QUEUED {
+		t.Fatalf("share_enum human state=%v err=%v verdict=%+v", shareTask.GetState(), err, shareTask.GetPolicyVerdict())
+	}
 
 	// registry_write footprint is bound to the registry_delete cleanup recipe.
 	hClean := newHarness(t)

@@ -317,3 +317,30 @@ func TestFirewallEnumBuiltin(t *testing.T) {
 		}
 	}
 }
+
+func TestShareEnumBuiltin(t *testing.T) {
+	for _, alias := range []string{"share_enum", "share-enum", "linux.share_enum"} {
+		b, ok := Lookup(alias)
+		if !ok || b.ID != "linux.share_enum" {
+			t.Fatalf("alias %q resolved to %q (ok=%v)", alias, b.ID, ok)
+		}
+		if err := LintBuiltin(b, knownCleanupSet()); err != nil {
+			t.Fatalf("linux.share_enum fails linter: %v", err)
+		}
+		if b.NoiseTier != 1 || b.AIAllowed != true || b.LeaseMode.String() != "LEASE_MODE_SHARED_READ" ||
+			len(b.OS) != 2 || b.OS[0] != "linux" || b.OS[1] != "windows" {
+			t.Fatalf("unexpected share_enum metadata: %+v", b)
+		}
+	}
+	sh, _ := Lookup("linux.share_enum")
+	for _, ok := range []string{`{}`, `{"max_items":1}`, `{"max_items":512}`} {
+		if err := ValidateParams(sh, []byte(ok)); err != nil {
+			t.Fatalf("valid share_enum params rejected: %s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{`{"max_items":0}`, `{"max_items":513}`, `{"max_items":"many"}`, `{"unknown":true}`} {
+		if err := ValidateParams(sh, []byte(bad)); err == nil {
+			t.Fatalf("invalid share_enum params accepted: %s", bad)
+		}
+	}
+}
