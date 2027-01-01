@@ -358,3 +358,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - 仅 Rust 实现 `src/capability/disk.rs`（`capability/mod.rs` 注册别名 `disk_enum`/`disk-enum` 并分发）：Linux 复用 `software::read_text_limited` 读取 `/proc/mounts`（八进制转义解码、只读/远端标记）与 `/proc/partitions`（分区名）；Windows 调用 kernel32 `GetLogicalDriveStringsW`/`GetDriveTypeW`/`GetVolumeInformationW` 枚举逻辑盘并读取卷文件系统/只读标志/网络盘标记；统一字段裁剪、去重、排序与 `max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝。
 - 测试：Rust `disk_enum_parsers_and_capability` 覆盖 `/proc/mounts`、`/proc/partitions` 解析、终态化排序截断去重、非法参数与能力调用（Windows 实机断言逻辑盘 ≥1 且 sources 含 `windows_drives`）；Windows 65/59、Linux（WSL2）58/53 项 Rust 单测通过；Linux e2e `TestM10DiskEnumCapability` 验证低噪声无审批 COMMITTED 与 `proc_mounts`/`proc_partitions` 来源；Go 契约/治理/报告单测通过。
+
+### 后渗透能力：`linux.arp_enum`（2027-01-01）
+
+- 仅 Rust 实现 `src/capability/arp.rs`（`capability/mod.rs` 注册别名 `arp_enum`/`arp-enum`/`arp` 并分发）：Linux 复用 `software::read_text_limited` 解析 `/proc/net/arp`（flags 0x2→reachable/incomplete、MAC 小写）；Windows 调用 iphlpapi `GetIpNetTable` 并解析 24 字节 `MIB_IPNETROW`（网络序 IPv4、type 映射、ifindex 标识）；统一字段裁剪、去重排序、`max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝。
+- 测试：Rust `arp_enum_parsers_and_capability` 覆盖 `/proc/net/arp` 解析、合成 Windows MIB_IPNETROW 缓冲解析、终态化排序截断去重、非法参数与能力调用（Windows 实机断言 sources 含 `windows_arp`）；Windows 66/60、Linux（WSL2）59/54 项 Rust 单测通过；Linux e2e `TestM10ArpEnumCapability` 验证低噪声无审批 COMMITTED 与 `proc_arp` 来源；Go 契约/治理/报告单测通过。

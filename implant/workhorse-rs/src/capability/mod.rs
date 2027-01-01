@@ -8,6 +8,7 @@ use crate::pb;
 
 mod cloud_meta;
 mod extras;
+pub(crate) mod arp;
 pub(crate) mod disk;
 pub(crate) mod driver;
 pub(crate) mod firewall;
@@ -233,6 +234,7 @@ fn normalize_capability_id(id: &str) -> &str {
         "share_enum" | "share-enum" => "linux.share_enum",
         "driver_enum" | "driver-enum" => "linux.driver_enum",
         "disk_enum" | "disk-enum" => "linux.disk_enum",
+        "arp_enum" | "arp-enum" | "arp" => "linux.arp_enum",
         "token_enum" => "linux.token_enum",
         "cred_collect" => "linux.cred_collect",
         "persist_install" => "linux.persist_install",
@@ -290,6 +292,7 @@ pub async fn execute(capability_id: &str, raw_params: &[u8]) -> Result<CapResult
         "linux.share_enum" => share::run(&params),
         "linux.driver_enum" => driver::run(&params),
         "linux.disk_enum" => disk::run(&params),
+        "linux.arp_enum" => arp::run(&params),
         "linux.token_enum" => extras::token_enum(),
         "linux.cred_collect" => extras::cred_collect(&params),
         "linux.persist_install" => extras::persist_install(&params),

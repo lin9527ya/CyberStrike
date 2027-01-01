@@ -4622,3 +4622,103 @@ async fn disk_enum_parsers_and_capability() {
         assert!(has_source, "windows disk_enum sources missing windows_drives");
     }
 }
+
+#[tokio::test]
+async fn arp_enum_parsers_and_capability() {
+    use crate::capability::arp::{
+        finalize_arp, parse_proc_arp, parse_windows_arp_buffer, ArpEntry,
+    };
+
+    let proc_arp = "IP address       HW type     Flags       HW address            Mask     Device\n172.28.96.1      0x1         0x2         00:15:5D:35:D0:1C     *        eth0\n10.0.0.9         0x1         0x0         00:00:00:00:00:00     *        eth1\n";
+    let entries = parse_proc_arp(proc_arp);
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].ip, "172.28.96.1");
+    assert_eq!(entries[0].mac, "00:15:5d:35:d0:1c");
+    assert_eq!(entries[0].interface, "eth0");
+    assert_eq!(entries[0].state, "reachable");
+    assert_eq!(entries[0].source, "proc_arp");
+    assert_eq!(entries[1].ip, "10.0.0.9");
+    assert_eq!(entries[1].state, "incomplete");
+    assert_eq!(entries[1].interface, "eth1");
+
+    // Synthetic GetIpNetTable buffer: 2 MIB_IPNETROW entries (24 bytes each).
+    let mut win_buf = Vec::new();
+    win_buf.extend_from_slice(&2u32.to_le_bytes());
+    let mut push_row = |if_index: u32, mac: &[u8], ip_u32: u32, kind: u32| {
+        win_buf.extend_from_slice(&if_index.to_le_bytes());
+        win_buf.extend_from_slice(&(mac.len() as u32).to_le_bytes());
+        let mut phys = [0u8; 8];
+        phys[..mac.len()].copy_from_slice(mac);
+        win_buf.extend_from_slice(&phys);
+        win_buf.extend_from_slice(&ip_u32.to_le_bytes());
+        win_buf.extend_from_slice(&kind.to_le_bytes());
+    };
+    push_row(5, &[0x00, 0x0c, 0x29, 0x72, 0xce, 0xf5], 0x0e01a8c0, 3); // 192.168.1.14 dynamic
+    push_row(0x11, &[0xff, 0xff, 0xff, 0xff, 0xff, 0xff], 0xff01a8c0, 4); // 192.168.1.255 static
+    let win = parse_windows_arp_buffer(&win_buf);
+    assert_eq!(win.len(), 2);
+    assert_eq!(win[0].ip, "192.168.1.14");
+    assert_eq!(win[0].mac, "00:0c:29:72:ce:f5");
+    assert_eq!(win[0].interface, "ifindex:5");
+    assert_eq!(win[0].state, "reachable");
+    assert_eq!(win[0].source, "windows_arp");
+    assert_eq!(win[1].ip, "192.168.1.255");
+    assert_eq!(win[1].state, "static");
+    assert_eq!(win[1].interface, "ifindex:17");
+
+    let mut all = entries.clone();
+    all.extend(win.clone());
+    all.push(win[0].clone());
+    let v = finalize_arp(
+        "linux",
+        vec!["proc_arp".into(), "windows_arp".into(), "proc_arp".into()],
+        all,
+        3,
+    );
+    assert_eq!(v["count"], 3);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["proc_arp", "windows_arp"]));
+    assert_eq!(v["entries"][0]["source"], "proc_arp");
+    assert_eq!(v["entries"][0]["ip"], "10.0.0.9");
+    assert_eq!(v["entries"][1]["ip"], "172.28.96.1");
+    assert_eq!(v["entries"][2]["source"], "windows_arp");
+    let dedup = finalize_arp(
+        "windows",
+        vec!["windows_arp".into()],
+        vec![win[0].clone(), win[0].clone()],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+    let empty = finalize_arp("linux", vec![], Vec::<ArpEntry>::new(), 10);
+    assert_eq!(empty["count"], 0);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.arp_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.arp_enum", serde_json::json!({"max_items":4}))
+        .await
+        .expect("arp_enum");
+    assert!(ext_bool(&st, "supported"));
+    assert_eq!(ext_str(&st, "os"), std::env::consts::OS);
+    let count = ext_num(&st, "count");
+    assert!(count <= 4.0, "count={count}");
+    if cfg!(windows) {
+        let has_source = match bc_field(&st, "sources") {
+            prost_types::value::Kind::ListValue(list) => list.values.iter().any(|v| {
+                matches!(v.kind.as_ref(), Some(prost_types::value::Kind::StringValue(s)) if s == "windows_arp")
+            }),
+            _ => false,
+        };
+        assert!(has_source, "windows arp_enum sources missing windows_arp");
+    }
+}

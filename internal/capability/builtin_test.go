@@ -398,3 +398,30 @@ func TestDiskEnumBuiltin(t *testing.T) {
 		}
 	}
 }
+
+func TestArpEnumBuiltin(t *testing.T) {
+	for _, alias := range []string{"arp_enum", "arp-enum", "arp", "linux.arp_enum"} {
+		b, ok := Lookup(alias)
+		if !ok || b.ID != "linux.arp_enum" {
+			t.Fatalf("alias %q resolved to %q (ok=%v)", alias, b.ID, ok)
+		}
+		if err := LintBuiltin(b, knownCleanupSet()); err != nil {
+			t.Fatalf("linux.arp_enum fails linter: %v", err)
+		}
+		if b.NoiseTier != 1 || b.AIAllowed != true || b.LeaseMode.String() != "LEASE_MODE_SHARED_READ" ||
+			len(b.OS) != 2 || b.OS[0] != "linux" || b.OS[1] != "windows" {
+			t.Fatalf("unexpected arp_enum metadata: %+v", b)
+		}
+	}
+	arp, _ := Lookup("linux.arp_enum")
+	for _, ok := range []string{`{}`, `{"max_items":1}`, `{"max_items":512}`} {
+		if err := ValidateParams(arp, []byte(ok)); err != nil {
+			t.Fatalf("valid arp_enum params rejected: %s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{`{"max_items":0}`, `{"max_items":513}`, `{"max_items":"many"}`, `{"unknown":true}`} {
+		if err := ValidateParams(arp, []byte(bad)); err == nil {
+			t.Fatalf("invalid arp_enum params accepted: %s", bad)
+		}
+	}
+}

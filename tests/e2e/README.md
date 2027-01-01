@@ -935,3 +935,11 @@ Starts the M8 Linux lab environment and verifies `linux.disk_enum`: invalid
 low-noise read-only task is queued without HITL approval and commits; the
 result contains the expected top-level fields and reports the `proc_mounts` /
 `proc_partitions` sources when the corresponding `/proc` files exist.
+
+## ARP cache enumeration capability (`TestM10ArpEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.arp_enum`: invalid
+`max_items` and unknown parameters are rejected before task creation; the
+low-noise read-only task is queued without HITL approval and commits; the
+result contains the expected top-level fields and reports the `proc_arp` source
+when `/proc/net/arp` exists.
