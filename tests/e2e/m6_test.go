@@ -430,11 +430,16 @@ func TestM6MCPAndAgentRuntime(t *testing.T) {
 	}
 
 	// RoE hard fence: a narrow-scope listener session is rejected even for AI.
-	roeListenerOut := e.mustCtl("listener", "create", "--name", "m6-roe", "--url", "http://"+implantAddr,
-		"--vrf", "vrf-m6-roe", "--scope", "10.0.0.0/8")
+	roeArgs := []string{"listener", "create", "--name", "m6-roe", "--url", "http://" + implantAddr,
+		"--vrf", "vrf-m6-roe"}
+	for _, scope := range testScopes() {
+		roeArgs = append(roeArgs, "--scope", scope)
+	}
+	roeListenerOut := e.mustCtl(roeArgs...)
 	roeListenerID := strings.Fields(roeListenerOut)[1]
 	m6StartWorker(t, e, dir, workhorse, roeListenerID, "worker-m6-roe")
 	roeSession := e.waitForNewSession(sessionID)
+	e.mustCtl("listener", "update", "--id", roeListenerID, "--scope", "10.0.0.0/8")
 	roeTicket, isErr := mcpClient.tool(t, "cap_linux_whoami", map[string]any{
 		"session": roeSession, "client_idempotency_key": "mcp-roe",
 	})

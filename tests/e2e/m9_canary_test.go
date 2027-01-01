@@ -110,7 +110,7 @@ func TestM9ShapingCanaryRollout(t *testing.T) {
 	if testing.Short() {
 		t.Skip("M9 shaping canary e2e skipped in -short")
 	}
-	e, _ := m9StartEnv(t, "m9-canary", nil)
+	e, baseSession := m9StartEnv(t, "m9-canary", nil)
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(e.dataDir, "teamserver.db")+"?mode=ro")
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +133,10 @@ func TestM9ShapingCanaryRollout(t *testing.T) {
 	v1Path := writeSpec("canary-v1.json", v1Spec)
 	e.mustCtl("profile", "publish", "--listener", listenerID, "--id", "beacon-sync", "--version", "1", "--file", v1Path)
 
-	known := []string{}
+	// Exclude the base SDK worker session created by m9StartEnv so each
+	// canary payload resolves to the newly started process, independent of
+	// the unordered ListSessions result.
+	known := []string{baseSession}
 	runBeaconPayload := func(name, serverURL string) string {
 		t.Helper()
 		outPath := filepath.Join(e.dir, name)
@@ -176,11 +179,12 @@ func TestM9ShapingCanaryRollout(t *testing.T) {
 	if canaryProfileActive(t, e, "beacon-sync", 1) || !canaryProfileActive(t, e, "beacon-sync", 2) {
 		t.Fatal("after drain expected v1 inactive and v2 active")
 	}
+	httpLogPath := filepath.Join(e.dir, "canary-http.log")
 	if !m3SessionOnline(e, httpSession) {
-		t.Fatalf("http canary session offline after commit:\n%s", readFileString(e.whLog))
+		t.Fatalf("http canary session offline after commit:\n%s", readFileString(httpLogPath))
 	}
 	m9RunWhoami(t, e, httpSession)
-	whLog := readFileString(e.whLog)
+	whLog := readFileString(httpLogPath)
 	if !strings.Contains(whLog, "shaping canary probe succeeded") || !strings.Contains(whLog, "shaping canary profile committed") {
 		t.Fatalf("workhorse log missing probe/commit markers:\n%s", whLog)
 	}
@@ -217,11 +221,12 @@ func TestM9ShapingCanaryRollout(t *testing.T) {
 	if canaryProfileActive(t, e, "beacon-sync", 3) || !canaryProfileActive(t, e, "beacon-sync", 2) {
 		t.Fatal("rollback must deactivate candidate v3 and keep baseline v2 active")
 	}
+	wsLogPath := filepath.Join(e.dir, "canary-ws.log")
 	if !m3SessionOnline(e, wsSession) {
-		t.Fatalf("ws canary session offline after rollback:\n%s", readFileString(e.whLog))
+		t.Fatalf("ws canary session offline after rollback:\n%s", readFileString(wsLogPath))
 	}
 	m9RunWhoami(t, e, wsSession)
-	if !strings.Contains(readFileString(e.whLog), "E_PROFILE_UNSUPPORTED") {
+	if !strings.Contains(readFileString(wsLogPath), "E_PROFILE_UNSUPPORTED") {
 		// Workhorse logs directive rejection through the suffixed log; check the
 		// rollout audit row instead to keep the assertion robust.
 		db, err = sql.Open("sqlite", "file:"+filepath.Join(e.dataDir, "teamserver.db")+"?mode=ro")

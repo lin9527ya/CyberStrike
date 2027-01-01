@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -66,11 +68,15 @@ func formatResult(payload []byte, payloadType string) string {
 	if err := proto.Unmarshal(payload, msg); err != nil {
 		return fmt.Sprintf("<decode %s failed: %v>", payloadType, err)
 	}
-	out, err := protojson.MarshalOptions{Multiline: true, Indent: "  ", UseProtoNames: true}.Marshal(msg)
+	compact, err := protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}.Marshal(msg)
 	if err != nil {
 		return fmt.Sprintf("<format %s failed: %v>", payloadType, err)
 	}
-	return string(out)
+	var out bytes.Buffer
+	if err := json.Indent(&out, compact, "", "  "); err != nil {
+		return string(compact)
+	}
+	return out.String()
 }
 
 func payloadPreview(payload []byte, limit int) string {

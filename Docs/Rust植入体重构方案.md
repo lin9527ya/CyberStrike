@@ -4,7 +4,7 @@
 > 适用：`implant/workhorse`（Go Workhorse）→ Rust Workhorse 重构  
 > 定位：仅用于有明确授权的红队演练与渗透测试；控制面/策略/RoE/审批/租约/审计边界不变。
 >
-> 状态（2027-01-01）：Phase 0–4 已完成并收口，`c2ctl build`/BuildFactory/Web build/preflight 默认植入体已切换为 Rust，Go Workhorse 保留为 `--implant-lang go` 兼容回退；Linux 端仅做 `cargo check` 交叉元数据检查，尚未在 Linux 实机运行。
+> 状态（2027-01-01）：Phase 0–4 已完成并收口，`c2ctl build`/BuildFactory/Web build/preflight 默认植入体已切换为 Rust，Go Workhorse 保留为 `--implant-lang go` 兼容回退；Linux 端已在 WSL2 Ubuntu 26.04.1 实机完成构建、Rust 单测、Go 全包短测、完整 e2e 与 Rust opt-in e2e 验证（见文末 Linux 实证小节）。
 
 ## 1. 背景与目标
 
@@ -278,3 +278,23 @@ Parity 验收矩阵（相对 Go Workhorse，Windows amd64 实测 + 单测；Linu
 - Ghost 原生链仍将解密后的核心写入 `%TEMP%` 隐藏临时可执行文件启动（Stage-1 尽力删除/延迟删除），不是完全无文件反射加载；`ghost-native` 仅支持 Windows amd64，需要 mingw-w64。
 - Rust release 构建仍有编译警告（未逐项清理）；Web 构建 UI 未新增语言/幽灵选择控件（服务端默认 Rust 并接受 `implant_lang` 字段，Ghost 画面复选框已可用）。
 - Go Workhorse 保留为兼容回退；是否删除 Go 源码待后续单独决策。Phase 3 计划中提到的“控制台基础命令包”（pwd/find/grep 等）在 Go 内置能力中亦不存在，未新增为 capability（Rust 内置能力集合与 Go 对齐）。
+
+### Linux/WSL2 实机验证与修复（2027-01-01）
+
+环境：VMware 虚拟机内启用 WSL2（WSL 3.0.1.0，Ubuntu 26.04.1 LTS，内核 6.18.40.1-microsoft-standard-WSL2，用户 qax，仓库 clone 到 `/home/qax/CyberStrike`）；安装 `golang-go 1.26.8`（apt）、`build-essential`（gcc 15.2.0）、`gcc-mingw-w64-x86-64`（13-win32）、Rust 1.101.0（rustup stable，cargo 1.101.0）。
+
+验证结果：
+- Rust：`cargo test --locked` 52 passed（Linux cfg，跳过 Windows-only 测试）；`--features ghost` 47 passed；`cargo build --release --locked`（normal 与 ghost）通过；新增 `mutation_fingerprint_matches_buildfactory_contract` 等测试覆盖 BuildFactory 指纹契约。
+- Go：`go build ./...`、`go test -short -count=1 ./internal/... ./cmd/... ./pkg/... ./implant/... ./edge/...` 全部通过；`go test ./tests/e2e -count=1`（`-timeout 9m` 分两段执行）：39 个用例中 M5 `TestM5BuildFactoryAnalyzerAndCleanup` 单独通过（约 308s），其余 34 通过、4 跳过（2 个本地 Wine 缺失、`TestWindowsGhostBOF`、默认跳过的 opt-in `TestRustWorkhorseDefaultBuildSmoke`）；设置 `CYBERSTRIKE_RUST_E2E=1` 后 `TestRustWorkhorseDefaultBuildSmoke` 在 Linux 原生通过（119s）。
+- 说明：本 2 vCPU WSL 上完整 e2e 串行耗时约 11–12 分钟，超过 `go test` 默认 10 分钟包超时，需使用 `-timeout 20m` 或分段运行（文档/CLAUDE 已记录）。
+
+Linux 实机暴露并修复的问题：
+1. **Rust 主机目标误判**：`internal/rustbuild.ValidateTarget` 原先拒绝所有非 Windows 目标且无 `--rust-target` 的构建，导致 Linux 主机上默认 Rust `c2ctl build` 直接失败；改为允许与 `runtime.GOOS/GOARCH` 匹配的主机目标，跨目标仍需显式 `--rust-target`；新增 `internal/rustbuild/rustbuild_test.go`。
+2. **BuildFactory Rust 变异与自检契约**：Rust `main.rs` 增加 `mutation_fingerprint_for`/`mutation_summary`（`L<level>/<sha256(salt NUL level NUL "rust")[:8]>`），`agent_version` 携带指纹，`--self-test` 输出 `self-test ok version=... mutation=... listener=...`；`build.rs` 嵌入 `CYBERSTRIKE_MUTATION_SALT/LEVEL` 与 `CYBERSTRIKE_LAB_FAULT`；`lab_fault=crash` 在 Rust 自检触发 `simulated over-mutation crash in self-test`。`buildfactory.rustMutationSummary` 与 Rust 算法一致并按 seed 变化；`rustbuild.Options` 增加 `LabFault`；`buildfactory.ParseSpecWithLabFault` + `cmd/builder --allow-lab-fault` 允许测试 harness 显式启用 lab_fault（生产 `ParseSpec` 仍默认拒绝）；M5 e2e 传递该 flag，且静态泄露检查同时包含 `index.crates.io`（Rust 默认二进制当前会嵌入 Cargo registry 源路径）。修复后 M5 的默认 Rust 两次 seed 构建（sha256/指纹不同）、崩溃诊断 2 次尝试、静态预检拦截全部通过。
+3. **`linux.inject` 参数校验**：Go 与 Rust 均改为拒绝 `timeout_ms` 超出 `[100,60000]`（此前 clamp，与 capability schema 及单测不符），补 Rust 侧断言。
+4. **`c2ctl task get` 输出不稳定**：`formatResult` 原用 `protojson` 多行模式（protobuf-go 会随机化冒号后空格，导致测试断言时而过/不过）且省略零值字段；改为 `protojson` 紧凑输出（`UseProtoNames:true, EmitUnpopulated:true`）后经 `json.Indent` 排版，输出确定且包含 `exit_code: 0` 等默认字段。
+5. **Linux e2e 测试基线漂移修复**：`m4`/`m6` RoE 硬边界用例改为先以实验室完整 scope 上线 worker、check-in 后 `listener update --scope 10.0.0.0/8` 再断言任务 `HARD_DENY`（此前握手 CIDR 强制会直接拒绝窄 scope worker）；M9 canary 用例读取 canary 载荷自身日志（`canary-http.log`/`canary-ws.log`）并在 `waitForNewSession` 排除 `m9StartEnv` 的基础 worker 会话；M9 server-key 断言使用空白正则（兼容 `tabwriter` 空格列）；M3 dead-man token 改为 ≥16 字符（新增最小长度校验）；M9 heartbeat 工作窗起点取未来整分钟边界（窗口语法为分钟粒度）；M4 Web 用例接受 proto3 JSON 省略 `active:false` 默认值；反向 pivot 单测改用 20000–30000 非临时端口段避免并行测试抢端口。
+
+Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包短测与 vet、`CYBERSTRIKE_RUST_E2E=1` Windows 原生 Rust e2e、`supply-chain-check.sh` 均通过。
+
+仍保留边界：WSL 未安装 Wine（2 个 Wine 用例跳过）；`TestWindowsGhostBOF` 在 Linux 跳过；Linux 下 `linux.bof` 仍无 Beacon API 解析器、BOF-PE 仅 Windows/amd64（与 Go 一致）；Rust 默认二进制仍嵌入 Cargo registry 源路径（M5 已把它作为明文域名泄露纳入检查，后续可加 `--remap-path-prefix` 清理）；完整 e2e 在 2 vCPU WSL 上耗时约 11–12 分钟，需要 `-timeout 20m`。

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -25,6 +26,7 @@ type Options struct {
 	CargoBinary       string
 	Target            string
 	Ghost             bool
+	LabFault          string
 	Offline           bool
 	ExtraEnv          map[string]string
 }
@@ -70,11 +72,12 @@ func ValidateTarget(goos, goarch string, ghost, ghostNative bool, target string)
 		}
 	}
 	if strings.TrimSpace(target) == "" {
-		if goos != "" && goos != "windows" {
-			return fmt.Errorf("Rust Workhorse without --rust-target builds the host target only; set --rust-target for goos=%s", goos)
+		hostGOOS, hostGOARCH := runtime.GOOS, runtime.GOARCH
+		if goos != "" && goos != hostGOOS {
+			return fmt.Errorf("Rust Workhorse without --rust-target builds the host target (%s/%s) only; set --rust-target for goos=%s", hostGOOS, hostGOARCH, goos)
 		}
-		if goarch != "" && goarch != "amd64" {
-			return fmt.Errorf("Rust Workhorse without --rust-target supports host amd64 only; set --rust-target for goarch=%s", goarch)
+		if goarch != "" && goarch != hostGOARCH {
+			return fmt.Errorf("Rust Workhorse without --rust-target builds the host target (%s/%s) only; set --rust-target for goarch=%s", hostGOOS, hostGOARCH, goarch)
 		}
 	}
 	return nil
@@ -120,6 +123,7 @@ func Build(ctx context.Context, opt Options) (string, error) {
 		"CYBERSTRIKE_EMBEDDED_CONFIG_B64="+opt.EmbeddedConfigB64,
 		"CYBERSTRIKE_MUTATION_SALT="+opt.MutationSalt,
 		"CYBERSTRIKE_MUTATION_LEVEL="+strconv.FormatUint(uint64(opt.MutationLevel), 10),
+		"CYBERSTRIKE_LAB_FAULT="+opt.LabFault,
 	)
 	if opt.Offline {
 		env = append(env, "CARGO_NET_OFFLINE=true")

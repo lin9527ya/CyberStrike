@@ -170,11 +170,16 @@ func TestM9HeartbeatWorkWindow(t *testing.T) {
 	e, sessionID := m9StartEnv(t, "m9-window",
 		[]string{"--reconcile-interval", "500ms", "--session-offline-grace", "1s", "--session-lost-grace", "2s"})
 
-	// Window: same UTC day, starting ~14s from now for 2 minutes.
+	// Window: same UTC day, starting at a future minute boundary at least 10s
+	// away for 2 minutes. Work-window specs have minute granularity, so a
+	// start inside the current minute would already be active.
 	now := time.Now().UTC()
-	start := now.Add(14 * time.Second).Truncate(time.Second)
+	start := now.Truncate(time.Minute).Add(time.Minute)
+	for start.Sub(now) < 10*time.Second {
+		start = start.Add(time.Minute)
+	}
 	end := start.Add(2 * time.Minute)
-	if start.Day() != end.Day() {
+	if start.Format("Mon") != end.Format("Mon") {
 		t.Skip("too close to UTC midnight for a same-day work window")
 	}
 	window := fmt.Sprintf("%s %s-%s UTC", start.Format("Mon"), start.Format("15:04"), end.Format("15:04"))

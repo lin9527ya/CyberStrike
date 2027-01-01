@@ -531,7 +531,7 @@ func TestM3DeadManFreezeAndUnlock(t *testing.T) {
 	args := []string{
 		"--data-dir", dataDir, "--admin-addr", adminAddr, "--admin-mtls-addr", "127.0.0.1:0", "--web-addr", "127.0.0.1:0",
 		"--implant-addr", implantAddr,
-		"--edge-addr", "127.0.0.1:0", "--operator-token", "deadman-token",
+		"--edge-addr", "127.0.0.1:0", "--operator-token", "deadman-token-012345",
 		"--passphrase-file", passPath, "--deadman-timeout", "3s",
 	}
 	e := &e2eEnv{
@@ -541,7 +541,7 @@ func TestM3DeadManFreezeAndUnlock(t *testing.T) {
 	tsCmd := m3StartLogged(t, teamserver, args, tsLog)
 	t.Cleanup(func() { m3Kill(tsCmd) })
 	waitTCP(t, adminAddr, 10*time.Second)
-	e.mustCtl("login", "--server", adminAddr, "--token", "deadman-token")
+	e.mustCtl("login", "--server", adminAddr, "--token", "deadman-token-012345")
 	e.mustCtl("listener", "create", "--name", "deadman-listener",
 		"--url", "http://"+implantAddr, "--vrf", "vrf-dead", "--scope", "127.0.0.0/8")
 
@@ -571,14 +571,14 @@ func TestM3DeadManFreezeAndUnlock(t *testing.T) {
 	args2 := []string{
 		"--data-dir", dataDir, "--admin-addr", admin2, "--admin-mtls-addr", "127.0.0.1:0", "--web-addr", "127.0.0.1:0",
 		"--implant-addr", implant2,
-		"--edge-addr", "127.0.0.1:0", "--operator-token", "deadman-token",
+		"--edge-addr", "127.0.0.1:0", "--operator-token", "deadman-token-012345",
 		"--passphrase-file", passPath,
 	}
 	tsCmd2 := m3StartLogged(t, teamserver, args2, tsLog)
 	t.Cleanup(func() { m3Kill(tsCmd2) })
 	waitTCP(t, admin2, 10*time.Second)
 	e.adminAddr = admin2
-	e.mustCtl("login", "--server", admin2, "--token", "deadman-token")
+	e.mustCtl("login", "--server", admin2, "--token", "deadman-token-012345")
 	out := e.mustCtl("listener", "list")
 	if !strings.Contains(out, "deadman-listener") {
 		t.Fatalf("listener missing after cold unlock:\n%s", out)

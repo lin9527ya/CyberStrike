@@ -27,6 +27,15 @@ mutation: {level: 2, seed: 42}
 	if rustGhost, err := ParseSpec([]byte("listener_id: l-1\ntarget: {goos: windows, goarch: amd64, ghost: true}\n")); err != nil || rustGhost.Target.ImplantLang != "rust" || !rustGhost.Target.Ghost {
 		t.Fatalf("rust ghost spec rejected: %+v err=%v", rustGhost, err)
 	}
+	if got := rustMutationSummary(0, ""); got != "L0" {
+		t.Fatalf("rust L0 summary = %q", got)
+	}
+	if got := rustMutationSummary(2, "111"); got != "L2/1e35b45825ea152c" {
+		t.Fatalf("rust L2 summary = %q", got)
+	}
+	if rustMutationSummary(2, "111") == rustMutationSummary(2, "222") {
+		t.Fatal("rust mutation summary does not depend on seed")
+	}
 	if _, err := ParseSpec([]byte("listener_id: l-1\nmutation: {level: 9}\n")); err == nil {
 		t.Fatal("mutation level 9 accepted")
 	}
@@ -35,6 +44,12 @@ mutation: {level: 2, seed: 42}
 	}
 	if _, err := ParseSpec([]byte("listener_id: l-1\nmutation: {lab_fault: nope}\n")); err == nil {
 		t.Fatal("bad lab_fault accepted")
+	}
+	if _, err := ParseSpec([]byte("listener_id: l-1\nmutation: {lab_fault: crash}\n")); err == nil {
+		t.Fatal("lab_fault accepted without harness gate")
+	}
+	if labSpec, err := ParseSpecWithLabFault([]byte("listener_id: l-1\nmutation: {lab_fault: crash}\n"), true); err != nil || labSpec.Mutation.LabFault != "crash" || !labSpec.Mutation.AllowLabFault {
+		t.Fatalf("ParseSpecWithLabFault: spec=%+v err=%v", labSpec, err)
 	}
 	if _, err := ParseSpec([]byte("listener_id: l-1\nhygiene:\n  rules:\n    - {id: bad, pattern: '['}\n")); err == nil {
 		t.Fatal("bad regex accepted")

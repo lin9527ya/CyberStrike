@@ -61,12 +61,42 @@ use crate::ghost_stub::RelayManager;
 use crate::runtime::{AcceptOutcome, TaskRuntime};
 use crate::telemetry::{build_telemetry_frame, TelemetrySnapshot, TELEMETRY_INTERVAL_SECS};
 
+fn mutation_active() -> bool {
+    !embedded::MUTATION_SALT.is_empty() || embedded::MUTATION_LEVEL != 0
+}
+
+pub fn mutation_fingerprint_for(salt: &str, level: u32) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(salt.as_bytes());
+    h.update([0u8]);
+    h.update(level.to_string().as_bytes());
+    h.update([0u8]);
+    h.update(b"rust");
+    hex::encode(&h.finalize()[..8])
+}
+
+pub fn mutation_summary() -> String {
+    if !mutation_active() {
+        return "L0".into();
+    }
+    format!(
+        "L{}/{}",
+        embedded::MUTATION_LEVEL,
+        mutation_fingerprint_for(embedded::MUTATION_SALT, embedded::MUTATION_LEVEL)
+    )
+}
+
 pub fn agent_version() -> String {
     let base = "workhorse/0.1.0-m5";
-    if embedded::MUTATION_SALT.is_empty() && embedded::MUTATION_LEVEL == 0 {
+    if !mutation_active() {
         base.to_string()
     } else {
-        format!("{base}+{}.rust", embedded::MUTATION_LEVEL)
+        format!(
+            "{base}+{}.{}",
+            embedded::MUTATION_LEVEL,
+            mutation_fingerprint_for(embedded::MUTATION_SALT, embedded::MUTATION_LEVEL)
+        )
     }
 }
 
@@ -89,6 +119,9 @@ fn parse_args() -> (Option<String>, bool) {
 }
 
 async fn run_self_test(cfg: &ImplantConfig) -> Result<(), String> {
+    if embedded::LAB_FAULT == "crash" {
+        panic!("simulated over-mutation crash in self-test");
+    }
     let _ = cfg.keys()?;
     for cap in ["linux.whoami", "linux.hostname"] {
         let res = capability::execute(cap, b"{}").await.map_err(|e| format!("{cap}: {}", e.detail))?;
@@ -510,7 +543,12 @@ async fn main() {
     if self_test {
         match run_self_test(&cfg).await {
             Ok(()) => {
-                println!("self-test ok version={} listener={}", agent_version(), cfg.listener_id);
+                println!(
+                    "self-test ok version={} mutation={} listener={}",
+                    agent_version(),
+                    mutation_summary(),
+                    cfg.listener_id
+                );
             }
             Err(e) => {
                 eprintln!("self-test failed: {e}");

@@ -211,12 +211,9 @@ pub(crate) fn inject(p: &Params) -> Result<CapResult, CapError> {
     }
     let shellcode_b64 = p.string("shellcode_base64", "")?;
     let file_path = p.string("path", "")?;
-    let mut timeout_ms = p.i64("timeout_ms", 2000)?;
-    if timeout_ms < 100 {
-        timeout_ms = 100;
-    }
-    if timeout_ms > 60000 {
-        timeout_ms = 60000;
+    let timeout_ms = p.i64("timeout_ms", 2000)?;
+    if !(100..=60000).contains(&timeout_ms) {
+        return Err(CapError::invalid("timeout_ms must be in [100,60000]"));
     }
     let shellcode: Vec<u8> = if !shellcode_b64.trim().is_empty() {
         base64::engine::general_purpose::STANDARD

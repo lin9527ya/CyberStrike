@@ -148,10 +148,22 @@ func (s *Scorecard) HasFailure(id string) bool {
 
 // ParseSpec decodes YAML and normalizes defaults + seed.
 func ParseSpec(data []byte) (Spec, error) {
+	return parseSpec(data, false)
+}
+
+// ParseSpecWithLabFault is ParseSpec with the explicit test-harness gate that
+// permits mutation.lab_fault. Production callers must use ParseSpec so
+// lab_fault stays rejected unless a lab harness opts in out of band.
+func ParseSpecWithLabFault(data []byte, allowLabFault bool) (Spec, error) {
+	return parseSpec(data, allowLabFault)
+}
+
+func parseSpec(data []byte, allowLabFault bool) (Spec, error) {
 	var spec Spec
 	if err := yaml.Unmarshal(data, &spec); err != nil {
 		return Spec{}, fmt.Errorf("buildfactory: parse spec yaml: %w", err)
 	}
+	spec.Mutation.AllowLabFault = allowLabFault
 	if err := spec.Normalize(); err != nil {
 		return Spec{}, err
 	}

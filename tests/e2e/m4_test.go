@@ -368,11 +368,17 @@ rules:
 
 	// RoE hard denial cannot be bypassed by --force.
 	roeArgs := []string{"listener", "create", "--name", "roe-narrow", "--url", "http://" + implantAddr,
-		"--vrf", "vrf-roe", "--scope", "10.0.0.0/8"}
+		"--vrf", "vrf-roe"}
+	for _, scope := range testScopes() {
+		roeArgs = append(roeArgs, "--scope", scope)
+	}
 	roeListenerOut := e.mustCtl(roeArgs...)
 	roeListenerID := strings.Fields(roeListenerOut)[1]
 	_ = startWorker(roeListenerID, "worker-roe")
 	roeSession := e.waitForNewSession(sessionID)
+	// Narrow the listener RoE scope after check-in; the running session stays
+	// online but task creation must now hard-deny with roe.scope.strict_boundary.
+	e.mustCtl("listener", "update", "--id", roeListenerID, "--scope", "10.0.0.0/8")
 	roeOut := e.mustCtl("run", roeSession, "linux.whoami", "--force", "--wait", "--timeout", "10s")
 	if !strings.Contains(roeOut, "REJECTED_POLICY") || !strings.Contains(roeOut, "HARD_DENY") ||
 		!strings.Contains(roeOut, "roe.scope.strict_boundary") {

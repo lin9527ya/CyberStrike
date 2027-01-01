@@ -245,11 +245,8 @@ func runInject(ctx context.Context, params map[string]json.RawMessage) (capabili
 	if err != nil {
 		return capabilityResult{}, err
 	}
-	if timeoutMs < 100 {
-		timeoutMs = 100
-	}
-	if timeoutMs > 60000 {
-		timeoutMs = 60000
+	if timeoutMs < 100 || timeoutMs > 60000 {
+		return capabilityResult{}, fmt.Errorf("%w: timeout_ms must be in [100,60000]", errInvalidParams)
 	}
 	var shellcode []byte
 	if strings.TrimSpace(shellcodeB64) != "" {

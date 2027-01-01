@@ -277,12 +277,19 @@ func TestM4WebGovernanceConsole(t *testing.T) {
 		"listenerId": listenerID, "profileId": "p1", "version": 1,
 		"specJson": profiles[0].(map[string]any)["specJson"], "active": false,
 	})
-	if statusCode != 200 || decoded["profile"].(map[string]any)["active"] != false {
+	if statusCode != 200 {
+		t.Fatalf("disable shaping profile status=%d body=%s", statusCode, raw)
+	}
+	// proto3 JSON omits default-valued false booleans.
+	if active, ok := decoded["profile"].(map[string]any)["active"]; ok && active != false {
 		t.Fatalf("disable shaping profile status=%d body=%s", statusCode, raw)
 	}
 	statusCode, decoded, raw = webPost(t, client, baseURL, "ListShapingProfiles", token, map[string]any{"listenerId": listenerID})
 	profiles, _ = decoded["profiles"].([]any)
-	if statusCode != 200 || len(profiles) != 1 || profiles[0].(map[string]any)["active"] != false {
+	if statusCode != 200 || len(profiles) != 1 {
+		t.Fatalf("ListShapingProfiles after disable status=%d body=%s", statusCode, raw)
+	}
+	if active, ok := profiles[0].(map[string]any)["active"]; ok && active != false {
 		t.Fatalf("ListShapingProfiles after disable status=%d body=%s", statusCode, raw)
 	}
 	statusCode, decoded, raw = webPost(t, client, baseURL, "DeleteShapingProfile", token, map[string]any{

@@ -2130,9 +2130,17 @@ async fn pivot_reverse_listener_accepts_inbound_stream() {
     use std::sync::Arc;
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = probe.local_addr().unwrap().port();
-    drop(probe);
+    // Pick a port outside the ephemeral range so parallel tests binding :0
+    // cannot steal it between the probe drop and the async listener bind.
+    let mut port = 0u16;
+    for candidate in 20000u16..30000 {
+        if let Ok(probe) = std::net::TcpListener::bind(("127.0.0.1", candidate)) {
+            port = candidate;
+            drop(probe);
+            break;
+        }
+    }
+    assert_ne!(port, 0, "no free reverse-listener test port");
     let mgr = Arc::new(crate::pivot::PivotManager::new());
     mgr.handle_frame(pivot_frame(
         7,
@@ -3452,6 +3460,14 @@ async fn extras_inject_ret_shellcode_and_validation() {
         .err()
         .unwrap();
     assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams);
+    let err = ext_call(
+        "linux.inject",
+        serde_json::json!({"pid": own_pid, "shellcode_base64": ret_shellcode, "timeout_ms": 10}),
+    )
+    .await
+    .err()
+    .unwrap();
+    assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams);
     let missing = std::env::temp_dir().join("cs-inject-missing.bin");
     let err = ext_call("linux.inject", serde_json::json!({"pid": own_pid, "path": missing.to_string_lossy()}))
         .await
@@ -3787,6 +3803,19 @@ async fn bof_pe_in_memory_call_and_unknown_export() {
 // ---------------------------------------------------------------------------
 // Phase 3 final batch: sleep mask / stealth / ghost profile hooks
 // ---------------------------------------------------------------------------
+
+#[test]
+fn mutation_fingerprint_matches_buildfactory_contract() {
+    assert_eq!(crate::mutation_fingerprint_for("111", 2), "1e35b45825ea152c");
+    assert_ne!(
+        crate::mutation_fingerprint_for("111", 2),
+        crate::mutation_fingerprint_for("222", 2)
+    );
+    assert_ne!(
+        crate::mutation_fingerprint_for("111", 2),
+        crate::mutation_fingerprint_for("111", 1)
+    );
+}
 
 #[tokio::test]
 async fn sleepmask_seals_restores_rotates_client_and_ring() {

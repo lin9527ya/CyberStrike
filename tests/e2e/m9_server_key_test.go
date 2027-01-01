@@ -81,7 +81,7 @@ func TestM9ServerKeyRotation(t *testing.T) {
 	})
 	statusOut := e.mustCtl("server-key", "status")
 	if !strings.Contains(statusOut, "cold_root_configured=true") ||
-		!strings.Contains(statusOut, "1\tcurrent\t") {
+		!regexp.MustCompile(`(?m)^1\s+current\s+`).MatchString(statusOut) {
 		t.Fatalf("unexpected initial server-key status:\n%s", statusOut)
 	}
 	keyEpoch, serverKeyEpoch := m9ReadSessionKeyEpochs(t, e, sessionID)
@@ -137,7 +137,8 @@ func TestM9ServerKeyRotation(t *testing.T) {
 		t.Fatalf("workhorse log missing server key adoption:\n%s", whLog)
 	}
 	statusOut = e.mustCtl("server-key", "status")
-	if !strings.Contains(statusOut, "2\tcurrent\t") || !strings.Contains(statusOut, "1\tprevious\t") ||
+	if !regexp.MustCompile(`(?m)^2\s+current\s+`).MatchString(statusOut) ||
+		!regexp.MustCompile(`(?m)^1\s+previous\s+`).MatchString(statusOut) ||
 		!strings.Contains(statusOut, "sessions current=1 previous=0") {
 		t.Fatalf("unexpected status after adoption:\n%s", statusOut)
 	}
@@ -170,7 +171,8 @@ func TestM9ServerKeyRotation(t *testing.T) {
 		t.Fatalf("unexpected retire output:\n%s", retireOut)
 	}
 	statusOut = e.mustCtl("server-key", "status")
-	if strings.Contains(statusOut, "\tprevious\t") || strings.Contains(statusOut, "2\tcurrent\t") == false {
+	if regexp.MustCompile(`(?m)^\d+\s+previous\s+`).MatchString(statusOut) ||
+		!regexp.MustCompile(`(?m)^2\s+current\s+`).MatchString(statusOut) {
 		t.Fatalf("unexpected status after retire:\n%s", statusOut)
 	}
 	m9RunWhoami(t, e, sessionID)

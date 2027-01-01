@@ -856,3 +856,16 @@ SSE watch, credentials round-trip) against a real Teamserver + Workhorse.
 and multi-document Kubernetes Deployment/ClusterRole hostPath/hostNetwork/
 hostPID/privileged/root/wildcard RBAC), `validateDiff`, and clean text
 falling back to the `text-secrets` detector.
+
+## Rust Workhorse default/Ghost smoke (`TestRustWorkhorseDefaultBuildSmoke`)
+
+Opt-in (`CYBERSTRIKE_RUST_E2E=1`) end-to-end check for the Phase 4 default Rust
+Workhorse on Windows/Linux amd64 hosts with `cargo` and a working host linker:
+it builds a payload with no `--implant-lang`, asserts `payloads show` records
+`implant_lang=rust` and `ghost=true`, runs the default and `--ghost` payloads
+against a real Teamserver, verifies `linux.whoami` commits on both, and asserts
+Ghost-profile `linux.p2p_listen` fails with the Ghost build profile message.
+All other legacy e2e tests that expect Go Workhorse behavior pass
+`--implant-lang go` explicitly. On Linux/WSL2 the full `tests/e2e` package takes
+about 11–12 minutes on a 2-vCPU VM (run with `-timeout 20m` or run M5
+separately); Wine-dependent cases skip when the local Wine runtime is absent.

@@ -180,6 +180,21 @@ func buildTags(spec Spec) (string, error) {
 	return strings.Join(tags, ","), nil
 }
 
+// rustMutationSummary mirrors the fingerprint embedded in the Rust Workhorse
+// self-test output: L<level>/<hex(sha256(salt NUL level NUL "rust"))[:8]>.
+func rustMutationSummary(level int, salt string) string {
+	if level == 0 && salt == "" {
+		return "L0"
+	}
+	h := sha256.New()
+	h.Write([]byte(salt))
+	h.Write([]byte{0})
+	h.Write([]byte(strconv.Itoa(level)))
+	h.Write([]byte{0})
+	h.Write([]byte("rust"))
+	return fmt.Sprintf("L%d/%s", level, hex.EncodeToString(h.Sum(nil)[:8]))
+}
+
 func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result, error) {
 	if err := spec.Normalize(); err != nil {
 		return nil, err
@@ -331,11 +346,7 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 			if spec.Mutation.Level >= 1 {
 				salt = strconv.FormatInt(seed, 10)
 			}
-			if spec.Mutation.Level == 0 && salt == "" {
-				summary = "L0"
-			} else {
-				summary = fmt.Sprintf("L%d/rust", spec.Mutation.Level)
-			}
+			summary = rustMutationSummary(spec.Mutation.Level, salt)
 		} else if spec.Template.Name != "" {
 			summary = TemplateMutationSummary(spec.Template.Name, seed)
 		} else {
@@ -363,7 +374,7 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 			cargo := b.CargoBinary
 			buildOut, buildErr := rustbuild.Build(ctx, rustbuild.Options{
 				SourceRoot: sourceRoot, OutPath: tempOut, EmbeddedConfigB64: embedded,
-				MutationSalt: salt, MutationLevel: uint32(spec.Mutation.Level),
+				MutationSalt: salt, MutationLevel: uint32(spec.Mutation.Level), LabFault: spec.Mutation.LabFault,
 				CargoBinary: cargo, Target: spec.Target.RustTarget, Ghost: spec.Target.Ghost, Offline: true,
 			})
 			if buildErr != nil {

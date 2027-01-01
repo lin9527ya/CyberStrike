@@ -55,7 +55,7 @@ func (l *m5Lab) runBuilder(specPath, outPath string) (buildfactory.Result, strin
 	cmd := exec.Command(l.builder,
 		"--server", l.mtlsAddr,
 		"--cert", l.builderPrefix+".crt", "--key", l.builderPrefix+".key", "--ca", l.builderPrefix+"-ca.crt",
-		"--spec", specPath, "--out", outPath, "--timeout", "4m")
+		"--spec", specPath, "--out", outPath, "--timeout", "4m", "--allow-lab-fault")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -291,7 +291,10 @@ func TestM5BuildFactoryAnalyzerAndCleanup(t *testing.T) {
 		}
 
 		// Static preflight blocks forbidden string and plaintext domain leaks.
-		hygiene := "hygiene:\n  forbidden_strings: [\"linux.whoami\"]\n  forbidden_domains: [\"github.com\"]\n"
+		// The default Rust Workhorse embeds its Cargo registry source paths, so
+		// index.crates.io is a real plaintext domain leak for the hygiene scan;
+		// the Go workhorse embeds github.com module paths.
+		hygiene := "hygiene:\n  forbidden_strings: [\"linux.whoami\"]\n  forbidden_domains: [\"index.crates.io\", \"github.com\"]\n"
 		specLeak := l.writeSpec("spec-leak.yaml", m5SpecBOF(listenerID, root, 444, 1, 1, hygiene))
 		outLeak := filepath.Join(dir, "payload-leak.bin")
 		resLeak, logLeak, errLeak := l.runBuilder(specLeak, outLeak)

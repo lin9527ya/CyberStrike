@@ -31,6 +31,7 @@ const version = "0.1.0-m5"
 var flags struct {
 	server, token, cert, key, ca, spec, out, goBinary string
 	timeout                                           time.Duration
+	allowLabFault                                     bool
 }
 
 func dial() (*grpc.ClientConn, string, error) {
@@ -91,6 +92,7 @@ func main() {
 	flag.StringVar(&flags.out, "out", "payload.bin", "output payload path")
 	flag.StringVar(&flags.goBinary, "go", "go", "Go toolchain binary")
 	flag.DurationVar(&flags.timeout, "timeout", 5*time.Minute, "overall build timeout")
+	flag.BoolVar(&flags.allowLabFault, "allow-lab-fault", false, "lab harness only: permit mutation.lab_fault crash injection (production builds must leave this off)")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	if *showVersion {
@@ -106,7 +108,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
-	spec, err := buildfactory.ParseSpec(raw)
+	spec, err := buildfactory.ParseSpecWithLabFault(raw, flags.allowLabFault)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
