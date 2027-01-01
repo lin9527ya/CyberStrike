@@ -717,6 +717,20 @@ var builtins = []Builtin{
 		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 		DefaultTimeoutSec: 20,
 	},
+	{
+		ID:               "linux.interface_enum",
+		Version:          "0.1.0",
+		Summary:          "Enumerate network interfaces, MAC addresses, MTU and IPv4/IPv6 addresses via Linux getifaddrs (read-only).",
+		ParamsSchemaJSON: `{"type":"object","properties":{"max_items":{"type":"integer","minimum":1,"maximum":512,"default":64}},"additionalProperties":false}`,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"discovery", "host", "network", "interface"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.interface_enum.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		DefaultTimeoutSec: 20,
+	},
 }
 
 // LinuxPTYPlugin is the human-only interactive PTY "glass cabinet" plugin
@@ -767,6 +781,7 @@ var aliases = map[string]string{
 	"arp_enum": "linux.arp_enum", "arp-enum": "linux.arp_enum", "arp": "linux.arp_enum",
 	"route_enum": "linux.route_enum", "route-enum": "linux.route_enum", "route": "linux.route_enum",
 	"module_enum": "linux.module_enum", "module-enum": "linux.module_enum", "modules": "linux.module_enum",
+	"interface_enum": "linux.interface_enum", "interface-enum": "linux.interface_enum", "ifconfig": "linux.interface_enum",
 }
 
 // List returns a copy of all registered descriptors (built-ins + dynamically
@@ -1097,7 +1112,7 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 				return fmt.Errorf("max_items must be an integer in [1,512]")
 			}
 		}
-	case "linux.software_enum", "linux.share_enum", "linux.driver_enum", "linux.disk_enum", "linux.arp_enum", "linux.route_enum":
+	case "linux.software_enum", "linux.share_enum", "linux.driver_enum", "linux.disk_enum", "linux.arp_enum", "linux.route_enum", "linux.interface_enum":
 		allowed := map[string]bool{"max_items": true}
 		for key := range raw {
 			if !allowed[key] {

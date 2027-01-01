@@ -959,3 +959,11 @@ Starts the M8 Linux lab environment and verifies `linux.module_enum`: invalid
 creation; the low-noise read-only task is queued without HITL approval and
 commits; the result contains the expected top-level fields and reports the
 `proc_maps` source when `/proc` maps are readable.
+
+## Network interface enumeration capability (`TestM10InterfaceEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.interface_enum`: invalid
+`max_items` and unknown parameters are rejected before task creation; the
+low-noise read-only task is queued without HITL approval and commits; the
+result contains the expected top-level fields, reports the `getifaddrs` source
+and includes the loopback interface.

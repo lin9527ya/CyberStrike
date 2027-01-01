@@ -4915,3 +4915,92 @@ async fn module_enum_parsers_and_capability() {
     };
     assert!(has_source, "module_enum sources missing {want_source}");
 }
+
+#[tokio::test]
+async fn interface_enum_parsers_and_capability() {
+    use crate::capability::interface::{
+        finalize_interfaces, prefix_len_v4_mask_bytes, prefix_len_v6_bytes, InterfaceEntry,
+    };
+
+    assert_eq!(prefix_len_v4_mask_bytes([255, 255, 240, 0]), 20);
+    assert_eq!(prefix_len_v4_mask_bytes([0, 0, 0, 0]), 0);
+    assert_eq!(prefix_len_v4_mask_bytes([255, 255, 255, 255]), 32);
+    assert_eq!(
+        prefix_len_v6_bytes([0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0]),
+        64
+    );
+
+    let eth0 = InterfaceEntry {
+        name: "eth0".into(),
+        mac: "00:15:5d:35:d0:1c".into(),
+        mtu: 1500,
+        state: "up".into(),
+        loopback: false,
+        addresses: vec![
+            "172.28.96.10/20".into(),
+            "fe80::215:5dff:fe35:d01c/64".into(),
+            "172.28.96.10/20".into(),
+        ],
+    };
+    let lo = InterfaceEntry {
+        name: "lo".into(),
+        mac: String::new(),
+        mtu: 65536,
+        state: "up".into(),
+        loopback: true,
+        addresses: vec!["127.0.0.1/8".into(), "::1/128".into()],
+    };
+    let mut all = vec![eth0.clone(), lo.clone(), eth0.clone()];
+    let v = finalize_interfaces(
+        "linux",
+        vec!["getifaddrs".into(), "getifaddrs".into()],
+        all.split_off(0),
+        2,
+    );
+    assert_eq!(v["count"], 2);
+    assert_eq!(v["truncated"], false);
+    assert_eq!(v["sources"], serde_json::json!(["getifaddrs"]));
+    assert_eq!(v["interfaces"][0]["name"], "eth0");
+    assert_eq!(v["interfaces"][1]["name"], "lo");
+    assert_eq!(v["interfaces"][1]["loopback"], true);
+    assert_eq!(v["interfaces"][0]["addresses"], serde_json::json!(["172.28.96.10/20", "fe80::215:5dff:fe35:d01c/64"]));
+    let trunc = finalize_interfaces(
+        "linux",
+        vec!["getifaddrs".into()],
+        vec![eth0, lo],
+        1,
+    );
+    assert_eq!(trunc["count"], 1);
+    assert_eq!(trunc["truncated"], true);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.interface_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.interface_enum", serde_json::json!({"max_items":4}))
+        .await
+        .expect("interface_enum");
+    if cfg!(target_os = "linux") {
+        assert!(ext_bool(&st, "supported"));
+        assert_eq!(ext_str(&st, "os"), "linux");
+        let count = ext_num(&st, "count");
+        assert!(count >= 1.0 && count <= 4.0, "count={count}");
+        let has_source = match bc_field(&st, "sources") {
+            prost_types::value::Kind::ListValue(list) => list.values.iter().any(|v| {
+                matches!(v.kind.as_ref(), Some(prost_types::value::Kind::StringValue(s)) if s == "getifaddrs")
+            }),
+            _ => false,
+        };
+        assert!(has_source, "interface_enum sources missing getifaddrs");
+    } else {
+        assert_eq!(ext_bool(&st, "supported"), false);
+    }
+}

@@ -373,3 +373,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - 仅 Rust 实现 `src/capability/modules.rs`（`capability/mod.rs` 注册别名 `module_enum`/`module-enum`/`modules` 并分发）：Linux 读取并聚合 `/proc/<pid>/maps`（仅绝对路径、16 MiB 上限、`base_address`/映射跨度 `size_bytes`、source `proc_maps`）；Windows 使用 `CreateToolhelp32Snapshot(TH32CS_SNAPMODULE|TH32CS_SNAPMODULE32)` + `Module32FirstW`/`Module32NextW` 解析 `MODULEENTRY32W`（source `windows_modules`）；`pid=0` 表示当前进程；统一字段裁剪、去重排序、`pid`/`max_items` 参数校验与截断。
 - 测试：Rust `module_enum_parsers_and_capability` 覆盖 maps 聚合解析、排序截断去重、非法参数与能力调用（Windows 实机断言模块 ≥1 且 sources 含 `windows_modules`）；Windows 68/62、Linux（WSL2）61/56 项 Rust 单测通过；Linux e2e `TestM10ModuleEnumCapability` 验证低噪声无审批 COMMITTED 与 `proc_maps` 来源；Go 契约/治理/报告单测通过。
+
+### 后渗透能力：`linux.interface_enum`（2027-01-01）
+
+- 仅 Rust 实现 `src/capability/interface.rs`（`capability/mod.rs` 注册别名 `interface_enum`/`interface-enum`/`ifconfig` 并分发）：Linux 通过 libc `getifaddrs` 聚合接口（IPv4/IPv6 地址与 netmask 前缀长度、AF_PACKET MAC、IFF_UP/IFF_LOOPBACK），读取 `/sys/class/net/<if>/mtu`；非 Linux 返回 `supported:false`；统一字段裁剪、地址去重排序、接口排序与 `max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝。
+- 测试：Rust `interface_enum_parsers_and_capability` 覆盖前缀长度计算、终态化排序截断/地址去重、非法参数与能力调用（Linux 断言接口≥1 且 sources 含 `getifaddrs`，非 Linux 断言 supported=false）；Windows 69/63、Linux（WSL2）62/57 项 Rust 单测通过；Linux e2e `TestM10InterfaceEnumCapability` 验证低噪声无审批 COMMITTED 与 `getifaddrs`/`lo`；Go 契约/治理/报告单测通过。
