@@ -291,10 +291,10 @@ func TestM5BuildFactoryAnalyzerAndCleanup(t *testing.T) {
 		}
 
 		// Static preflight blocks forbidden string and plaintext domain leaks.
-		// The default Rust Workhorse embeds its Cargo registry source paths, so
-		// index.crates.io is a real plaintext domain leak for the hygiene scan;
-		// the Go workhorse embeds github.com module paths.
-		hygiene := "hygiene:\n  forbidden_strings: [\"linux.whoami\"]\n  forbidden_domains: [\"index.crates.io\", \"github.com\"]\n"
+		// Rust payloads embed the cyberstrike.v1 proto namespace (dotted,
+		// domain-shaped pattern) and Go payloads embed github.com module paths;
+		// Cargo registry source paths are remapped out by rustbuild.
+		hygiene := "hygiene:\n  forbidden_strings: [\"linux.whoami\"]\n  forbidden_domains: [\"cyberstrike.v1\", \"github.com\"]\n"
 		specLeak := l.writeSpec("spec-leak.yaml", m5SpecBOF(listenerID, root, 444, 1, 1, hygiene))
 		outLeak := filepath.Join(dir, "payload-leak.bin")
 		resLeak, logLeak, errLeak := l.runBuilder(specLeak, outLeak)

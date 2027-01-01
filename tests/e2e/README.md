@@ -866,6 +866,8 @@ it builds a payload with no `--implant-lang`, asserts `payloads show` records
 against a real Teamserver, verifies `linux.whoami` commits on both, and asserts
 Ghost-profile `linux.p2p_listen` fails with the Ghost build profile message.
 All other legacy e2e tests that expect Go Workhorse behavior pass
-`--implant-lang go` explicitly. On Linux/WSL2 the full `tests/e2e` package takes
+`--implant-lang go` explicitly. The smoke test also reads each built binary
+and asserts it does not embed Cargo registry source paths (`.cargo/registry`,
+`index.crates.io`, or the host Cargo home path). On Linux/WSL2 the full `tests/e2e` package takes
 about 11–12 minutes on a 2-vCPU VM (run with `-timeout 20m` or run M5
 separately); Wine-dependent cases skip when the local Wine runtime is absent.

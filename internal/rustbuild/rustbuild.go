@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -56,6 +57,83 @@ func Available(sourceRoot, cargoOverride string) error {
 		return fmt.Errorf("rust implant crate missing at %s: %w", manifest, err)
 	}
 	return nil
+}
+
+// cargoHomeDir resolves the Cargo home directory (CARGO_HOME or ~/.cargo).
+func cargoHomeDir() string {
+	if v := strings.TrimSpace(os.Getenv("CARGO_HOME")); v != "" {
+		if abs, err := filepath.Abs(v); err == nil {
+			return abs
+		}
+		return v
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".cargo")
+}
+
+// cargoRegistryRemapFlags returns --remap-path-prefix flags that rewrite
+// absolute Cargo registry source paths to a generic virtual prefix so built
+// payloads do not embed build-host paths or registry URLs.
+func cargoRegistryRemapFlags() []string {
+	return cargoRegistryRemapFlagsForHome(cargoHomeDir())
+}
+
+func cargoRegistryRemapFlagsForHome(cargoHome string) []string {
+	cargoHome = strings.TrimSpace(cargoHome)
+	if cargoHome == "" {
+		return nil
+	}
+	roots := []struct {
+		dir   string
+		alias string
+	}{
+		{filepath.Join(cargoHome, "registry", "src"), "cargo-registry"},
+		{filepath.Join(cargoHome, "registry", "git", "checkouts"), "cargo-git"},
+	}
+	var flags []string
+	seen := map[string]bool{}
+	for _, root := range roots {
+		entries, err := os.ReadDir(root.dir)
+		if err != nil {
+			continue
+		}
+		var dirs []string
+		for _, e := range entries {
+			if e.IsDir() {
+				dirs = append(dirs, filepath.Join(root.dir, e.Name()))
+			}
+		}
+		sort.Strings(dirs)
+		for _, d := range dirs {
+			for _, prefix := range []string{d, filepath.ToSlash(d)} {
+				if prefix == "" || seen[prefix] {
+					continue
+				}
+				seen[prefix] = true
+				flags = append(flags, "--remap-path-prefix="+prefix+"="+root.alias)
+			}
+		}
+	}
+	return flags
+}
+
+// withRustflagsRemap merges extra rustc flags into CARGO_ENCODED_RUSTFLAGS so
+// paths with spaces stay intact and existing encoded/RUSTFLAGS are preserved.
+func withRustflagsRemap(env []string, extra []string) []string {
+	if len(extra) == 0 {
+		return env
+	}
+	var flags []string
+	if enc := os.Getenv("CARGO_ENCODED_RUSTFLAGS"); enc != "" {
+		flags = append(flags, strings.Split(enc, "\x1f")...)
+	} else if raw := strings.TrimSpace(os.Getenv("RUSTFLAGS")); raw != "" {
+		flags = append(flags, strings.Fields(raw)...)
+	}
+	flags = append(flags, extra...)
+	return append(env, "CARGO_ENCODED_RUSTFLAGS="+strings.Join(flags, "\x1f"))
 }
 
 // ValidateTarget rejects target combinations Rust does not support yet.
@@ -131,6 +209,7 @@ func Build(ctx context.Context, opt Options) (string, error) {
 	for k, v := range opt.ExtraEnv {
 		env = append(env, k+"="+v)
 	}
+	env = withRustflagsRemap(env, cargoRegistryRemapFlags())
 	cmd.Env = env
 	out, buildErr := cmd.CombinedOutput()
 	output := strings.TrimSpace(string(out))

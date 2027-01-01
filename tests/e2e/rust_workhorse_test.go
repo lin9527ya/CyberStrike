@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -81,6 +82,20 @@ func TestRustWorkhorseDefaultBuildSmoke(t *testing.T) {
 		args = append(args, extra...)
 		buildOut := e.mustCtl(args...)
 		payloadID, _ = parseBuildOutput(t, buildOut)
+		payloadBytes, err := os.ReadFile(outPath)
+		if err != nil {
+			t.Fatalf("read built payload: %v", err)
+		}
+		for _, needle := range []string{".cargo/registry", ".cargo\\registry", "index.crates.io"} {
+			if bytes.Contains(payloadBytes, []byte(needle)) {
+				t.Fatalf("built payload embeds Cargo registry path marker %q", needle)
+			}
+		}
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			if bytes.Contains(payloadBytes, []byte(filepath.Join(home, ".cargo")+string(os.PathSeparator))) {
+				t.Fatalf("built payload embeds host Cargo home path %q", home)
+			}
+		}
 		specOut := e.mustCtl("payloads", "show", payloadID)
 		if !strings.Contains(specOut, `"implant_lang":"rust"`) {
 			t.Fatalf("default build did not record implant_lang=rust:\n%s", specOut)
