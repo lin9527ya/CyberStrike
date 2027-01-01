@@ -227,7 +227,7 @@ impl Client {
             if ep.transport.trim().is_empty() && self.profile.is_some() && !self.beacon && tr == "http" {
                 tr = "edge".into();
             }
-            if !matches!(tr.as_str(), "http" | "ws" | "wss" | "edge" | "edge-ws" | "tcp" | "doh" | "dohs" | "dns") {
+            if !matches!(tr.as_str(), "http" | "ws" | "wss" | "edge" | "edge-ws" | "tcp" | "doh" | "dohs" | "dns" | "pipe") {
                 continue;
             }
             next.push(EndpointState { url: uri, transport: tr, priority: ep.priority });

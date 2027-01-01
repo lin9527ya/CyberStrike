@@ -244,6 +244,8 @@ impl ImplantConfig {
             "doh".into()
         } else if lower.starts_with("dns://") {
             "dns".into()
+        } else if lower.starts_with("pipe://") || lower.starts_with(r"\\.\pipe\") {
+            "pipe".into()
         } else {
             "http".into()
         }
@@ -285,6 +287,9 @@ impl ImplantConfig {
 
     pub fn target_host(&self) -> Option<String> {
         let first = self.endpoint_states().into_iter().next()?;
+        if first.transport == "pipe" {
+            return Some("pipe.local".into());
+        }
         url::Url::parse(&first.url).ok()?.host_str().map(|s| s.to_string())
     }
 }

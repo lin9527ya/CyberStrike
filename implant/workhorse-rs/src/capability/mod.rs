@@ -208,6 +208,7 @@ fn normalize_capability_id(id: &str) -> &str {
         "cred_enum" | "credenum" => "linux.cred_enum",
         "cron" => "linux.cron",
         "reg" => "linux.reg",
+        "p2p_listen" | "p2p-listen" => "linux.p2p_listen",
         other => other,
     }
 }
@@ -242,7 +243,45 @@ pub async fn execute(capability_id: &str, raw_params: &[u8]) -> Result<CapResult
         "linux.cred_enum" => run_cred_enum(&params),
         "linux.cron" => run_cron(&params),
         "linux.reg" => run_reg(&params),
+        "linux.p2p_listen" => run_p2p_listen(&params),
         other => Err(CapError::internal(format!("capability {other:?} not implemented"))),
+    }
+}
+
+fn run_p2p_listen(p: &Params) -> Result<CapResult, CapError> {
+    let listen = p.string("listen", "")?;
+    let target = p.string("target", "")?;
+    let transport = p.string("transport", "tcp")?;
+    if listen.trim().is_empty() {
+        return Err(CapError::invalid("listen is required"));
+    }
+    let mgr = crate::relay::global();
+    match transport.trim().to_ascii_lowercase().as_str() {
+        "" | "tcp" => {
+            if target.trim().is_empty() {
+                return Err(CapError::invalid("target is required for transport=tcp"));
+            }
+            let actual = mgr.start_p2p_tcp(&listen, &target).map_err(CapError::internal)?;
+            Ok(msg_result(
+                &pb::P2pListenResult { listen_addr: actual, target },
+                "cyberstrike.v1.P2PListenResult",
+            ))
+        }
+        "relay" | "l3" => {
+            let actual = mgr.start_tcp(&listen).map_err(CapError::internal)?;
+            Ok(msg_result(
+                &pb::P2pListenResult { listen_addr: actual, target: "l3-relay".into() },
+                "cyberstrike.v1.P2PListenResult",
+            ))
+        }
+        "smb" | "pipe" => {
+            let actual = mgr.start_smb(&listen).map_err(CapError::internal)?;
+            Ok(msg_result(
+                &pb::P2pListenResult { listen_addr: actual, target: "smb-named-pipe".into() },
+                "cyberstrike.v1.P2PListenResult",
+            ))
+        }
+        other => Err(CapError::invalid(format!("unsupported p2p transport {other:?}"))),
     }
 }
 
@@ -537,12 +576,11 @@ async fn run_exec(p: &Params) -> Result<CapResult, CapError> {
             Ok(Ok(out)) => Ok((out, false)),
             Ok(Err(e)) => Err(e),
             Err(_) => {
-                let mut res = pb::ExecResult {
+                let res = pb::ExecResult {
                     argv: argv.clone(), exit_code: -1, stdout: String::new(), stderr: String::new(),
                     stdout_truncated: false, stderr_truncated: false, duration_ms: start.elapsed().as_millis() as u64,
                     timed_out: true,
                 };
-                res.duration_ms = res.duration_ms;
                 return Ok(msg_result(&res, "cyberstrike.v1.ExecResult"));
             }
         }

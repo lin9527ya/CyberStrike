@@ -170,6 +170,7 @@ impl CarrierState {
             "tcp" => self.post_tcp(ep, body, transport_id).await,
             "doh" | "dohs" => self.post_doh(http, ep, body, transport_id).await,
             "dns" => self.post_dns(ep, body, transport_id).await,
+            "pipe" => self.post_pipe(ep, path, body, transport_id).await,
             transport => {
                 if let Some(ctx) = shape {
                     let ws_mode = matches!(transport, "ws" | "wss" | "edge-ws")
@@ -447,6 +448,28 @@ impl CarrierState {
             return Ok((err_msg.into_bytes(), status));
         }
         Ok((out, status))
+    }
+
+    async fn post_pipe(
+        &self,
+        ep: &EndpointState,
+        path: &str,
+        body: Vec<u8>,
+        transport_id: Option<&str>,
+    ) -> Result<(Vec<u8>, u16), String> {
+        let raw = ep.url.trim();
+        let lower = raw.to_lowercase();
+        let name = if lower.starts_with("pipe://") {
+            raw[7..].trim().to_string()
+        } else {
+            raw.to_string()
+        };
+        let p = path.to_string();
+        let tid = transport_id.map(|s| s.to_string());
+        tokio::task::spawn_blocking(move || crate::pipe::pipe_http_exchange(&name, &p, &body, tid.as_deref()))
+            .await
+            .map_err(|e| format!("implant: pipe exchange join: {e}"))?
+            .map_err(|e| format!("implant: pipe: {e}"))
     }
 
     async fn post_doh(
