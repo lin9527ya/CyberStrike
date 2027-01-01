@@ -2135,7 +2135,7 @@ PYTHONPATH=sdk/python python -m cyberstrike events --since 0 --limit 5
 #   c.run_task("<session_id>", "linux.whoami", {}, timeout=30, raise_on_error=True)
 ```
 
-## Rust Workhorse 快速验证（Phase 1 验证 + Phase 2 完成）
+## Rust Workhorse 快速验证（Phase 1–2 完成 + Phase 3 第一批 Blob/OOB）
 
 ```bash
 # 工具链：Rust stable（Windows GNU target）需要带 libgcc_eh 的 MinGW-w64（如 WinLibs）；
@@ -2143,7 +2143,7 @@ PYTHONPATH=sdk/python python -m cyberstrike events --since 0 --limit 5
 cargo test --manifest-path implant/workhorse-rs/Cargo.toml --locked
 cargo build --release --manifest-path implant/workhorse-rs/Cargo.toml --locked
 
-# 通过 c2ctl 构建 Rust 载荷（默认仍为 go；Rust 支持 HTTP/WS/TCP/DoH/DNS 载体、代理、心跳工作时段与塑形）
+# 通过 c2ctl 构建 Rust 载荷（默认仍为 go；Rust 支持 HTTP/WS/TCP/DoH/DNS 载体、代理、心跳工作时段、塑形与 Blob/OOB 大结果）
 ./bin/c2ctl build --listener <listener_id> --implant-lang rust --goos windows --goarch amd64 \
   --out rust-agent.exe --sleep 1 --jitter 10
 
@@ -2154,6 +2154,8 @@ cargo build --release --manifest-path implant/workhorse-rs/Cargo.toml --locked
 ./bin/c2ctl build --listener <listener_id> --implant-lang rust --edge-url https://127.0.0.1:9443 --edge-transport http --out rust-edge.exe
 ./bin/c2ctl build --listener <listener_id> --implant-lang rust --edge-url https://127.0.0.1:9443 --edge-transport ws --out rust-edge-ws.exe
 # 塑形金丝雀：Rust 支持 STAGE/COMMIT/ROLLBACK 指令与探测上报，可用 profile rollout start 自动提交/回滚
+# 大结果（>256KiB）自动走 Blob 分片（SACK/重传/重连 BLOB_INIT 重同步）；监听器 --prefer-oob 或超过 --oob-handoff-bytes 时
+# 服务端经 BlobInitAck 下发 OOB offer，Rust 以 XChaCha20-Poly1305 封装分片 PUT /oob/<id>/<index>（307 预签名重定向手动跟随且不转发 Bearer）
 
 # 也可 enroll 配置后用 -config 直接运行 release 产物（用于多载体联调）
 ./bin/c2ctl implant enroll --listener <listener_id> --out rust.json --sleep 1 --jitter 10
@@ -2164,7 +2166,7 @@ cargo build --release --manifest-path implant/workhorse-rs/Cargo.toml --locked
 go test ./... -count=1   # Go 服务端/构建回归仍保持
 ```
 
-> 边界：Rust 已支持 edge L1 / beacon shaping（HTTP/WS）与塑形金丝雀探测；Blob/OOB、PTY/Pivot/BOF/Bytecode、Ghost 与 sleepmask 仍在 Go Workhorse 或后续 Rust 阶段，`--ghost` 会被明确拒绝；Linux 端目前仅做 `cargo check` 交叉元数据检查。
+> 边界：Rust 已支持 edge L1 / beacon shaping（HTTP/WS）、塑形金丝雀探测，以及 Blob/OOB 大结果数据面与 `TrafficPolicy.blob_kbps` 字节限速（telemetry `blob_pending` 为真实值）；PTY/Pivot/BOF/Bytecode、Ghost 与 sleepmask 仍在 Go Workhorse 或后续 Rust 阶段，`--ghost` 会被明确拒绝；Linux 端目前仅做 `cargo check` 交叉元数据检查。
 
 ## 本地 Wine 运行环境
 

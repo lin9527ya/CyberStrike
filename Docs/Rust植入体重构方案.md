@@ -184,8 +184,23 @@ implant/workhorse-rs/
 - 顺带修复 Go Workhorse `postEdgeWS` 对 edge 回程裸成功回复的兼容（`decodeShapedWSGatewayReply`）。
 
 未完成（后续阶段）：
-- Blob 大结果/OOB、PTY/Pivot/BOF/字节码 VM、sleepmask/Ghost、`linux.bof_pe`；
+- PTY/Pivot/BOF/字节码 VM、sleepmask/Ghost、`linux.bof_pe`（Blob 大结果/OOB 已在 Phase 3 第一批完成）；
 - 自动化真实 Teamserver Rust e2e（当前为手工实跑 + 假服务端单测），Linux 目标仅完成 `cargo check`（未实跑）；
 - TLS 指纹仍为 rustls 子集（无 GREASE/扩展顺序）。
 
 验证：`cargo test --locked` 27 项通过；`./scripts/supply-chain-check.sh` 通过；真实 Teamserver 下 HTTP/WS/TCP/DoH/DNS、直连塑形 HTTP/WS、edge HTTP/WS 均上线并可执行任务；塑形金丝雀 v2（hex+xor）由 Rust 探测成功并自动提交，提交后任务继续 COMMITTED；Linux 目标 `cargo check --target x86_64-unknown-linux-gnu` 通过（构建脚本借用 MinGW 交叉编译器，仅元数据检查）。
+
+### Phase 3 第一批（2027-01-01 完成）：Blob/OOB 数据面、字节限速与遥测
+
+已完成：
+- `src/blobout.rs` 移植 Go `blobout.go`：256 KiB 阈值、64 KiB chunk、每 poll 8 chunk、10 分钟超时、最多 64 个 held transfer；`BlobInit` / `FRAME_TYPE_BLOB`（`FRAME_PRIORITY_BLOB`，IEEE CRC-32）/ `BlobFinalize` 状态机，SACK 位图重传、去重命中直传 finalize、`OnTransportLost` 后以 `BLOB_INIT` 重同步权威位图、超时/ABORTED/mismatch/task_not_active 失败终止与瞬时错误重同步；
+- OOB 自动交接：`BlobInitAck` 携带报价时生成 32 字节随机密钥，按 64 KiB 以 XChaCha20-Poly1305 封装分片（24 字节 nonce || 密文，AAD `cyberstrike-oob-v1|<transferID>|<index>`），Bearer PUT `/oob/<id>/<index>`；独立 `oob_http`（无自动重定向）手动跟随最多 4 次重定向（共 5 次请求），每次重定向移除 Authorization/Cookie，拒绝非 http(s) scheme，307/308 保留 PUT+密文体、301/302/303 转 GET；上传成功后 `BlobFinalize` 携带 `oob_key`，失败则禁用 OOB 并以同一 transfer_id 回退带内分片；
+- `ByteLimiter` 令牌桶（`blob_kbps*1024 B/s`，burst 夹在 `[chunk, chunk*chunksPerPoll]`）由 `TrafficPolicy.blob_kbps` 设置/清零，同时约束带内 chunk 与 OOB PUT；预算不足时本次 `collect` 返回已凑出的帧，剩余分片延后到后续 poll；
+- 主循环集成：`runtime.rs` `on_completed` 返回结果，`main.rs` `enqueue_result` 按阈值路由到 BlobOutbox 或内联 `TaskResult`；控制帧先交给 `BlobOutbox::handle_control`；poll 前执行 `upload_oob` 并合并 blob 控制/帧与遥测；`telemetry.blob_pending` 使用真实 `pending()`；transport lost/epoch conflict 保留 pending 结果/控制并在重连后重同步；存在待传 Blob 时保持 50ms 快轮询；新增 OOB offer/上传完成/回退日志（不含令牌与密钥）。
+
+验证：`cargo test --locked` 35 项通过（新增 8 项 Blob/OOB/限速单测）；真实 Teamserver 下 600 KiB `linux.cat` 结果：带内 10 分片 COMMITTED（位图 0xFF03，artifact 与原文件逐字节一致）、重复任务 dedup 命中（位图全零）、`--prefer-oob` 下 `blob oob handoff offered`/`blob oob upload complete chunks=10` 且 OOB 提交成功（位图全零，offer 已销毁）。
+
+未完成（后续批次）：
+- Pivot/P2P/RELAY/PTY/BOF/BOF-PE/Bytecode VM、剩余后渗透能力、sleepmask/Ghost；
+- `telemetry.pivots_active` 仍为固定 0；`blob_kbps` 限速与 OOB 回退仅有单测覆盖（未做真实 TrafficPolicy 速率实测/故障注入）；OOB 307 仅假服务端单测；
+- 自动化 Rust e2e、Linux 实机运行仍未完成。
