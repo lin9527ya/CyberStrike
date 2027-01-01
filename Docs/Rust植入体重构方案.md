@@ -201,6 +201,24 @@ implant/workhorse-rs/
 验证：`cargo test --locked` 35 项通过（新增 8 项 Blob/OOB/限速单测）；真实 Teamserver 下 600 KiB `linux.cat` 结果：带内 10 分片 COMMITTED（位图 0xFF03，artifact 与原文件逐字节一致）、重复任务 dedup 命中（位图全零）、`--prefer-oob` 下 `blob oob handoff offered`/`blob oob upload complete chunks=10` 且 OOB 提交成功（位图全零，offer 已销毁）。
 
 未完成（后续批次）：
-- Pivot/P2P/RELAY/PTY/BOF/BOF-PE/Bytecode VM、剩余后渗透能力、sleepmask/Ghost；
-- `telemetry.pivots_active` 仍为固定 0；`blob_kbps` 限速与 OOB 回退仅有单测覆盖（未做真实 TrafficPolicy 速率实测/故障注入）；OOB 307 仅假服务端单测；
+- BOF/BOF-PE/Bytecode VM、剩余后渗透能力、sleepmask/Ghost（Pivot/P2P/RELAY/PTY 已在 Phase 3 第二批完成）；
+- `blob_kbps` 限速与 OOB 回退仅有单测覆盖（未做真实 TrafficPolicy 速率实测/故障注入）；OOB 307 仅假服务端单测；
 - 自动化 Rust e2e、Linux 实机运行仍未完成。
+
+### Phase 3 第二批（2027-01-01 完成）：Pivot/PTY/P2P/RELAY 与命名管道
+
+已完成：
+- `src/pivot.rs`：移植 Go `pivot.go` —— TCP 转发/反向监听/PTY 统一走 credit-window 流控（初始 64 KiB 信用、32 KiB 读块、64 流上限、4 MiB 出站队列、读信用不足时暂停读取、目标写入成功后回送 `PivotCredit`）；反向监听使用偶数 implant 发起流 id，`PivotOpenResult{peer, parent_stream_id}` 携带对端地址与监听控制流；半关闭先 flush 再 `shutdown(Write)`、reset 立即回收、`close_all` 清空队列并中止任务；PTY 读错误按半关闭处理；帧为 `FRAME_TYPE_PIVOT`/`FRAME_PRIORITY_PIVOT`。
+- `src/pty.rs`：Windows ConPTY（`CreatePseudoConsole`/`ResizePseudoConsole`/`ClosePseudoConsole`、`PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`、`CreateProcessW`、显式清空继承 std 句柄、空/`/bin/sh` 默认 cmd.exe、`ComSpec` 兜底、句柄原子交换防重复关闭）；Linux `/dev/ptmx` + slave（`TIOCSPTLCK`/`TIOCGPTN`/`TIOCSWINSZ`、`setsid`+`TIOCSCTTY` `pre_exec`、进程组 SIGHUP/SIGTERM）；其他平台返回不支持。
+- `src/pipe.rs`：Windows 命名管道传输 —— `normalize_pipe_path`、阻塞式 HTTP/1.1 POST 管道客户端（`Connection: close`、Content-Length/EOF 读响应、10s 重试连接）供 `pipe://`/`\.\pipe\` 子植入体载体使用；`PipeAcceptor`/`PipeStream`（`CreateNamedPipeW`/`ConnectNamedPipe`/`CancelIoEx`/`CloseHandle`，`PIPE_REJECT_REMOTE_CLIENTS` 放入 pipe mode）；非 Windows 返回仅 Windows 可用错误。
+- `src/relay.rs`：移植 Go `relay.go`/`p2p.go` —— `RelayManager` 维护 `RelayMessage` Request/Response 帧队列与 30s 等待表、最小 HTTP/1.x 请求解析器（保留 header 合并、拒绝 chunked、2 MiB body 上限返回 413、`Connection: close` 语义）、TCP L3 RELAY 监听、Windows 命名管道 RELAY 监听（阻塞线程 + `Handle::block_on`）、`linux.p2p_listen` 原始 TCP 转发器（双向 copy，半关闭后排空 120s）；`close_all` 关闭监听并向等待请求回 503；全局单例 `global()` 供能力与主循环共享。
+- 传输与配置：`config.rs` 支持 `pipe://`/`\.\pipe\` 推导 `pipe` 传输且 `target_host` 返回 `pipe.local`；`carrier.rs` 新增 `post_pipe`（`spawn_blocking` 调用管道 HTTP）；`client.rs` `UpdateEndpoints` 接受 `pipe`。
+- 能力：`linux.p2p_listen`（别名 `p2p_listen`/`p2p-listen`；transport `tcp` 需 target，`relay`/`l3` 返回 `l3-relay`，`smb`/`pipe` 返回 `smb-named-pipe`；缺参/未知 transport 映射 `INVALID_PARAMS`，绑定/重复监听映射 `INTERNAL`；输出 `cyberstrike.v1.P2PListenResult`）。
+- 主循环：`FRAME_TYPE_PIVOT` → `pivots.handle_frame`，`FRAME_TYPE_RELAY` → `relays.handle_frame`；poll 前先 drain pivot/relay 出站帧再追加 blob 帧；telemetry `pivots_active` 为真实值、`interactive_boost` 计入打开的 PTY；transport lost 关闭全部 pivot/relay 流；存在活跃 pivot/待发帧/relay 忙碌时保持 50ms 轮询。
+- 依赖：仅新增 windows-sys 特性开关（`Win32_System_Console`/`Win32_System_Pipes`/`Win32_System_IO`/`Win32_Storage_FileSystem`），`Cargo.lock`/`deps.lock` 未变。
+
+验证：`cargo test --locked` 42 项通过（新增 7 项：TCP pivot 信用/回显/关闭/失败、反向监听偶数流、管道配置推导、ConPTY shell 往返与 resize、relay TCP 往返/413/503/close_all、`linux.p2p_listen` tcp 转发与校验、Windows 命名管道 RELAY 往返）；Linux 目标 `cargo check` 通过；真实 Teamserver + Rust Workhorse：`c2ctl portfwd` 本地转发 200,000 字节精确回显（跨 64 KiB 信用窗口）、反向转发 100,000 字节经 implant 侧监听、`c2ctl pty --force --shell cmd.exe` 管道输入执行 `echo pty-e2e-%RANDOM%` 输出展开标记、`linux.p2p_listen` 任务 `TASK_STATE_COMMITTED` 且结果 JSON 含 listen_addr/target 并经其转发字节成功。
+
+未完成（后续批次）：
+- BOF/BOF-PE/Bytecode VM、剩余后渗透能力、sleepmask/Ghost、VirtualLock、TLS GREASE 与自动化 Rust e2e；
+- Linux PTY 仅交叉编译（未实机）；P2P RELAY/SMB 命名管道由单测假服务端覆盖（未用第二个 Rust 子植入体经真实 Teamserver 走完整 RELAY 链路）；反向转发目标需在流打开期间回包（与 Go 相同：读到 EOF 后植入体立即回收该流，不保留半关闭后的反向回程）。
