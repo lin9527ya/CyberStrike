@@ -225,6 +225,7 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 		ColdRootPublicKey: base64.StdEncoding.EncodeToString(info.GetColdRootPublicKey()),
 		SleepSec:          spec.SleepSec, JitterPct: spec.JitterPct,
 		CheckinDelaySec: spec.CheckinDelaySec,
+		DripDelayMs:     spec.DripDelayMs,
 		KillDateUnix:    killDate.Unix(),
 		Endpoints:       endpoints, Edge: edgeConfig,
 	}

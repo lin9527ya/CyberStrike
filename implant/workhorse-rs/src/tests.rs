@@ -106,6 +106,120 @@ fn config_checkin_delay_default_and_bounds() {
 }
 
 #[test]
+fn config_drip_delay_default_and_bounds() {
+    let base = serde_json::json!({
+        "listener_id": "l-1",
+        "server_url": "http://127.0.0.1:8080",
+        "implant_uuid": "imp-1",
+        "key_id": "k1",
+        "private_key": b64(&[1u8; 32]),
+        "server_public_key": b64(&[2u8; 32])
+    });
+    let cfg: ImplantConfig = serde_json::from_value(base.clone()).expect("config default");
+    assert_eq!(cfg.drip_delay_ms, 0);
+    let delayed = serde_json::json!({
+        "listener_id": "l-1",
+        "server_url": "http://127.0.0.1:8080",
+        "implant_uuid": "imp-1",
+        "key_id": "k1",
+        "private_key": b64(&[1u8; 32]),
+        "server_public_key": b64(&[2u8; 32]),
+        "drip_delay_ms": 25
+    });
+    let cfg: ImplantConfig = serde_json::from_value(delayed).expect("config drip");
+    assert_eq!(cfg.drip_delay_ms, 25);
+
+    let dir = std::env::temp_dir().join(format!(
+        "cs-drip-delay-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let max_path = dir.join("max.json");
+    let mut max_cfg = base.clone();
+    max_cfg["drip_delay_ms"] = serde_json::json!(1000);
+    std::fs::write(&max_path, max_cfg.to_string()).expect("write max");
+    let loaded = ImplantConfig::load(Some(max_path.to_str().unwrap())).expect("max drip accepted");
+    assert_eq!(loaded.drip_delay_ms, 1000);
+    let bad_path = dir.join("bad.json");
+    let mut bad_cfg = base;
+    bad_cfg["drip_delay_ms"] = serde_json::json!(1001);
+    std::fs::write(&bad_path, bad_cfg.to_string()).expect("write bad");
+    let err = ImplantConfig::load(Some(bad_path.to_str().unwrap()))
+        .err()
+        .expect("drip above max accepted");
+    assert!(err.contains("drip_delay_ms"), "unexpected error: {err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn drip_chunked_copy_and_memory_ledger() {
+    use crate::memledger::{
+        find_containing, register_region, snapshot, stats, unregister_region, CloakPolicy,
+        RegionTier,
+    };
+
+    let mut dst = vec![0u8; 30];
+    let src: Vec<u8> = (0..30u8).collect();
+    let chunks = crate::drip::copy_with_drip(&mut dst, &src, 0, 8).expect("copy zero delay");
+    assert_eq!(chunks, 1);
+    assert_eq!(dst, src);
+    let mut dst = vec![0u8; 30];
+    let chunks = crate::drip::copy_with_drip(&mut dst, &src, 1, 8).expect("copy drip");
+    assert_eq!(chunks, 4);
+    assert_eq!(dst, src);
+    assert_eq!(
+        crate::drip::copy_with_drip(&mut [], &[], 1, 8).expect("empty copy"),
+        0
+    );
+    assert!(crate::drip::copy_with_drip(&mut [0u8; 2], &[1u8; 3], 0, 8).is_err());
+    assert!(crate::drip::copy_with_drip(&mut dst, &src, 1, 0).is_err());
+    assert_eq!(crate::drip::MAX_DELAY_MS, 1000);
+    assert_eq!(crate::drip::DEFAULT_CHUNK_BYTES, 64 * 1024);
+
+    let base: u64 = 0x7f00_1000_0000;
+    let id = register_region(
+        base,
+        0x2000,
+        RegionTier::CodeModule,
+        CloakPolicy::DeepEncrypt,
+        "test_module",
+    );
+    let secret_id = register_region(
+        base + 0x4000,
+        0x100,
+        RegionTier::Secret,
+        CloakPolicy::ZeroizeOnly,
+        "test_secret",
+    );
+    assert_ne!(id, secret_id);
+    let snap = snapshot();
+    let rec = snap.iter().find(|r| r.id == id).expect("registered region missing");
+    assert_eq!(rec.base, base);
+    assert_eq!(rec.size, 0x2000);
+    assert_eq!(rec.tier, RegionTier::CodeModule);
+    assert_eq!(rec.policy, CloakPolicy::DeepEncrypt);
+    assert_eq!(rec.tag, "test_module");
+    assert_eq!(find_containing(base + 0x100).map(|r| r.id), Some(id));
+    assert_eq!(find_containing(base + 0x2000), None);
+    let st = stats();
+    assert!(st.regions >= 2);
+    assert!(st.code_regions >= 1);
+    assert!(st.code_bytes >= 0x2000);
+    assert_eq!(RegionTier::CodeModule.as_str(), "code_module");
+    assert_eq!(CloakPolicy::DeepEncrypt.as_str(), "deep_encrypt");
+    assert!(unregister_region(id).is_some());
+    assert!(unregister_region(id).is_none());
+    assert_eq!(find_containing(base + 0x100), None);
+    assert!(snapshot().iter().all(|r| r.id != id));
+    assert!(unregister_region(secret_id).is_some());
+}
+
+#[test]
 fn config_rejects_bad_key_length() {
     let raw = serde_json::json!({
         "implant_uuid": "imp-1", "server_url": "http://127.0.0.1:8080",

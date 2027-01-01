@@ -84,4 +84,12 @@ func TestWebPreflightRequiresAuthAndValidatesInput(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "首次回连延迟") {
 		t.Fatalf("bad checkin delay preflight status=%d body=%s, want 400", rec.Code, rec.Body.String())
 	}
+	// drip_delay_ms is bounded before any cargo invocation.
+	req = httptest.NewRequest(http.MethodPost, "/api/web/preflight", strings.NewReader(`{"goos":"linux","drip_delay_ms":1001}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	env.web.handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "分滴加载延迟") {
+		t.Fatalf("bad drip delay preflight status=%d body=%s, want 400", rec.Code, rec.Body.String())
+	}
 }

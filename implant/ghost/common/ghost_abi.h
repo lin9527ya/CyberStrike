@@ -65,6 +65,8 @@ typedef struct ghost_stage1_api {
     BOOL (*MoveFileExW)(LPCWSTR, LPCWSTR, DWORD);
     BOOL (*CreateProcessW)(LPCWSTR, LPWSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID, LPCWSTR, LPSTARTUPINFOW, LPPROCESS_INFORMATION);
     DWORD (*GetLastError)(void);
+    /* Added for Drip Loading: delays between chunked core writes. */
+    void (*Sleep)(DWORD);
 } ghost_stage1_api_t;
 
 typedef struct ghost_stage1_request {

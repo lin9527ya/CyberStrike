@@ -56,6 +56,8 @@ struct HelperRequest {
     coff_base64: String,
     args_base64: String,
     entry: String,
+    #[serde(default)]
+    drip_delay_ms: u32,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -141,6 +143,7 @@ fn helper_main() -> HelperResponse {
         Ok(r) => r,
         Err(e) => return helper_err(format!("decode helper request: {e}")),
     };
+    crate::drip::configure(req.drip_delay_ms);
     let entry = if req.entry.is_empty() { "go".to_string() } else { req.entry };
     let data = if req.coff_base64.is_empty() {
         return helper_err("invalid params: path or coff_base64 required");
@@ -237,6 +240,7 @@ async fn run_isolated(req: IsolatedRequest) -> Result<BofOutcome, BofRunError> {
         coff_base64: base64::engine::general_purpose::STANDARD.encode(&req.data),
         args_base64: base64::engine::general_purpose::STANDARD.encode(&req.args),
         entry: req.entry.clone(),
+        drip_delay_ms: crate::drip::configured_delay_ms(),
     })
     .map_err(|e| BofRunError::Internal(format!("bof: encode helper request: {e}")))?;
     let mut cmd = tokio::process::Command::new(exe);

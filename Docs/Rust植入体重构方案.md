@@ -424,3 +424,11 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 - `provision.ImplantConfig.CheckinDelaySec`（JSON `checkin_delay_sec`，`MaxCheckinDelaySec=3600`）与 Rust `ImplantConfig.checkin_delay_sec`/`checkin_delay()`：校验 0..3600；`main()` 在 kill-date 检查后、首次 `Client::new`/握手前 `tokio::time::sleep`，`--self-test` 提前返回不等待，仅启动等待一次，不改变重连退避/睡眠/心跳。
 - 入口：`c2ctl build`/`implant enroll --checkin-delay-sec`、BuildFactory `Spec.CheckinDelaySec`（YAML/JSON `checkin_delay_sec`）、Web `/api/web/build`/`/api/web/preflight` 与 `PayloadsView` 输入；写入嵌入配置与 payload lineage。
 - 测试：Go `provision`/`buildfactory`/`server` 单测、Rust `config_checkin_delay_default_and_bounds`（Windows 78/72、Linux 71/66）、Linux e2e `TestM10CheckinDelayConfig`（700ms 无 ONLINE、2s 延迟上线、whoami COMMITTED）。
+
+### 隐蔽基线：Drip Loading 与细粒度内存账本（2027-01-02）
+
+- 配置 `drip_delay_ms`（0..1000 ms，默认 0）：Go `provision.ImplantConfig`/`MaxDripDelayMs`、BuildFactory `Spec.DripDelayMs`、`c2ctl build`/`implant enroll --drip-delay-ms`、Web build/preflight 与 `PayloadsView`；Rust `ImplantConfig` 校验、`main()` 配置全局 `drip` 延迟、BOF 隔离子进程通过 `HelperRequest.drip_delay_ms` 继承。
+- Rust `drip.rs`：`copy_with_drip`/`copy_with_global_drip`（64 KiB 分片拷贝，片间 sleep，0 时单次拷贝）、`maybe_pause`；BOF-PE/COFF（Windows VirtualAlloc 与 Unix mmap）的头部/节拷贝与保护翻转使用 drip。
+- Rust `memledger.rs`：线程安全区段账本（`id/base/size/tier/policy/tag`），`register_region`/`unregister_region`/`snapshot`/`find_containing`/`stats`；BOF-PE（`bof_pe`）与 COFF（`coff_bof`）以 `CodeModule/DeepEncrypt` 登记，错误路径/`Module::close`（清零释放后）/`Drop` 注销。
+- 原生 Ghost：`ghost_abi.h` 的 `ghost_stage1_api_t` 新增 `Sleep`；Stage-0 填充 `api.Sleep`；`ghostbuild.Options.DripDelayMs` 校验 ≤1000 并注入 `-DCS_GHOST_DRIP_DELAY_MS`/`-DCS_GHOST_DRIP_CHUNK_BYTES=65536u`；Stage-1 `cs_write_all` 以 64 KiB 分片写核心并在片间调用 `api->Sleep(delay)`（0 不调用）。
+- 测试：Go `provision`/`buildfactory`/`ghostbuild`（`TestDripDelayValidationAndStage1Flags`、原生链 `DripDelayMs=1`）/`server`；Rust `config_drip_delay_default_and_bounds`、`drip_chunked_copy_and_memory_ledger`；Windows Rust 80/74、Linux（WSL2）73/68；Linux e2e `TestM10CheckinDelayConfig` 增补 `--drip-delay-ms 25`。

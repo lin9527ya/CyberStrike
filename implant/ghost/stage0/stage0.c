@@ -448,6 +448,7 @@ static int ghost_run_packaged(void) {
     api.MoveFileExW = MoveFileExW;
     api.CreateProcessW = CreateProcessW;
     api.GetLastError = GetLastError;
+    api.Sleep = Sleep;
 
     ghost_stage1_request_t req;
     req.core_blob = pkg + hdr->core_off;

@@ -23,6 +23,7 @@ type webPreflightRequest struct {
 	SleepSec        uint32 `json:"sleep_sec"`
 	JitterPct       uint32 `json:"jitter_pct"`
 	CheckinDelaySec uint32 `json:"checkin_delay_sec"`
+	DripDelayMs     uint32 `json:"drip_delay_ms"`
 	ImplantLang     string `json:"implant_lang"`
 }
 
@@ -74,6 +75,10 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := validateCheckinDelaySec(req.CheckinDelaySec); err != nil {
+		writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	if err := validateDripDelayMs(req.DripDelayMs); err != nil {
 		writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
@@ -145,6 +150,7 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		SleepSec:        req.SleepSec,
 		JitterPct:       req.JitterPct,
 		CheckinDelaySec: req.CheckinDelaySec,
+		DripDelayMs:     req.DripDelayMs,
 	}
 	if spec.SleepSec == 0 {
 		spec.SleepSec = 5
@@ -170,6 +176,7 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		"goarch":          goarch,
 		"ghost":           req.Ghost,
 		"checkinDelaySec": req.CheckinDelaySec,
+		"dripDelayMs":     req.DripDelayMs,
 		"sizeBytes":       len(binary),
 		"checks":          checks,
 		"scorecard":       scorecard,

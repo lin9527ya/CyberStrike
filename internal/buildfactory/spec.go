@@ -36,7 +36,10 @@ type Spec struct {
 	// CheckinDelaySec is the optional quiet period before the first network
 	// handshake (0 disables; bounded by provision.MaxCheckinDelaySec).
 	CheckinDelaySec uint32 `yaml:"checkin_delay_sec,omitempty" json:"checkin_delay_sec,omitempty"`
-	KillDateHours   uint32 `yaml:"kill_date_hours,omitempty" json:"kill_date_hours,omitempty"`
+	// DripDelayMs pauses between 64 KiB write chunks during BOF/BOF-PE
+	// loading and Ghost core staging (0 disables; bounded by MaxDripDelayMs).
+	DripDelayMs   uint32 `yaml:"drip_delay_ms,omitempty" json:"drip_delay_ms,omitempty"`
+	KillDateHours uint32 `yaml:"kill_date_hours,omitempty" json:"kill_date_hours,omitempty"`
 }
 
 type TargetSpec struct {
@@ -269,6 +272,9 @@ func (s *Spec) Normalize() error {
 	}
 	if s.CheckinDelaySec > provision.MaxCheckinDelaySec {
 		return fmt.Errorf("buildfactory: checkin_delay_sec must be <= %d", provision.MaxCheckinDelaySec)
+	}
+	if s.DripDelayMs > provision.MaxDripDelayMs {
+		return fmt.Errorf("buildfactory: drip_delay_ms must be <= %d", provision.MaxDripDelayMs)
 	}
 	if s.KillDateHours == 0 {
 		s.KillDateHours = 168

@@ -81,6 +81,17 @@ func TestValidateCheckinDelaySec(t *testing.T) {
 	}
 }
 
+func TestValidateDripDelayMs(t *testing.T) {
+	for _, ok := range []uint32{0, 1, provision.MaxDripDelayMs} {
+		if err := validateDripDelayMs(ok); err != nil {
+			t.Fatalf("valid drip delay %d rejected: %v", ok, err)
+		}
+	}
+	if err := validateDripDelayMs(provision.MaxDripDelayMs + 1); err == nil || !strings.Contains(err.Error(), "分滴加载延迟") {
+		t.Fatalf("drip delay above max error = %v", err)
+	}
+}
+
 func TestSafeDownloadFilename(t *testing.T) {
 	if got := safeDownloadFilename("bad/name", "windows"); got != "bad_name.exe" {
 		t.Fatalf("windows filename=%q", got)

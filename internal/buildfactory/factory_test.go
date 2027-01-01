@@ -60,6 +60,13 @@ mutation: {level: 2, seed: 42}
 	if _, err := ParseSpec([]byte("listener_id: l-1\ncheckin_delay_sec: 3601\n")); err == nil {
 		t.Fatal("checkin_delay_sec above max accepted")
 	}
+	dripped, err := ParseSpec([]byte("listener_id: l-1\ndrip_delay_ms: 40\n"))
+	if err != nil || dripped.DripDelayMs != 40 {
+		t.Fatalf("drip_delay_ms spec = %+v err=%v", dripped, err)
+	}
+	if _, err := ParseSpec([]byte("listener_id: l-1\ndrip_delay_ms: 1001\n")); err == nil {
+		t.Fatal("drip_delay_ms above max accepted")
+	}
 }
 
 func TestParseSpecRejectsGoLanguageAndAllowsTemplateWithRustDefault(t *testing.T) {

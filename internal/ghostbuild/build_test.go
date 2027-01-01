@@ -124,6 +124,20 @@ func waitMarker(t *testing.T, path string, want bool, timeout time.Duration) str
 	}
 }
 
+func TestDripDelayValidationAndStage1Flags(t *testing.T) {
+	if _, err := Build(context.Background(), Options{
+		CorePath: "missing-core.exe", OutputPath: "out.exe", DripDelayMs: MaxDripDelayMs + 1,
+	}); err == nil || !strings.Contains(err.Error(), "drip_delay_ms") {
+		t.Fatalf("drip delay above max error = %v", err)
+	}
+	flags := stage1DripFlags(75)
+	joined := strings.Join(flags, " ")
+	if !strings.Contains(joined, "-DCS_GHOST_DRIP_DELAY_MS=75u") ||
+		!strings.Contains(joined, "-DCS_GHOST_DRIP_CHUNK_BYTES=65536u") {
+		t.Fatalf("unexpected stage1 drip flags: %v", flags)
+	}
+}
+
 func TestGhostNativeChainBuildAndRun(t *testing.T) {
 	compiler := nativeCompilerForTest(t)
 	root := filepath.Join("..", "..")
@@ -139,12 +153,13 @@ func TestGhostNativeChainBuildAndRun(t *testing.T) {
 	res, err := Build(context.Background(), Options{
 		CorePath: core, OutputPath: wrapper, SourceRoot: rootAbs, Compiler: compiler,
 		EnvBindName: "CS_GHOST_TEST_BIND", EnvBindValue: "target-env-123",
-		WorkDir: filepath.Join(dir, "work-env"),
+		DripDelayMs: 1,
+		WorkDir:     filepath.Join(dir, "work-env"),
 	})
 	if err != nil {
 		t.Fatalf("Build env-bound: %v", err)
 	}
-	if !res.EnvBound || res.TotalBytes != res.Stage0Bytes+res.PackageBytes+footerSize {
+	if !res.EnvBound || res.TotalBytes != res.Stage0Bytes+res.PackageBytes+footerSize || res.DripDelayMs != 1 {
 		t.Fatalf("unexpected result: %+v", res)
 	}
 	raw, err := os.ReadFile(wrapper)

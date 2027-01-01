@@ -8,6 +8,8 @@ mod coff;
 mod client;
 mod config;
 mod dnstunnel;
+mod drip;
+mod memledger;
 mod dohwire;
 mod ghost;
 #[cfg(feature = "ghost")]
@@ -540,6 +542,7 @@ async fn main() {
         // than revealing the C2 configuration or network endpoints.
         return;
     }
+    crate::drip::configure(cfg.drip_delay_ms);
     if self_test {
         match run_self_test(&cfg).await {
             Ok(()) => {

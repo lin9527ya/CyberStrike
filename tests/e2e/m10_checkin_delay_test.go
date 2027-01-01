@@ -55,19 +55,20 @@ func TestM10CheckinDelayConfig(t *testing.T) {
 
 	implantCfg := filepath.Join(dir, "implant.json")
 	e.mustCtl("implant", "enroll", "--listener", listenerID, "--name", "checkin-delay-implant",
-		"--out", implantCfg, "--sleep", "1", "--jitter", "10", "--checkin-delay-sec", "2")
+		"--out", implantCfg, "--sleep", "1", "--jitter", "10", "--checkin-delay-sec", "2", "--drip-delay-ms", "25")
 	rawCfg, err := os.ReadFile(implantCfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var parsedCfg struct {
 		CheckinDelaySec uint32 `json:"checkin_delay_sec"`
+		DripDelayMs     uint32 `json:"drip_delay_ms"`
 	}
 	if err := json.Unmarshal(rawCfg, &parsedCfg); err != nil {
 		t.Fatalf("parse implant config: %v", err)
 	}
-	if parsedCfg.CheckinDelaySec != 2 {
-		t.Fatalf("checkin_delay_sec in config = %d, want 2", parsedCfg.CheckinDelaySec)
+	if parsedCfg.CheckinDelaySec != 2 || parsedCfg.DripDelayMs != 25 {
+		t.Fatalf("stealth config delays = checkin %d drip %d, want 2 / 25", parsedCfg.CheckinDelaySec, parsedCfg.DripDelayMs)
 	}
 
 	whLog, err := os.OpenFile(e.whLog, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)

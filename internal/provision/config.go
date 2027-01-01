@@ -39,7 +39,10 @@ type ImplantConfig struct {
 	// first network handshake (the first Noise_IK check-in). Zero disables it.
 	// Bounded by MaxCheckinDelaySec to avoid an unbounded accidental delay.
 	CheckinDelaySec uint32 `json:"checkin_delay_sec,omitempty"`
-	KillDateUnix    int64  `json:"kill_date_unix"`
+	// DripDelayMs inserts a pause between 64 KiB memory/file write chunks
+	// during BOF/BOF-PE loading and native Ghost core staging. Zero disables.
+	DripDelayMs  uint32 `json:"drip_delay_ms,omitempty"`
+	KillDateUnix int64  `json:"kill_date_unix"`
 	// MaxConcurrentTasks bounds how many capabilities execute simultaneously.
 	// Zero selects the implant default (4).
 	MaxConcurrentTasks uint32 `json:"max_concurrent_tasks,omitempty"`
@@ -134,6 +137,8 @@ const (
 	DefaultRekeyAfterBytes = 64 << 20
 	// MaxCheckinDelaySec bounds the optional pre-check-in quiet period.
 	MaxCheckinDelaySec = 3600
+	// MaxDripDelayMs bounds the optional inter-chunk Drip Loading pause.
+	MaxDripDelayMs = 1000
 )
 
 // EffectiveRekeyAfterSec returns the implant-initiated rekey age threshold.
@@ -304,6 +309,9 @@ func ParseConfig(data []byte) (ImplantConfig, error) {
 	}
 	if cfg.CheckinDelaySec > MaxCheckinDelaySec {
 		return ImplantConfig{}, fmt.Errorf("provision: checkin_delay_sec must be <= %d", MaxCheckinDelaySec)
+	}
+	if cfg.DripDelayMs > MaxDripDelayMs {
+		return ImplantConfig{}, fmt.Errorf("provision: drip_delay_ms must be <= %d", MaxDripDelayMs)
 	}
 	if cfg.MaxConcurrentTasks > 32 {
 		return ImplantConfig{}, errors.New("provision: max_concurrent_tasks must be <= 32")

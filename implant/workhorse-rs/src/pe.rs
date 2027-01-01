@@ -391,6 +391,7 @@ mod win {
                     std::io::Error::last_os_error()
                 ));
             }
+            crate::drip::maybe_pause();
             p = q;
         }
         unsafe {
@@ -405,6 +406,7 @@ mod win {
         opt_off: usize,
         num_rva_sizes: u32,
         stats: LoadStats,
+        region_id: u64,
         closed: bool,
     }
 
@@ -424,12 +426,25 @@ mod win {
             return Err(format!("bofpe: VirtualAlloc: {}", std::io::Error::last_os_error()));
         }
         let base = base_ptr as usize;
-        let cleanup = |base: usize| unsafe {
-            VirtualFree(base as *mut c_void, 0, MEM_RELEASE);
+        let region_id = crate::memledger::register_region(
+            base as u64,
+            size as u64,
+            crate::memledger::RegionTier::CodeModule,
+            crate::memledger::CloakPolicy::DeepEncrypt,
+            "bof_pe",
+        );
+        let cleanup = move |base: usize| {
+            crate::memledger::unregister_region(region_id);
+            unsafe {
+                VirtualFree(base as *mut c_void, 0, MEM_RELEASE);
+            }
         };
         let mem = unsafe { std::slice::from_raw_parts_mut(base as *mut u8, size) };
-        mem[..hdrs.size_of_headers as usize]
-            .copy_from_slice(&image[..hdrs.size_of_headers as usize]);
+        let hdr_len = hdrs.size_of_headers as usize;
+        if let Err(e) = crate::drip::copy_with_global_drip(&mut mem[..hdr_len], &image[..hdr_len]) {
+            cleanup(base);
+            return Err(format!("bofpe: copy headers: {e}"));
+        }
         for sh in &hdrs.sections {
             let mut n = sh.size_raw;
             if sh.virtual_size != 0 && n > sh.virtual_size {
@@ -440,7 +455,14 @@ mod win {
             }
             let start = sh.virtual_addr as usize;
             let n = n as usize;
-            mem[start..start + n].copy_from_slice(&image[sh.ptr_raw as usize..sh.ptr_raw as usize + n]);
+            let src_off = sh.ptr_raw as usize;
+            if let Err(e) = crate::drip::copy_with_global_drip(
+                &mut mem[start..start + n],
+                &image[src_off..src_off + n],
+            ) {
+                cleanup(base);
+                return Err(format!("bofpe: copy section {:?}: {e}", sh.name));
+            }
         }
         let mut reloc_count: u32 = 0;
         let delta = (base as i64).wrapping_sub(hdrs.image_base as i64);
@@ -515,6 +537,7 @@ mod win {
                 relocations: reloc_count,
                 imports: import_count,
             },
+            region_id,
             closed: false,
         })
     }
@@ -607,6 +630,10 @@ mod win {
                 std::ptr::write_bytes(self.base as *mut u8, 0, self.size);
                 FlushInstructionCache(GetCurrentProcess(), self.base as *const c_void, self.size);
                 VirtualFree(self.base as *mut c_void, 0, MEM_RELEASE);
+            }
+            if self.region_id != 0 {
+                crate::memledger::unregister_region(self.region_id);
+                self.region_id = 0;
             }
             self.base = 0;
         }

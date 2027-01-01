@@ -346,6 +346,7 @@ mod win {
         base: usize,
         size: usize,
         symbols: HashMap<String, usize>,
+        region_id: u64,
         closed: bool,
     }
 
@@ -373,16 +374,24 @@ mod win {
             ));
         }
         let base = base_ptr as usize;
+        let region_id = crate::memledger::register_region(
+            base as u64,
+            alloc_size as u64,
+            crate::memledger::RegionTier::CodeModule,
+            crate::memledger::CloakPolicy::DeepEncrypt,
+            "coff_bof",
+        );
         struct SlotState {
             external: HashMap<String, usize>,
             next: usize,
             end: usize,
         }
-        fn cleanup(base: usize) {
+        let cleanup = move |base: usize| {
+            crate::memledger::unregister_region(region_id);
             unsafe {
                 VirtualFree(base as *mut c_void, 0, MEM_RELEASE);
             }
-        }
+        };
         let mut state = SlotState {
             external: HashMap::new(),
             next: image_pages,
@@ -395,12 +404,12 @@ mod win {
             let dst_off = sh.offset as usize;
             let src_off = sh.ptr_raw as usize;
             let n = sh.size_raw as usize;
-            unsafe {
-                std::ptr::copy_nonoverlapping(
-                    data[src_off..src_off + n].as_ptr(),
-                    (base + dst_off) as *mut u8,
-                    n,
-                );
+            let dst = unsafe { std::slice::from_raw_parts_mut((base + dst_off) as *mut u8, n) };
+            if let Err(e) =
+                crate::drip::copy_with_global_drip(dst, &data[src_off..src_off + n])
+            {
+                cleanup(base);
+                return Err(format!("coffload: copy section {:?}: {e}", sh.name));
             }
         }
 
@@ -481,6 +490,7 @@ mod win {
                     std::io::Error::last_os_error()
                 ));
             }
+            crate::drip::maybe_pause();
         }
         let mut symbols: HashMap<String, usize> = HashMap::new();
         for s in &syms {
@@ -494,7 +504,7 @@ mod win {
                 base + sections[s.section as usize - 1].offset as usize + s.value as usize;
             symbols.insert(s.name.clone(), addr);
         }
-        Ok(Module { base, size: alloc_size, symbols, closed: false })
+        Ok(Module { base, size: alloc_size, symbols, region_id, closed: false })
     }
 
     impl Module {
@@ -526,6 +536,10 @@ mod win {
                 }
                 self.base = 0;
             }
+            if self.region_id != 0 {
+                crate::memledger::unregister_region(self.region_id);
+                self.region_id = 0;
+            }
         }
     }
 
@@ -545,6 +559,7 @@ mod unix {
         base: usize,
         size: usize,
         symbols: HashMap<String, usize>,
+        region_id: u64,
         closed: bool,
     }
 
@@ -567,16 +582,33 @@ mod unix {
             return Err(format!("coffload: mmap: {}", std::io::Error::last_os_error()));
         }
         let base = ptr as usize;
+        let region_id = crate::memledger::register_region(
+            base as u64,
+            total as u64,
+            crate::memledger::RegionTier::CodeModule,
+            crate::memledger::CloakPolicy::DeepEncrypt,
+            "coff_bof",
+        );
+        let cleanup = move |ptr: *mut libc::c_void, len: usize| {
+            crate::memledger::unregister_region(region_id);
+            unsafe {
+                libc::munmap(ptr, len);
+            }
+        };
         for sh in &sections {
             if sh.size_raw == 0 {
                 continue;
             }
-            unsafe {
-                std::ptr::copy_nonoverlapping(
-                    data[sh.ptr_raw as usize..sh.ptr_raw as usize + sh.size_raw as usize].as_ptr(),
-                    (base + sh.offset as usize) as *mut u8,
-                    sh.size_raw as usize,
-                );
+            let dst = unsafe {
+                std::slice::from_raw_parts_mut((base + sh.offset as usize) as *mut u8, sh.size_raw as usize)
+            };
+            let src_off = sh.ptr_raw as usize;
+            if let Err(e) = crate::drip::copy_with_global_drip(
+                dst,
+                &data[src_off..src_off + sh.size_raw as usize],
+            ) {
+                cleanup(ptr, total);
+                return Err(format!("coffload: copy section {:?}: {e}", sh.name));
             }
         }
         let mut mem_slice = unsafe { std::slice::from_raw_parts_mut(base as *mut u8, total) };
@@ -607,9 +639,7 @@ mod unix {
             )
         };
         if let Err(e) = reloc_result {
-            unsafe {
-                libc::munmap(ptr, total);
-            }
+            cleanup(ptr, total);
             return Err(e);
         }
         let has_writable = sections.iter().any(|s| s.characteristics & SCN_MEM_WRITE != 0);
@@ -619,14 +649,11 @@ mod unix {
             libc::PROT_READ | libc::PROT_EXEC
         };
         if unsafe { libc::mprotect(ptr, total, prot) } != 0 {
-            unsafe {
-                libc::munmap(ptr, total);
-            }
-            return Err(format!(
-                "coffload: mprotect: {}",
-                std::io::Error::last_os_error()
-            ));
+            let err = std::io::Error::last_os_error();
+            cleanup(ptr, total);
+            return Err(format!("coffload: mprotect: {err}"));
         }
+        crate::drip::maybe_pause();
         let mut symbols: HashMap<String, usize> = HashMap::new();
         for s in &syms {
             if s.name.is_empty() || s.section <= 0 || s.section as usize > sections.len() {
@@ -639,7 +666,7 @@ mod unix {
                 base + sections[s.section as usize - 1].offset as usize + s.value as usize;
             symbols.insert(s.name.clone(), addr);
         }
-        Ok(Module { base, size: total, symbols, closed: false })
+        Ok(Module { base, size: total, symbols, region_id, closed: false })
     }
 
     impl Module {
@@ -667,6 +694,10 @@ mod unix {
                     libc::munmap(self.base as *mut libc::c_void, self.size);
                 }
                 self.base = 0;
+            }
+            if self.region_id != 0 {
+                crate::memledger::unregister_region(self.region_id);
+                self.region_id = 0;
             }
         }
     }

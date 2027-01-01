@@ -34,6 +34,8 @@ pub struct ImplantConfig {
     #[serde(default)]
     pub checkin_delay_sec: u32,
     #[serde(default)]
+    pub drip_delay_ms: u32,
+    #[serde(default)]
     pub kill_date_unix: i64,
     #[serde(default)]
     pub max_concurrent_tasks: u32,
@@ -157,6 +159,9 @@ impl ImplantConfig {
         }
         if self.checkin_delay_sec > 3600 {
             return Err("config: checkin_delay_sec must be <= 3600".into());
+        }
+        if self.drip_delay_ms > 1000 {
+            return Err("config: drip_delay_ms must be <= 1000".into());
         }
         if self.max_concurrent_tasks == 0 {
             self.max_concurrent_tasks = 4;

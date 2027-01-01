@@ -39,6 +39,7 @@ export function PayloadsView() {
   const [sleepSec, setSleepSec] = useState('5');
   const [jitterPct, setJitterPct] = useState('20');
   const [checkinDelaySec, setCheckinDelaySec] = useState('0');
+  const [dripDelayMs, setDripDelayMs] = useState('0');
   const [killDate, setKillDate] = useState(() => localDateTimeValue(new Date(Date.now() + 7 * 24 * 3600 * 1000)));
   const [serverURL, setServerURL] = useState('');
   const [busy, setBusy] = useState(false);
@@ -94,7 +95,7 @@ export function PayloadsView() {
     try {
       const resp = await webApi<PreflightResp>('/api/web/preflight', {
         method: 'POST',
-        body: { goos, goarch, ghost, sleep_sec: Number(sleepSec || 5), jitter_pct: Number(jitterPct || 0), checkin_delay_sec: Number(checkinDelaySec || 0) },
+        body: { goos, goarch, ghost, sleep_sec: Number(sleepSec || 5), jitter_pct: Number(jitterPct || 0), checkin_delay_sec: Number(checkinDelaySec || 0), drip_delay_ms: Number(dripDelayMs || 0) },
       });
       setPreflight(resp);
       useAppStore.getState().toast(resp.passed ? '投递前预检通过' : '投递前预检发现告警/失败项', resp.passed ? 'ok' : 'info');
@@ -132,6 +133,7 @@ export function PayloadsView() {
           sleep_sec: Number(sleepSec || 5),
           jitter_pct: Number(jitterPct || 0),
           checkin_delay_sec: Number(checkinDelaySec || 0),
+          drip_delay_ms: Number(dripDelayMs || 0),
           kill_date: killDate ? new Date(killDate).toISOString() : '',
           server_url: serverURL.trim(),
         },
@@ -286,6 +288,19 @@ export function PayloadsView() {
                   max={3600}
                   value={checkinDelaySec}
                   onChange={(e) => setCheckinDelaySec(e.target.value)}
+                />
+              </Field>
+              <Field
+                label="分滴加载延迟（毫秒）"
+                hint="BOF/BOF-PE 内存写入与 Ghost 核心落盘按 64 KiB 分片并间隔等待，削弱瞬时大块写入特征；0 关闭（最大 1000）"
+              >
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  max={1000}
+                  value={dripDelayMs}
+                  onChange={(e) => setDripDelayMs(e.target.value)}
                 />
               </Field>
               <Field label="失效时间">

@@ -103,6 +103,43 @@ func TestCheckinDelayConfigRoundTripAndBounds(t *testing.T) {
 	}
 }
 
+func TestDripDelayConfigRoundTripAndBounds(t *testing.T) {
+	cfg := ImplantConfig{
+		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",
+		PrivateKey:      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ServerPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		DripDelayMs:     25,
+	}
+	path := filepath.Join(t.TempDir(), "implant.json")
+	if err := SaveConfig(path, cfg); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	got, err := LoadConfig(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if got.DripDelayMs != 25 {
+		t.Fatalf("drip_delay_ms roundtrip = %d, want 25", got.DripDelayMs)
+	}
+	zero := cfg
+	zero.DripDelayMs = 0
+	if data, err := MarshalConfig(zero); err != nil || strings.Contains(string(data), "drip_delay_ms") {
+		t.Fatalf("zero drip delay should be omitted: data=%s err=%v", data, err)
+	}
+	maxCfg := cfg
+	maxCfg.DripDelayMs = MaxDripDelayMs
+	data, _ := MarshalConfig(maxCfg)
+	if _, err := ParseConfig(data); err != nil {
+		t.Fatalf("max drip delay rejected: %v", err)
+	}
+	tooBig := cfg
+	tooBig.DripDelayMs = MaxDripDelayMs + 1
+	data, _ = MarshalConfig(tooBig)
+	if _, err := ParseConfig(data); err == nil || !strings.Contains(err.Error(), "drip_delay_ms") {
+		t.Fatalf("drip_delay_ms above max accepted: err=%v", err)
+	}
+}
+
 func TestServerKeyEpochAndColdRootRoundTrip(t *testing.T) {
 	rootPub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
