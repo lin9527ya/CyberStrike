@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 use crate::pb;
 
+mod cloud_meta;
 mod extras;
 
 #[cfg(windows)]
@@ -180,6 +181,15 @@ impl Params {
         }
     }
 
+    pub(crate) fn reject_unknown(&self, allowed: &[&str]) -> Result<(), CapError> {
+        for key in self.map.keys() {
+            if !allowed.iter().any(|a| *a == key) {
+                return Err(CapError::invalid(format!("unknown param {key:?}")));
+            }
+        }
+        Ok(())
+    }
+
     fn bool(&self, key: &str, default: bool) -> Result<bool, CapError> {
         match self.raw(key) {
             None => Ok(default),
@@ -212,6 +222,7 @@ fn normalize_capability_id(id: &str) -> &str {
         "reg" => "linux.reg",
         "p2p_listen" | "p2p-listen" => "linux.p2p_listen",
         "bytecode" => "linux.bytecode",
+        "cloud_metadata" | "cloud-metadata" => "linux.cloud_metadata",
         "token_enum" => "linux.token_enum",
         "cred_collect" => "linux.cred_collect",
         "persist_install" => "linux.persist_install",
@@ -263,6 +274,7 @@ pub async fn execute(capability_id: &str, raw_params: &[u8]) -> Result<CapResult
         "linux.reg" => run_reg(&params),
         "linux.p2p_listen" => run_p2p_listen(&params),
         "linux.bytecode" => run_bytecode(&params),
+        "linux.cloud_metadata" => cloud_meta::run(&params).await,
         "linux.token_enum" => extras::token_enum(),
         "linux.cred_collect" => extras::cred_collect(&params),
         "linux.persist_install" => extras::persist_install(&params),

@@ -659,6 +659,25 @@ func (p *projectionContext) projectStructResult(ctx context.Context, tx *sql.Tx,
 				return err
 			}
 		}
+	case "linux.cloud_metadata":
+		if supported, _ := res["supported"].(bool); !supported {
+			return nil
+		}
+		provider, _ := res["provider"].(string)
+		if strings.TrimSpace(provider) == "" {
+			provider = "unknown"
+		}
+		if creds, ok := res["credentials"].(map[string]any); ok && len(creds) > 0 {
+			anchor := "cloud_metadata:" + provider
+			for _, field := range []string{"role", "service_account", "instance_id"} {
+				if v, _ := res[field].(string); strings.TrimSpace(v) != "" {
+					anchor += ":" + strings.TrimSpace(v)
+				}
+			}
+			if err := p.projectSecretClue(ctx, tx, truncateField(anchor, 200), pb.SecretKind_SECRET_KIND_CLOUD_TOKEN); err != nil {
+				return err
+			}
+		}
 	case "linux.persist_install":
 		mechanism, _ := res["mechanism"].(string)
 		name, _ := res["name"].(string)

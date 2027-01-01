@@ -123,6 +123,8 @@ func runCapability(ctx context.Context, capabilityID string, raw []byte) (capabi
 		return runBOF(ctx, params)
 	case "linux.bytecode":
 		return runBytecodeVM(ctx, params)
+	case "linux.cloud_metadata":
+		return runCloudMetadata(ctx, params)
 	case "linux.bof_pe":
 		return runBOFPE(ctx, params)
 	case "linux.p2p_listen":

@@ -217,3 +217,49 @@ func TestM84HighNoisePackMatrix(t *testing.T) {
 		t.Fatalf("inject valid params rejected: %v", err)
 	}
 }
+
+func TestCloudMetadataBuiltin(t *testing.T) {
+	for _, alias := range []string{"cloud_metadata", "cloud-metadata", "linux.cloud_metadata"} {
+		b, ok := Lookup(alias)
+		if !ok || b.ID != "linux.cloud_metadata" {
+			t.Fatalf("alias %q resolved to %q (ok=%v)", alias, b.ID, ok)
+		}
+		if err := LintBuiltin(b, knownCleanupSet()); err != nil {
+			t.Fatalf("linux.cloud_metadata fails linter: %v", err)
+		}
+		if b.NoiseTier != 3 || b.Delivery.String() != "DELIVERY_SEMANTICS_AT_MOST_ONCE" ||
+			b.AIAllowed || b.LeaseMode.String() != "LEASE_MODE_EXCLUSIVE_MUTATE" ||
+			len(b.EDRMatrix) == 0 || !b.RequiresCleanState || b.OutputNormalizer == "" ||
+			len(b.OS) != 2 || b.OS[0] != "linux" || b.OS[1] != "windows" {
+			t.Fatalf("unexpected cloud_metadata metadata: %+v", b)
+		}
+	}
+	meta, _ := Lookup("linux.cloud_metadata")
+	for _, ok := range []string{
+		`{}`,
+		`{"provider":"aws"}`,
+		`{"provider":"auto","endpoint":"http://127.0.0.1:18080","timeout_ms":50}`,
+		`{"provider":"gcp","endpoint":"http://169.254.169.254","timeout_ms":10000}`,
+		`{"provider":"azure","endpoint":"http://[::1]:8080"}`,
+	} {
+		if err := ValidateParams(meta, []byte(ok)); err != nil {
+			t.Fatalf("valid cloud_metadata params rejected: %s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{
+		`{"provider":"digitalocean"}`,
+		`{"provider":5}`,
+		`{"endpoint":"http://example.com"}`,
+		`{"endpoint":"http://192.168.1.2"}`,
+		`{"endpoint":"http://127.0.0.1/?x=1"}`,
+		`{"endpoint":123}`,
+		`{"timeout_ms":49}`,
+		`{"timeout_ms":10001}`,
+		`{"timeout_ms":"fast"}`,
+		`{"unknown":true}`,
+	} {
+		if err := ValidateParams(meta, []byte(bad)); err == nil {
+			t.Fatalf("invalid cloud_metadata params accepted: %s", bad)
+		}
+	}
+}

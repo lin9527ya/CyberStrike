@@ -857,6 +857,15 @@ and multi-document Kubernetes Deployment/ClusterRole hostPath/hostNetwork/
 hostPID/privileged/root/wildcard RBAC), `validateDiff`, and clean text
 falling back to the `text-secrets` detector.
 
+## Cloud metadata capability (`TestM10CloudMetadataCapability`, Linux)
+
+Starts the M8 Linux lab environment with a fake loopback AWS IMDS server and
+verifies `linux.cloud_metadata`: external endpoints are rejected before task
+creation, high-noise metadata collection lands in `PENDING_APPROVAL`, explicit
+human approval queues and commits it, the IMDSv2 token header is used, the
+structured result contains provider/instance/role/credential fields, and raw
+credential values never appear in the `events` output.
+
 ## Rust Workhorse default/Ghost smoke (`TestRustWorkhorseDefaultBuildSmoke`)
 
 Opt-in (`CYBERSTRIKE_RUST_E2E=1`) end-to-end check for the Phase 4 default Rust

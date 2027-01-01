@@ -3894,3 +3894,215 @@ async fn sleepmask_seals_restores_rotates_client_and_ring() {
     assert!(probe.restore_sleep_state(b"garbage").is_err());
     assert!(probe.restore_sleep_state(&[1u8; 5]).is_err());
 }
+
+fn ext_struct<'a>(st: &'a prost_types::Struct, key: &str) -> &'a prost_types::Struct {
+    match bc_field(st, key) {
+        prost_types::value::Kind::StructValue(s) => s,
+        other => panic!("field {key} is not a struct: {other:?}"),
+    }
+}
+
+async fn spawn_cloud_meta_test_server(kind: &'static str) -> (String, tokio::task::JoinHandle<()>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else { return };
+            tokio::spawn(async move {
+                let mut buf = Vec::new();
+                let mut tmp = [0u8; 1024];
+                loop {
+                    match tokio::time::timeout(std::time::Duration::from_secs(2), sock.read(&mut tmp)).await {
+                        Ok(Ok(0)) | Err(_) => return,
+                        Ok(Ok(n)) => {
+                            buf.extend_from_slice(&tmp[..n]);
+                            if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() > 16384 {
+                                break;
+                            }
+                        }
+                        Ok(Err(_)) => return,
+                    }
+                }
+                let text = String::from_utf8_lossy(&buf).to_string();
+                let mut lines = text.split("\r\n");
+                let first = lines.next().unwrap_or("");
+                let mut parts = first.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let raw_path = parts.next().unwrap_or("");
+                let path = raw_path.split('?').next().unwrap_or(raw_path);
+                let mut headers = std::collections::HashMap::new();
+                for line in lines {
+                    if line.is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = line.split_once(':') {
+                        headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+                    }
+                }
+                let (status, body): (u16, String) = match kind {
+                    "aws" => {
+                        let token_ok = headers.get("x-aws-ec2-metadata-token").map(|v| v == "aws-rust-token").unwrap_or(false);
+                        match (method, path) {
+                            ("PUT", "/latest/api/token")
+                                if headers.get("x-aws-ec2-metadata-token-ttl-seconds").map(|v| v == "21600").unwrap_or(false) =>
+                            {
+                                (200, "aws-rust-token".into())
+                            }
+                            ("GET", "/latest/meta-data/instance-id") if token_ok => (200, "i-rust-cloud".into()),
+                            ("GET", "/latest/meta-data/placement/availability-zone") if token_ok => (200, "us-west-2a".into()),
+                            ("GET", "/latest/meta-data/iam/security-credentials/") if token_ok => (200, "rust-role\n".into()),
+                            ("GET", "/latest/meta-data/iam/security-credentials/rust-role") if token_ok => (
+                                200,
+                                r#"{"Code":"Success","Type":"AWS-HMAC","AccessKeyId":"ASIA-RUST","SecretAccessKey":"secret-rust","Token":"token-rust","Expiration":"2027-01-02T00:00:00Z"}"#.into(),
+                            ),
+                            ("PUT", "/latest/api/token") => (400, "bad token request".into()),
+                            _ => (401, "missing token".into()),
+                        }
+                    }
+                    "gcp" => {
+                        let ok = headers.get("metadata-flavor").map(|v| v == "Google").unwrap_or(false);
+                        if !ok {
+                            (403, "missing Metadata-Flavor".into())
+                        } else {
+                            match path {
+                                "/computeMetadata/v1/instance/id" => (200, "gcp-rust-instance".into()),
+                                "/computeMetadata/v1/instance/zone" => (200, "projects/1/zones/europe-west1-b".into()),
+                                "/computeMetadata/v1/instance/service-accounts/default/email" => (200, "rust@example.iam.gserviceaccount.com".into()),
+                                "/computeMetadata/v1/instance/service-accounts/default/token" => (
+                                    200,
+                                    r#"{"access_token":"gcp-rust-token","expires_in":1800,"token_type":"Bearer"}"#.into(),
+                                ),
+                                _ => (404, "not found".into()),
+                            }
+                        }
+                    }
+                    "azure" => {
+                        let ok = headers.get("metadata").map(|v| v == "true").unwrap_or(false);
+                        if !ok {
+                            (400, "missing Metadata".into())
+                        } else {
+                            match path {
+                                "/metadata/instance/compute" => (
+                                    200,
+                                    r#"{"vmId":"az-rust-vm","name":"rust-vm","location":"eastus","resourceGroupName":"rust-rg","subscriptionId":"rust-sub"}"#.into(),
+                                ),
+                                "/metadata/identity/oauth2/token" => (
+                                    200,
+                                    r#"{"access_token":"azure-rust-token","expires_on":"1800000000","expires_in":"3599","token_type":"Bearer","resource":"https://management.azure.com/","refresh_token":"rust-refresh"}"#.into(),
+                                ),
+                                _ => (404, "not found".into()),
+                            }
+                        }
+                    }
+                    "redir" => (302, "moved".into()),
+                    _ => (404, "not found".into()),
+                };
+                let reason = match status {
+                    200 => "OK",
+                    302 => "Found",
+                    400 => "Bad Request",
+                    401 => "Unauthorized",
+                    403 => "Forbidden",
+                    404 => "Not Found",
+                    _ => "Error",
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+    (format!("http://{}", addr), handle)
+}
+
+#[tokio::test]
+async fn cloud_metadata_capability_aws_gcp_azure_and_guards() {
+    for bad in [
+        serde_json::json!({"provider":"digitalocean"}),
+        serde_json::json!({"endpoint":"http://example.com"}),
+        serde_json::json!({"endpoint":"http://192.168.1.5"}),
+        serde_json::json!({"endpoint":"http://127.0.0.1/path"}),
+        serde_json::json!({"timeout_ms":10}),
+        serde_json::json!({"timeout_ms":10001}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.cloud_metadata", bad.clone()).await.err().expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+
+    let (aws_url, aws_handle) = spawn_cloud_meta_test_server("aws").await;
+    let st = ext_call(
+        "linux.cloud_metadata",
+        serde_json::json!({"provider":"aws","endpoint":aws_url,"timeout_ms":2000}),
+    )
+    .await
+    .expect("aws metadata");
+    assert!(ext_bool(&st, "supported"));
+    assert_eq!(ext_str(&st, "provider"), "aws");
+    assert_eq!(ext_str(&st, "instance_id"), "i-rust-cloud");
+    assert_eq!(ext_str(&st, "availability_zone"), "us-west-2a");
+    assert_eq!(ext_str(&st, "role"), "rust-role");
+    assert!(ext_bool(&st, "credentials_present"));
+    let creds = ext_struct(&st, "credentials");
+    assert_eq!(ext_str(creds, "access_key_id"), "ASIA-RUST");
+    assert_eq!(ext_str(creds, "secret_access_key"), "secret-rust");
+    assert_eq!(ext_str(creds, "session_token"), "token-rust");
+    assert_eq!(ext_str(creds, "token_type"), "AWS-HMAC");
+    aws_handle.abort();
+
+    // auto: AWS routes 401/404 on the GCP server, then GCP succeeds.
+    let (gcp_url, gcp_handle) = spawn_cloud_meta_test_server("gcp").await;
+    let st = ext_call(
+        "linux.cloud_metadata",
+        serde_json::json!({"provider":"auto","endpoint":gcp_url,"timeout_ms":3000}),
+    )
+    .await
+    .expect("auto gcp metadata");
+    assert_eq!(ext_str(&st, "provider"), "gcp");
+    assert_eq!(ext_str(&st, "instance_id"), "gcp-rust-instance");
+    assert_eq!(ext_str(&st, "zone"), "europe-west1-b");
+    assert_eq!(ext_str(&st, "service_account"), "rust@example.iam.gserviceaccount.com");
+    let creds = ext_struct(&st, "credentials");
+    assert_eq!(ext_str(creds, "access_token"), "gcp-rust-token");
+    assert_eq!(ext_num(creds, "expires_in"), 1800.0);
+    assert_eq!(ext_str(creds, "token_type"), "Bearer");
+    gcp_handle.abort();
+
+    let (az_url, az_handle) = spawn_cloud_meta_test_server("azure").await;
+    let st = ext_call(
+        "linux.cloud_metadata",
+        serde_json::json!({"provider":"azure","endpoint":az_url}),
+    )
+    .await
+    .expect("azure metadata");
+    assert_eq!(ext_str(&st, "provider"), "azure");
+    assert_eq!(ext_str(&st, "instance_id"), "az-rust-vm");
+    assert_eq!(ext_str(&st, "name"), "rust-vm");
+    assert_eq!(ext_str(&st, "location"), "eastus");
+    assert_eq!(ext_str(&st, "resource_group"), "rust-rg");
+    assert_eq!(ext_str(&st, "subscription_id"), "rust-sub");
+    let creds = ext_struct(&st, "credentials");
+    assert_eq!(ext_str(creds, "access_token"), "azure-rust-token");
+    assert_eq!(ext_str(creds, "expires_on"), "1800000000");
+    assert_eq!(ext_str(creds, "refresh_token"), "rust-refresh");
+    az_handle.abort();
+
+    let (redir_url, redir_handle) = spawn_cloud_meta_test_server("redir").await;
+    let err = ext_call("linux.cloud_metadata", serde_json::json!({"provider":"aws","endpoint":redir_url}))
+        .await
+        .err()
+        .expect("redirected metadata accepted");
+    assert_eq!(err.code, pb::SemanticErrorCode::Internal);
+    redir_handle.abort();
+
+    let (empty_url, empty_handle) = spawn_cloud_meta_test_server("empty").await;
+    let err = ext_call("linux.cloud_metadata", serde_json::json!({"provider":"auto","endpoint":empty_url}))
+        .await
+        .err()
+        .expect("auto with no provider succeeded");
+    assert_eq!(err.code, pb::SemanticErrorCode::Internal);
+    empty_handle.abort();
+}

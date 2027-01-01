@@ -14,6 +14,7 @@ import (
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/bytecode"
+	"github.com/cyberstrike/cyberstrike/internal/cloudmeta"
 )
 
 // Builtin describes one registered capability. The first group of fields is
@@ -585,6 +586,25 @@ var builtins = []Builtin{
 		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 		DefaultTimeoutSec: 15,
 	},
+	{
+		ID:               "linux.cloud_metadata",
+		Version:          "0.1.0",
+		Summary:          "Query cloud instance metadata (AWS IMDSv2/v1, GCP, Azure) with bounded loopback/link-local HTTP requests and return structured metadata/credential evidence (high-noise, AI-disallowed).",
+		ParamsSchemaJSON: `{"type":"object","properties":{"provider":{"type":"string","enum":["auto","aws","gcp","azure"],"default":"auto"},"endpoint":{"type":"string"},"timeout_ms":{"type":"integer","minimum":50,"maximum":10000,"default":2000}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		IntentTags: []string{"credential_access", "cloud", "discovery"}, RiskPoints: 45,
+		OutputNormalizer: "norm.linux.cloud_metadata.v1", TaintOutput: true, AIAllowed: false, MaxDeceptionScore: 40,
+		RequiresCleanState: true,
+		EDRMatrix: map[string]string{
+			"aws_guardduty": "MEDIUM_ALERT", "azure_defender": "MEDIUM_ALERT",
+			"crowdstrike_falcon": "HIGH_DETECTION",
+		},
+		LeaseMode: pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		DefaultTimeoutSec: 20,
+	},
 }
 
 // LinuxPTYPlugin is the human-only interactive PTY "glass cabinet" plugin
@@ -626,6 +646,7 @@ var aliases = map[string]string{
 	"registry_write": "linux.registry_write", "registry_delete": "linux.registry_delete",
 	"port_scan": "linux.port_scan", "screenshot": "linux.screenshot", "clipboard": "linux.clipboard",
 	"token_impersonate": "linux.token_impersonate", "bytecode": "linux.bytecode",
+	"cloud_metadata": "linux.cloud_metadata", "cloud-metadata": "linux.cloud_metadata",
 }
 
 // List returns a copy of all registered descriptors (built-ins + dynamically
@@ -922,6 +943,37 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 			var n int64
 			if err := json.Unmarshal(v, &n); err != nil || n < 1 || n > bytecode.MaxStepsHard {
 				return fmt.Errorf("max_steps must be an integer in 1..%d", bytecode.MaxStepsHard)
+			}
+		}
+	case "linux.cloud_metadata":
+		allowed := map[string]bool{"provider": true, "endpoint": true, "timeout_ms": true}
+		for key := range raw {
+			if !allowed[key] {
+				return fmt.Errorf("unknown param %q", key)
+			}
+		}
+		if v, ok := raw["provider"]; ok {
+			var provider string
+			if err := json.Unmarshal(v, &provider); err != nil {
+				return fmt.Errorf("provider must be a string")
+			}
+			if _, valid := cloudmeta.ValidProvider(provider); !valid {
+				return fmt.Errorf("provider must be one of auto, aws, gcp, azure")
+			}
+		}
+		if v, ok := raw["endpoint"]; ok {
+			var endpoint string
+			if err := json.Unmarshal(v, &endpoint); err != nil {
+				return fmt.Errorf("endpoint must be a string")
+			}
+			if _, err := cloudmeta.ValidateEndpoint(endpoint); err != nil {
+				return err
+			}
+		}
+		if v, ok := raw["timeout_ms"]; ok {
+			var n int64
+			if err := json.Unmarshal(v, &n); err != nil || n < cloudmeta.MinTimeoutMS || n > cloudmeta.MaxTimeoutMS {
+				return fmt.Errorf("timeout_ms must be an integer in [%d,%d]", cloudmeta.MinTimeoutMS, cloudmeta.MaxTimeoutMS)
 			}
 		}
 	case "linux.p2p_listen":

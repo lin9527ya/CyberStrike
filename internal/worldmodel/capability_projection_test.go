@@ -377,3 +377,53 @@ func TestNormalizeResultProjectsM8HighNoiseShapes(t *testing.T) {
 		t.Fatalf("EVIDENCED_BY edges = %d, want 2", n)
 	}
 }
+
+func TestNormalizeResultProjectsCloudMetadataAsSecretClue(t *testing.T) {
+	svc, st, ctx := newTestService(t)
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	sid, err := svc.RegisterCheckin(ctx, CheckinInput{
+		TraceID: "tr-cloud", ListenerID: "l-1", VRFID: "vrf-1",
+		ImplantUUID: "imp-cloud", Report: sampleReport(), Now: now,
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	payload, err := structpb.NewStruct(map[string]any{
+		"supported": true, "provider": "aws", "role": "lab-role", "instance_id": "i-123",
+		"credentials_present": true,
+		"credentials":         map[string]any{"access_key_id": "ASIA-TEST", "secret_access_key": "raw-secret-value"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := proto.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Write(ctx, func(tx *sql.Tx) error {
+		_, err := svc.NormalizeResultTx(ctx, tx, ResultNormalization{
+			SessionID: sid, TaskID: "t-cloud", CapabilityID: "linux.cloud_metadata",
+			Payload: raw, PayloadType: "google.protobuf.Struct", TraceID: "tr-cloud", Now: now.Add(time.Second),
+		})
+		return err
+	}); err != nil {
+		t.Fatalf("normalize: %v", err)
+	}
+	db := st.DB()
+	if n := count(t, db, `SELECT COUNT(1) FROM canonical_nodes WHERE entity_type = 6`); n != 1 {
+		t.Fatalf("SECRET nodes = %d, want 1", n)
+	}
+	wantAnchor := "cloud_metadata:aws:lab-role:i-123"
+	if n := count(t, db, `SELECT COUNT(1) FROM entity_anchors WHERE anchor_type = 'secret_ref' AND anchor_value = ?`, wantAnchor); n != 1 {
+		t.Fatalf("cloud metadata secret anchor %q missing (%d)", wantAnchor, n)
+	}
+	if n := count(t, db, `SELECT COUNT(1) FROM canonical_edges WHERE edge_type = 'EDGE_TYPE_EVIDENCED_BY'`); n != 1 {
+		t.Fatalf("EVIDENCED_BY edges = %d, want 1", n)
+	}
+	// Raw credential values must never be projected into observations/claims.
+	for _, needle := range []string{"raw-secret-value", "ASIA-TEST"} {
+		if n := count(t, db, `SELECT COUNT(1) FROM observations WHERE CAST(claim_value AS TEXT) LIKE ?`, "%"+needle+"%"); n != 0 {
+			t.Fatalf("raw credential %q leaked into observations (%d)", needle, n)
+		}
+	}
+}
