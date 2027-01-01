@@ -8,6 +8,7 @@ use crate::pb;
 
 mod cloud_meta;
 mod extras;
+pub(crate) mod driver;
 pub(crate) mod firewall;
 pub(crate) mod share;
 pub(crate) mod software;
@@ -229,6 +230,7 @@ fn normalize_capability_id(id: &str) -> &str {
         "software_enum" | "software-enum" => "linux.software_enum",
         "firewall_enum" | "firewall-enum" => "linux.firewall_enum",
         "share_enum" | "share-enum" => "linux.share_enum",
+        "driver_enum" | "driver-enum" => "linux.driver_enum",
         "token_enum" => "linux.token_enum",
         "cred_collect" => "linux.cred_collect",
         "persist_install" => "linux.persist_install",
@@ -284,6 +286,7 @@ pub async fn execute(capability_id: &str, raw_params: &[u8]) -> Result<CapResult
         "linux.software_enum" => software::run(&params),
         "linux.firewall_enum" => firewall::run(&params),
         "linux.share_enum" => share::run(&params),
+        "linux.driver_enum" => driver::run(&params),
         "linux.token_enum" => extras::token_enum(),
         "linux.cred_collect" => extras::cred_collect(&params),
         "linux.persist_install" => extras::persist_install(&params),

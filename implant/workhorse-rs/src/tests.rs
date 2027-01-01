@@ -4428,3 +4428,94 @@ async fn share_enum_parsers_and_capability() {
         assert!(has_source, "windows share_enum sources missing windows_smb");
     }
 }
+
+#[tokio::test]
+async fn driver_enum_parsers_and_capability() {
+    use crate::capability::driver::{finalize_drivers, parse_proc_modules};
+
+    let proc_modules = "snd_hda_intel 614400 3 snd_hda_codec_hdmi,snd_hda_intel Live 0x0000000000000000\nbinfmt_misc 24576 1 - Loading 0x0000000000000000\nmalformed line\n";
+    let mods = parse_proc_modules(proc_modules);
+    assert_eq!(mods.len(), 2);
+    assert_eq!(mods[0].name, "snd_hda_intel");
+    assert_eq!(mods[0].source, "proc_modules");
+    assert_eq!(mods[0].size_bytes, 614400);
+    assert_eq!(mods[0].refcount, 3);
+    assert_eq!(mods[0].deps, "snd_hda_codec_hdmi,snd_hda_intel");
+    assert_eq!(mods[0].state, "Live");
+    assert_eq!(mods[0].kind, "module");
+    assert!(mods[0].display_name.is_empty());
+    assert!(mods[0].image_path.is_empty());
+    assert_eq!(mods[1].name, "binfmt_misc");
+    assert_eq!(mods[1].size_bytes, 24576);
+    assert_eq!(mods[1].refcount, 1);
+    assert_eq!(mods[1].deps, "");
+    assert_eq!(mods[1].state, "Loading");
+
+    let win = crate::capability::driver::DriverEntry {
+        name: "WdFilter".into(),
+        source: "windows_drivers".into(),
+        display_name: "Windows Defender Mini-Filter Driver".into(),
+        image_path: r"\SystemRoot\system32\drivers\WdFilter.sys".into(),
+        kind: "kernel".into(),
+        size_bytes: 0,
+        refcount: 0,
+        deps: String::new(),
+        state: String::new(),
+    };
+    let mut all = mods.clone();
+    all.push(win.clone());
+    all.push(win.clone());
+    let v = finalize_drivers(
+        "linux",
+        vec!["proc_modules".into(), "windows_drivers".into(), "proc_modules".into()],
+        all,
+        2,
+    );
+    assert_eq!(v["count"], 2);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["proc_modules", "windows_drivers"]));
+    assert_eq!(v["drivers"][0]["source"], "proc_modules");
+    assert_eq!(v["drivers"][0]["name"], "binfmt_misc");
+    assert_eq!(v["drivers"][1]["name"], "snd_hda_intel");
+    assert_eq!(v["drivers"][1]["type"], "module");
+    let dedup = finalize_drivers(
+        "windows",
+        vec!["windows_drivers".into()],
+        vec![win.clone(), win],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+    assert_eq!(dedup["drivers"][0]["type"], "kernel");
+    assert_eq!(dedup["drivers"][0]["display_name"], "Windows Defender Mini-Filter Driver");
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.driver_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.driver_enum", serde_json::json!({"max_items":4}))
+        .await
+        .expect("driver_enum");
+    assert!(ext_bool(&st, "supported"));
+    assert_eq!(ext_str(&st, "os"), std::env::consts::OS);
+    let count = ext_num(&st, "count");
+    assert!(count <= 4.0, "count={count}");
+    if cfg!(windows) {
+        assert!(count >= 1.0, "windows driver_enum returned no drivers");
+        let has_source = match bc_field(&st, "sources") {
+            prost_types::value::Kind::ListValue(list) => list.values.iter().any(|v| {
+                matches!(v.kind.as_ref(), Some(prost_types::value::Kind::StringValue(s)) if s == "windows_drivers")
+            }),
+            _ => false,
+        };
+        assert!(has_source, "windows driver_enum sources missing windows_drivers");
+    }
+}
