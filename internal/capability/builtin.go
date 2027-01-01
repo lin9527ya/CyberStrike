@@ -703,6 +703,20 @@ var builtins = []Builtin{
 		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 		DefaultTimeoutSec: 20,
 	},
+	{
+		ID:               "linux.module_enum",
+		Version:          "0.1.0",
+		Summary:          "Enumerate loaded shared libraries/modules for the current or specified process from Linux /proc/<pid>/maps or a Windows module snapshot (read-only).",
+		ParamsSchemaJSON: `{"type":"object","properties":{"pid":{"type":"integer","minimum":0,"maximum":4294967295,"default":0},"max_items":{"type":"integer","minimum":1,"maximum":512,"default":64}},"additionalProperties":false}`,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"discovery", "host", "process", "module"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.module_enum.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		DefaultTimeoutSec: 20,
+	},
 }
 
 // LinuxPTYPlugin is the human-only interactive PTY "glass cabinet" plugin
@@ -752,6 +766,7 @@ var aliases = map[string]string{
 	"disk_enum": "linux.disk_enum", "disk-enum": "linux.disk_enum",
 	"arp_enum": "linux.arp_enum", "arp-enum": "linux.arp_enum", "arp": "linux.arp_enum",
 	"route_enum": "linux.route_enum", "route-enum": "linux.route_enum", "route": "linux.route_enum",
+	"module_enum": "linux.module_enum", "module-enum": "linux.module_enum", "modules": "linux.module_enum",
 }
 
 // List returns a copy of all registered descriptors (built-ins + dynamically
@@ -1055,6 +1070,25 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 		for key := range raw {
 			if !allowed[key] {
 				return fmt.Errorf("unknown param %q", key)
+			}
+		}
+		if v, ok := raw["max_items"]; ok {
+			var n int64
+			if err := json.Unmarshal(v, &n); err != nil || n < 1 || n > 512 {
+				return fmt.Errorf("max_items must be an integer in [1,512]")
+			}
+		}
+	case "linux.module_enum":
+		allowed := map[string]bool{"pid": true, "max_items": true}
+		for key := range raw {
+			if !allowed[key] {
+				return fmt.Errorf("unknown param %q", key)
+			}
+		}
+		if v, ok := raw["pid"]; ok {
+			var n int64
+			if err := json.Unmarshal(v, &n); err != nil || n < 0 || n > 4294967295 {
+				return fmt.Errorf("pid must be an integer in [0,4294967295]")
 			}
 		}
 		if v, ok := raw["max_items"]; ok {

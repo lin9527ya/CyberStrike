@@ -452,3 +452,30 @@ func TestRouteEnumBuiltin(t *testing.T) {
 		}
 	}
 }
+
+func TestModuleEnumBuiltin(t *testing.T) {
+	for _, alias := range []string{"module_enum", "module-enum", "modules", "linux.module_enum"} {
+		b, ok := Lookup(alias)
+		if !ok || b.ID != "linux.module_enum" {
+			t.Fatalf("alias %q resolved to %q (ok=%v)", alias, b.ID, ok)
+		}
+		if err := LintBuiltin(b, knownCleanupSet()); err != nil {
+			t.Fatalf("linux.module_enum fails linter: %v", err)
+		}
+		if b.NoiseTier != 1 || b.AIAllowed != true || b.LeaseMode.String() != "LEASE_MODE_SHARED_READ" ||
+			len(b.OS) != 2 || b.OS[0] != "linux" || b.OS[1] != "windows" {
+			t.Fatalf("unexpected module_enum metadata: %+v", b)
+		}
+	}
+	mod, _ := Lookup("linux.module_enum")
+	for _, ok := range []string{`{}`, `{"pid":0}`, `{"pid":1234}`, `{"max_items":1}`, `{"max_items":512}`, `{"pid":4294967295,"max_items":8}`} {
+		if err := ValidateParams(mod, []byte(ok)); err != nil {
+			t.Fatalf("valid module_enum params rejected: %s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{`{"max_items":0}`, `{"max_items":513}`, `{"max_items":"many"}`, `{"pid":-1}`, `{"pid":4294967296}`, `{"pid":"self"}`, `{"unknown":true}`} {
+		if err := ValidateParams(mod, []byte(bad)); err == nil {
+			t.Fatalf("invalid module_enum params accepted: %s", bad)
+		}
+	}
+}

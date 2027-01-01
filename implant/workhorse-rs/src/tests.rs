@@ -4829,3 +4829,89 @@ async fn route_enum_parsers_and_capability() {
         assert!(has_source, "windows route_enum sources missing windows_routes");
     }
 }
+
+#[tokio::test]
+async fn module_enum_parsers_and_capability() {
+    use crate::capability::modules::{finalize_modules, parse_proc_maps, ModuleEntry};
+
+    let maps = "7f0000000000-7f0000001000 r-xp 00000000 08:01 1234 /usr/lib/x86_64-linux-gnu/libc.so.6\n7f0000001000-7f0000002000 r--p 00001000 08:01 1234 /usr/lib/x86_64-linux-gnu/libc.so.6\n7ffd90000000-7ffd90021000 rw-p 00000000 00:00 0 [stack]\n7f0000200000-7f0000205000 r-xp 00000000 08:01 5678 /usr/bin/my app\n7f0000300000-7f0000301000 r--p 00000000 00:00 0 \n";
+    let mods = parse_proc_maps(maps);
+    assert_eq!(mods.len(), 2);
+    // parse_proc_maps returns entries ordered by BTreeMap path.
+    assert_eq!(mods[0].name, "my app");
+    assert_eq!(mods[0].source, "proc_maps");
+    assert_eq!(mods[0].path, "/usr/bin/my app");
+    assert_eq!(mods[0].base_address, "0x7f0000200000");
+    assert_eq!(mods[0].size_bytes, 0x5000);
+    assert_eq!(mods[1].name, "libc.so.6");
+    assert_eq!(mods[1].path, "/usr/lib/x86_64-linux-gnu/libc.so.6");
+    assert_eq!(mods[1].base_address, "0x7f0000000000");
+    assert_eq!(mods[1].size_bytes, 0x2000);
+
+    let win = ModuleEntry {
+        name: "ntdll.dll".into(),
+        source: "windows_modules".into(),
+        path: r"C:\Windows\SYSTEM32\ntdll.dll".into(),
+        base_address: "0x7ffb00000000".into(),
+        size_bytes: 2_000_000,
+    };
+    let mut all = mods.clone();
+    all.push(win.clone());
+    all.push(win.clone());
+    let v = finalize_modules(
+        "linux",
+        1234,
+        vec!["proc_maps".into(), "windows_modules".into(), "proc_maps".into()],
+        all,
+        2,
+    );
+    assert_eq!(v["count"], 2);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["pid"], 1234);
+    assert_eq!(v["sources"], serde_json::json!(["proc_maps", "windows_modules"]));
+    assert_eq!(v["modules"][0]["name"], "libc.so.6");
+    assert_eq!(v["modules"][1]["name"], "my app");
+    let dedup = finalize_modules(
+        "windows",
+        42,
+        vec!["windows_modules".into()],
+        vec![win.clone(), win],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+    assert_eq!(dedup["modules"][0]["name"], "ntdll.dll");
+    assert_eq!(dedup["modules"][0]["size_bytes"], 2_000_000);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"pid":-1}),
+        serde_json::json!({"pid":4294967296i64}),
+        serde_json::json!({"pid":"self"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.module_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.module_enum", serde_json::json!({"pid":0,"max_items":4}))
+        .await
+        .expect("module_enum");
+    assert!(ext_bool(&st, "supported"));
+    assert_eq!(ext_str(&st, "os"), std::env::consts::OS);
+    let count = ext_num(&st, "count");
+    assert!(count <= 4.0, "count={count}");
+    assert!(count >= 1.0, "module_enum returned no modules");
+    let want_source = if cfg!(windows) { "windows_modules" } else { "proc_maps" };
+    let has_source = match bc_field(&st, "sources") {
+        prost_types::value::Kind::ListValue(list) => list.values.iter().any(|v| {
+            matches!(v.kind.as_ref(), Some(prost_types::value::Kind::StringValue(s)) if s == want_source)
+        }),
+        _ => false,
+    };
+    assert!(has_source, "module_enum sources missing {want_source}");
+}

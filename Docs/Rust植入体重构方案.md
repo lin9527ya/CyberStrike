@@ -368,3 +368,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - 仅 Rust 实现 `src/capability/route.rs`（`capability/mod.rs` 注册别名 `route_enum`/`route-enum`/`route` 并分发）：Linux 复用 `software::read_text_limited` 解析 `/proc/net/route`（小端十六进制 IPv4 转点分十进制、metric、default/gateway/direct 类型）；Windows 调用 iphlpapi `GetIpForwardTable` 并解析 56 字节 `MIB_IPFORWARDROW`（网络序 IPv4、ifIndex、Metric1）；统一字段裁剪、去重排序、`max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝。
 - 测试：Rust `route_enum_parsers_and_capability` 覆盖 `/proc/net/route` 解析、合成 Windows MIB_IPFORWARDROW 缓冲解析、终态化排序截断去重、非法参数与能力调用（Windows 实机断言 sources 含 `windows_routes`）；Windows 67/61、Linux（WSL2）60/55 项 Rust 单测通过；Linux e2e `TestM10RouteEnumCapability` 验证低噪声无审批 COMMITTED 与 `proc_route` 来源；Go 契约/治理/报告单测通过。
+
+### 后渗透能力：`linux.module_enum`（2027-01-01）
+
+- 仅 Rust 实现 `src/capability/modules.rs`（`capability/mod.rs` 注册别名 `module_enum`/`module-enum`/`modules` 并分发）：Linux 读取并聚合 `/proc/<pid>/maps`（仅绝对路径、16 MiB 上限、`base_address`/映射跨度 `size_bytes`、source `proc_maps`）；Windows 使用 `CreateToolhelp32Snapshot(TH32CS_SNAPMODULE|TH32CS_SNAPMODULE32)` + `Module32FirstW`/`Module32NextW` 解析 `MODULEENTRY32W`（source `windows_modules`）；`pid=0` 表示当前进程；统一字段裁剪、去重排序、`pid`/`max_items` 参数校验与截断。
+- 测试：Rust `module_enum_parsers_and_capability` 覆盖 maps 聚合解析、排序截断去重、非法参数与能力调用（Windows 实机断言模块 ≥1 且 sources 含 `windows_modules`）；Windows 68/62、Linux（WSL2）61/56 项 Rust 单测通过；Linux e2e `TestM10ModuleEnumCapability` 验证低噪声无审批 COMMITTED 与 `proc_maps` 来源；Go 契约/治理/报告单测通过。

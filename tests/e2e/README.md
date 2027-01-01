@@ -951,3 +951,11 @@ Starts the M8 Linux lab environment and verifies `linux.route_enum`: invalid
 low-noise read-only task is queued without HITL approval and commits; the
 result contains the expected top-level fields and reports the `proc_route`
 source when `/proc/net/route` exists.
+
+## Loaded module enumeration capability (`TestM10ModuleEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.module_enum`: invalid
+`max_items`, negative `pid`, and unknown parameters are rejected before task
+creation; the low-noise read-only task is queued without HITL approval and
+commits; the result contains the expected top-level fields and reports the
+`proc_maps` source when `/proc` maps are readable.

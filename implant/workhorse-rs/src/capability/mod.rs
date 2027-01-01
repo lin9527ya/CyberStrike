@@ -13,6 +13,7 @@ pub(crate) mod disk;
 pub(crate) mod route;
 pub(crate) mod driver;
 pub(crate) mod firewall;
+pub(crate) mod modules;
 pub(crate) mod share;
 pub(crate) mod software;
 
@@ -237,6 +238,7 @@ fn normalize_capability_id(id: &str) -> &str {
         "disk_enum" | "disk-enum" => "linux.disk_enum",
         "arp_enum" | "arp-enum" | "arp" => "linux.arp_enum",
         "route_enum" | "route-enum" | "route" => "linux.route_enum",
+        "module_enum" | "module-enum" | "modules" => "linux.module_enum",
         "token_enum" => "linux.token_enum",
         "cred_collect" => "linux.cred_collect",
         "persist_install" => "linux.persist_install",
@@ -296,6 +298,7 @@ pub async fn execute(capability_id: &str, raw_params: &[u8]) -> Result<CapResult
         "linux.disk_enum" => disk::run(&params),
         "linux.arp_enum" => arp::run(&params),
         "linux.route_enum" => route::run(&params),
+        "linux.module_enum" => modules::run(&params),
         "linux.token_enum" => extras::token_enum(),
         "linux.cred_collect" => extras::cred_collect(&params),
         "linux.persist_install" => extras::persist_install(&params),
