@@ -398,3 +398,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - 仅 Rust 实现 `src/capability/suid.rs`（`capability/mod.rs` 注册别名 `suid_enum`/`suid-enum`/`suid` 并分发）：Linux 只读扫描 `/usr/bin`、`/usr/sbin`、`/bin`、`/sbin`、`/usr/local/bin`、`/usr/local/sbin`（source `usr_bin`/`usr_sbin`/`bin`/`sbin`/`usr_local_bin`/`usr_local_sbin`，目录 canonicalize 去重避免合并符号链接重复，每目录最多 4096 项），仅 `lstat` 普通文件并按 mode `04000`/`02000` 识别 setuid/setgid，解析 `/etc/passwd`、`/etc/group` 映射 owner/group（缺失回退数字），mode 为 4 位八进制字符串，`sources` 仅记录实际命中目录；非 Linux 返回 `{supported:false, os, note}`；统一字段裁剪、去重排序、`max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝。
 - 测试：Rust `suid_enum_parsers_and_capability` 覆盖 passwd/group 映射解析、终态化排序截断去重、非法参数与能力调用；Windows 73/67、Linux（WSL2）66/61 项 Rust 单测通过；Linux e2e `TestM10SuidEnumCapability` 验证非法参数拒绝、低噪声无审批 COMMITTED 与 `usr_bin` 来源；Go 契约/治理/报告单测通过。
+
+### 后渗透能力：`linux.sysctl_enum`（2027-01-01）
+
+- 仅 Rust 实现 `src/capability/sysctl.rs`（`capability/mod.rs` 注册别名 `sysctl_enum`/`sysctl-enum`/`sysctl` 并分发）：Linux 只读递归扫描 `/proc/sys`（目录深度 ≤6、每目录 4096 项、文件 ≤4 KiB、全局 8192 项，路径 `/`→`.` 键名小写，source `proc_sys`），解析 `/etc/sysctl.conf`（source `sysctl_conf`）与 `/etc/sysctl.d/*.conf`（最多 64 文件，source `sysctl_d`；单行 `key = value`/`key=value`、忽略空行与 `#`/`;` 注释、剥离 `-` 前缀、键 `/`→`.` 小写化），`sources` 仅记录实际产生条目的来源；非 Linux 返回 `{supported:false, os, note}`；统一字段裁剪、去重排序、`max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝。
+- 测试：Rust `sysctl_enum_parsers_and_capability` 覆盖 sysctl.conf 解析、临时 proc_sys 目录递归扫描、终态化排序截断去重、非法参数与能力调用；Windows 74/68、Linux（WSL2）67/62 项 Rust 单测通过；Linux e2e `TestM10SysctlEnumCapability` 验证非法参数拒绝、低噪声无审批 COMMITTED 与 `proc_sys` 来源；Go 契约/治理/报告单测通过。

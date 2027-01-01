@@ -999,3 +999,11 @@ Starts the M8 Linux lab environment and verifies `linux.suid_enum`: invalid
 low-noise read-only task is queued without HITL approval and commits; the
 result contains the expected top-level fields and reports the `usr_bin` source
 when `/usr/bin` contains a setuid regular file.
+
+## sysctl enumeration capability (`TestM10SysctlEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.sysctl_enum`: invalid
+`max_items` and unknown parameters are rejected before task creation; the
+low-noise read-only task is queued without HITL approval and commits; the
+result contains the expected top-level fields and reports the `proc_sys`
+source when `/proc/sys` exists.

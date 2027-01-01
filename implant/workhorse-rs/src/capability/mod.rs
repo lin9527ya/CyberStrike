@@ -20,6 +20,7 @@ pub(crate) mod share;
 pub(crate) mod software;
 pub(crate) mod systemd;
 pub(crate) mod suid;
+pub(crate) mod sysctl;
 pub(crate) mod unix_socket;
 
 #[cfg(windows)]
@@ -249,6 +250,7 @@ fn normalize_capability_id(id: &str) -> &str {
         "unix_socket_enum" | "unix-socket-enum" | "unix_sockets" => "linux.unix_socket_enum",
         "systemd_unit_enum" | "systemd-unit-enum" | "systemd_units" => "linux.systemd_unit_enum",
         "suid_enum" | "suid-enum" | "suid" => "linux.suid_enum",
+        "sysctl_enum" | "sysctl-enum" | "sysctl" => "linux.sysctl_enum",
         "token_enum" => "linux.token_enum",
         "cred_collect" => "linux.cred_collect",
         "persist_install" => "linux.persist_install",
@@ -314,6 +316,7 @@ pub async fn execute(capability_id: &str, raw_params: &[u8]) -> Result<CapResult
         "linux.unix_socket_enum" => unix_socket::run(&params),
         "linux.systemd_unit_enum" => systemd::run(&params),
         "linux.suid_enum" => suid::run(&params),
+        "linux.sysctl_enum" => sysctl::run(&params),
         "linux.token_enum" => extras::token_enum(),
         "linux.cred_collect" => extras::cred_collect(&params),
         "linux.persist_install" => extras::persist_install(&params),

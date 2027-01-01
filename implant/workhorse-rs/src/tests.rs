@@ -5363,3 +5363,112 @@ async fn suid_enum_parsers_and_capability() {
         assert_eq!(ext_bool(&st, "supported"), false);
     }
 }
+
+#[tokio::test]
+async fn sysctl_enum_parsers_and_capability() {
+    use crate::capability::sysctl::{
+        finalize_sysctl_entries, parse_sysctl_conf, scan_proc_sys_root, SysctlEntry,
+    };
+
+    let conf = "# comment\nnet.ipv4.ip_forward = 1\nkernel.dmesg_restrict=1\n-net.ipv4.conf.all.rp_filter=2\nnet/ipv4/tcp_syncookies = 1\n; semi\nbadline\n";
+    let parsed = parse_sysctl_conf(conf, "sysctl_conf");
+    assert_eq!(parsed.len(), 4);
+    assert_eq!(parsed[0].key, "net.ipv4.ip_forward");
+    assert_eq!(parsed[0].value, "1");
+    assert_eq!(parsed[0].source, "sysctl_conf");
+    assert_eq!(parsed[1].key, "kernel.dmesg_restrict");
+    assert_eq!(parsed[2].key, "net.ipv4.conf.all.rp_filter");
+    assert_eq!(parsed[2].value, "2");
+    assert_eq!(parsed[3].key, "net.ipv4.tcp_syncookies");
+
+    let a = SysctlEntry {
+        key: "kernel.hostname".into(),
+        value: "wsl".into(),
+        source: "proc_sys".into(),
+    };
+    let b = SysctlEntry {
+        key: "net.ipv4.ip_forward".into(),
+        value: "1".into(),
+        source: "proc_sys".into(),
+    };
+    let c = SysctlEntry {
+        key: "net.ipv4.ip_forward".into(),
+        value: "1".into(),
+        source: "sysctl_conf".into(),
+    };
+    let all = vec![c.clone(), b.clone(), a.clone(), a.clone()];
+    let v = finalize_sysctl_entries(
+        "linux",
+        vec!["sysctl_conf".into(), "proc_sys".into(), "proc_sys".into()],
+        all,
+        2,
+    );
+    assert_eq!(v["count"], 2);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["proc_sys", "sysctl_conf"]));
+    assert_eq!(v["entries"][0]["key"], "kernel.hostname");
+    assert_eq!(v["entries"][0]["source"], "proc_sys");
+    assert_eq!(v["entries"][1]["key"], "net.ipv4.ip_forward");
+    let dedup = finalize_sysctl_entries(
+        "linux",
+        vec!["proc_sys".into()],
+        vec![a.clone(), a],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+
+    let root = std::env::temp_dir().join(format!(
+        "cs-sysctl-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("kernel")).expect("mkdir kernel");
+    std::fs::create_dir_all(root.join("net/ipv4")).expect("mkdir net/ipv4");
+    std::fs::write(root.join("kernel/hostname"), "testhost\n").expect("write hostname");
+    std::fs::write(root.join("kernel/empty"), "\n").expect("write empty");
+    std::fs::write(root.join("net/ipv4/ip_forward"), "1\n").expect("write ip_forward");
+    let scanned = scan_proc_sys_root(&root, 32);
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(scanned.len(), 2);
+    assert_eq!(scanned[0].key, "kernel.hostname");
+    assert_eq!(scanned[0].value, "testhost");
+    assert_eq!(scanned[0].source, "proc_sys");
+    assert_eq!(scanned[1].key, "net.ipv4.ip_forward");
+    assert_eq!(scanned[1].value, "1");
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.sysctl_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.sysctl_enum", serde_json::json!({"max_items":8}))
+        .await
+        .expect("sysctl_enum");
+    if cfg!(target_os = "linux") {
+        assert!(ext_bool(&st, "supported"));
+        assert_eq!(ext_str(&st, "os"), "linux");
+        let count = ext_num(&st, "count");
+        assert!(count <= 8.0, "count={count}");
+        let has_source = match bc_field(&st, "sources") {
+            prost_types::value::Kind::ListValue(list) => list.values.iter().any(|v| {
+                matches!(v.kind.as_ref(), Some(prost_types::value::Kind::StringValue(s)) if s == "proc_sys")
+            }),
+            _ => false,
+        };
+        assert!(has_source, "sysctl_enum sources missing proc_sys");
+    } else {
+        assert_eq!(ext_bool(&st, "supported"), false);
+    }
+}
