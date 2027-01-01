@@ -126,6 +126,13 @@ func TestM12CapabilityPackV3GovernanceAndRegistryCleanup(t *testing.T) {
 	if err != nil || interfaceTask.GetState() != pb.TaskState_TASK_STATE_QUEUED {
 		t.Fatalf("interface_enum human state=%v err=%v verdict=%+v", interfaceTask.GetState(), err, interfaceTask.GetPolicyVerdict())
 	}
+	dnsTask, err := h.eng.Create(h.ctx, CreateInput{
+		SessionID: sid, CapabilityID: "linux.dns_enum", ParamsJSON: []byte(`{"max_items":16}`),
+		IdempotencyKey: "idem-v3-dns", TraceID: "trace-v3-dns", ActorID: "alice",
+	})
+	if err != nil || dnsTask.GetState() != pb.TaskState_TASK_STATE_QUEUED {
+		t.Fatalf("dns_enum human state=%v err=%v verdict=%+v", dnsTask.GetState(), err, dnsTask.GetPolicyVerdict())
+	}
 
 	// registry_write footprint is bound to the registry_delete cleanup recipe.
 	hClean := newHarness(t)

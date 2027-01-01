@@ -506,3 +506,30 @@ func TestInterfaceEnumBuiltin(t *testing.T) {
 		}
 	}
 }
+
+func TestDNSEnumBuiltin(t *testing.T) {
+	for _, alias := range []string{"dns_enum", "dns-enum", "dns", "linux.dns_enum"} {
+		b, ok := Lookup(alias)
+		if !ok || b.ID != "linux.dns_enum" {
+			t.Fatalf("alias %q resolved to %q (ok=%v)", alias, b.ID, ok)
+		}
+		if err := LintBuiltin(b, knownCleanupSet()); err != nil {
+			t.Fatalf("linux.dns_enum fails linter: %v", err)
+		}
+		if b.NoiseTier != 1 || b.AIAllowed != true || b.LeaseMode.String() != "LEASE_MODE_SHARED_READ" ||
+			len(b.OS) != 2 || b.OS[0] != "linux" || b.OS[1] != "windows" {
+			t.Fatalf("unexpected dns_enum metadata: %+v", b)
+		}
+	}
+	dnsCap, _ := Lookup("linux.dns_enum")
+	for _, ok := range []string{`{}`, `{"max_items":1}`, `{"max_items":512}`} {
+		if err := ValidateParams(dnsCap, []byte(ok)); err != nil {
+			t.Fatalf("valid dns_enum params rejected: %s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{`{"max_items":0}`, `{"max_items":513}`, `{"max_items":"many"}`, `{"unknown":true}`} {
+		if err := ValidateParams(dnsCap, []byte(bad)); err == nil {
+			t.Fatalf("invalid dns_enum params accepted: %s", bad)
+		}
+	}
+}

@@ -967,3 +967,11 @@ Starts the M8 Linux lab environment and verifies `linux.interface_enum`: invalid
 low-noise read-only task is queued without HITL approval and commits; the
 result contains the expected top-level fields, reports the `getifaddrs` source
 and includes the loopback interface.
+
+## DNS and hosts enumeration capability (`TestM10DNSEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.dns_enum`: invalid
+`max_items` and unknown parameters are rejected before task creation; the
+low-noise read-only task is queued without HITL approval and commits; the
+result contains the expected top-level fields and reports the `hosts_file` /
+`resolv_conf` sources when `/etc/hosts` and `/etc/resolv.conf` exist.

@@ -5004,3 +5004,93 @@ async fn interface_enum_parsers_and_capability() {
         assert_eq!(ext_bool(&st, "supported"), false);
     }
 }
+
+#[tokio::test]
+async fn dns_enum_parsers_and_capability() {
+    use crate::capability::dns::{
+        finalize_dns, parse_hosts_file, parse_nameserver_list, parse_resolv_conf, HostEntry,
+    };
+
+    let resolv = "# comment\nnameserver 172.28.96.1\nnameserver 8.8.8.8 # trailing\nnameserver 2001:db8::53\nsearch corp.example  lab.example\ndomain fallback.example\noptions ndots:5 rotate\nnameserver not-an-ip\n";
+    let (ns, sd, opt) = parse_resolv_conf(resolv);
+    assert_eq!(ns, vec!["172.28.96.1", "2001:db8::53", "8.8.8.8"]);
+    assert_eq!(sd, vec!["corp.example", "fallback.example", "lab.example"]);
+    assert_eq!(opt, vec!["ndots:5", "rotate"]);
+    assert_eq!(
+        parse_nameserver_list("1.1.1.1, 8.8.8.8 ; 2001:db8::1"),
+        vec!["1.1.1.1", "8.8.8.8", "2001:db8::1"]
+    );
+
+    let hosts_text = "# hosts file\n127.0.0.1 localhost localhost.localdomain # loop\n::1 ip6-localhost ip6-loopback\n192.168.1.10 app.local App\nnot-an-ip should.skip\n";
+    let hosts = parse_hosts_file(hosts_text);
+    assert_eq!(hosts.len(), 3);
+    assert_eq!(hosts[0].ip, "127.0.0.1");
+    assert_eq!(hosts[0].hostnames, vec!["localhost", "localhost.localdomain"]);
+    assert_eq!(hosts[0].source, "hosts_file");
+    assert_eq!(hosts[1].ip, "::1");
+    assert_eq!(hosts[1].hostnames, vec!["ip6-localhost", "ip6-loopback"]);
+    assert_eq!(hosts[2].ip, "192.168.1.10");
+    assert_eq!(hosts[2].hostnames, vec!["app.local", "app"]);
+
+    let win_host = HostEntry {
+        ip: "10.0.0.5".into(),
+        hostnames: vec!["win.local".into()],
+        source: "windows_hosts".into(),
+    };
+    let mut all = hosts.clone();
+    all.push(win_host.clone());
+    all.push(win_host.clone());
+    let v = finalize_dns(
+        "linux",
+        vec!["resolv_conf".into(), "hosts_file".into(), "resolv_conf".into()],
+        ns.clone(),
+        sd.clone(),
+        opt.clone(),
+        all,
+        2,
+    );
+    assert_eq!(v["count"], 2);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["hosts_file", "resolv_conf"]));
+    assert_eq!(v["nameservers"], serde_json::json!(["172.28.96.1", "2001:db8::53"]));
+    assert_eq!(v["hosts"][0]["ip"], "127.0.0.1");
+    assert_eq!(v["hosts"][1]["ip"], "192.168.1.10");
+    let dedup = finalize_dns(
+        "windows",
+        vec!["windows_hosts".into()],
+        vec![],
+        vec![],
+        vec![],
+        vec![win_host.clone(), win_host],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.dns_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.dns_enum", serde_json::json!({"max_items":4}))
+        .await
+        .expect("dns_enum");
+    assert!(ext_bool(&st, "supported"));
+    assert_eq!(ext_str(&st, "os"), std::env::consts::OS);
+    let count = ext_num(&st, "count");
+    assert!(count <= 4.0, "count={count}");
+    let has_source = match bc_field(&st, "sources") {
+        prost_types::value::Kind::ListValue(list) => list.values.iter().any(|v| {
+            matches!(v.kind.as_ref(), Some(prost_types::value::Kind::StringValue(s)) if s == "hosts_file")
+        }),
+        _ => false,
+    };
+    assert!(has_source, "dns_enum sources missing hosts_file");
+}

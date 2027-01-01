@@ -378,3 +378,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - 仅 Rust 实现 `src/capability/interface.rs`（`capability/mod.rs` 注册别名 `interface_enum`/`interface-enum`/`ifconfig` 并分发）：Linux 通过 libc `getifaddrs` 聚合接口（IPv4/IPv6 地址与 netmask 前缀长度、AF_PACKET MAC、IFF_UP/IFF_LOOPBACK），读取 `/sys/class/net/<if>/mtu`；非 Linux 返回 `supported:false`；统一字段裁剪、地址去重排序、接口排序与 `max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝。
 - 测试：Rust `interface_enum_parsers_and_capability` 覆盖前缀长度计算、终态化排序截断/地址去重、非法参数与能力调用（Linux 断言接口≥1 且 sources 含 `getifaddrs`，非 Linux 断言 supported=false）；Windows 69/63、Linux（WSL2）62/57 项 Rust 单测通过；Linux e2e `TestM10InterfaceEnumCapability` 验证低噪声无审批 COMMITTED 与 `getifaddrs`/`lo`；Go 契约/治理/报告单测通过。
+
+### 后渗透能力：`linux.dns_enum`（2027-01-01）
+
+- 仅 Rust 实现 `src/capability/dns.rs`（`capability/mod.rs` 注册别名 `dns_enum`/`dns-enum`/`dns` 并分发）：Linux 解析 `/etc/resolv.conf`（nameserver/search/domain/options）与 `/etc/hosts`；Windows 读取系统 hosts 文件并通过 advapi32 枚举 `Tcpip\Parameters\Interfaces` 注册表中的 NameServer/DhcpNameServer/Domain/DhcpDomain/SearchList；统一排序/去重/截断、`max_items`（1..512，默认 64）同时作用于各列表，未知参数由 `Params::reject_unknown` 拒绝。
+- 测试：Rust `dns_enum_parsers_and_capability` 覆盖 resolv.conf/hosts/nameserver 列表解析、终态化排序截断去重、非法参数与能力调用（Windows 实机断言 hosts_file 来源并读取注册表 DNS 配置）；Windows 70/64、Linux（WSL2）63/58 项 Rust 单测通过；Linux e2e `TestM10DNSEnumCapability` 验证低噪声无审批 COMMITTED 与 hosts_file/resolv_conf 来源；Go 契约/治理/报告单测通过。

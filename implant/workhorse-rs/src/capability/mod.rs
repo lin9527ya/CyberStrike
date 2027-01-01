@@ -10,6 +10,7 @@ mod cloud_meta;
 mod extras;
 pub(crate) mod arp;
 pub(crate) mod disk;
+pub(crate) mod dns;
 pub(crate) mod route;
 pub(crate) mod driver;
 pub(crate) mod firewall;
@@ -241,6 +242,7 @@ fn normalize_capability_id(id: &str) -> &str {
         "route_enum" | "route-enum" | "route" => "linux.route_enum",
         "module_enum" | "module-enum" | "modules" => "linux.module_enum",
         "interface_enum" | "interface-enum" | "ifconfig" => "linux.interface_enum",
+        "dns_enum" | "dns-enum" | "dns" => "linux.dns_enum",
         "token_enum" => "linux.token_enum",
         "cred_collect" => "linux.cred_collect",
         "persist_install" => "linux.persist_install",
@@ -302,6 +304,7 @@ pub async fn execute(capability_id: &str, raw_params: &[u8]) -> Result<CapResult
         "linux.route_enum" => route::run(&params),
         "linux.module_enum" => modules::run(&params),
         "linux.interface_enum" => interface::run(&params),
+        "linux.dns_enum" => dns::run(&params),
         "linux.token_enum" => extras::token_enum(),
         "linux.cred_collect" => extras::cred_collect(&params),
         "linux.persist_install" => extras::persist_install(&params),
