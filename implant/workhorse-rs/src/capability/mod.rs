@@ -23,6 +23,7 @@ pub(crate) mod suid;
 pub(crate) mod sysctl;
 pub(crate) mod pam;
 pub(crate) mod kernel_config;
+pub(crate) mod container;
 pub(crate) mod unix_socket;
 
 #[cfg(windows)]
@@ -255,6 +256,7 @@ fn normalize_capability_id(id: &str) -> &str {
         "sysctl_enum" | "sysctl-enum" | "sysctl" => "linux.sysctl_enum",
         "pam_enum" | "pam-enum" | "pam" => "linux.pam_enum",
         "kernel_config_enum" | "kernel-config-enum" | "kconfig" => "linux.kernel_config_enum",
+        "container_enum" | "container-enum" | "container" => "linux.container_enum",
         "token_enum" => "linux.token_enum",
         "cred_collect" => "linux.cred_collect",
         "persist_install" => "linux.persist_install",
@@ -323,6 +325,7 @@ pub async fn execute(capability_id: &str, raw_params: &[u8]) -> Result<CapResult
         "linux.sysctl_enum" => sysctl::run(&params),
         "linux.pam_enum" => pam::run(&params),
         "linux.kernel_config_enum" => kernel_config::run(&params),
+        "linux.container_enum" => container::run(&params),
         "linux.token_enum" => extras::token_enum(),
         "linux.cred_collect" => extras::cred_collect(&params),
         "linux.persist_install" => extras::persist_install(&params),

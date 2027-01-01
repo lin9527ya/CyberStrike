@@ -695,3 +695,30 @@ func TestKernelConfigEnumBuiltin(t *testing.T) {
 		}
 	}
 }
+
+func TestContainerEnumBuiltin(t *testing.T) {
+	for _, alias := range []string{"container_enum", "container-enum", "container", "linux.container_enum"} {
+		b, ok := Lookup(alias)
+		if !ok || b.ID != "linux.container_enum" {
+			t.Fatalf("alias %q resolved to %q (ok=%v)", alias, b.ID, ok)
+		}
+		if err := LintBuiltin(b, knownCleanupSet()); err != nil {
+			t.Fatalf("linux.container_enum fails linter: %v", err)
+		}
+		if b.NoiseTier != 1 || b.AIAllowed != true || b.LeaseMode.String() != "LEASE_MODE_SHARED_READ" ||
+			len(b.OS) != 1 || b.OS[0] != "linux" {
+			t.Fatalf("unexpected container_enum metadata: %+v", b)
+		}
+	}
+	ce, _ := Lookup("linux.container_enum")
+	for _, ok := range []string{`{}`, `{"max_items":1}`, `{"max_items":512}`} {
+		if err := ValidateParams(ce, []byte(ok)); err != nil {
+			t.Fatalf("valid container_enum params rejected: %s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{`{"max_items":0}`, `{"max_items":513}`, `{"max_items":"many"}`, `{"unknown":true}`} {
+		if err := ValidateParams(ce, []byte(bad)); err == nil {
+			t.Fatalf("invalid container_enum params accepted: %s", bad)
+		}
+	}
+}

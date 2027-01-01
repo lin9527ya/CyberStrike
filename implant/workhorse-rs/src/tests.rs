@@ -5670,3 +5670,107 @@ async fn kernel_config_enum_parsers_and_capability() {
         assert_eq!(ext_bool(&st, "supported"), false);
     }
 }
+
+#[tokio::test]
+async fn container_enum_parsers_and_capability() {
+    use crate::capability::container::{
+        detect_cgroup_runtimes, finalize_container_inventory, normalize_runtime_name,
+        ContainerIndicator, RuntimeSocket,
+    };
+
+    let cgroup = "12:pids:/docker/abcdef\n0::/kubepods.slice/kubepods-burstable.slice\n5:memory:/libpod_parent\n";
+    let runtimes = detect_cgroup_runtimes(cgroup);
+    assert_eq!(runtimes, vec!["docker", "kubernetes", "podman"]);
+    assert!(detect_cgroup_runtimes("0::/init.scope\n").is_empty());
+    assert_eq!(normalize_runtime_name("Docker\n").as_deref(), Some("docker"));
+    assert_eq!(normalize_runtime_name("lxc").as_deref(), Some("lxc"));
+    assert_eq!(normalize_runtime_name("  "), None);
+
+    let a = ContainerIndicator {
+        source: "proc_cgroup".into(),
+        path: "/proc/self/cgroup".into(),
+        detail: "docker".into(),
+    };
+    let b = ContainerIndicator {
+        source: "dockerenv".into(),
+        path: "/.dockerenv".into(),
+        detail: "docker".into(),
+    };
+    let c = ContainerIndicator {
+        source: "systemd_container".into(),
+        path: "/run/systemd/container".into(),
+        detail: "podman".into(),
+    };
+    let sockets = vec![
+        RuntimeSocket {
+            runtime: "docker".into(),
+            path: "/var/run/docker.sock".into(),
+            exists: true,
+        },
+        RuntimeSocket {
+            runtime: "containerd".into(),
+            path: "/run/containerd/containerd.sock".into(),
+            exists: false,
+        },
+        RuntimeSocket {
+            runtime: "docker".into(),
+            path: "/var/run/docker.sock".into(),
+            exists: true,
+        },
+    ];
+    let v = finalize_container_inventory(
+        "linux",
+        vec!["proc_cgroup".into(), "dockerenv".into(), "dockerenv".into()],
+        vec![c.clone(), a.clone(), b.clone(), a.clone()],
+        sockets.clone(),
+        2,
+    );
+    assert_eq!(v["count"], 2);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["containerized"], true);
+    assert_eq!(v["sources"], serde_json::json!(["dockerenv", "proc_cgroup"]));
+    assert_eq!(v["indicators"][0]["source"], "dockerenv");
+    assert_eq!(v["indicators"][1]["source"], "proc_cgroup");
+    assert_eq!(v["sockets"].as_array().map(|s| s.len()), Some(2));
+    assert_eq!(v["sockets"][0]["runtime"], "containerd");
+    assert_eq!(v["sockets"][0]["exists"], false);
+    assert_eq!(v["sockets"][1]["runtime"], "docker");
+    assert_eq!(v["sockets"][1]["exists"], true);
+
+    let dedup = finalize_container_inventory(
+        "linux",
+        vec!["proc_cgroup".into()],
+        vec![a.clone(), a],
+        Vec::new(),
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+    let empty = finalize_container_inventory("linux", Vec::new(), Vec::new(), sockets, 10);
+    assert_eq!(empty["containerized"], false);
+    assert_eq!(empty["count"], 0);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.container_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.container_enum", serde_json::json!({"max_items":8}))
+        .await
+        .expect("container_enum");
+    if cfg!(target_os = "linux") {
+        assert!(ext_bool(&st, "supported"));
+        assert_eq!(ext_str(&st, "os"), "linux");
+        let count = ext_num(&st, "count");
+        assert!(count <= 8.0, "count={count}");
+    } else {
+        assert_eq!(ext_bool(&st, "supported"), false);
+    }
+}

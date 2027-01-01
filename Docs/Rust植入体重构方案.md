@@ -413,3 +413,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - 仅 Rust 实现 `src/capability/kernel_config.rs`（`capability/mod.rs` 注册别名 `kernel_config_enum`/`kernel-config-enum`/`kconfig` 并分发）：Linux 只读优先读取并解压 `/proc/config.gz`（压缩 ≤1 MiB、解压 ≤4 MiB，source `proc_config_gz`），不可用时回退 `/boot/config-<uname release>` 与按名排序的 `/boot/config*`（普通文件 ≤4 MiB，source `boot_config`，取首个解析出条目的文件）；解析 `CONFIG_*` 行（`# CONFIG_X is not set` 归一化为 `"n"`），字段裁剪、去重排序、`max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝；非 Linux 返回 `{supported:false, os, note}`。
 - 测试：Rust `kernel_config_enum_parsers_and_capability` 覆盖配置行解析、gzip 解压解析、非法 gzip 返回空、终态化排序截断去重、非法参数与能力调用；Windows 76/70、Linux（WSL2）69/64 项 Rust 单测通过；Linux e2e `TestM10KernelConfigEnumCapability` 验证非法参数拒绝、低噪声无审批 COMMITTED 与 `proc_config_gz` 来源；Go 契约/治理/报告单测通过。
+
+### 后渗透能力：`linux.container_enum`（2027-01-01）
+
+- 仅 Rust 实现 `src/capability/container.rs`（`capability/mod.rs` 注册别名 `container_enum`/`container-enum`/`container` 并分发）：Linux 只读检查 `/proc/self/cgroup` 运行时标记（docker/kubepods/kubernetes/containerd/libpod/podman/crio，source `proc_cgroup`）、标记文件 `/.dockerenv`（`dockerenv`）与 `/run/.containerenv`（`containerenv`）、`/run/systemd/container` 规范化（`systemd_container`）；探测 containerd/crio/docker/podman Unix 套接字存在性（仅 `symlink_metadata`，不连接）；`containerized` 由 indicators 非空推导，`sources` 仅记录产生指示的来源；非 Linux 返回 `{supported:false, os, note}`；指示按 `(source,path,detail)` 去重排序并按 `max_items`（1..512，默认 64）截断，套接字按 `(runtime,path,exists)` 去重排序，未知参数由 `Params::reject_unknown` 拒绝。
+- 测试：Rust `container_enum_parsers_and_capability` 覆盖 cgroup 标记解析、运行时名称规范化、终态化排序截断去重、空指示 containerized=false、非法参数与能力调用；Windows 77/71、Linux（WSL2）70/65 项 Rust 单测通过；Linux e2e `TestM10ContainerEnumCapability` 验证非法参数拒绝、低噪声无审批 COMMITTED 与字段/标记文件来源；Go 契约/治理/报告单测通过。

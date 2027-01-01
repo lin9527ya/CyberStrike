@@ -829,6 +829,20 @@ var builtins = []Builtin{
 		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 		DefaultTimeoutSec: 20,
 	},
+	{
+		ID:               "linux.container_enum",
+		Version:          "0.1.0",
+		Summary:          "Inspect Linux containerization indicators (Docker/Podman/Kubernetes/containerd/CRI-O/LXC) from marker files, cgroups and runtime sockets (read-only).",
+		ParamsSchemaJSON: `{"type":"object","properties":{"max_items":{"type":"integer","minimum":1,"maximum":512,"default":64}},"additionalProperties":false}`,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"discovery", "host", "container", "environment"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.container_enum.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		DefaultTimeoutSec: 20,
+	},
 }
 
 // LinuxPTYPlugin is the human-only interactive PTY "glass cabinet" plugin
@@ -887,6 +901,7 @@ var aliases = map[string]string{
 	"sysctl_enum": "linux.sysctl_enum", "sysctl-enum": "linux.sysctl_enum", "sysctl": "linux.sysctl_enum",
 	"pam_enum": "linux.pam_enum", "pam-enum": "linux.pam_enum", "pam": "linux.pam_enum",
 	"kernel_config_enum": "linux.kernel_config_enum", "kernel-config-enum": "linux.kernel_config_enum", "kconfig": "linux.kernel_config_enum",
+	"container_enum": "linux.container_enum", "container-enum": "linux.container_enum", "container": "linux.container_enum",
 }
 
 // List returns a copy of all registered descriptors (built-ins + dynamically
@@ -1217,7 +1232,7 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 				return fmt.Errorf("max_items must be an integer in [1,512]")
 			}
 		}
-	case "linux.software_enum", "linux.share_enum", "linux.driver_enum", "linux.disk_enum", "linux.arp_enum", "linux.route_enum", "linux.interface_enum", "linux.dns_enum", "linux.unix_socket_enum", "linux.systemd_unit_enum", "linux.suid_enum", "linux.sysctl_enum", "linux.pam_enum", "linux.kernel_config_enum":
+	case "linux.software_enum", "linux.share_enum", "linux.driver_enum", "linux.disk_enum", "linux.arp_enum", "linux.route_enum", "linux.interface_enum", "linux.dns_enum", "linux.unix_socket_enum", "linux.systemd_unit_enum", "linux.suid_enum", "linux.sysctl_enum", "linux.pam_enum", "linux.kernel_config_enum", "linux.container_enum":
 		allowed := map[string]bool{"max_items": true}
 		for key := range raw {
 			if !allowed[key] {
