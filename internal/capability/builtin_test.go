@@ -425,3 +425,30 @@ func TestArpEnumBuiltin(t *testing.T) {
 		}
 	}
 }
+
+func TestRouteEnumBuiltin(t *testing.T) {
+	for _, alias := range []string{"route_enum", "route-enum", "route", "linux.route_enum"} {
+		b, ok := Lookup(alias)
+		if !ok || b.ID != "linux.route_enum" {
+			t.Fatalf("alias %q resolved to %q (ok=%v)", alias, b.ID, ok)
+		}
+		if err := LintBuiltin(b, knownCleanupSet()); err != nil {
+			t.Fatalf("linux.route_enum fails linter: %v", err)
+		}
+		if b.NoiseTier != 1 || b.AIAllowed != true || b.LeaseMode.String() != "LEASE_MODE_SHARED_READ" ||
+			len(b.OS) != 2 || b.OS[0] != "linux" || b.OS[1] != "windows" {
+			t.Fatalf("unexpected route_enum metadata: %+v", b)
+		}
+	}
+	rt, _ := Lookup("linux.route_enum")
+	for _, ok := range []string{`{}`, `{"max_items":1}`, `{"max_items":512}`} {
+		if err := ValidateParams(rt, []byte(ok)); err != nil {
+			t.Fatalf("valid route_enum params rejected: %s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{`{"max_items":0}`, `{"max_items":513}`, `{"max_items":"many"}`, `{"unknown":true}`} {
+		if err := ValidateParams(rt, []byte(bad)); err == nil {
+			t.Fatalf("invalid route_enum params accepted: %s", bad)
+		}
+	}
+}

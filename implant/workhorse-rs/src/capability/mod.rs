@@ -10,6 +10,7 @@ mod cloud_meta;
 mod extras;
 pub(crate) mod arp;
 pub(crate) mod disk;
+pub(crate) mod route;
 pub(crate) mod driver;
 pub(crate) mod firewall;
 pub(crate) mod share;
@@ -235,6 +236,7 @@ fn normalize_capability_id(id: &str) -> &str {
         "driver_enum" | "driver-enum" => "linux.driver_enum",
         "disk_enum" | "disk-enum" => "linux.disk_enum",
         "arp_enum" | "arp-enum" | "arp" => "linux.arp_enum",
+        "route_enum" | "route-enum" | "route" => "linux.route_enum",
         "token_enum" => "linux.token_enum",
         "cred_collect" => "linux.cred_collect",
         "persist_install" => "linux.persist_install",
@@ -293,6 +295,7 @@ pub async fn execute(capability_id: &str, raw_params: &[u8]) -> Result<CapResult
         "linux.driver_enum" => driver::run(&params),
         "linux.disk_enum" => disk::run(&params),
         "linux.arp_enum" => arp::run(&params),
+        "linux.route_enum" => route::run(&params),
         "linux.token_enum" => extras::token_enum(),
         "linux.cred_collect" => extras::cred_collect(&params),
         "linux.persist_install" => extras::persist_install(&params),

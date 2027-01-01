@@ -4722,3 +4722,110 @@ async fn arp_enum_parsers_and_capability() {
         assert!(has_source, "windows arp_enum sources missing windows_arp");
     }
 }
+
+#[tokio::test]
+async fn route_enum_parsers_and_capability() {
+    use crate::capability::route::{
+        finalize_routes, parse_proc_route, parse_windows_route_buffer, RouteEntry,
+    };
+
+    let proc_route = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\neth0\t00000000\t01601CAC\t0003\t0\t0\t0\t00000000\t0\t0\t0\neth0\t00601CAC\t00000000\t0001\t0\t0\t0\t00F0FFFF\t0\t0\t0\ndocker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\nbad row\n";
+    let routes = parse_proc_route(proc_route);
+    assert_eq!(routes.len(), 3);
+    assert_eq!(routes[0].destination, "0.0.0.0");
+    assert_eq!(routes[0].gateway, "172.28.96.1");
+    assert_eq!(routes[0].mask, "0.0.0.0");
+    assert_eq!(routes[0].interface, "eth0");
+    assert_eq!(routes[0].metric, 0);
+    assert_eq!(routes[0].kind, "default");
+    assert_eq!(routes[0].source, "proc_route");
+    assert_eq!(routes[1].destination, "172.28.96.0");
+    assert_eq!(routes[1].gateway, "0.0.0.0");
+    assert_eq!(routes[1].mask, "255.255.240.0");
+    assert_eq!(routes[1].kind, "direct");
+    assert_eq!(routes[2].destination, "172.17.0.0");
+    assert_eq!(routes[2].mask, "255.255.0.0");
+    assert_eq!(routes[2].interface, "docker0");
+
+    // Synthetic GetIpForwardTable buffer: 2 MIB_IPFORWARDROW entries (56 bytes each).
+    let mut win_buf = Vec::new();
+    win_buf.extend_from_slice(&2u32.to_le_bytes());
+    let mut push_row = |dest: u32, mask: u32, next_hop: u32, if_index: u32, metric: u32| {
+        let row: [u32; 14] = [
+            dest, mask, 0, next_hop, if_index, 3, 3, 0, 0, metric, 0, 0, 0, 0,
+        ];
+        for v in row {
+            win_buf.extend_from_slice(&v.to_le_bytes());
+        }
+    };
+    push_row(0, 0, 0x01601CAC, 5, 25); // default via 172.28.96.1
+    push_row(0x00601CAC, 0x00F0FFFF, 0, 5, 0); // 172.28.96.0/20 direct
+    let win = parse_windows_route_buffer(&win_buf);
+    assert_eq!(win.len(), 2);
+    assert_eq!(win[0].destination, "0.0.0.0");
+    assert_eq!(win[0].gateway, "172.28.96.1");
+    assert_eq!(win[0].mask, "0.0.0.0");
+    assert_eq!(win[0].interface, "ifindex:5");
+    assert_eq!(win[0].metric, 25);
+    assert_eq!(win[0].kind, "default");
+    assert_eq!(win[0].source, "windows_routes");
+    assert_eq!(win[1].destination, "172.28.96.0");
+    assert_eq!(win[1].gateway, "0.0.0.0");
+    assert_eq!(win[1].mask, "255.255.240.0");
+    assert_eq!(win[1].kind, "direct");
+
+    let mut all = routes.clone();
+    all.extend(win.clone());
+    all.push(win[0].clone());
+    let v = finalize_routes(
+        "linux",
+        vec!["proc_route".into(), "windows_routes".into(), "proc_route".into()],
+        all,
+        3,
+    );
+    assert_eq!(v["count"], 3);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["proc_route", "windows_routes"]));
+    assert_eq!(v["routes"][0]["source"], "proc_route");
+    assert_eq!(v["routes"][0]["destination"], "0.0.0.0");
+    assert_eq!(v["routes"][0]["gateway"], "172.28.96.1");
+    let dedup = finalize_routes(
+        "windows",
+        vec!["windows_routes".into()],
+        vec![win[0].clone(), win[0].clone()],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+    let empty = finalize_routes("linux", vec![], Vec::<RouteEntry>::new(), 10);
+    assert_eq!(empty["count"], 0);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.route_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.route_enum", serde_json::json!({"max_items":4}))
+        .await
+        .expect("route_enum");
+    assert!(ext_bool(&st, "supported"));
+    assert_eq!(ext_str(&st, "os"), std::env::consts::OS);
+    let count = ext_num(&st, "count");
+    assert!(count <= 4.0, "count={count}");
+    if cfg!(windows) {
+        let has_source = match bc_field(&st, "sources") {
+            prost_types::value::Kind::ListValue(list) => list.values.iter().any(|v| {
+                matches!(v.kind.as_ref(), Some(prost_types::value::Kind::StringValue(s)) if s == "windows_routes")
+            }),
+            _ => false,
+        };
+        assert!(has_source, "windows route_enum sources missing windows_routes");
+    }
+}

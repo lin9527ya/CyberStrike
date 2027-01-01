@@ -943,3 +943,11 @@ Starts the M8 Linux lab environment and verifies `linux.arp_enum`: invalid
 low-noise read-only task is queued without HITL approval and commits; the
 result contains the expected top-level fields and reports the `proc_arp` source
 when `/proc/net/arp` exists.
+
+## Routing table enumeration capability (`TestM10RouteEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.route_enum`: invalid
+`max_items` and unknown parameters are rejected before task creation; the
+low-noise read-only task is queued without HITL approval and commits; the
+result contains the expected top-level fields and reports the `proc_route`
+source when `/proc/net/route` exists.
