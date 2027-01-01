@@ -91,6 +91,13 @@ func TestM12CapabilityPackV3GovernanceAndRegistryCleanup(t *testing.T) {
 	if err != nil || driverTask.GetState() != pb.TaskState_TASK_STATE_QUEUED {
 		t.Fatalf("driver_enum human state=%v err=%v verdict=%+v", driverTask.GetState(), err, driverTask.GetPolicyVerdict())
 	}
+	diskTask, err := h.eng.Create(h.ctx, CreateInput{
+		SessionID: sid, CapabilityID: "linux.disk_enum", ParamsJSON: []byte(`{"max_items":16}`),
+		IdempotencyKey: "idem-v3-disk", TraceID: "trace-v3-disk", ActorID: "alice",
+	})
+	if err != nil || diskTask.GetState() != pb.TaskState_TASK_STATE_QUEUED {
+		t.Fatalf("disk_enum human state=%v err=%v verdict=%+v", diskTask.GetState(), err, diskTask.GetPolicyVerdict())
+	}
 
 	// registry_write footprint is bound to the registry_delete cleanup recipe.
 	hClean := newHarness(t)

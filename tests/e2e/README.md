@@ -927,3 +927,11 @@ Starts the M8 Linux lab environment and verifies `linux.driver_enum`: invalid
 low-noise read-only task is queued without HITL approval and commits; the
 structured result contains the expected top-level fields and reports the
 `proc_modules` source when `/proc/modules` exists.
+
+## Disk/mount enumeration capability (`TestM10DiskEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.disk_enum`: invalid
+`max_items` and unknown parameters are rejected before task creation; the
+low-noise read-only task is queued without HITL approval and commits; the
+result contains the expected top-level fields and reports the `proc_mounts` /
+`proc_partitions` sources when the corresponding `/proc` files exist.

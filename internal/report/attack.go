@@ -90,6 +90,7 @@ var capabilityAttack = map[string][]string{
 	"linux.firewall_enum":     {"T1016"},
 	"linux.share_enum":        {"T1135"},
 	"linux.driver_enum":       {"T1518.001"},
+	"linux.disk_enum":         {"T1082"},
 	"linux.reg":               {"T1012"},
 	"linux.registry_write":    {"T1112"},
 	"linux.registry_delete":   {"T1070"},

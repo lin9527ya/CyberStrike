@@ -4519,3 +4519,106 @@ async fn driver_enum_parsers_and_capability() {
         assert!(has_source, "windows driver_enum sources missing windows_drivers");
     }
 }
+
+#[tokio::test]
+async fn disk_enum_parsers_and_capability() {
+    use crate::capability::disk::{
+        finalize_disks, parse_proc_mounts, parse_proc_partitions, DiskEntry,
+    };
+
+    let mounts = "sysfs /sys sysfs rw,nosuid,nodev,noexec,relatime 0 0\n/dev/sda1 / ext4 rw,relatime 0 0\ntmpfs /tmp tmpfs ro,nosuid 0 0\nserver:/export /mnt/nfs nfs4 rw,vers=4.2 0 0\n/dev/sdb1 /mnt/data\\040disk ext4 rw 0 0\n";
+    let m = parse_proc_mounts(mounts);
+    assert_eq!(m.len(), 5);
+    assert_eq!(m[0].name, "sysfs");
+    assert_eq!(m[0].mount_point, "/sys");
+    assert_eq!(m[0].filesystem, "sysfs");
+    assert_eq!(m[0].kind, "mount");
+    assert_eq!(m[0].source, "proc_mounts");
+    assert!(!m[0].read_only);
+    assert!(!m[0].remote);
+    assert_eq!(m[1].name, "/dev/sda1");
+    assert_eq!(m[1].mount_point, "/");
+    assert_eq!(m[1].filesystem, "ext4");
+    assert_eq!(m[2].name, "tmpfs");
+    assert!(m[2].read_only);
+    assert_eq!(m[3].mount_point, "/mnt/nfs");
+    assert_eq!(m[3].filesystem, "nfs4");
+    assert!(m[3].remote);
+    assert_eq!(m[4].mount_point, "/mnt/data disk");
+    assert_eq!(m[4].name, "/dev/sdb1");
+
+    let parts = "major minor  #blocks  name\n\n   8        0  976762584 sda\n   8        1  976761560 sda1\n 259        0  976762584 nvme0n1\n";
+    let p = parse_proc_partitions(parts);
+    assert_eq!(p.len(), 3);
+    assert_eq!(p[0].name, "sda");
+    assert_eq!(p[0].kind, "partition");
+    assert_eq!(p[0].source, "proc_partitions");
+    assert!(p[0].mount_point.is_empty());
+    assert_eq!(p[1].name, "sda1");
+    assert_eq!(p[2].name, "nvme0n1");
+
+    let win = DiskEntry {
+        name: "C:".into(),
+        source: "windows_drives".into(),
+        mount_point: "C:\\".into(),
+        filesystem: "NTFS".into(),
+        kind: "fixed".into(),
+        options: String::new(),
+        read_only: false,
+        remote: false,
+    };
+    let mut all = m.clone();
+    all.extend(p.clone());
+    all.push(win.clone());
+    all.push(win.clone());
+    let v = finalize_disks(
+        "linux",
+        vec!["proc_mounts".into(), "proc_partitions".into(), "proc_mounts".into()],
+        all,
+        3,
+    );
+    assert_eq!(v["count"], 3);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["proc_mounts", "proc_partitions"]));
+    let dedup = finalize_disks(
+        "windows",
+        vec!["windows_drives".into()],
+        vec![win.clone(), win],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+    assert_eq!(dedup["disks"][0]["name"], "C:");
+    assert_eq!(dedup["disks"][0]["type"], "fixed");
+    assert_eq!(dedup["disks"][0]["filesystem"], "NTFS");
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.disk_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.disk_enum", serde_json::json!({"max_items":4}))
+        .await
+        .expect("disk_enum");
+    assert!(ext_bool(&st, "supported"));
+    assert_eq!(ext_str(&st, "os"), std::env::consts::OS);
+    let count = ext_num(&st, "count");
+    assert!(count <= 4.0, "count={count}");
+    if cfg!(windows) {
+        assert!(count >= 1.0, "windows disk_enum returned no drives");
+        let has_source = match bc_field(&st, "sources") {
+            prost_types::value::Kind::ListValue(list) => list.values.iter().any(|v| {
+                matches!(v.kind.as_ref(), Some(prost_types::value::Kind::StringValue(s)) if s == "windows_drives")
+            }),
+            _ => false,
+        };
+        assert!(has_source, "windows disk_enum sources missing windows_drives");
+    }
+}

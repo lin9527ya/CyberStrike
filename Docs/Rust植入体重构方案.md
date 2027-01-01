@@ -353,3 +353,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - Go Workhorse 已在 Phase 3 删除，本能力仅实现 Rust `src/capability/driver.rs`（`capability/mod.rs` 注册别名 `driver_enum`/`driver-enum` 并分发）：Linux 通过 `software::read_text_limited` 只读解析 `/proc/modules`（name/size/refcount/deps/state，`-` 归一化为空，type `module`，source `proc_modules`）；Windows 通过 advapi32 `RegOpenKeyExW`/`RegEnumKeyExW`/`RegQueryValueExW` 枚举 `HKLM\SYSTEM\CurrentControlSet\Services`，以 `Type & 0x0B` 过滤 kernel/filesystem/recognizer 驱动服务并读取 `DisplayName`/`ImagePath`（source `windows_drivers`）；字段截断、去重排序与 `max_items`（1..512，默认 64）截断一致，未知参数由 `Params::reject_unknown` 拒绝。
 - 测试：Rust `driver_enum_parsers_and_capability` 覆盖 `/proc/modules` 解析、终态化排序截断去重、非法参数与能力调用（Windows 实机断言驱动 ≥1 且 sources 含 `windows_drivers`）；Windows 64/58、Linux（WSL2）57/52 项 Rust 单测通过；Linux e2e `TestM10DriverEnumCapability` 验证低噪声无审批 COMMITTED 与 `proc_modules` 来源；Go 契约/治理/报告单测通过。
+
+### 后渗透能力：`linux.disk_enum`（2027-01-01）
+
+- 仅 Rust 实现 `src/capability/disk.rs`（`capability/mod.rs` 注册别名 `disk_enum`/`disk-enum` 并分发）：Linux 复用 `software::read_text_limited` 读取 `/proc/mounts`（八进制转义解码、只读/远端标记）与 `/proc/partitions`（分区名）；Windows 调用 kernel32 `GetLogicalDriveStringsW`/`GetDriveTypeW`/`GetVolumeInformationW` 枚举逻辑盘并读取卷文件系统/只读标志/网络盘标记；统一字段裁剪、去重、排序与 `max_items`（1..512，默认 64）截断，未知参数由 `Params::reject_unknown` 拒绝。
+- 测试：Rust `disk_enum_parsers_and_capability` 覆盖 `/proc/mounts`、`/proc/partitions` 解析、终态化排序截断去重、非法参数与能力调用（Windows 实机断言逻辑盘 ≥1 且 sources 含 `windows_drives`）；Windows 65/59、Linux（WSL2）58/53 项 Rust 单测通过；Linux e2e `TestM10DiskEnumCapability` 验证低噪声无审批 COMMITTED 与 `proc_mounts`/`proc_partitions` 来源；Go 契约/治理/报告单测通过。
