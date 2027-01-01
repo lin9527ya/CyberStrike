@@ -203,7 +203,7 @@ pub(crate) fn finalize_software_packages(
 }
 
 #[cfg(target_os = "linux")]
-fn read_text_limited(path: &str) -> Option<String> {
+pub(crate) fn read_text_limited(path: &str) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > MAX_DB_BYTES {
         return None;

@@ -8,6 +8,7 @@ use crate::pb;
 
 mod cloud_meta;
 mod extras;
+pub(crate) mod firewall;
 pub(crate) mod software;
 
 #[cfg(windows)]
@@ -225,6 +226,7 @@ fn normalize_capability_id(id: &str) -> &str {
         "bytecode" => "linux.bytecode",
         "cloud_metadata" | "cloud-metadata" => "linux.cloud_metadata",
         "software_enum" | "software-enum" => "linux.software_enum",
+        "firewall_enum" | "firewall-enum" => "linux.firewall_enum",
         "token_enum" => "linux.token_enum",
         "cred_collect" => "linux.cred_collect",
         "persist_install" => "linux.persist_install",
@@ -278,6 +280,7 @@ pub async fn execute(capability_id: &str, raw_params: &[u8]) -> Result<CapResult
         "linux.bytecode" => run_bytecode(&params),
         "linux.cloud_metadata" => cloud_meta::run(&params).await,
         "linux.software_enum" => software::run(&params),
+        "linux.firewall_enum" => firewall::run(&params),
         "linux.token_enum" => extras::token_enum(),
         "linux.cred_collect" => extras::cred_collect(&params),
         "linux.persist_install" => extras::persist_install(&params),

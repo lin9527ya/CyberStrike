@@ -888,3 +888,11 @@ Starts the M8 Linux lab environment and verifies `linux.software_enum`: invalid
 queued without HITL approval and commits; when the host has `/var/lib/dpkg/status`
 the result reports the `dpkg` source and includes the `bash` package (and the
 `apk` source when `/var/lib/apk/db/installed` exists).
+
+## Firewall rule enumeration capability (`TestM10FirewallEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.firewall_enum`: invalid
+`max_items` and unknown parameters are rejected before task creation; the
+low-noise read-only task is queued without HITL approval and commits; when the
+host has iptables/ufw/nftables configuration files the result reports the
+matching source, and when none exist the host returns an empty rule list.

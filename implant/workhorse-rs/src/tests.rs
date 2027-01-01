@@ -4203,3 +4203,126 @@ Maintainer: Ubuntu Developers
         assert!(has_dpkg, "linux software_enum sources missing dpkg");
     }
 }
+
+#[tokio::test]
+async fn firewall_enum_parsers_and_capability() {
+    use crate::capability::firewall::{
+        finalize_firewall_rules, parse_iptables_firewall, parse_nftables_firewall,
+        parse_windows_firewall_rule,
+    };
+    let ufw = "### tuple ### allow tcp 22 0.0.0.0/0 any 10.0.0.0/8 in\n-A ufw-user-input -p tcp --dport 22 -j ACCEPT\n-A ufw-user-input -s 10.0.0.0/8 -p udp --dports 53 -j DROP\n-A ufw-user-output -p tcp --dport 443 -j REJECT\n";
+    let rules = parse_iptables_firewall(ufw, "ufw");
+    assert_eq!(rules.len(), 3);
+    assert_eq!(rules[0].name, "ufw-user-input");
+    assert_eq!(rules[0].action, "allow");
+    assert_eq!(rules[0].direction, "in");
+    assert_eq!(rules[0].protocol, "tcp");
+    assert_eq!(rules[0].port, "22");
+    assert_eq!(rules[0].remote, "any");
+    assert!(rules[0].enabled);
+    assert_eq!(rules[0].source, "ufw");
+    assert_eq!(rules[1].action, "deny");
+    assert_eq!(rules[1].remote, "10.0.0.0/8");
+    assert_eq!(rules[2].action, "reject");
+    assert_eq!(rules[2].direction, "out");
+    assert_eq!(rules[2].port, "443");
+
+    let nft = "# sample\nchain input {\n  tcp dport 80 accept\n  ip saddr 192.168.1.0/24 udp dport 53 drop\n  iif \"eth0\" tcp dport 22 reject\n}\n";
+    let nft_rules = parse_nftables_firewall(nft);
+    assert_eq!(nft_rules.len(), 3);
+    assert_eq!(nft_rules[0].action, "allow");
+    assert_eq!(nft_rules[0].protocol, "tcp");
+    assert_eq!(nft_rules[0].port, "80");
+    assert_eq!(nft_rules[0].source, "nftables");
+    assert_eq!(nft_rules[1].action, "deny");
+    assert_eq!(nft_rules[1].remote, "192.168.1.0/24");
+    assert_eq!(nft_rules[2].action, "reject");
+    assert_eq!(nft_rules[2].direction, "in");
+
+    let win = parse_windows_firewall_rule(
+        "rule-id-1",
+        r"v2.30|Action=Allow|Active=TRUE|Dir=In|Protocol=6|LPort=3389|RemoteAddress=10.0.0.0/8|Name=RDP Lab|App=%%SystemRoot%%\System32\svchost.exe",
+    )
+    .expect("windows rule");
+    assert_eq!(win.name, "RDP Lab");
+    assert_eq!(win.action, "allow");
+    assert_eq!(win.direction, "in");
+    assert_eq!(win.protocol, "tcp");
+    assert_eq!(win.port, "3389");
+    assert_eq!(win.remote, "10.0.0.0/8");
+    assert!(win.enabled);
+    assert_eq!(win.source, "windows_firewall");
+    let win2 = parse_windows_firewall_rule(
+        "rule-id-2",
+        "v2.30|Action=Block|Active=FALSE|Dir=Out|Protocol=17|LPort=*|RemoteAddress=*|Name=Blocked DNS",
+    )
+    .expect("windows rule2");
+    assert_eq!(win2.name, "Blocked DNS");
+    assert_eq!(win2.action, "deny");
+    assert_eq!(win2.direction, "out");
+    assert_eq!(win2.protocol, "udp");
+    assert_eq!(win2.port, "any");
+    assert_eq!(win2.remote, "any");
+    assert!(!win2.enabled);
+    let win3 = parse_windows_firewall_rule(
+        "fallback-name",
+        "v2.30|Action=Allow|Dir=In|Protocol=256|Name=|LPort=80,443",
+    )
+    .expect("windows rule3");
+    assert_eq!(win3.name, "fallback-name");
+    assert_eq!(win3.protocol, "any");
+    assert_eq!(win3.port, "80,443");
+    assert!(parse_windows_firewall_rule("x", "garbage-without-fields").is_none());
+
+    let mut all = rules;
+    all.extend(nft_rules);
+    all.push(win.clone());
+    all.push(win2);
+    all.push(win.clone());
+    let v = finalize_firewall_rules(
+        "linux",
+        vec!["ufw".into(), "nftables".into(), "ufw".into()],
+        all,
+        3,
+    );
+    assert_eq!(v["count"], 3);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["nftables", "ufw"]));
+    assert_eq!(v["rules"][0]["source"], "nftables");
+    assert_eq!(v["rules"][1]["source"], "nftables");
+    let dedup = finalize_firewall_rules(
+        "windows",
+        vec!["windows_firewall".into()],
+        vec![win.clone(), win],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.firewall_enum", bad.clone()).await.err().expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.firewall_enum", serde_json::json!({"max_items":4}))
+        .await
+        .expect("firewall_enum");
+    assert!(ext_bool(&st, "supported"));
+    assert_eq!(ext_str(&st, "os"), std::env::consts::OS);
+    let count = ext_num(&st, "count");
+    assert!(count <= 4.0, "count={count}");
+    if cfg!(windows) {
+        assert!(count >= 1.0, "windows firewall_enum returned no rules");
+        let has_source = match bc_field(&st, "sources") {
+            prost_types::value::Kind::ListValue(list) => list.values.iter().any(|v| {
+                matches!(v.kind.as_ref(), Some(prost_types::value::Kind::StringValue(s)) if s == "windows_firewall")
+            }),
+            _ => false,
+        };
+        assert!(has_source, "windows firewall_enum sources missing windows_firewall");
+    }
+}

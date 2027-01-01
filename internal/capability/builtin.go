@@ -619,6 +619,20 @@ var builtins = []Builtin{
 		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
 		DefaultTimeoutSec: 20,
 	},
+	{
+		ID:               "linux.firewall_enum",
+		Version:          "0.1.0",
+		Summary:          "Enumerate firewall rules from Linux ufw/iptables/nftables configuration files or the Windows Firewall registry (read-only).",
+		ParamsSchemaJSON: `{"type":"object","properties":{"max_items":{"type":"integer","minimum":1,"maximum":512,"default":64}},"additionalProperties":false}`,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"discovery", "host", "network", "firewall"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.firewall_enum.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		DefaultTimeoutSec: 20,
+	},
 }
 
 // LinuxPTYPlugin is the human-only interactive PTY "glass cabinet" plugin
@@ -662,6 +676,7 @@ var aliases = map[string]string{
 	"token_impersonate": "linux.token_impersonate", "bytecode": "linux.bytecode",
 	"cloud_metadata": "linux.cloud_metadata", "cloud-metadata": "linux.cloud_metadata",
 	"software_enum": "linux.software_enum", "software-enum": "linux.software_enum",
+	"firewall_enum": "linux.firewall_enum", "firewall-enum": "linux.firewall_enum",
 }
 
 // List returns a copy of all registered descriptors (built-ins + dynamically
@@ -958,6 +973,19 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 			var n int64
 			if err := json.Unmarshal(v, &n); err != nil || n < 1 || n > bytecode.MaxStepsHard {
 				return fmt.Errorf("max_steps must be an integer in 1..%d", bytecode.MaxStepsHard)
+			}
+		}
+	case "linux.firewall_enum":
+		allowed := map[string]bool{"max_items": true}
+		for key := range raw {
+			if !allowed[key] {
+				return fmt.Errorf("unknown param %q", key)
+			}
+		}
+		if v, ok := raw["max_items"]; ok {
+			var n int64
+			if err := json.Unmarshal(v, &n); err != nil || n < 1 || n > 512 {
+				return fmt.Errorf("max_items must be an integer in [1,512]")
 			}
 		}
 	case "linux.software_enum":

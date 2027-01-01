@@ -314,3 +314,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - Rust `src/capability/software.rs` 与 Go `implant/workhorse/caps_software*.go` 对齐：Linux 解析 `/var/lib/dpkg/status`（install ok installed）与 `/var/lib/apk/db/installed`（P/V/A/m，单文件 ≤16 MiB）；Windows 用 advapi32 `RegOpenKeyExW`/`RegEnumKeyExW`/`RegQueryValueExW` 枚举 HKLM（64 位 + WOW6432Node）与 HKCU Uninstall 子键，过滤空 DisplayName、SystemComponent=1、ParentKeyName 非空；统一去重、排序、`max_items`（1..512，默认 64）截断与字段裁剪。
 - 测试：Rust `software_enum_parsers_and_capability` 覆盖解析/终态化/参数校验/Windows 至少 1 项注册表结果；Go `caps_software_test.go` 同步；Linux e2e `TestM10SoftwareEnumCapability` 验证低噪声无审批 COMMITTED 与真实 dpkg 来源。
+
+### 后渗透能力双实现：`linux.firewall_enum`（2027-01-01）
+
+- Rust `src/capability/firewall.rs` 与 Go `implant/workhorse/caps_firewall*.go` 对齐：Linux 通过 `software::read_text_limited`（单文件 ≤16 MiB）只读解析 `/etc/iptables/rules.v4|v6`、`/etc/sysconfig/iptables|ip6tables`、`/etc/ufw/user.rules|user6.rules`、`/etc/nftables.conf`；Windows 直接用 advapi32 `RegOpenKeyExW`/`RegEnumValueW`/`RegCloseKey` 枚举 `HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules`（`lpReserved` 传 `null_mut()`）；动作/协议/端口/远端/方向归一化、字段裁剪、排序去重与 `max_items`（1..512，默认 64）截断一致，未知参数由 `Params::reject_unknown` 拒绝。
+- 测试：Rust `firewall_enum_parsers_and_capability` 覆盖 ufw/iptables/nftables/Windows 规则字符串解析、终态化排序截断、非法参数与能力调用（Windows 实机断言真实注册表规则 ≥1 且 `sources` 含 `windows_firewall`）；Windows 62/56、Linux（WSL2）55/50 项 Rust 单测全部通过；Linux e2e `TestM10FirewallEnumCapability` 验证低噪声无审批 COMMITTED 与主机防火墙文件来源（WSL2 临时写入 `/etc/nftables.conf` 复跑通过后已删除）。
