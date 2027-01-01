@@ -3571,7 +3571,7 @@ fn bof_fixture(rel: &str) -> Vec<u8> {
 
 #[test]
 fn coff_loader_demo_object_and_errors() {
-    let obj = bof_fixture("internal/coffload/testdata/bof_demo.o");
+    let obj = bof_fixture("tests/e2e/testdata/bof_demo.o");
     // bof_demo.c: global=7; go(args,len) = global + helper2(len), helper2(x)=2*x.
     let out = crate::bof::run_in_process(&obj, &vec![0u8; 10], "go").expect("run bof_demo");
     assert_eq!(out.entry, "go");
@@ -3614,9 +3614,9 @@ fn beacon_api_demo_object_exercises_callbacks() {
 
 #[tokio::test]
 async fn bof_capability_parameter_validation() {
-    let demo = bof_fixture("internal/coffload/testdata/bof_demo.o");
+    let demo = bof_fixture("tests/e2e/testdata/bof_demo.o");
     let demo_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../internal/coffload/testdata/bof_demo.o")
+        .join("../../tests/e2e/testdata/bof_demo.o")
         .to_string_lossy()
         .to_string();
 

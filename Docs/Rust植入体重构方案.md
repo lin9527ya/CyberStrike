@@ -4,7 +4,7 @@
 > 适用：`implant/workhorse`（Go Workhorse）→ Rust Workhorse 重构  
 > 定位：仅用于有明确授权的红队演练与渗透测试；控制面/策略/RoE/审批/租约/审计边界不变。
 >
-> 状态（2027-01-01）：Phase 0–4 已完成并收口，`c2ctl build`/BuildFactory/Web build/preflight 默认植入体已切换为 Rust；Phase 1 已将 `tests/e2e` 全部迁移到 Rust Workhorse；Phase 2 已移除 Go 植入体构建路径（Rust 为唯一构建实现，`--implant-lang go` 报错），Go Workhorse 源码/单测暂留仓库待 Phase 3 清理决策。Linux 端已在 WSL2 Ubuntu 26.04.1 实机完成构建、Rust 单测、Go 全包短测、完整 e2e 与 Rust opt-in e2e 验证（见文末 Linux 实证小节）。
+> 状态（2027-01-01）：Phase 0–4 已完成并收口；Phase 1 已将 `tests/e2e` 全部迁移到 Rust Workhorse；Phase 2 已移除 Go 植入体构建路径（`--implant-lang go` 报错）；Phase 3 已删除 `implant/workhorse/`、`internal/beacon/`、`internal/coffload/` Go 源码/单测，Rust Workhorse 成为仓库唯一植入体实现。Linux 端已在 WSL2 Ubuntu 26.04.1 实机完成构建、Rust 单测、Go 全包短测、全量 e2e（含安装 Wine 与 Windows GNU target 后的 Wine 用例）与 Rust opt-in e2e 验证（见文末 Linux 实证小节）。
 
 ## 1. 背景与目标
 
@@ -277,7 +277,7 @@ Parity 验收矩阵（相对 Go Workhorse，Windows amd64 实测 + 单测；Linu
 - 睡眠掩码与 Go 一样是在进程内密封密钥状态与 ring 缓存 payload（XChaCha20-Poly1305 + Windows `VirtualLock`），不是 Go `.text`/栈代码页加密（Ekko/Foliage 式代码页保护仍未实现）；Ghost 档的 4 切片睡眠与掩码轮换为定时器驱动，非 APC/定时器回调执行加密。
 - Ghost 原生链仍将解密后的核心写入 `%TEMP%` 隐藏临时可执行文件启动（Stage-1 尽力删除/延迟删除），不是完全无文件反射加载；`ghost-native` 仅支持 Windows amd64，需要 mingw-w64。
 - Rust release 构建仍有编译警告（未逐项清理）；Web 构建 UI 未新增语言/幽灵选择控件（服务端默认 Rust 并接受 `implant_lang` 字段，Ghost 画面复选框已可用）。
-- Phase 2 已移除 Go 构建路径（`--implant-lang go` 被拒绝），Go Workhorse 源码/单测暂留待 Phase 3 清理决策；Rust 为唯一构建实现。Phase 3 计划中提到的“控制台基础命令包”（pwd/find/grep 等）在 Go 内置能力中亦不存在，未新增为 capability（Rust 内置能力集合与 Go 对齐）。
+- Phase 2 已移除 Go 构建路径（`--implant-lang go` 被拒绝）；Phase 3 已删除 `implant/workhorse/` 与 `internal/beacon/`、`internal/coffload/`，Rust 为仓库唯一植入体实现。Phase 3 计划中提到的“控制台基础命令包”（pwd/find/grep 等）在 Go 内置能力中亦不存在，未新增为 capability（Rust 内置能力集合与 Go 对齐）。
 
 ### Linux/WSL2 实机验证与修复（2027-01-01）
 
@@ -340,3 +340,11 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 - Web UI：`web/src/views/PayloadsView.tsx` 构建启用提示改为 Rust/cargo 工具链，`web/dist` 重新构建。
 - 保留：Phase 2 仅移除构建路径；`implant/workhorse/` Go 源码、Go 单测、`--implant-lang` 兼容字段名（值为 rust）暂留，Phase 3 决策删除。
 - 验证：Windows/WSL `go build ./...`、`go vet`、`go test ./cmd/c2ctl ./cmd/teamserver ./cmd/builder ./internal/server ./internal/buildfactory` 通过；`npm run typecheck` 与 Vite 构建通过并更新 `web/dist`；WSL2 定向 e2e（Rust Workhorse）`TestM1ManualLifecycle` 198.00s、`TestM3EdgeEnvelopeLifecycle` 141.35s、`TestM5BuildFactoryAnalyzerAndCleanup` 278.59s、`TestM9BeaconShapingDirect` 102.98s、`TestM4WebGovernanceConsole` 62.66s 全部 PASS（783.60s）。`TestM5` 覆盖 Rust BuildFactory 变异/self-test/预检/清理与模板路径；`TestM4Web` 覆盖 Web 构建/预检/下载与 Rust 默认构建；`TestM3Edge`/`TestM9Beacon` 覆盖 c2ctl 默认 Rust 的 edge/beacon 塑形构建。
+
+### Phase 3：删除 Go Workhorse 源码并全量回归（2027-01-01）
+
+- 删除 `implant/workhorse/`（Go Workhorse 全部源码与 40 个 Go 测试文件/113 个单测）、`internal/beacon/`、`internal/coffload/`；`internal/coffload/testdata/bof_demo.o` 迁移到 `tests/e2e/testdata/bof_demo.o` 并更新 Rust 单测引用。
+- `go build ./...`、`go vet ./...`、`go test -short ./...` 不再包含 Go 植入体；`go mod tidy -diff` 无变化；`Makefile` 只需现有 `rust-build`/`rust-test`；文档当前命令与路径清理（历史里程碑段落保留并标注）。
+- 环境：WSL2 Ubuntu 26.04.1 安装 `wine64`（Wine 10.0）并配置 `~/.local/share/cyberstrike/wine-root/usr/lib/x86_64-linux-gnu/wine/wine` 指向系统 wine、初始化 `wineprefix2`；`rustup target add x86_64-pc-windows-gnu`；验证 Windows PE 交叉构建与 Wine 运行。
+- Wine BOF 修复：`implant/workhorse-rs/src/coff.rs` Windows 加载器把 `__imp_*` 槽位从独立 `VirtualAlloc` 改为镜像分配尾部 64 KiB slot arena（保证与镜像距离在 ±2 GiB 内，避免 REL32 截断导致 Wine/其他地址布局下 BOF 崩溃）。
+- 验证：Go `go build ./...`、`go vet ./...`、`go test -short ./...` 通过；Windows Rust 63/57、Linux Rust 56/51；Wine 定向用例 `TestM2WindowsNamedPipeP2P` 120.17s、`TestM2GhostStage0NativeLoader` 9.64s、`TestWindowsGhostBOF` 修复后 48.03s 均 PASS；全量 `CYBERSTRIKE_RUST_E2E=1 go test ./tests/e2e -count=1 -v -timeout 45m` 首轮 42 PASS / 1 FAIL / 0 SKIP（2291.27s），唯一失败是 `TestM1ManualLifecycle` 仍引用旧 fixture 路径，修正为 `tests/e2e/testdata/bof_demo.o` 后单独复跑 PASS（252.14s）。

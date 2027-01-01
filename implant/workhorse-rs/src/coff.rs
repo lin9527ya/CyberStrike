@@ -346,17 +346,25 @@ mod win {
         base: usize,
         size: usize,
         symbols: HashMap<String, usize>,
-        slots: Vec<usize>,
         closed: bool,
     }
+
+    // Import pointer slots live in an arena carved out of the same allocation
+    // as the COFF image so their addresses stay within +/-2 GiB of the image
+    // code and REL32 relocations to `__imp_*` slots never truncate.
+    const SLOT_ARENA_BYTES: usize = 64 * 1024;
 
     pub fn load_with_resolver(
         data: &[u8],
         resolve: &dyn Fn(&str) -> Option<usize>,
     ) -> Result<Module, String> {
         let (sections, syms, by_index, total) = parse_sections_and_symbols(data, 0x1000)?;
+        let image_pages = (total + 0xfff) & !0xfff;
+        let alloc_size = image_pages
+            .checked_add(SLOT_ARENA_BYTES)
+            .ok_or_else(|| "coffload: allocation size overflow".to_string())?;
         let base_ptr = unsafe {
-            VirtualAlloc(std::ptr::null_mut(), total, MEM_COMMIT_RESERVE, PAGE_READWRITE)
+            VirtualAlloc(std::ptr::null_mut(), alloc_size, MEM_COMMIT_RESERVE, PAGE_READWRITE)
         };
         if base_ptr.is_null() {
             return Err(format!(
@@ -367,40 +375,19 @@ mod win {
         let base = base_ptr as usize;
         struct SlotState {
             external: HashMap<String, usize>,
-            slots: Vec<usize>,
+            next: usize,
+            end: usize,
         }
-        fn alloc_slot(state: &mut SlotState, name: &str, addr: usize) -> Result<usize, String> {
-            if let Some(slot) = state.external.get(name) {
-                return Ok(*slot);
-            }
-            let slot_ptr = unsafe {
-                VirtualAlloc(std::ptr::null_mut(), 8, MEM_COMMIT_RESERVE, PAGE_READWRITE)
-            };
-            if slot_ptr.is_null() {
-                return Err(format!(
-                    "coffload: allocate import slot: {}",
-                    std::io::Error::last_os_error()
-                ));
-            }
-            unsafe {
-                *(slot_ptr as *mut usize) = addr;
-            }
-            let slot = slot_ptr as usize;
-            state.external.insert(name.to_string(), slot);
-            state.slots.push(slot);
-            Ok(slot)
-        }
-        fn cleanup(slots: &[usize], base: usize) {
-            for slot in slots {
-                unsafe {
-                    VirtualFree(*slot as *mut c_void, 0, MEM_RELEASE);
-                }
-            }
+        fn cleanup(base: usize) {
             unsafe {
                 VirtualFree(base as *mut c_void, 0, MEM_RELEASE);
             }
         }
-        let mut state = SlotState { external: HashMap::new(), slots: Vec::new() };
+        let mut state = SlotState {
+            external: HashMap::new(),
+            next: image_pages,
+            end: alloc_size,
+        };
         for sh in &sections {
             if sh.size_raw == 0 {
                 continue;
@@ -436,7 +423,16 @@ mod win {
                     let addr = resolve_symbol(short).ok_or_else(|| {
                         format!("coffload: undefined external symbol {:?}", sym.name)
                     })?;
-                    return alloc_slot(&mut state, short, addr);
+                    if state.next + 8 > state.end {
+                        return Err("coffload: import slot arena exhausted".to_string());
+                    }
+                    let slot = base + state.next;
+                    state.next += 8;
+                    unsafe {
+                        std::ptr::write_unaligned(slot as *mut usize, addr);
+                    }
+                    state.external.insert(short.to_string(), slot);
+                    return Ok(slot);
                 }
                 let addr = resolve_symbol(&sym.name)
                     .ok_or_else(|| format!("coffload: undefined external symbol {:?}", sym.name))?;
@@ -454,7 +450,7 @@ mod win {
             )
         };
         if let Err(e) = reloc_result {
-            cleanup(&state.slots, base);
+            cleanup(base);
             return Err(e);
         }
 
@@ -478,7 +474,7 @@ mod win {
                 VirtualProtect((base + sh.offset as usize) as *mut c_void, size as usize, protect, &mut old)
             } == 0
             {
-                cleanup(&state.slots, base);
+                cleanup(base);
                 return Err(format!(
                     "coffload: VirtualProtect {:?}: {}",
                     sh.name,
@@ -498,7 +494,7 @@ mod win {
                 base + sections[s.section as usize - 1].offset as usize + s.value as usize;
             symbols.insert(s.name.clone(), addr);
         }
-        Ok(Module { base, size: total, symbols, slots: state.slots, closed: false })
+        Ok(Module { base, size: alloc_size, symbols, closed: false })
     }
 
     impl Module {
@@ -520,11 +516,6 @@ mod win {
                 return;
             }
             self.closed = true;
-            for slot in self.slots.drain(..) {
-                unsafe {
-                    VirtualFree(slot as *mut c_void, 0, MEM_RELEASE);
-                }
-            }
             if self.base != 0 && self.size > 0 {
                 let mut old: u32 = 0;
                 unsafe {

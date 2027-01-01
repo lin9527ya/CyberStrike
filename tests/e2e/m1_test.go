@@ -694,7 +694,7 @@ func TestM1ManualLifecycle(t *testing.T) {
 
 	// BOF core: load and execute a real x86-64 COFF object on linux/amd64.
 	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
-		coffPath := filepath.Join(root, "internal", "coffload", "testdata", "bof_demo.o")
+		coffPath := filepath.Join(root, "tests", "e2e", "testdata", "bof_demo.o")
 		bofOut := e.mustCtl("run", sessionID, "linux.bof", "--param", "path="+coffPath,
 			"--force", "--wait", "--timeout", "30s")
 		if !strings.Contains(bofOut, "COMMITTED") || !strings.Contains(bofOut, `"return_value"`) {

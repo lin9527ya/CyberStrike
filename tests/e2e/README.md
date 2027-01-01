@@ -1,5 +1,12 @@
 # End-to-end lab tests
 
+> **Phase 3 note (2027-01-01):** Go Workhorse (`implant/workhorse/`) and the
+> Go-only `internal/beacon` / `internal/coffload` packages were removed. The
+> sole implant implementation is the Rust Workhorse (`implant/workhorse-rs`);
+> historical Go unit-test references below are obsolete. Equivalent Rust tests
+> live in `implant/workhorse-rs/src/tests.rs` (`cargo test --manifest-path
+> implant/workhorse-rs/Cargo.toml --locked [--features ghost]`).
+
 ## M1 (`TestM1ManualLifecycle`)
 
 `go test ./tests/e2e -v -count=1` builds real `teamserver`, `c2ctl` and
@@ -828,9 +835,8 @@ reader, in-memory W^X Stage-1 PE mapping, Stage-1 BCrypt core decrypt and
 `CreateProcessW` launch, tamper rejection, silent env mismatch) is covered on
 Windows by `go test ./internal/ghostbuild -count=1 -v`
 (`TestGhostNativeChainBuildAndRun`, `TestLegacyStage0LoaderNative`,
-`TestDeriveEnvMasterVector`). Go Ghost Windows timer sleep / event wake /
-rotating sleep-mask key is covered by
-`go test -tags ghost ./implant/workhorse -run 'TestGhostTimerSleep|TestSleepMaskRotate' -count=1 -v`.
+`TestDeriveEnvMasterVector`). Rust Ghost profile sleep/mask rotation is covered by
+`cargo test --manifest-path implant/workhorse-rs/Cargo.toml --locked --features ghost`.
 
 
 ## Client SDK and TUI tests (outside e2e package)
@@ -879,9 +885,9 @@ helper (`rust_workhorse_helper_test.go`) builds the release binary once per
 test process and copies it for `-config` launches, payload builds omit
 `--implant-lang` (default Rust), and Wine tests on non-Windows hosts request
 `--rust-target x86_64-pc-windows-gnu` (requires that Rust target and a
-MinGW-w64 linker). Phase 2 removed the Go build paths: `--implant-lang go` is
-rejected by `c2ctl build`, BuildFactory and Web build/preflight; the Go
-Workhorse source remains pending a later cleanup decision. The smoke test also reads each built binary
+MinGW-w64 linker). Phase 2 removed the Go build paths (`--implant-lang go` is
+rejected by `c2ctl build`, BuildFactory and Web build/preflight); Phase 3
+deleted the Go Workhorse source completely, so Rust is the only implant. The smoke test also reads each built binary
 and asserts it does not embed Cargo registry source paths (`.cargo/registry`,
 `index.crates.io`, or the host Cargo home path). On Linux/WSL2 the full `tests/e2e` package now runs against the Rust
 Workhorse and took 1220.16s (~20m20s) on a 2-vCPU VM (39 passed, 0 failed,

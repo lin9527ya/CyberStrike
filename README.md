@@ -9,6 +9,8 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
 
 ## 当前状态
 
+> **植入体唯一实现（2027-01-01，Phase 3）**：Go Workhorse（`implant/workhorse/`）、`internal/beacon/`、`internal/coffload/` 已删除；植入体唯一实现为 Rust Workhorse（`implant/workhorse-rs/`，`cargo test --manifest-path implant/workhorse-rs/Cargo.toml --locked`）。下文早期里程碑中仍保留的 Go `workhorse` 源码路径、`go build/test ./implant/workhorse` 等命令均为历史记录，不再可执行；`c2ctl build`/BuildFactory/Web build & preflight 仅支持 Rust。
+
 - **M0（完成）**：契约与工程骨架。
   - 五份 Protobuf 契约：上线协议、世界模型、任务/租约、能力契约、插件 ABI。
   - `buf lint`、Go + TypeScript 代码生成、初始 SQLite 迁移与幂等测试、CI。
@@ -1210,8 +1212,6 @@ internal/dnstunnel/      DNS TXT 隧道线格式（QNAME 头/base32 标签、TXT
 internal/pivot/         服务端 L3 Pivot/SOCKS/RELAY 流管理、信用窗口流控
 internal/oob/           OOB 加密分片数据面（XChaCha20-Poly1305、Hub/客户端、可选 S3 兼容外部对象存储后端）
 internal/transfer/      分片 SACK 位图、缺失范围与编码
-internal/coffload/      x86-64 COFF 加载器与 MS x64 ABI 调用（Linux/Windows）
-internal/beacon/        Windows Beacon API 兼容子集（BOF 回调）
 internal/envelope/      Argon2id 密钥信封、DEK 管理与数据密封
 internal/memlock/       mlock 锁页内存（KEK/DEK，免 GC/免 swap/core）
 internal/pki/           控制面/边缘分域 CA、角色证书、冷端 Ed25519 签名
@@ -1242,7 +1242,7 @@ internal/harden/        进程硬化（Linux RLIMIT_CORE=0）
 internal/runbook/       M7 五级失陷处置 Runbook 定义
 cmd/{teamserver,c2ctl,agentd,builder,analyzer,analyzer-worker,soak}
                         Teamserver / CLI / AI 运行时与 MCP / 构建工厂 / 解析协调器与 worker / 规模基线
-implant/workhorse/      legacy Go Workhorse 源码（构建路径已移除，待 Phase 3 清理）
+implant/workhorse-rs/   Rust Workhorse 植入体（唯一实现：传输/能力/PTY/Pivot/BOF/VM/Ghost 等）
 implant/ghost/{common,stage0,stage1}/
                         Ghost 原生链：共享包/ABI 头、C Stage-0 加载器、无导入 Stage-1
 internal/ghostbuild/    Ghost 原生链打包器（--ghost-native，Stage-1/核心加密与 PE 附加包）
@@ -1296,7 +1296,7 @@ go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
 ```bash
 go build -o bin/teamserver ./cmd/teamserver
 go build -o bin/c2ctl ./cmd/c2ctl
-go build -o bin/workhorse ./implant/workhorse
+cargo build --release --manifest-path implant/workhorse-rs/Cargo.toml --locked
 
 ./bin/teamserver --data-dir ./var/teamserver --operator-token devtoken &
 ./bin/c2ctl login --server 127.0.0.1:7443 --token devtoken
@@ -1306,7 +1306,7 @@ go build -o bin/workhorse ./implant/workhorse
 ./bin/c2ctl listener create --name lab --url http://127.0.0.1:8080 \
   --vrf vrf-lab --scope 127.0.0.0/8
 ./bin/c2ctl implant enroll --listener <listener_id> --out implant.json
-./bin/workhorse -config implant.json &
+./implant/workhorse-rs/target/release/workhorse -config implant.json &
 
 ./bin/c2ctl sessions ls
 ./bin/c2ctl run <session_id> linux.whoami --wait
@@ -1356,7 +1356,7 @@ go build -o bin/workhorse ./implant/workhorse
 ./bin/c2ctl oob get --offer offer.json --key offer.key --out ./restored.bin
 
 ./bin/c2ctl run <session_id> linux.bof \
-  --param path=internal/coffload/testdata/bof_demo.o --wait
+  --param path=tests/e2e/testdata/bof_demo.o --wait
 ./bin/c2ctl bof <session_id> tests/e2e/testdata/bof_beacon_demo.o \
   --arg z:world --arg i:42          # Windows 会话：Beacon API + KERNEL32$ 导入
 ./bin/c2ctl implant revoke <implant_uuid>
@@ -2205,7 +2205,7 @@ CYBERSTRIKE_RUST_E2E=1 go test ./tests/e2e -run TestRustWorkhorseDefaultBuildSmo
 go test ./... -count=1   # Go 服务端/构建回归仍保持
 ```
 
-> 边界：Rust 为默认植入体，已覆盖 edge L1 / beacon shaping（HTTP/WS）、塑形金丝雀探测、Blob/OOB 大结果与 `TrafficPolicy.blob_kbps` 字节限速，Pivot/Relay/PTY（Windows ConPTY 与 Linux PTY 均已实跑）与 P2P 监听（TCP/RELAY/Windows 命名管道），Bytecode VM、BOF（COFF + Beacon API + 子进程隔离）、BOF-PE 内存加载、全部内置后渗透能力、sleepmask/VirtualLock（客户端密钥状态与 ring 缓存密封、Ghost 切片轮换、Windows `VirtualLock`）以及 `--features ghost`/`--ghost-native`（经 `internal/ghostbuild` 包装 Rust PE 核心；Ghost 档 `linux.p2p_listen` 返回不可用）。Phase 2 已移除全部 Go 构建路径（`c2ctl build` / BuildFactory / Web build & preflight 仅支持 Rust，`--implant-lang go` 明确报错；`--web-build-go` 与 BuildFactory `--go` 标志删除，原生 C/ASM 模板与 Rust 构建解耦）；`tests/e2e` 已全部切换到 Rust Workhorse（共享 helper 每进程构建一次 release 二进制并以 `-config` 启动，构建调用默认 Rust）。Go Workhorse 源码/单测暂留仓库，待 Phase 3 决策清理。Linux 端已在 WSL2 Ubuntu 26.04.1（内核 6.18 WSL2、Go 1.26.8、Rust 1.101.0、gcc 15.2、mingw-w64 13）实机验证：`cargo test --locked` 56 passed、`--features ghost` 51 passed、release 构建、Go 全包短测以及 `CYBERSTRIKE_RUST_E2E=1 go test ./tests/e2e -run TestRustWorkhorseDefaultBuildSmoke` Linux 原生通过。Phase 1 迁移后 `tests/e2e` 全量默认运行 Rust Workhorse：完整套件在 WSL2 实跑 **39 PASS / 0 FAIL / 4 SKIP**（Wine 未安装跳过 2 个、mingw stage0 用例跳过、opt-in smoke 跳过），耗时 1220.16s（约 20 分 20 秒，2 vCPU WSL，建议 `go test ./tests/e2e -timeout 30m` 或分段运行）；此前 Go Workhorse 基线约 11–12 分钟。
+> 边界：Rust 为默认植入体，已覆盖 edge L1 / beacon shaping（HTTP/WS）、塑形金丝雀探测、Blob/OOB 大结果与 `TrafficPolicy.blob_kbps` 字节限速，Pivot/Relay/PTY（Windows ConPTY 与 Linux PTY 均已实跑）与 P2P 监听（TCP/RELAY/Windows 命名管道），Bytecode VM、BOF（COFF + Beacon API + 子进程隔离）、BOF-PE 内存加载、全部内置后渗透能力、sleepmask/VirtualLock（客户端密钥状态与 ring 缓存密封、Ghost 切片轮换、Windows `VirtualLock`）以及 `--features ghost`/`--ghost-native`（经 `internal/ghostbuild` 包装 Rust PE 核心；Ghost 档 `linux.p2p_listen` 返回不可用）。Phase 2 移除全部 Go 构建路径（`c2ctl build` / BuildFactory / Web build & preflight 仅支持 Rust，`--implant-lang go` 明确报错；`--web-build-go` 与 BuildFactory `--go` 标志删除，原生 C/ASM 模板与 Rust 构建解耦）；Phase 3 已删除 `implant/workhorse/` Go 源码/单测与 `internal/beacon/`、`internal/coffload/`，Rust 成为仓库内唯一植入体实现；`tests/e2e` 全部运行 Rust Workhorse（共享 helper 每进程构建一次 release 二进制并以 `-config` 启动）。Linux 端已在 WSL2 Ubuntu 26.04.1（内核 6.18 WSL2、Go 1.26.8、Rust 1.101.0、gcc 15.2、mingw-w64 13）实机验证：`cargo test --locked` 56 passed、`--features ghost` 51 passed、release 构建、Go 全包短测以及 `CYBERSTRIKE_RUST_E2E=1 go test ./tests/e2e -run TestRustWorkhorseDefaultBuildSmoke` Linux 原生通过。Phase 1 迁移后 `tests/e2e` 全量默认运行 Rust Workhorse：完整套件在 WSL2 实跑 **39 PASS / 0 FAIL / 4 SKIP**（Wine 未安装跳过 2 个、mingw stage0 用例跳过、opt-in smoke 跳过），耗时 1220.16s（约 20 分 20 秒，2 vCPU WSL，建议 `go test ./tests/e2e -timeout 30m` 或分段运行）；此前 Go Workhorse 基线约 11–12 分钟。
 
 > 路径清理：`internal/rustbuild` 通过 `CARGO_ENCODED_RUSTFLAGS` 注入 `--remap-path-prefix`，把 `CARGO_HOME/registry/src/*` 与 `registry/git/checkouts/*` 映射为虚拟前缀 `cargo-registry`/`cargo-git`（保留已有 `RUSTFLAGS`/`CARGO_ENCODED_RUSTFLAGS`），并通过 Go 单测与 opt-in Rust e2e 断言校验；Windows/Linux release 载荷不再嵌入 `C:\Users\...\.cargo\registry`、`/home/.../.cargo/registry` 或 `index.crates.io` 源路径。
 
@@ -2257,8 +2257,8 @@ TARGET_ENV=winlab-123 ./ghost-native.exe
 
 # 自动化（Windows 本机，编译并真实执行包装后的测试核心/篡改/绑定/旧模式加载器）
 go test ./internal/ghostbuild -count=1 -v
-# Go Ghost Windows 定时睡眠 + waitable timer 事件唤醒 + 睡眠密钥轮换
-go test -tags ghost ./implant/workhorse -run 'TestGhostTimerSleep|TestSleepMaskRotate' -count=1 -v
+# Rust Ghost 裁剪档（4 切片睡眠/掩码轮换/ghost stub）测试
+cargo test --manifest-path implant/workhorse-rs/Cargo.toml --locked --features ghost
 ```
 
 注意事项：`--ghost-bind-env` 的值只参与构建期密钥派生，不写入载荷；但会出现在
