@@ -39,6 +39,8 @@ mod serverkey;
 mod shaping;
 #[cfg(windows)]
 mod syscalls;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod telemetry_evasion;
 mod telemetry;
 mod tls;
 mod wire;
@@ -589,6 +591,10 @@ async fn main() {
     if cfg.kill_date_reached(capability::now_unix()) {
         eprintln!("kill date reached");
         std::process::exit(1);
+    }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if cfg.telemetry_evasion {
+        let _ = crate::telemetry_evasion::apply();
     }
     if !cfg.checkin_delay().is_zero() {
         // Stealth baseline: optional quiet period between process start and

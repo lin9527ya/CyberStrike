@@ -175,6 +175,31 @@ func TestIndirectSyscallConfigRoundTrip(t *testing.T) {
 	}
 }
 
+func TestTelemetryEvasionConfigRoundTrip(t *testing.T) {
+	cfg := ImplantConfig{
+		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",
+		PrivateKey:       "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ServerPublicKey:  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		TelemetryEvasion: true,
+	}
+	data, err := MarshalConfig(cfg)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	got, err := ParseConfig(data)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if !got.TelemetryEvasion {
+		t.Fatalf("telemetry_evasion roundtrip = false, want true")
+	}
+	cfg.TelemetryEvasion = false
+	data, _ = MarshalConfig(cfg)
+	if strings.Contains(string(data), "telemetry_evasion") {
+		t.Fatalf("false telemetry_evasion should be omitted: %s", data)
+	}
+}
+
 func TestDripDelayConfigRoundTripAndBounds(t *testing.T) {
 	cfg := ImplantConfig{
 		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",

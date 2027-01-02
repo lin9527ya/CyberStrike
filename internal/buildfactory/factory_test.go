@@ -86,6 +86,10 @@ mutation: {level: 2, seed: 42}
 	if err != nil || noIndirect.IndirectSyscall {
 		t.Fatalf("default indirect_syscall spec = %+v err=%v", noIndirect, err)
 	}
+	evasive, err := ParseSpec([]byte("listener_id: l-1\ntelemetry_evasion: true\n"))
+	if err != nil || !evasive.TelemetryEvasion {
+		t.Fatalf("telemetry_evasion spec = %+v err=%v", evasive, err)
+	}
 }
 
 func TestParseSpecRejectsGoLanguageAndAllowsTemplateWithRustDefault(t *testing.T) {

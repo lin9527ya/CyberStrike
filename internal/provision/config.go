@@ -51,8 +51,12 @@ type ImplantConfig struct {
 	// IndirectSyscall routes Windows/amd64 BOF/BOF-PE loader memory
 	// operations through ntdll indirect syscall stubs instead of kernel32
 	// Virtual* APIs. Ignored on non-Windows targets; default false.
-	IndirectSyscall bool  `json:"indirect_syscall,omitempty"`
-	KillDateUnix    int64 `json:"kill_date_unix"`
+	IndirectSyscall bool `json:"indirect_syscall,omitempty"`
+	// TelemetryEvasion patches user-mode ETW write exports (ntdll) and, when
+	// amsi.dll is already loaded, AMSI scan/open exports at startup on
+	// Windows/amd64. Ignored elsewhere; default false.
+	TelemetryEvasion bool  `json:"telemetry_evasion,omitempty"`
+	KillDateUnix     int64 `json:"kill_date_unix"`
 	// MaxConcurrentTasks bounds how many capabilities execute simultaneously.
 	// Zero selects the implant default (4).
 	MaxConcurrentTasks uint32 `json:"max_concurrent_tasks,omitempty"`

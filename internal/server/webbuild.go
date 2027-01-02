@@ -40,22 +40,23 @@ const (
 var webBuildFileNameUnsafe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 type webBuildRequest struct {
-	ListenerID      string  `json:"listener_id"`
-	Name            string  `json:"name"`
-	GOOS            string  `json:"goos"`
-	GOARCH          string  `json:"goarch"`
-	Ghost           bool    `json:"ghost"`
-	MutationLevel   int     `json:"mutation_level"`
-	MutationSeed    int64   `json:"seed"`
-	SleepSec        uint32  `json:"sleep_sec"`
-	JitterPct       *uint32 `json:"jitter_pct"`
-	CheckinDelaySec uint32  `json:"checkin_delay_sec"`
-	DripDelayMs     uint32  `json:"drip_delay_ms"`
-	EnvGuard        string  `json:"env_guard"`
-	IndirectSyscall bool    `json:"indirect_syscall"`
-	KillDate        string  `json:"kill_date"`
-	ServerURL       string  `json:"server_url"`
-	ImplantLang     string  `json:"implant_lang"`
+	ListenerID       string  `json:"listener_id"`
+	Name             string  `json:"name"`
+	GOOS             string  `json:"goos"`
+	GOARCH           string  `json:"goarch"`
+	Ghost            bool    `json:"ghost"`
+	MutationLevel    int     `json:"mutation_level"`
+	MutationSeed     int64   `json:"seed"`
+	SleepSec         uint32  `json:"sleep_sec"`
+	JitterPct        *uint32 `json:"jitter_pct"`
+	CheckinDelaySec  uint32  `json:"checkin_delay_sec"`
+	DripDelayMs      uint32  `json:"drip_delay_ms"`
+	EnvGuard         string  `json:"env_guard"`
+	IndirectSyscall  bool    `json:"indirect_syscall"`
+	TelemetryEvasion bool    `json:"telemetry_evasion"`
+	KillDate         string  `json:"kill_date"`
+	ServerURL        string  `json:"server_url"`
+	ImplantLang      string  `json:"implant_lang"`
 }
 
 type webPayloadBuild struct {
@@ -399,11 +400,12 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 		ServerKeyEpoch:    w.app.ServerKeyEpoch(),
 		ColdRootPublicKey: base64.StdEncoding.EncodeToString(w.app.ColdRootPublicKey()),
 		SleepSec:          sleepSec, JitterPct: jitterPct,
-		CheckinDelaySec: req.CheckinDelaySec,
-		DripDelayMs:     req.DripDelayMs,
-		EnvGuard:        envGuardCfg,
-		IndirectSyscall: req.IndirectSyscall,
-		KillDateUnix:    killDate.Unix(),
+		CheckinDelaySec:  req.CheckinDelaySec,
+		DripDelayMs:      req.DripDelayMs,
+		EnvGuard:         envGuardCfg,
+		IndirectSyscall:  req.IndirectSyscall,
+		TelemetryEvasion: req.TelemetryEvasion,
+		KillDateUnix:     killDate.Unix(),
 	}
 	cfgBytes, err := provision.MarshalConfig(cfg)
 	if err != nil {
@@ -495,7 +497,7 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 		"mutation_level": req.MutationLevel, "seed": req.MutationSeed,
 		"sleep_sec": sleepSec, "jitter_pct": jitterPct, "checkin_delay_sec": req.CheckinDelaySec,
 		"drip_delay_ms": req.DripDelayMs,
-		"env_guard":     envGuardMode, "indirect_syscall": req.IndirectSyscall,
+		"env_guard":     envGuardMode, "indirect_syscall": req.IndirectSyscall, "telemetry_evasion": req.TelemetryEvasion,
 		"kill_date_unix": killDate.Unix(), "source": "web-build", "listener_id": listenerID,
 		"scorecard": preCheck,
 	})

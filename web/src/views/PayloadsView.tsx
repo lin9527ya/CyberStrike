@@ -42,6 +42,7 @@ export function PayloadsView() {
   const [dripDelayMs, setDripDelayMs] = useState('0');
   const [envGuard, setEnvGuard] = useState('off');
   const [indirectSyscall, setIndirectSyscall] = useState(false);
+  const [telemetryEvasion, setTelemetryEvasion] = useState(false);
   const [killDate, setKillDate] = useState(() => localDateTimeValue(new Date(Date.now() + 7 * 24 * 3600 * 1000)));
   const [serverURL, setServerURL] = useState('');
   const [busy, setBusy] = useState(false);
@@ -67,6 +68,7 @@ export function PayloadsView() {
     if (goos !== 'windows') {
       setGhost(false);
       setIndirectSyscall(false);
+      setTelemetryEvasion(false);
     }
   }, [goos]);
 
@@ -100,7 +102,7 @@ export function PayloadsView() {
     try {
       const resp = await webApi<PreflightResp>('/api/web/preflight', {
         method: 'POST',
-        body: { goos, goarch, ghost, sleep_sec: Number(sleepSec || 5), jitter_pct: Number(jitterPct || 0), checkin_delay_sec: Number(checkinDelaySec || 0), drip_delay_ms: Number(dripDelayMs || 0), env_guard: envGuard, indirect_syscall: indirectSyscall },
+        body: { goos, goarch, ghost, sleep_sec: Number(sleepSec || 5), jitter_pct: Number(jitterPct || 0), checkin_delay_sec: Number(checkinDelaySec || 0), drip_delay_ms: Number(dripDelayMs || 0), env_guard: envGuard, indirect_syscall: indirectSyscall, telemetry_evasion: telemetryEvasion },
       });
       setPreflight(resp);
       useAppStore.getState().toast(resp.passed ? '投递前预检通过' : '投递前预检发现告警/失败项', resp.passed ? 'ok' : 'info');
@@ -141,6 +143,7 @@ export function PayloadsView() {
           drip_delay_ms: Number(dripDelayMs || 0),
           env_guard: envGuard,
           indirect_syscall: indirectSyscall,
+          telemetry_evasion: telemetryEvasion,
           kill_date: killDate ? new Date(killDate).toISOString() : '',
           server_url: serverURL.trim(),
         },
@@ -321,6 +324,19 @@ export function PayloadsView() {
                 <span>
                   Windows 间接系统调用（indirect syscall）
                   <span className="block text-[11.5px] text-muted">仅 Windows/amd64；BOF/BOF-PE 加载器内存分配/保护/释放改走 ntdll 系统调用存根；默认关闭</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-[13px]">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={telemetryEvasion}
+                  disabled={goos !== 'windows'}
+                  onChange={(e) => setTelemetryEvasion(e.target.checked)}
+                />
+                <span>
+                  用户态遥测规避（ETW/AMSI）
+                  <span className="block text-[11.5px] text-muted">仅 Windows/amd64；启动时修补 ntdll ETW 写出导出，并在 amsi.dll 已加载时修补 AmsiScanBuffer/AmsiScanString/AmsiOpenSession；默认关闭</span>
                 </span>
               </label>
               <Field

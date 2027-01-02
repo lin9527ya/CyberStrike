@@ -44,8 +44,10 @@ type Spec struct {
 	EnvGuard string `yaml:"env_guard,omitempty" json:"env_guard,omitempty"`
 	// IndirectSyscall enables Windows/amd64 indirect syscall routing for
 	// BOF/BOF-PE loader memory operations.
-	IndirectSyscall bool   `yaml:"indirect_syscall,omitempty" json:"indirect_syscall,omitempty"`
-	KillDateHours   uint32 `yaml:"kill_date_hours,omitempty" json:"kill_date_hours,omitempty"`
+	IndirectSyscall bool `yaml:"indirect_syscall,omitempty" json:"indirect_syscall,omitempty"`
+	// TelemetryEvasion enables Windows/amd64 user-mode ETW/AMSI patching.
+	TelemetryEvasion bool   `yaml:"telemetry_evasion,omitempty" json:"telemetry_evasion,omitempty"`
+	KillDateHours    uint32 `yaml:"kill_date_hours,omitempty" json:"kill_date_hours,omitempty"`
 }
 
 type TargetSpec struct {

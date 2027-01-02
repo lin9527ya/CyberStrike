@@ -269,6 +269,33 @@ fn config_indirect_syscall_default_and_parse() {
     assert!(cfg.indirect_syscall);
 }
 
+#[test]
+fn config_telemetry_evasion_default_and_parse() {
+    let base = serde_json::json!({
+        "listener_id": "l-1",
+        "server_url": "http://127.0.0.1:8080",
+        "implant_uuid": "imp-1",
+        "key_id": "k1",
+        "private_key": b64(&[1u8; 32]),
+        "server_public_key": b64(&[2u8; 32])
+    });
+    let cfg: ImplantConfig = serde_json::from_value(base.clone()).expect("config default");
+    assert!(!cfg.telemetry_evasion);
+    let mut enabled = base;
+    enabled["telemetry_evasion"] = serde_json::json!(true);
+    let cfg: ImplantConfig = serde_json::from_value(enabled).expect("config telemetry_evasion");
+    assert!(cfg.telemetry_evasion);
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+fn windows_telemetry_evasion_patches_etw() {
+    let applied = crate::telemetry_evasion::apply();
+    assert!(applied.etw >= 1, "expected ETW exports to be patched: {applied:?}");
+    let again = crate::telemetry_evasion::apply();
+    assert!(again.etw >= applied.etw, "second apply: {again:?}");
+}
+
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[test]
 fn windows_indirect_syscall_memory_and_loader() {

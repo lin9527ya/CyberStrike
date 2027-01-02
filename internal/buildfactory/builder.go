@@ -224,12 +224,13 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 		ServerKeyEpoch:    info.GetServerKeyEpoch(),
 		ColdRootPublicKey: base64.StdEncoding.EncodeToString(info.GetColdRootPublicKey()),
 		SleepSec:          spec.SleepSec, JitterPct: spec.JitterPct,
-		CheckinDelaySec: spec.CheckinDelaySec,
-		DripDelayMs:     spec.DripDelayMs,
-		EnvGuard:        spec.EnvGuard,
-		IndirectSyscall: spec.IndirectSyscall,
-		KillDateUnix:    killDate.Unix(),
-		Endpoints:       endpoints, Edge: edgeConfig,
+		CheckinDelaySec:  spec.CheckinDelaySec,
+		DripDelayMs:      spec.DripDelayMs,
+		EnvGuard:         spec.EnvGuard,
+		IndirectSyscall:  spec.IndirectSyscall,
+		TelemetryEvasion: spec.TelemetryEvasion,
+		KillDateUnix:     killDate.Unix(),
+		Endpoints:        endpoints, Edge: edgeConfig,
 	}
 	cfgBytes, err := provision.MarshalConfig(cfg)
 	if err != nil {

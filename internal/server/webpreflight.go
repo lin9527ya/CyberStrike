@@ -15,18 +15,19 @@ import (
 )
 
 type webPreflightRequest struct {
-	GOOS            string `json:"goos"`
-	GOARCH          string `json:"goarch"`
-	Ghost           bool   `json:"ghost"`
-	Mutation        int    `json:"mutation_level"`
-	Seed            int64  `json:"seed"`
-	SleepSec        uint32 `json:"sleep_sec"`
-	JitterPct       uint32 `json:"jitter_pct"`
-	CheckinDelaySec uint32 `json:"checkin_delay_sec"`
-	DripDelayMs     uint32 `json:"drip_delay_ms"`
-	EnvGuard        string `json:"env_guard"`
-	IndirectSyscall bool   `json:"indirect_syscall"`
-	ImplantLang     string `json:"implant_lang"`
+	GOOS             string `json:"goos"`
+	GOARCH           string `json:"goarch"`
+	Ghost            bool   `json:"ghost"`
+	Mutation         int    `json:"mutation_level"`
+	Seed             int64  `json:"seed"`
+	SleepSec         uint32 `json:"sleep_sec"`
+	JitterPct        uint32 `json:"jitter_pct"`
+	CheckinDelaySec  uint32 `json:"checkin_delay_sec"`
+	DripDelayMs      uint32 `json:"drip_delay_ms"`
+	EnvGuard         string `json:"env_guard"`
+	IndirectSyscall  bool   `json:"indirect_syscall"`
+	TelemetryEvasion bool   `json:"telemetry_evasion"`
+	ImplantLang      string `json:"implant_lang"`
 }
 
 func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request) {
@@ -154,16 +155,17 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		return
 	}
 	spec := buildfactory.Spec{
-		SpecVersion:     "1",
-		ListenerID:      "preflight",
-		Target:          buildfactory.TargetSpec{GOOS: goos, GOARCH: goarch, Ghost: req.Ghost, ImplantLang: implantLang},
-		Mutation:        buildfactory.MutationSpec{Level: req.Mutation, Seed: req.Seed},
-		SleepSec:        req.SleepSec,
-		JitterPct:       req.JitterPct,
-		CheckinDelaySec: req.CheckinDelaySec,
-		DripDelayMs:     req.DripDelayMs,
-		EnvGuard:        envGuardCfg,
-		IndirectSyscall: req.IndirectSyscall,
+		SpecVersion:      "1",
+		ListenerID:       "preflight",
+		Target:           buildfactory.TargetSpec{GOOS: goos, GOARCH: goarch, Ghost: req.Ghost, ImplantLang: implantLang},
+		Mutation:         buildfactory.MutationSpec{Level: req.Mutation, Seed: req.Seed},
+		SleepSec:         req.SleepSec,
+		JitterPct:        req.JitterPct,
+		CheckinDelaySec:  req.CheckinDelaySec,
+		DripDelayMs:      req.DripDelayMs,
+		EnvGuard:         envGuardCfg,
+		IndirectSyscall:  req.IndirectSyscall,
+		TelemetryEvasion: req.TelemetryEvasion,
 	}
 	if spec.SleepSec == 0 {
 		spec.SleepSec = 5
@@ -183,19 +185,20 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		Target: goos + "/" + goarch, Seed: req.Seed, Checks: checks, Passed: !failed,
 	}
 	writeWebJSON(rw, http.StatusOK, map[string]any{
-		"passed":          !failed,
-		"implantLang":     implantLang,
-		"goos":            goos,
-		"goarch":          goarch,
-		"ghost":           req.Ghost,
-		"checkinDelaySec": req.CheckinDelaySec,
-		"dripDelayMs":     req.DripDelayMs,
-		"envGuard":        envGuardMode,
-		"indirectSyscall": req.IndirectSyscall,
-		"sizeBytes":       len(binary),
-		"checks":          checks,
-		"scorecard":       scorecard,
-		"mutation":        req.Mutation,
-		"seed":            req.Seed,
+		"passed":           !failed,
+		"implantLang":      implantLang,
+		"goos":             goos,
+		"goarch":           goarch,
+		"ghost":            req.Ghost,
+		"checkinDelaySec":  req.CheckinDelaySec,
+		"dripDelayMs":      req.DripDelayMs,
+		"envGuard":         envGuardMode,
+		"indirectSyscall":  req.IndirectSyscall,
+		"telemetryEvasion": req.TelemetryEvasion,
+		"sizeBytes":        len(binary),
+		"checks":           checks,
+		"scorecard":        scorecard,
+		"mutation":         req.Mutation,
+		"seed":             req.Seed,
 	})
 }
