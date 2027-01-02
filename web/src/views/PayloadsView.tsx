@@ -43,6 +43,7 @@ export function PayloadsView() {
   const [envGuard, setEnvGuard] = useState('off');
   const [indirectSyscall, setIndirectSyscall] = useState(false);
   const [telemetryEvasion, setTelemetryEvasion] = useState(false);
+  const [apiUnhook, setApiUnhook] = useState(false);
   const [killDate, setKillDate] = useState(() => localDateTimeValue(new Date(Date.now() + 7 * 24 * 3600 * 1000)));
   const [serverURL, setServerURL] = useState('');
   const [busy, setBusy] = useState(false);
@@ -69,6 +70,7 @@ export function PayloadsView() {
       setGhost(false);
       setIndirectSyscall(false);
       setTelemetryEvasion(false);
+      setApiUnhook(false);
     }
   }, [goos]);
 
@@ -102,7 +104,7 @@ export function PayloadsView() {
     try {
       const resp = await webApi<PreflightResp>('/api/web/preflight', {
         method: 'POST',
-        body: { goos, goarch, ghost, sleep_sec: Number(sleepSec || 5), jitter_pct: Number(jitterPct || 0), checkin_delay_sec: Number(checkinDelaySec || 0), drip_delay_ms: Number(dripDelayMs || 0), env_guard: envGuard, indirect_syscall: indirectSyscall, telemetry_evasion: telemetryEvasion },
+        body: { goos, goarch, ghost, sleep_sec: Number(sleepSec || 5), jitter_pct: Number(jitterPct || 0), checkin_delay_sec: Number(checkinDelaySec || 0), drip_delay_ms: Number(dripDelayMs || 0), env_guard: envGuard, indirect_syscall: indirectSyscall, telemetry_evasion: telemetryEvasion, api_unhook: apiUnhook },
       });
       setPreflight(resp);
       useAppStore.getState().toast(resp.passed ? '投递前预检通过' : '投递前预检发现告警/失败项', resp.passed ? 'ok' : 'info');
@@ -144,6 +146,7 @@ export function PayloadsView() {
           env_guard: envGuard,
           indirect_syscall: indirectSyscall,
           telemetry_evasion: telemetryEvasion,
+          api_unhook: apiUnhook,
           kill_date: killDate ? new Date(killDate).toISOString() : '',
           server_url: serverURL.trim(),
         },
@@ -337,6 +340,19 @@ export function PayloadsView() {
                 <span>
                   用户态遥测规避（ETW/AMSI）
                   <span className="block text-[11.5px] text-muted">仅 Windows/amd64；启动时修补 ntdll ETW 写出导出，并在 amsi.dll 已加载时修补 AmsiScanBuffer/AmsiScanString/AmsiOpenSession；默认关闭</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-[13px]">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={apiUnhook}
+                  disabled={goos !== 'windows'}
+                  onChange={(e) => setApiUnhook(e.target.checked)}
+                />
+                <span>
+                  API 去钩子（ntdll unhook）
+                  <span className="block text-[11.5px] text-muted">仅 Windows/amd64；启动时读取干净 System32\ntdll.dll 并恢复被修改的导出入口字节；默认关闭</span>
                 </span>
               </label>
               <Field

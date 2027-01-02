@@ -54,6 +54,7 @@ type webBuildRequest struct {
 	EnvGuard         string  `json:"env_guard"`
 	IndirectSyscall  bool    `json:"indirect_syscall"`
 	TelemetryEvasion bool    `json:"telemetry_evasion"`
+	ApiUnhook        bool    `json:"api_unhook"`
 	KillDate         string  `json:"kill_date"`
 	ServerURL        string  `json:"server_url"`
 	ImplantLang      string  `json:"implant_lang"`
@@ -405,6 +406,7 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 		EnvGuard:         envGuardCfg,
 		IndirectSyscall:  req.IndirectSyscall,
 		TelemetryEvasion: req.TelemetryEvasion,
+		ApiUnhook:        req.ApiUnhook,
 		KillDateUnix:     killDate.Unix(),
 	}
 	cfgBytes, err := provision.MarshalConfig(cfg)
@@ -497,7 +499,7 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 		"mutation_level": req.MutationLevel, "seed": req.MutationSeed,
 		"sleep_sec": sleepSec, "jitter_pct": jitterPct, "checkin_delay_sec": req.CheckinDelaySec,
 		"drip_delay_ms": req.DripDelayMs,
-		"env_guard":     envGuardMode, "indirect_syscall": req.IndirectSyscall, "telemetry_evasion": req.TelemetryEvasion,
+		"env_guard":     envGuardMode, "indirect_syscall": req.IndirectSyscall, "telemetry_evasion": req.TelemetryEvasion, "api_unhook": req.ApiUnhook,
 		"kill_date_unix": killDate.Unix(), "source": "web-build", "listener_id": listenerID,
 		"scorecard": preCheck,
 	})

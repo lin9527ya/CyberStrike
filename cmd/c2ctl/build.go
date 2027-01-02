@@ -35,6 +35,7 @@ var buildFlags struct {
 	envGuard                                                       string
 	indirectSyscall                                                bool
 	telemetryEvasion                                               bool
+	apiUnhook                                                      bool
 	rekeyAfterSec                                                  uint32
 	rekeyAfterBytes                                                uint64
 	ghost                                                          bool
@@ -235,6 +236,7 @@ var buildCmd = &cobra.Command{
 			EnvGuard:           envGuard,
 			IndirectSyscall:    buildFlags.indirectSyscall,
 			TelemetryEvasion:   buildFlags.telemetryEvasion,
+			ApiUnhook:          buildFlags.apiUnhook,
 			KillDateUnix:       killDate.Unix(),
 			MaxConcurrentTasks: buildFlags.maxConcurrent,
 			RekeyAfterSec:      buildFlags.rekeyAfterSec,
@@ -340,7 +342,7 @@ var buildCmd = &cobra.Command{
 			"ghost_native": buildFlags.ghostNative, "ghost_env_bind": ghostBindName,
 			"sleep_sec": buildFlags.sleep, "jitter_pct": buildFlags.jitter,
 			"checkin_delay_sec": cfg.CheckinDelaySec, "drip_delay_ms": cfg.DripDelayMs,
-			"env_guard": cfg.EnvGuardMode(), "indirect_syscall": cfg.IndirectSyscall, "telemetry_evasion": cfg.TelemetryEvasion,
+			"env_guard": cfg.EnvGuardMode(), "indirect_syscall": cfg.IndirectSyscall, "telemetry_evasion": cfg.TelemetryEvasion, "api_unhook": cfg.ApiUnhook,
 			"rekey_after_sec": cfg.EffectiveRekeyAfterSec(), "rekey_after_bytes": cfg.EffectiveRekeyAfterBytes(),
 			"kill_date_unix": killDate.Unix(), "source": source,
 			"edge": len(endpoints) > 0, "edge_endpoints": len(endpoints), "beacon_shaping": beaconConfig != nil,
@@ -406,6 +408,7 @@ func init() {
 	buildCmd.Flags().StringVar(&buildFlags.envGuard, "env-guard", "off", "startup anti-analysis guard: off|debugger|sandbox|strict (default off; self-test skips guard)")
 	buildCmd.Flags().BoolVar(&buildFlags.indirectSyscall, "indirect-syscall", false, "route Windows/amd64 BOF/BOF-PE loader memory operations through ntdll indirect syscall stubs")
 	buildCmd.Flags().BoolVar(&buildFlags.telemetryEvasion, "telemetry-evasion", false, "patch Windows/amd64 user-mode ETW exports and already-loaded AMSI exports at startup")
+	buildCmd.Flags().BoolVar(&buildFlags.apiUnhook, "api-unhook", false, "restore modified ntdll export entry bytes from the clean on-disk ntdll.dll at startup (Windows/amd64)")
 	buildCmd.Flags().Uint32Var(&buildFlags.maxConcurrent, "max-concurrent", 0, "maximum concurrent capability executions (0 = implant default 4, max 32)")
 	buildCmd.Flags().Uint32Var(&buildFlags.rekeyAfterSec, "rekey-after-sec", 0, "implant-initiated transport rekey age in seconds (0 = default 21600)")
 	buildCmd.Flags().Uint64Var(&buildFlags.rekeyAfterBytes, "rekey-after-bytes", 0, "implant-initiated transport rekey byte volume (0 = default 64 MiB)")

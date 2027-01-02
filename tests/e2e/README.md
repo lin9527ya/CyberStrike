@@ -1083,10 +1083,11 @@ encrypted blob store.
   `signal 11`, the session survives (`linux.whoami` commits), and a subsequent
   `bof_demo.o` with `in_process:true` commits `return_value=15`.
 - Windows: `TestWindowsBofAsyncStreamingAndInProcessCrashGuard` (build tag
-  `windows`) enrolls the implant with `--indirect-syscall --telemetry-evasion`
-  (asserting `indirect_syscall:true` and `telemetry_evasion:true` in the
-  persisted config, so BOF/BOF-PE loader memory operations use the Windows
-  indirect syscall path and startup applies the ETW/AMSI patches), runs the real release
+  `windows`) enrolls the implant with `--indirect-syscall --telemetry-evasion
+  --api-unhook` (asserting `indirect_syscall:true`, `telemetry_evasion:true`
+  and `api_unhook:true` in the persisted config, so BOF/BOF-PE loader memory
+  operations use the Windows indirect syscall path, startup restores ntdll
+  export entry bytes and applies the ETW/AMSI patches), runs the real release
   Workhorse and verifies streamed Beacon output from `bof_beacon_demo.o`
   through `linux.bof_async` start/poll, stopping `bof_spin.o`, and `linux.bof`
   with `in_process:true` on `bof_crash.o` returning

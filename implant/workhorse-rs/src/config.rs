@@ -42,6 +42,8 @@ pub struct ImplantConfig {
     #[serde(default)]
     pub telemetry_evasion: bool,
     #[serde(default)]
+    pub api_unhook: bool,
+    #[serde(default)]
     pub kill_date_unix: i64,
     #[serde(default)]
     pub max_concurrent_tasks: u32,

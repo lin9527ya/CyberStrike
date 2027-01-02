@@ -90,6 +90,10 @@ mutation: {level: 2, seed: 42}
 	if err != nil || !evasive.TelemetryEvasion {
 		t.Fatalf("telemetry_evasion spec = %+v err=%v", evasive, err)
 	}
+	unhook, err := ParseSpec([]byte("listener_id: l-1\napi_unhook: true\n"))
+	if err != nil || !unhook.ApiUnhook {
+		t.Fatalf("api_unhook spec = %+v err=%v", unhook, err)
+	}
 }
 
 func TestParseSpecRejectsGoLanguageAndAllowsTemplateWithRustDefault(t *testing.T) {

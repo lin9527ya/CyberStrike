@@ -55,8 +55,12 @@ type ImplantConfig struct {
 	// TelemetryEvasion patches user-mode ETW write exports (ntdll) and, when
 	// amsi.dll is already loaded, AMSI scan/open exports at startup on
 	// Windows/amd64. Ignored elsewhere; default false.
-	TelemetryEvasion bool  `json:"telemetry_evasion,omitempty"`
-	KillDateUnix     int64 `json:"kill_date_unix"`
+	TelemetryEvasion bool `json:"telemetry_evasion,omitempty"`
+	// ApiUnhook restores modified ntdll export entry bytes from the clean
+	// on-disk ntdll.dll at startup on Windows/amd64. Ignored elsewhere;
+	// default false.
+	ApiUnhook    bool  `json:"api_unhook,omitempty"`
+	KillDateUnix int64 `json:"kill_date_unix"`
 	// MaxConcurrentTasks bounds how many capabilities execute simultaneously.
 	// Zero selects the implant default (4).
 	MaxConcurrentTasks uint32 `json:"max_concurrent_tasks,omitempty"`

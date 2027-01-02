@@ -59,7 +59,7 @@ func startWindowsBofEnv(t *testing.T) (*e2eEnv, string) {
 	listenerID := strings.Fields(e.mustCtl(scopeArgs...))[1]
 	cfgPath := filepath.Join(e.dir, "implant.json")
 	e.mustCtl("implant", "enroll", "--listener", listenerID, "--name", "win-bof-implant",
-		"--out", cfgPath, "--sleep", "1", "--jitter", "10", "--indirect-syscall", "--telemetry-evasion")
+		"--out", cfgPath, "--sleep", "1", "--jitter", "10", "--indirect-syscall", "--telemetry-evasion", "--api-unhook")
 	cfgRaw, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
@@ -67,9 +67,10 @@ func startWindowsBofEnv(t *testing.T) (*e2eEnv, string) {
 	var embedded struct {
 		IndirectSyscall  bool `json:"indirect_syscall"`
 		TelemetryEvasion bool `json:"telemetry_evasion"`
+		ApiUnhook        bool `json:"api_unhook"`
 	}
-	if err := json.Unmarshal(cfgRaw, &embedded); err != nil || !embedded.IndirectSyscall || !embedded.TelemetryEvasion {
-		t.Fatalf("enroll config missing indirect_syscall/telemetry_evasion=true: err=%v raw=%s", err, cfgRaw)
+	if err := json.Unmarshal(cfgRaw, &embedded); err != nil || !embedded.IndirectSyscall || !embedded.TelemetryEvasion || !embedded.ApiUnhook {
+		t.Fatalf("enroll config missing indirect_syscall/telemetry_evasion/api_unhook=true: err=%v raw=%s", err, cfgRaw)
 	}
 	whLog, err := os.OpenFile(e.whLog, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {

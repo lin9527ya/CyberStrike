@@ -229,6 +229,7 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 		EnvGuard:         spec.EnvGuard,
 		IndirectSyscall:  spec.IndirectSyscall,
 		TelemetryEvasion: spec.TelemetryEvasion,
+		ApiUnhook:        spec.ApiUnhook,
 		KillDateUnix:     killDate.Unix(),
 		Endpoints:        endpoints, Edge: edgeConfig,
 	}

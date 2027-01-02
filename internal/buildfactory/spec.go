@@ -46,8 +46,10 @@ type Spec struct {
 	// BOF/BOF-PE loader memory operations.
 	IndirectSyscall bool `yaml:"indirect_syscall,omitempty" json:"indirect_syscall,omitempty"`
 	// TelemetryEvasion enables Windows/amd64 user-mode ETW/AMSI patching.
-	TelemetryEvasion bool   `yaml:"telemetry_evasion,omitempty" json:"telemetry_evasion,omitempty"`
-	KillDateHours    uint32 `yaml:"kill_date_hours,omitempty" json:"kill_date_hours,omitempty"`
+	TelemetryEvasion bool `yaml:"telemetry_evasion,omitempty" json:"telemetry_evasion,omitempty"`
+	// ApiUnhook enables Windows/amd64 ntdll export entry restoration.
+	ApiUnhook     bool   `yaml:"api_unhook,omitempty" json:"api_unhook,omitempty"`
+	KillDateHours uint32 `yaml:"kill_date_hours,omitempty" json:"kill_date_hours,omitempty"`
 }
 
 type TargetSpec struct {

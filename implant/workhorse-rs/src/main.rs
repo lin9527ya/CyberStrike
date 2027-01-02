@@ -41,6 +41,8 @@ mod shaping;
 mod syscalls;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod telemetry_evasion;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod api_unhook;
 mod telemetry;
 mod tls;
 mod wire;
@@ -593,8 +595,13 @@ async fn main() {
         std::process::exit(1);
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
-    if cfg.telemetry_evasion {
-        let _ = crate::telemetry_evasion::apply();
+    {
+        if cfg.api_unhook {
+            let _ = crate::api_unhook::apply_ntdll();
+        }
+        if cfg.telemetry_evasion {
+            let _ = crate::telemetry_evasion::apply();
+        }
     }
     if !cfg.checkin_delay().is_zero() {
         // Stealth baseline: optional quiet period between process start and

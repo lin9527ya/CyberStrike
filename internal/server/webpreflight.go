@@ -27,6 +27,7 @@ type webPreflightRequest struct {
 	EnvGuard         string `json:"env_guard"`
 	IndirectSyscall  bool   `json:"indirect_syscall"`
 	TelemetryEvasion bool   `json:"telemetry_evasion"`
+	ApiUnhook        bool   `json:"api_unhook"`
 	ImplantLang      string `json:"implant_lang"`
 }
 
@@ -166,6 +167,7 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		EnvGuard:         envGuardCfg,
 		IndirectSyscall:  req.IndirectSyscall,
 		TelemetryEvasion: req.TelemetryEvasion,
+		ApiUnhook:        req.ApiUnhook,
 	}
 	if spec.SleepSec == 0 {
 		spec.SleepSec = 5
@@ -195,6 +197,7 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		"envGuard":         envGuardMode,
 		"indirectSyscall":  req.IndirectSyscall,
 		"telemetryEvasion": req.TelemetryEvasion,
+		"apiUnhook":        req.ApiUnhook,
 		"sizeBytes":        len(binary),
 		"checks":           checks,
 		"scorecard":        scorecard,

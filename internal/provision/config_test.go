@@ -200,6 +200,31 @@ func TestTelemetryEvasionConfigRoundTrip(t *testing.T) {
 	}
 }
 
+func TestApiUnhookConfigRoundTrip(t *testing.T) {
+	cfg := ImplantConfig{
+		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",
+		PrivateKey:      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ServerPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ApiUnhook:       true,
+	}
+	data, err := MarshalConfig(cfg)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	got, err := ParseConfig(data)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if !got.ApiUnhook {
+		t.Fatalf("api_unhook roundtrip = false, want true")
+	}
+	cfg.ApiUnhook = false
+	data, _ = MarshalConfig(cfg)
+	if strings.Contains(string(data), "api_unhook") {
+		t.Fatalf("false api_unhook should be omitted: %s", data)
+	}
+}
+
 func TestDripDelayConfigRoundTripAndBounds(t *testing.T) {
 	cfg := ImplantConfig{
 		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",

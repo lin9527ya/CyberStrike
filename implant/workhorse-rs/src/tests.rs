@@ -287,6 +287,30 @@ fn config_telemetry_evasion_default_and_parse() {
     assert!(cfg.telemetry_evasion);
 }
 
+#[test]
+fn config_api_unhook_default_and_parse() {
+    let base = serde_json::json!({
+        "listener_id": "l-1",
+        "server_url": "http://127.0.0.1:8080",
+        "implant_uuid": "imp-1",
+        "key_id": "k1",
+        "private_key": b64(&[1u8; 32]),
+        "server_public_key": b64(&[2u8; 32])
+    });
+    let cfg: ImplantConfig = serde_json::from_value(base.clone()).expect("config default");
+    assert!(!cfg.api_unhook);
+    let mut enabled = base;
+    enabled["api_unhook"] = serde_json::json!(true);
+    let cfg: ImplantConfig = serde_json::from_value(enabled).expect("config api_unhook");
+    assert!(cfg.api_unhook);
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+fn windows_api_unhook_restores_ntdll_export() {
+    assert!(crate::api_unhook::self_test(), "ntdll export hook was not restored");
+}
+
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[test]
 fn windows_telemetry_evasion_patches_etw() {
