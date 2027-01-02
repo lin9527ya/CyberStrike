@@ -150,6 +150,31 @@ func TestEnvGuardConfigRoundTripAndValidation(t *testing.T) {
 	}
 }
 
+func TestIndirectSyscallConfigRoundTrip(t *testing.T) {
+	cfg := ImplantConfig{
+		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",
+		PrivateKey:      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ServerPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		IndirectSyscall: true,
+	}
+	data, err := MarshalConfig(cfg)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	got, err := ParseConfig(data)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if !got.IndirectSyscall {
+		t.Fatalf("indirect_syscall roundtrip = false, want true")
+	}
+	cfg.IndirectSyscall = false
+	data, _ = MarshalConfig(cfg)
+	if strings.Contains(string(data), "indirect_syscall") {
+		t.Fatalf("false indirect_syscall should be omitted: %s", data)
+	}
+}
+
 func TestDripDelayConfigRoundTripAndBounds(t *testing.T) {
 	cfg := ImplantConfig{
 		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",

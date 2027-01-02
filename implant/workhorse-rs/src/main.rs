@@ -37,6 +37,8 @@ mod stealth;
 mod ratelimit;
 mod serverkey;
 mod shaping;
+#[cfg(windows)]
+mod syscalls;
 mod telemetry;
 mod tls;
 mod wire;
@@ -554,6 +556,8 @@ async fn main() {
             std::process::exit(1);
         }
     };
+    #[cfg(windows)]
+    crate::syscalls::configure(cfg.indirect_syscall);
     if crate::ghost::preflight().is_err() {
         // Ghost environment gate: exit silently as a benign process rather
         // than revealing the C2 configuration or network endpoints.

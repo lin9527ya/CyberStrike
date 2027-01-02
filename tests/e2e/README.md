@@ -1083,11 +1083,14 @@ encrypted blob store.
   `signal 11`, the session survives (`linux.whoami` commits), and a subsequent
   `bof_demo.o` with `in_process:true` commits `return_value=15`.
 - Windows: `TestWindowsBofAsyncStreamingAndInProcessCrashGuard` (build tag
-  `windows`) runs the real release Workhorse and verifies streamed Beacon
-  output from `bof_beacon_demo.o` through `linux.bof_async` start/poll,
-  stopping `bof_spin.o`, and `linux.bof` with `in_process:true` on
-  `bof_crash.o` returning `SEMANTIC_ERROR_CODE_PLUGIN_CRASHED` while the
-  session stays alive and a subsequent in-process BOF returns 15.
+  `windows`) enrolls the implant with `--indirect-syscall` (asserting
+  `indirect_syscall:true` in the persisted config, so BOF/BOF-PE loader memory
+  operations use the Windows indirect syscall path), runs the real release
+  Workhorse and verifies streamed Beacon output from `bof_beacon_demo.o`
+  through `linux.bof_async` start/poll, stopping `bof_spin.o`, and `linux.bof`
+  with `in_process:true` on `bof_crash.o` returning
+  `SEMANTIC_ERROR_CODE_PLUGIN_CRASHED` while the session stays alive and a
+  subsequent in-process BOF returns 15.
 
 Rebuild the fixtures with mingw-w64 if the C sources change:
 

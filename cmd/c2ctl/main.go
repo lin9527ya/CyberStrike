@@ -320,6 +320,7 @@ var enrollFlags struct {
 	checkinDelay                   uint32
 	dripDelayMs                    uint32
 	envGuard                       string
+	indirectSyscall                bool
 	rekeyAfterSec                  uint32
 	rekeyAfterBytes                uint64
 	beaconShaping                  bool
@@ -425,6 +426,7 @@ var enrollImplantCmd = &cobra.Command{
 			CheckinDelaySec:    enrollFlags.checkinDelay,
 			DripDelayMs:        enrollFlags.dripDelayMs,
 			EnvGuard:           envGuard,
+			IndirectSyscall:    enrollFlags.indirectSyscall,
 			MaxConcurrentTasks: enrollFlags.maxConcurrent,
 			RekeyAfterSec:      enrollFlags.rekeyAfterSec,
 			RekeyAfterBytes:    enrollFlags.rekeyAfterBytes,
@@ -818,6 +820,7 @@ func init() {
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.checkinDelay, "checkin-delay-sec", 0, "quiet seconds between process start and first network handshake (0 = disabled, max 3600)")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.dripDelayMs, "drip-delay-ms", 0, "Drip Loading delay in ms between 64 KiB write chunks (0 = disabled, max 1000)")
 	enrollImplantCmd.Flags().StringVar(&enrollFlags.envGuard, "env-guard", "off", "startup anti-analysis guard: off|debugger|sandbox|strict (default off; self-test skips guard)")
+	enrollImplantCmd.Flags().BoolVar(&enrollFlags.indirectSyscall, "indirect-syscall", false, "route Windows/amd64 BOF/BOF-PE loader memory operations through ntdll indirect syscall stubs")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.maxConcurrent, "max-concurrent", 0, "maximum concurrent capability executions (0 = implant default 4, max 32)")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.rekeyAfterSec, "rekey-after-sec", 0, "implant-initiated transport rekey age in seconds (0 = default 21600)")
 	enrollImplantCmd.Flags().Uint64Var(&enrollFlags.rekeyAfterBytes, "rekey-after-bytes", 0, "implant-initiated transport rekey byte volume (0 = default 64 MiB)")

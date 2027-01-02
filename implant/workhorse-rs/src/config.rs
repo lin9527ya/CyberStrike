@@ -38,6 +38,8 @@ pub struct ImplantConfig {
     #[serde(default)]
     pub env_guard: String,
     #[serde(default)]
+    pub indirect_syscall: bool,
+    #[serde(default)]
     pub kill_date_unix: i64,
     #[serde(default)]
     pub max_concurrent_tasks: u32,

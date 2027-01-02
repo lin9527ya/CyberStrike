@@ -52,6 +52,7 @@ type webBuildRequest struct {
 	CheckinDelaySec uint32  `json:"checkin_delay_sec"`
 	DripDelayMs     uint32  `json:"drip_delay_ms"`
 	EnvGuard        string  `json:"env_guard"`
+	IndirectSyscall bool    `json:"indirect_syscall"`
 	KillDate        string  `json:"kill_date"`
 	ServerURL       string  `json:"server_url"`
 	ImplantLang     string  `json:"implant_lang"`
@@ -401,6 +402,7 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 		CheckinDelaySec: req.CheckinDelaySec,
 		DripDelayMs:     req.DripDelayMs,
 		EnvGuard:        envGuardCfg,
+		IndirectSyscall: req.IndirectSyscall,
 		KillDateUnix:    killDate.Unix(),
 	}
 	cfgBytes, err := provision.MarshalConfig(cfg)
@@ -492,8 +494,8 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 		"implant_lang": implantLang, "goos": goos, "goarch": goarch, "ghost": req.Ghost,
 		"mutation_level": req.MutationLevel, "seed": req.MutationSeed,
 		"sleep_sec": sleepSec, "jitter_pct": jitterPct, "checkin_delay_sec": req.CheckinDelaySec,
-		"drip_delay_ms":  req.DripDelayMs,
-		"env_guard":      envGuardMode,
+		"drip_delay_ms": req.DripDelayMs,
+		"env_guard":     envGuardMode, "indirect_syscall": req.IndirectSyscall,
 		"kill_date_unix": killDate.Unix(), "source": "web-build", "listener_id": listenerID,
 		"scorecard": preCheck,
 	})

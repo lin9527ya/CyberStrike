@@ -25,6 +25,7 @@ type webPreflightRequest struct {
 	CheckinDelaySec uint32 `json:"checkin_delay_sec"`
 	DripDelayMs     uint32 `json:"drip_delay_ms"`
 	EnvGuard        string `json:"env_guard"`
+	IndirectSyscall bool   `json:"indirect_syscall"`
 	ImplantLang     string `json:"implant_lang"`
 }
 
@@ -162,6 +163,7 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		CheckinDelaySec: req.CheckinDelaySec,
 		DripDelayMs:     req.DripDelayMs,
 		EnvGuard:        envGuardCfg,
+		IndirectSyscall: req.IndirectSyscall,
 	}
 	if spec.SleepSec == 0 {
 		spec.SleepSec = 5
@@ -189,6 +191,7 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		"checkinDelaySec": req.CheckinDelaySec,
 		"dripDelayMs":     req.DripDelayMs,
 		"envGuard":        envGuardMode,
+		"indirectSyscall": req.IndirectSyscall,
 		"sizeBytes":       len(binary),
 		"checks":          checks,
 		"scorecard":       scorecard,

@@ -59,7 +59,17 @@ func startWindowsBofEnv(t *testing.T) (*e2eEnv, string) {
 	listenerID := strings.Fields(e.mustCtl(scopeArgs...))[1]
 	cfgPath := filepath.Join(e.dir, "implant.json")
 	e.mustCtl("implant", "enroll", "--listener", listenerID, "--name", "win-bof-implant",
-		"--out", cfgPath, "--sleep", "1", "--jitter", "10")
+		"--out", cfgPath, "--sleep", "1", "--jitter", "10", "--indirect-syscall")
+	cfgRaw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var embedded struct {
+		IndirectSyscall bool `json:"indirect_syscall"`
+	}
+	if err := json.Unmarshal(cfgRaw, &embedded); err != nil || !embedded.IndirectSyscall {
+		t.Fatalf("enroll config missing indirect_syscall=true: err=%v raw=%s", err, cfgRaw)
+	}
 	whLog, err := os.OpenFile(e.whLog, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		t.Fatal(err)

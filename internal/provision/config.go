@@ -47,8 +47,12 @@ type ImplantConfig struct {
 	// triggers, the implant exits silently before the check-in delay and any
 	// network activity. The --self-test path skips the guard. Off is the
 	// default and is omitted from marshaled configs.
-	EnvGuard     string `json:"env_guard,omitempty"`
-	KillDateUnix int64  `json:"kill_date_unix"`
+	EnvGuard string `json:"env_guard,omitempty"`
+	// IndirectSyscall routes Windows/amd64 BOF/BOF-PE loader memory
+	// operations through ntdll indirect syscall stubs instead of kernel32
+	// Virtual* APIs. Ignored on non-Windows targets; default false.
+	IndirectSyscall bool  `json:"indirect_syscall,omitempty"`
+	KillDateUnix    int64 `json:"kill_date_unix"`
 	// MaxConcurrentTasks bounds how many capabilities execute simultaneously.
 	// Zero selects the implant default (4).
 	MaxConcurrentTasks uint32 `json:"max_concurrent_tasks,omitempty"`

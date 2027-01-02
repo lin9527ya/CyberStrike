@@ -41,8 +41,11 @@ type Spec struct {
 	DripDelayMs uint32 `yaml:"drip_delay_ms,omitempty" json:"drip_delay_ms,omitempty"`
 	// EnvGuard optionally enables the startup anti-analysis guard
 	// (off|debugger|sandbox|strict; empty/off disables).
-	EnvGuard      string `yaml:"env_guard,omitempty" json:"env_guard,omitempty"`
-	KillDateHours uint32 `yaml:"kill_date_hours,omitempty" json:"kill_date_hours,omitempty"`
+	EnvGuard string `yaml:"env_guard,omitempty" json:"env_guard,omitempty"`
+	// IndirectSyscall enables Windows/amd64 indirect syscall routing for
+	// BOF/BOF-PE loader memory operations.
+	IndirectSyscall bool   `yaml:"indirect_syscall,omitempty" json:"indirect_syscall,omitempty"`
+	KillDateHours   uint32 `yaml:"kill_date_hours,omitempty" json:"kill_date_hours,omitempty"`
 }
 
 type TargetSpec struct {

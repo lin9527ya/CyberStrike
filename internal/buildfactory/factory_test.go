@@ -78,6 +78,14 @@ mutation: {level: 2, seed: 42}
 	if _, err := ParseSpec([]byte("listener_id: l-1\nenv_guard: paranoid\n")); err == nil {
 		t.Fatal("invalid env_guard accepted")
 	}
+	indirect, err := ParseSpec([]byte("listener_id: l-1\nindirect_syscall: true\n"))
+	if err != nil || !indirect.IndirectSyscall {
+		t.Fatalf("indirect_syscall spec = %+v err=%v", indirect, err)
+	}
+	noIndirect, err := ParseSpec([]byte("listener_id: l-1\n"))
+	if err != nil || noIndirect.IndirectSyscall {
+		t.Fatalf("default indirect_syscall spec = %+v err=%v", noIndirect, err)
+	}
 }
 
 func TestParseSpecRejectsGoLanguageAndAllowsTemplateWithRustDefault(t *testing.T) {

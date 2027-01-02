@@ -28,9 +28,6 @@ mod win {
 
     #[link(name = "kernel32")]
     extern "system" {
-        fn VirtualAlloc(addr: *mut c_void, size: usize, alloc_type: u32, protect: u32) -> *mut c_void;
-        fn VirtualFree(addr: *mut c_void, size: usize, free_type: u32) -> i32;
-        fn VirtualProtect(addr: *mut c_void, size: usize, new_protect: u32, old: *mut u32) -> i32;
         fn LoadLibraryA(name: *const u8) -> Handle;
         fn GetProcAddress(module: Handle, name: *const u8) -> *mut c_void;
         fn FlushInstructionCache(process: Handle, base: *const c_void, size: usize) -> i32;
@@ -381,9 +378,8 @@ mod win {
             }
             let span = (q - p) * PAGE_SIZE;
             let mut old: u32 = 0;
-            if unsafe {
-                VirtualProtect((base + p * PAGE_SIZE) as *mut c_void, span, prot, &mut old)
-            } == 0
+            if crate::syscalls::protect_mem((base + p * PAGE_SIZE) as *mut c_void, span, prot, &mut old)
+                == 0
             {
                 return Err(format!(
                     "bofpe: VirtualProtect pages {p}..{}: {}",
@@ -419,9 +415,7 @@ mod win {
         }
         let hdrs = validate_headers(image)?;
         let size = hdrs.size_of_image as usize;
-        let base_ptr = unsafe {
-            VirtualAlloc(std::ptr::null_mut(), size, MEM_COMMIT_RESERVE, PAGE_READWRITE)
-        };
+        let base_ptr = crate::syscalls::alloc_rw(size);
         if base_ptr.is_null() {
             return Err(format!("bofpe: VirtualAlloc: {}", std::io::Error::last_os_error()));
         }
@@ -437,9 +431,7 @@ mod win {
         );
         let cleanup = move |base: usize| {
             crate::memledger::unregister_region(region_id);
-            unsafe {
-                VirtualFree(base as *mut c_void, 0, MEM_RELEASE);
-            }
+            crate::syscalls::free_mem(base as *mut c_void);
         };
         let mem = unsafe { std::slice::from_raw_parts_mut(base as *mut u8, size) };
         let hdr_len = hdrs.size_of_headers as usize;
@@ -628,10 +620,15 @@ mod win {
             }
             let mut old: u32 = 0;
             unsafe {
-                VirtualProtect(self.base as *mut c_void, self.size, PAGE_READWRITE, &mut old);
+                crate::syscalls::protect_mem(
+                    self.base as *mut c_void,
+                    self.size,
+                    PAGE_READWRITE,
+                    &mut old,
+                );
                 std::ptr::write_bytes(self.base as *mut u8, 0, self.size);
                 FlushInstructionCache(GetCurrentProcess(), self.base as *const c_void, self.size);
-                VirtualFree(self.base as *mut c_void, 0, MEM_RELEASE);
+                crate::syscalls::free_mem(self.base as *mut c_void);
             }
             if self.region_id != 0 {
                 crate::memledger::unregister_region(self.region_id);

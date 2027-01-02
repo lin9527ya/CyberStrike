@@ -41,6 +41,7 @@ export function PayloadsView() {
   const [checkinDelaySec, setCheckinDelaySec] = useState('0');
   const [dripDelayMs, setDripDelayMs] = useState('0');
   const [envGuard, setEnvGuard] = useState('off');
+  const [indirectSyscall, setIndirectSyscall] = useState(false);
   const [killDate, setKillDate] = useState(() => localDateTimeValue(new Date(Date.now() + 7 * 24 * 3600 * 1000)));
   const [serverURL, setServerURL] = useState('');
   const [busy, setBusy] = useState(false);
@@ -63,7 +64,10 @@ export function PayloadsView() {
   }, [activeListeners, buildListenerId, listenerId]);
 
   useEffect(() => {
-    if (goos !== 'windows') setGhost(false);
+    if (goos !== 'windows') {
+      setGhost(false);
+      setIndirectSyscall(false);
+    }
   }, [goos]);
 
   const listenerName = (id: string | undefined) => {
@@ -96,7 +100,7 @@ export function PayloadsView() {
     try {
       const resp = await webApi<PreflightResp>('/api/web/preflight', {
         method: 'POST',
-        body: { goos, goarch, ghost, sleep_sec: Number(sleepSec || 5), jitter_pct: Number(jitterPct || 0), checkin_delay_sec: Number(checkinDelaySec || 0), drip_delay_ms: Number(dripDelayMs || 0), env_guard: envGuard },
+        body: { goos, goarch, ghost, sleep_sec: Number(sleepSec || 5), jitter_pct: Number(jitterPct || 0), checkin_delay_sec: Number(checkinDelaySec || 0), drip_delay_ms: Number(dripDelayMs || 0), env_guard: envGuard, indirect_syscall: indirectSyscall },
       });
       setPreflight(resp);
       useAppStore.getState().toast(resp.passed ? '投递前预检通过' : '投递前预检发现告警/失败项', resp.passed ? 'ok' : 'info');
@@ -136,6 +140,7 @@ export function PayloadsView() {
           checkin_delay_sec: Number(checkinDelaySec || 0),
           drip_delay_ms: Number(dripDelayMs || 0),
           env_guard: envGuard,
+          indirect_syscall: indirectSyscall,
           kill_date: killDate ? new Date(killDate).toISOString() : '',
           server_url: serverURL.trim(),
         },
@@ -305,6 +310,19 @@ export function PayloadsView() {
                   onChange={(e) => setDripDelayMs(e.target.value)}
                 />
               </Field>
+              <label className="flex items-start gap-2 text-[13px]">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={indirectSyscall}
+                  disabled={goos !== 'windows'}
+                  onChange={(e) => setIndirectSyscall(e.target.checked)}
+                />
+                <span>
+                  Windows 间接系统调用（indirect syscall）
+                  <span className="block text-[11.5px] text-muted">仅 Windows/amd64；BOF/BOF-PE 加载器内存分配/保护/释放改走 ntdll 系统调用存根；默认关闭</span>
+                </span>
+              </label>
               <Field
                 label="运行期环境守卫"
                 hint="启动后、首次回连前检测分析环境，命中则静默退出（状态 0，不联网）；构建自检跳过该检查；默认关闭"

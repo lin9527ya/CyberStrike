@@ -494,3 +494,9 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - `implant/ghost/stage1/stage1.c`：`cs_resolve_delay_imports` 在普通导入解析后、TLS/节保护前调用；遍历目录 13 的 32 字节 `ImgDelayDescr`（按目录大小、全零停止），要求 `dlattrRva`，校验 DLL 名/表边界，`LoadLibraryA` 后写入 `rvaHmod`，遍历 INT 条目 `GetProcAddress` 填充 delay IAT（含 `CreateThread` hook 登记）；不调用 `__delayLoadHelper2`，畸形/越界 fail-closed。
 - 测试：`internal/ghostbuild/build_test.go` `TestGhostNativeDelayImportResolution` 用 `dlltool -y` 生成 delay import 库并校验 PE 数据目录 13，经 Ghost 原生包装真实运行断言 `delay-import-ok:42`；WinLibs MinGW（GCC 16/binutils 2.47）PASS 3.97s，完整 `internal/ghostbuild` Windows 14.36s、WSL 3.30s，`go vet`/`go build` 通过；Rust 未改。边界：仅 RVA 描述符急切解析；无 VA 描述符、`__delayLoadHelper2`、`rvaBoundIAT`/`rvaUnloadIAT`、运行时卸载；helper DLL 需可按标准搜索路径加载；解析失败 fail-closed；CFG/CET 注册、非 hook 线程 TLS、loader 通知与常驻映像仍未实现。
+
+### 隐蔽基线：Windows 间接系统调用层 `indirect_syscall`（2027-01-02）
+
+- 配置 `indirect_syscall`（默认 false）全链路贯通（provision/buildfactory/c2ctl/Web PayloadsView/构建 spec/血缘）。
+- `src/syscalls.rs`（Windows）：`configure` 在 amd64 解析 ntdll `NtAllocateVirtualMemory`/`NtProtectVirtualMemory`/`NtFreeVirtualMemory` 的 SSN（`4C 8B D1 B8` 存根或 `mov eax,imm32`+附近 `syscall` 回退）与 `.text` 中 `0F 05 C3` gadget；在私有 RW 页生成 `mov r10,rcx; mov eax,ssn; jmp [rip+0]; dq gadget` 存根并翻 RX，缓存 OnceLock；`alloc_rw`/`protect_mem`/`free_mem` 启用时走 Nt 存根，否则/失败回退原生 Virtual* API；`indirect_self_test()` 覆盖 Nt 分配/保护/释放往返。`coff.rs`/`pe.rs` Windows 加载器改走这些封装。
+- 测试：Rust `config_indirect_syscall_default_and_parse`、`windows_indirect_syscall_memory_and_loader`；Windows 87/81、Linux 79/74；Windows e2e `TestWindowsBofAsyncStreamingAndInProcessCrashGuard` 以 `--indirect-syscall` 运行真实 release Workhorse PASS 125.89s；Go/Web 测试通过。边界：仅 Windows/amd64 的 BOF/BOF-PE 加载器内存操作；默认关闭；SSN 依赖标准 ntdll 存根（hook/异常时回退原生 API，无 unhook/新映射）；不做调用栈欺骗、参数伪造或直接 syscall 指令；其他能力仍用常规 Win32 API；无额外交互日志，启用状态记录在构建 spec/血缘。
