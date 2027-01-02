@@ -395,6 +395,102 @@ int main(void) {
 	}
 }
 
+func injectSyntheticLoadConfig(t *testing.T, path string) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) < 0x100 || raw[0] != 'M' || raw[1] != 'Z' {
+		t.Fatal("not a PE file")
+	}
+	pe := int(binary.LittleEndian.Uint32(raw[0x3c:]))
+	numSec := int(binary.LittleEndian.Uint16(raw[pe+6:]))
+	optSize := int(binary.LittleEndian.Uint16(raw[pe+20:]))
+	opt := pe + 24
+	if binary.LittleEndian.Uint16(raw[opt:]) != 0x20b {
+		t.Fatal("test core is not PE32+")
+	}
+	fileAlign := int(binary.LittleEndian.Uint32(raw[opt+36:]))
+	secAlign := int(binary.LittleEndian.Uint32(raw[opt+32:]))
+	sizeOfImage := int(binary.LittleEndian.Uint32(raw[opt+56:]))
+	sizeOfHeaders := int(binary.LittleEndian.Uint32(raw[opt+60:]))
+	preferredBase := binary.LittleEndian.Uint64(raw[opt+24:])
+	entryRVA := binary.LittleEndian.Uint32(raw[opt+16:])
+	secTable := opt + optSize
+	if fileAlign <= 0 || secAlign <= 0 {
+		t.Fatal("invalid PE alignment")
+	}
+	if secTable+(numSec+1)*40 > sizeOfHeaders || secTable+40 > len(raw) {
+		t.Fatal("no room for synthetic load-config section header")
+	}
+	alignUp := func(v, a int) int { return (v + a - 1) / a * a }
+	newVA := alignUp(sizeOfImage, secAlign)
+	payload := make([]byte, 160+4)
+	binary.LittleEndian.PutUint32(payload[0:], uint32(len(payload)))
+	binary.LittleEndian.PutUint64(payload[128:], preferredBase+uint64(newVA)+160)
+	binary.LittleEndian.PutUint64(payload[136:], 1)     // GuardCFFunctionCount
+	binary.LittleEndian.PutUint32(payload[144:], 0x500) // CF_INSTRUMENTED | CF_FUNCTION_TABLE_PRESENT
+	binary.LittleEndian.PutUint32(payload[160:], entryRVA)
+	rawSize := alignUp(len(payload), fileAlign)
+	newFileOff := alignUp(len(raw), fileAlign)
+	out := make([]byte, newFileOff+rawSize)
+	copy(out, raw)
+	// Section header.
+	sh := out[secTable+numSec*40 : secTable+(numSec+1)*40]
+	copy(sh[0:8], []byte(".lcfg"))
+	binary.LittleEndian.PutUint32(sh[8:], uint32(len(payload))) // VirtualSize
+	binary.LittleEndian.PutUint32(sh[12:], uint32(newVA))
+	binary.LittleEndian.PutUint32(sh[16:], uint32(rawSize))
+	binary.LittleEndian.PutUint32(sh[20:], uint32(newFileOff))
+	binary.LittleEndian.PutUint32(sh[36:], 0x40000040) // initialized data, read
+	copy(out[newFileOff:], payload)
+	// Update headers.
+	binary.LittleEndian.PutUint16(out[pe+6:], uint16(numSec+1))
+	initData := binary.LittleEndian.Uint32(out[opt+8:])
+	binary.LittleEndian.PutUint32(out[opt+8:], initData+uint32(rawSize))
+	binary.LittleEndian.PutUint32(out[opt+56:], uint32(alignUp(newVA+len(payload), secAlign)))
+	binary.LittleEndian.PutUint32(out[opt+112+10*8:], uint32(newVA))
+	binary.LittleEndian.PutUint32(out[opt+112+10*8+4:], 160)
+	if err := os.WriteFile(path, out, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGhostNativeLoadConfigCFGRegistration(t *testing.T) {
+	compiler := nativeCompilerForTest(t)
+	rootAbs, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	core := compileTestCore(t, compiler, dir)
+	injectSyntheticLoadConfig(t, core)
+	if raw, err := os.ReadFile(core); err != nil || len(raw) < 0x100 {
+		t.Fatalf("read injected core: %v", err)
+	}
+	wrapper := filepath.Join(dir, "ghost-cfg.exe")
+	if _, err := Build(context.Background(), Options{
+		CorePath: core, OutputPath: wrapper, SourceRoot: rootAbs, Compiler: compiler,
+		WorkDir: filepath.Join(dir, "work-cfg"),
+	}); err != nil {
+		t.Fatalf("Build CFG wrapper: %v", err)
+	}
+	tmp := filepath.Join(dir, "tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(dir, "cfg-marker.txt")
+	code, out := runWrapper(t, wrapper, []string{"CS_GHOST_TEST_MARKER=" + marker}, tmp)
+	if code != 0 {
+		t.Fatalf("CFG wrapper exit=%d out=%s", code, out)
+	}
+	data := waitMarker(t, marker, true, 8*time.Second)
+	if !strings.Contains(data, "hello-from-staged-core") {
+		t.Fatalf("CFG marker = %q", data)
+	}
+}
+
 func TestLegacyStage0LoaderNative(t *testing.T) {
 	compiler := nativeCompilerForTest(t)
 	rootAbs, err := filepath.Abs(filepath.Join("..", ".."))

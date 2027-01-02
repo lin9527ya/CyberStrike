@@ -598,6 +598,74 @@ static void cs_register_exceptions(unsigned char *base, const ghost_image_t *img
     add_fn((void *)(base + rva), size / 12, (uint64_t)(uintptr_t)base);
 }
 
+static int cs_va_to_rva(uint64_t value, const ghost_image_t *img, unsigned char *base, ULONG *out) {
+    uint64_t loaded = (uint64_t)(uintptr_t)base;
+    if (value >= loaded && value - loaded < (uint64_t)img->size_of_image) {
+        *out = (ULONG)(value - loaded);
+        return 1;
+    }
+    if (value >= img->preferred_base && value - img->preferred_base < (uint64_t)img->size_of_image) {
+        *out = (ULONG)(value - img->preferred_base);
+        return 1;
+    }
+    if (value < (uint64_t)img->size_of_image) {
+        *out = (ULONG)value;
+        return 1;
+    }
+    return 0;
+}
+
+/* Best-effort CFG registration for reflectively loaded images: parse the
+ * Load Config guard CF function table and mark entries as valid indirect call
+ * targets via SetProcessValidCallTargets. CET return protection needs no
+ * loader action here; exception/unwind tables are already registered through
+ * RtlAddFunctionTable (cs_register_exceptions). */
+static void cs_register_cfg(unsigned char *base, const ghost_image_t *img) {
+    if (img->num_dir <= IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG) return;
+    ULONG rva = img->dir_rva[IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG];
+    ULONG size = img->dir_size[IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG];
+    if (rva == 0 || size < 148 || !cs_section_bounds(img, rva, 148)) return;
+    const unsigned char *lc = base + rva;
+    uint64_t table_va = cs_rd64(lc + 128);
+    uint64_t count64 = cs_rd64(lc + 136);
+    ULONG flags = cs_rd32(lc + 144);
+    if ((flags & 0x500u) != 0x500u) return;
+    if (table_va == 0 || count64 == 0 || count64 > 65536) return;
+    ULONG table_rva = 0;
+    if (!cs_va_to_rva(table_va, img, base, &table_rva)) return;
+    ULONG stride = 4u + ((flags >> 28) & 0xFu);
+    if (stride < 4u || stride > 16u) return;
+    if (!cs_section_bounds(img, table_rva, 4)) return;
+    ULONG max_count = (img->size_of_image - table_rva) / stride;
+    if (count64 > (uint64_t)max_count) count64 = (uint64_t)max_count;
+    if (count64 == 0) return;
+    ULONG count = (ULONG)count64;
+    HMODULE k32 = g_api->LoadLibraryA("kernel32.dll");
+    if (!k32) return;
+    FARPROC p = g_api->GetProcAddress(k32, "SetProcessValidCallTargets");
+    if (!p) return;
+    typedef BOOL (WINAPI *cs_set_targets_t)(HANDLE, PVOID, SIZE_T, ULONG, void *);
+    cs_set_targets_t set_targets = (cs_set_targets_t)p;
+    typedef struct { uint64_t offset; uint64_t flags; } cs_cfg_target_t;
+    ULONG bytes = count * (ULONG)sizeof(cs_cfg_target_t);
+    if (bytes / (ULONG)sizeof(cs_cfg_target_t) != count) return;
+    cs_cfg_target_t *targets = (cs_cfg_target_t *)g_api->VirtualAlloc(
+        NULL, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!targets) return;
+    ULONG n = 0;
+    for (ULONG i = 0; i < count; i++) {
+        ULONG frva = cs_rd32(base + table_rva + i * stride);
+        if (frva == 0 || frva >= img->size_of_image) continue;
+        targets[n].offset = (uint64_t)frva;
+        targets[n].flags = 1; /* CFG_CALL_TARGET_VALID */
+        n++;
+    }
+    if (n > 0) {
+        set_targets(g_api->GetCurrentProcess(), (PVOID)base, (SIZE_T)img->size_of_image, n, targets);
+    }
+    g_api->VirtualFree(targets, 0, MEM_RELEASE);
+}
+
 static void cs_cleanup_image(unsigned char *base, ULONG size) {
     if (!base) return;
     DWORD old = 0;
@@ -665,6 +733,7 @@ __declspec(dllexport) int stage1_entry(const ghost_stage1_api_t *api, const ghos
     cs_apply_hooks();
     if (!cs_setup_image_tls(base, &img)) goto cleanup;
     cs_register_exceptions(base, &img);
+    cs_register_cfg(base, &img);
 
     /* Apply W^X protections: headers read-only then sections per flags. */
     for (WORD i = 0; i < img.num_sections; i++) {

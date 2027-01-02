@@ -551,3 +551,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - `jobRecord.outputCursor`；`emitBofAsyncOutput` 在成功 poll 结果上按游标去重转发 `output` 后缀，4 KiB/事件、64 KiB/次观察，base64 outbox `job.output`（aggregate job/job_id/trace），payload offsets/remaining/truncated，不写审计；游标按已发字节推进，余量下次 poll 继续。
 - 测试：`TestBofAsyncPollOutputStreamsOutboxEvents`（去重/后缀/9000 字节 3 块连续偏移）；server 全量/short/vet/build、Linux e2e `TestM10BofAsyncJobLifecycle` PASS 89.14s；Rust 未改（93/87、83/78）。边界：仅 poll 结果触发（遥测不含输出、无主动推送），内容不写入 async_bof_jobs 表，4 KiB/event、64 KiB/观察上限，无 Web 查看器，重启 cursor 归零，仅 outbox 无 audit。
+
+### 隐蔽基线：Ghost 反射加载器 CFG 注册（2027-01-02）
+
+- `stage1.c` 新增 `cs_va_to_rva`/`cs_register_cfg`：解析 Load Config 目录 10（GuardFlags 0x500、GuardCFFunctionTable/Count），VA 转 RVA，步长 `4+((flags>>28)&0xF)`，经 `SetProcessValidCallTargets` 标记 `CFG_CALL_TARGET_VALID`；失败 best-effort 忽略；在异常表注册后、节保护前调用；CET 依赖既有 `RtlAddFunctionTable`+W^X+END BR，映像常驻。
+- 测试：`internal/ghostbuild` 新增合成 `.lcfg` 注入与 `TestGhostNativeLoadConfigCFGRegistration`；Windows ghostbuild 全量 13.63s、WSL 2.71s；Rust 未改。边界：仅 GuardCFFunctionTable best-effort；测试核心未 CFG 插桩；无 address-taken IAT/longjump 表；无 CET 额外注册；non-hook 线程 TLS、DllMain/loader 通知、运行时卸载未实现。
