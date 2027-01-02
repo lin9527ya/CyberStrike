@@ -3932,6 +3932,61 @@ async fn call_bof_capability(cap: &str, params: serde_json::Value) -> Result<pb:
     Ok(pb::BofResult::decode(res.payload.as_slice()).unwrap())
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[tokio::test]
+async fn bof_in_process_linux_signal_guard() {
+    assert!(crate::crashguard::supported());
+    let demo = bof_fixture("tests/e2e/testdata/bof_demo.o");
+    let ok = call_bof_capability(
+        "linux.bof",
+        serde_json::json!({
+            "coff_base64": b64(&demo),
+            "args_base64": b64(&[0u8, 0, 0, 0]),
+            "in_process": true
+        }),
+    )
+    .await
+    .expect("in_process normal Linux BOF");
+    assert_eq!(ok.return_value, 15);
+
+    // Null-write COFF raises SIGSEGV inside the guarded closure; the signal
+    // handler restores the saved context and the capability returns
+    // PLUGIN_CRASHED instead of killing the Workhorse.
+    let crash = bof_fixture("tests/e2e/testdata/bof_crash.o");
+    let err = call_bof_capability(
+        "linux.bof",
+        serde_json::json!({"coff_base64": b64(&crash), "in_process": true}),
+    )
+    .await
+    .err()
+    .expect("crashing in-process Linux BOF should fail");
+    assert_eq!(err.code, pb::SemanticErrorCode::PluginCrashed, "err={}", err.detail);
+    assert!(err.detail.contains("plugin crashed"), "err={}", err.detail);
+    assert!(err.detail.contains("signal 11"), "err={}", err.detail);
+
+    // Workhorse state remains usable after the recovered crash.
+    let ok2 = call_bof_capability(
+        "linux.bof",
+        serde_json::json!({
+            "coff_base64": b64(&demo),
+            "args_base64": b64(&[0u8, 0, 0, 0]),
+            "in_process": true
+        }),
+    )
+    .await
+    .expect("Linux BOF after guarded crash");
+    assert_eq!(ok2.return_value, 15);
+
+    // Direct closure guard also recovers from an invalid memory write.
+    let direct = crate::crashguard::run_guarded(|| {
+        let p = std::hint::black_box(std::ptr::null_mut::<u8>());
+        unsafe { std::ptr::write_volatile(p, 1) };
+        7u32
+    });
+    assert!(direct.is_err(), "direct null write should be contained");
+    assert!(crate::crashguard::run_guarded(|| 9u32).is_ok());
+}
+
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[tokio::test]
 async fn bof_in_process_veh_crash_containment_and_bof_pe_crash() {

@@ -1065,14 +1065,18 @@ args and a missing package are rejected. Signed-module verification is covered
 by `internal/server/control_module_dispatch_test.go` with an Ed25519 key and
 encrypted blob store.
 
-## Async BOF sensor jobs and Windows in-process crash guard
+## Async BOF sensor jobs and in-process crash guards
 
 - Linux: `TestM10BofAsyncJobLifecycle` starts the M8 lab environment (real
   Teamserver + Rust Workhorse), starts a `linux.bof_async` job with
   `bof_demo.o` and polls it to `COMPLETED` (`return_value=15`), stops a
   `bof_spin.o` job (`STOPPED`), verifies a `timeout_ms=1000` spin job becomes
   `FAILED` with a timeout error, checks `list` active count/history and a
-  missing job id (`NOT_FOUND`).
+  missing job id (`NOT_FOUND`). It also verifies the Linux in-process signal
+  crash guard: `linux.bof` with `bof_crash.o` and `in_process:true` returns
+  `SEMANTIC_ERROR_CODE_PLUGIN_CRASHED` with `signal 11`, the session survives
+  (`linux.whoami` commits), and a subsequent `bof_demo.o` with
+  `in_process:true` commits `return_value=15`.
 - Windows: `TestWindowsBofAsyncStreamingAndInProcessCrashGuard` (build tag
   `windows`) runs the real release Workhorse and verifies streamed Beacon
   output from `bof_beacon_demo.o` through `linux.bof_async` start/poll,

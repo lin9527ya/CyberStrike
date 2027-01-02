@@ -3,7 +3,9 @@
 package e2e
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -128,5 +130,42 @@ func TestM10BofAsyncJobLifecycle(t *testing.T) {
 		`{"action":"poll","job_id":"bofjob-missing"}`, "--force", "--wait", "--timeout", "15s")
 	if !strings.Contains(out, "SEMANTIC_ERROR_CODE_NOT_FOUND") {
 		t.Fatalf("missing job did not return NOT_FOUND:\n%s", out)
+	}
+
+	// Linux in-process BOF crash guard: a null-write COFF raises SIGSEGV and
+	// must return PLUGIN_CRASHED without killing the Workhorse session.
+	crashObj, err := os.ReadFile(filepath.Join(root, "tests", "e2e", "testdata", "bof_crash.o"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	crashParams, _ := json.Marshal(map[string]any{
+		"coff_base64": base64.StdEncoding.EncodeToString(crashObj),
+		"in_process":  true,
+	})
+	crashOut := e.mustCtl("run", sessionID, "linux.bof", "--params-json", string(crashParams),
+		"--force", "--wait", "--timeout", "15s")
+	if !strings.Contains(crashOut, "SEMANTIC_ERROR_CODE_PLUGIN_CRASHED") {
+		t.Fatalf("in-process crashing Linux BOF did not return PLUGIN_CRASHED:\n%s", crashOut)
+	}
+	if !strings.Contains(crashOut, "signal 11") {
+		t.Fatalf("in-process crashing Linux BOF detail missing signal 11:\n%s", crashOut)
+	}
+	whoOut := e.mustCtl("run", sessionID, "linux.whoami", "--wait", "--timeout", "15s")
+	if !strings.Contains(whoOut, "COMMITTED") {
+		t.Fatalf("workhorse did not survive Linux in-process crash:\n%s", whoOut)
+	}
+	demoObj, err := os.ReadFile(filepath.Join(root, "tests", "e2e", "testdata", "bof_demo.o"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	demoParams, _ := json.Marshal(map[string]any{
+		"coff_base64": base64.StdEncoding.EncodeToString(demoObj),
+		"args_base64": base64.StdEncoding.EncodeToString([]byte{0, 0, 0, 0}),
+		"in_process":  true,
+	})
+	demoOut := e.mustCtl("run", sessionID, "linux.bof", "--params-json", string(demoParams),
+		"--force", "--wait", "--timeout", "15s")
+	if !strings.Contains(demoOut, "COMMITTED") || !strings.Contains(demoOut, `"return_value"`) || !strings.Contains(demoOut, "15") {
+		t.Fatalf("normal Linux in-process BOF after crash did not commit 15:\n%s", demoOut)
 	}
 }

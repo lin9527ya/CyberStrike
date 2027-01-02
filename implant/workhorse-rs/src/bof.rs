@@ -122,35 +122,58 @@ pub(crate) fn run_in_process_with_sink(
     }
 }
 
-/// In-process COFF execution with Windows VEH crash containment. Module memory
-/// is closed outside the guarded closure even when the BOF faults.
-#[cfg(all(windows, target_arch = "x86_64"))]
+/// In-process COFF execution with native crash containment (Windows VEH or
+/// Linux signal guard). Module memory is closed outside the guarded closure
+/// even when the BOF faults.
+#[cfg(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) fn run_in_process_guarded(
     data: &[u8],
     args: &[u8],
     entry: &str,
 ) -> Result<BofOutcome, CapError> {
-    let beacon = crate::beacon::BeaconContext::new();
-    let resolver = |name: &str| beacon.resolve(name);
-    let mut module = match crate::coff::load_with_resolver(data, &resolver) {
-        Ok(m) => m,
-        Err(e) => {
-            beacon.close();
-            return Err(CapError::internal(e));
+    #[cfg(windows)]
+    {
+        let beacon = crate::beacon::BeaconContext::new();
+        let resolver = |name: &str| beacon.resolve(name);
+        let mut module = match crate::coff::load_with_resolver(data, &resolver) {
+            Ok(m) => m,
+            Err(e) => {
+                beacon.close();
+                return Err(CapError::internal(e));
+            }
+        };
+        let call = crate::crashguard::run_guarded(|| module.call_bof(entry, args));
+        let output = beacon.output_string();
+        module.close();
+        beacon.close();
+        match call {
+            Ok(Ok(ret)) => Ok(BofOutcome { entry: entry.to_string(), return_value: ret, output }),
+            Ok(Err(e)) => Err(CapError::internal(e)),
+            Err(crash) => Err(CapError::plugin_crashed(format!("bof: plugin crashed: {crash}"))),
         }
-    };
-    let call = crate::crashguard::run_guarded(|| module.call_bof(entry, args));
-    let output = beacon.output_string();
-    module.close();
-    beacon.close();
-    match call {
-        Ok(Ok(ret)) => Ok(BofOutcome { entry: entry.to_string(), return_value: ret, output }),
-        Ok(Err(e)) => Err(CapError::internal(e)),
-        Err(crash) => Err(CapError::plugin_crashed(format!("bof: plugin crashed: {crash}"))),
+    }
+    #[cfg(all(unix, not(windows)))]
+    {
+        let resolver = |_name: &str| -> Option<usize> { None };
+        let mut module = match crate::coff::load_with_resolver(data, &resolver) {
+            Ok(m) => m,
+            Err(e) => return Err(CapError::internal(e)),
+        };
+        let call = crate::crashguard::run_guarded(|| module.call_bof(entry, args));
+        module.close();
+        match call {
+            Ok(Ok(ret)) => Ok(BofOutcome {
+                entry: entry.to_string(),
+                return_value: ret,
+                output: String::new(),
+            }),
+            Ok(Err(e)) => Err(CapError::internal(e)),
+            Err(crash) => Err(CapError::plugin_crashed(format!("bof: plugin crashed: {crash}"))),
+        }
     }
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_arch = "x86_64")))]
 static IN_PROCESS_BOF_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 // ---------------------------------------------------------------------------
@@ -504,7 +527,7 @@ pub(crate) async fn run_bof(p: &Params) -> Result<CapResult, CapError> {
     }
     let in_process = p.bool("in_process", false)?;
     if in_process {
-        #[cfg(all(windows, target_arch = "x86_64"))]
+        #[cfg(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_arch = "x86_64")))]
         {
             if !crate::crashguard::supported() {
                 return Err(CapError::internal("bof: in-process crash guard unavailable"));
@@ -523,11 +546,11 @@ pub(crate) async fn run_bof(p: &Params) -> Result<CapResult, CapError> {
             let outcome = joined?;
             return Ok(bof_result(&outcome));
         }
-        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        #[cfg(not(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_arch = "x86_64"))))]
         {
             let _ = (data, args, entry, timeout_ms);
             return Err(CapError::invalid(
-                "in_process is only supported on windows/amd64; use process isolation",
+                "in_process is only supported on windows/amd64 and linux/amd64; use process isolation",
             ));
         }
     }

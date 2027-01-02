@@ -119,7 +119,7 @@ func init() {
 	bofCmd.Flags().DurationVar(&bofFlags.timeout, "timeout", 30*time.Second, "wait timeout")
 	bofCmd.Flags().BoolVar(&bofFlags.force, "force", false, "human OPSEC override for high-noise BOF execution")
 	bofCmd.Flags().StringVar(&bofFlags.envelope, "envelope", "", "tactical envelope id covering this BOF task")
-	bofCmd.Flags().BoolVar(&bofFlags.inProcess, "in-process", false, "run the BOF in-process under the Windows VEH crash guard (default: subprocess isolation)")
+	bofCmd.Flags().BoolVar(&bofFlags.inProcess, "in-process", false, "run the BOF in-process under the native crash guard (Windows VEH or Linux signal guard; default: subprocess isolation)")
 }
 
 func packBOFArgs(specs []string) ([]byte, error) {
