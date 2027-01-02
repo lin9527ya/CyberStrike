@@ -281,6 +281,23 @@ func (m *jobManager) addBytes(jobID string, in, out uint64) {
 	rec.addBytes(in, out)
 }
 
+// removeFinished drops any loaded/persisted historical record for jobID so a
+// recovering active job with the same id does not create duplicates.
+func (m *jobManager) removeFinished(jobID string) {
+	if m == nil || jobID == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := m.finished[:0]
+	for _, rec := range m.finished {
+		if rec.jobID != jobID {
+			out = append(out, rec)
+		}
+	}
+	m.finished = out
+}
+
 // setBytesOut records a cumulative output byte counter (e.g. async BOF
 // output_bytes) for an active job, ignoring stale smaller values.
 func (m *jobManager) setBytesOut(jobID string, total uint64) {
@@ -411,7 +428,29 @@ func (a *App) registerJob(ctx context.Context, spec jobSpec) (*jobRecord, error)
 		if _, err := store.AppendOutbox(ctx, tx, "job.opened", "job", rec.jobID, rec.traceID, detail, rec.startedAt.UnixMilli()); err != nil {
 			return err
 		}
-		return store.AppendAudit(ctx, tx, rec.traceID, "HUMAN", rec.operator, "job.open", "job", rec.jobID, detail, rec.startedAt.UnixMilli())
+		if err := store.AppendAudit(ctx, tx, rec.traceID, "HUMAN", rec.operator, "job.open", "job", rec.jobID, detail, rec.startedAt.UnixMilli()); err != nil {
+			return err
+		}
+		if rec.kind == jobKindBofAsync {
+			var deadlineMS int64
+			if !rec.deadlineAt.IsZero() {
+				deadlineMS = rec.deadlineAt.UnixMilli()
+			}
+			if _, err := tx.ExecContext(ctx, `
+INSERT INTO async_bof_jobs (job_id, session_id, vrf_id, entry, state, operator, trace_id,
+ output_bytes, error, started_at, updated_at, finished_at, deadline_at, params_json)
+VALUES (?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, 0, ?, ?)
+ON CONFLICT(job_id) DO UPDATE SET
+ session_id = excluded.session_id, vrf_id = excluded.vrf_id, entry = excluded.entry,
+ state = excluded.state, operator = excluded.operator, trace_id = excluded.trace_id,
+ output_bytes = 0, error = '', started_at = excluded.started_at, updated_at = excluded.updated_at,
+ finished_at = 0, deadline_at = excluded.deadline_at, params_json = excluded.params_json`,
+				rec.jobID, rec.sessionID, rec.vrfID, rec.target, rec.state, rec.operator, rec.traceID,
+				rec.startedAt.UnixMilli(), rec.startedAt.UnixMilli(), deadlineMS, rec.paramsJSON); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
 		a.jobManager().finish(rec.jobID, jobStateFailed, err.Error())
 		return nil, err
@@ -442,7 +481,17 @@ func (a *App) finishJob(jobID, state, errMsg string) bool {
 		if _, err := store.AppendOutbox(ctx, tx, "job.closed", "job", rec.jobID, rec.traceID, detail, now.UnixMilli()); err != nil {
 			return err
 		}
-		return store.AppendAudit(ctx, tx, rec.traceID, "HUMAN", rec.operator, "job.close", "job", rec.jobID, detail, now.UnixMilli())
+		if err := store.AppendAudit(ctx, tx, rec.traceID, "HUMAN", rec.operator, "job.close", "job", rec.jobID, detail, now.UnixMilli()); err != nil {
+			return err
+		}
+		if rec.kind == jobKindBofAsync {
+			if _, err := tx.ExecContext(ctx, `
+UPDATE async_bof_jobs SET state = ?, error = ?, output_bytes = ?, updated_at = ?, finished_at = ?
+WHERE job_id = ?`, state, errMsg, rec.snapshot().GetBytesOut(), now.UnixMilli(), now.UnixMilli(), rec.jobID); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil && a.logger != nil {
 		a.logger.Warn("job close audit failed", "job_id", jobID, "err", err)
 	}

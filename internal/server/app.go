@@ -707,6 +707,9 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 		reconcilerDone: make(chan struct{}),
 	}
 	app.jobManager()
+	if err := app.loadPersistedBofAsyncJobs(context.Background()); err != nil {
+		return nil, fmt.Errorf("server: load async bof job history: %w", err)
+	}
 	tasks.SetResultObserver(app.observeTaskResult)
 	hub := newEdgeHub(app)
 	app.edgeHub = hub

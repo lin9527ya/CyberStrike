@@ -1081,7 +1081,9 @@ encrypted blob store.
   is never polled reaches `COMPLETED` through Workhorse telemetry, and a
   timed-out spin job that is never polled is closed as `FAILED` without
   operator polling (telemetry `timed out`, with the server deadline reaper as
-  offline fallback). It also verifies the Linux
+  offline fallback). Async BOF job rows are also persisted in the
+  `async_bof_jobs` SQLite table (exercise by the server unit tests). It also
+  verifies the Linux
   in-process signal crash guard: `linux.bof` with `bof_crash.o` and
   `in_process:true` returns `SEMANTIC_ERROR_CODE_PLUGIN_CRASHED` with
   `signal 11`, the session survives (`linux.whoami` commits), and a subsequent

@@ -535,3 +535,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 - `internal/server/jobs_bof.go`：telemetry `entry` 解析；未知 `bofjob-*` 非终态条目经 `registerRecoveredBofAsyncJob`（查会话 VRF、SN `async BOF <entry>`、deadline、operator `operator`、新 trace、recovered=true、Cancel 复用 stop）重建服务端 Job，并继续更新 bytes_out/终态；终态未知条目与无会话条目忽略。
 - `main.rs`：初始/重密钥握手成功重置 `bof_jobs_sent = None`，重连后下一轮 poll 重新携带 `bof_jobs` telemetry。
 - 测试：新增 `TestBofAsyncTelemetryRecoversUnknownRunningJob`；Windows 92/86、Linux 82/77；Linux e2e `TestM10BofAsyncJobLifecycle` PASS 89.59s；Go 短测/vet/build 通过。边界：注册表不落盘、仅恢复 RUNNING 作业、历史不恢复、恢复 operator/trace 为通用/新生成、Workhorse 重启仍丢失、不转发输出内容。
+
+### 隐蔽基线：异步 BOF 作业历史持久化（2027-01-02）
+
+- 迁移 `0028_async_bof_jobs.sql` 新增 `async_bof_jobs` 表与索引；`registerJob`/`finishJob` 与 outbox/审计同事务写库；`setBofAsyncBytes` 更新内存与 SQLite 累计输出字节；`App.Start` 调 `loadPersistedBofAsyncJobs`：残留 RUNNING/CANCELLING 标 FAILED（`server restarted before terminal update`），加载最近 128 条终态历史到内存 registry；telemetry 对非活动历史占位且状态非终态时 `removeFinished` 后恢复注册并 upsert 覆盖。
+- 测试：`TestBofAsyncJobsPersistedAcrossRestart`；`internal/store` 迁移测试；Linux e2e `TestM10BofAsyncJobLifecycle` PASS 85.93s；Go short/vet/build 通过；Rust 未改。边界：仅 bof_async；不存输出内容；表不自动裁剪/启动加载最多 128 条；遗留 RUNNING 先标 FAILED 再由遥测覆盖；历史无 Cancel；Workhorse 重启不恢复。

@@ -367,3 +367,89 @@ func TestBofAsyncTelemetryRecoversUnknownRunningJob(t *testing.T) {
 		t.Fatal("unknown terminal job should not be registered as active")
 	}
 }
+
+func TestBofAsyncJobsPersistedAcrossRestart(t *testing.T) {
+	env := newWebTestEnv(t)
+	world := worldmodel.New(env.app.store)
+	tasks := task.New(env.app.store, world, nil)
+	tasks.SetResultObserver(env.app.observeTaskResult)
+	env.app.tasks = tasks
+	sid := "sess-bof-persist"
+	seedBofAsyncServerSession(t, env, sid)
+
+	const jobOne = "bofjob-7777777777777777"
+	start := createDispatchBofTask(t, env.app, sid, "bof-persist-start", "trace-bof-persist", `{"action":"start","path":"/tmp/demo.o"}`)
+	commitBofStructResult(t, env.app, sid, start.GetTaskId(), map[string]any{
+		"supported": true, "action": "start", "job_id": jobOne, "state": "RUNNING", "entry": "go",
+		"deadline_at_ms": time.Now().Add(time.Minute).UnixMilli(),
+	})
+	poll1 := createDispatchBofTask(t, env.app, sid, "bof-persist-poll1", "trace-bof-persist", `{"action":"poll","job_id":"`+jobOne+`"}`)
+	commitBofStructResult(t, env.app, sid, poll1.GetTaskId(), map[string]any{
+		"supported": true, "action": "poll", "job_id": jobOne, "state": "RUNNING", "output_bytes": 12,
+	})
+	poll2 := createDispatchBofTask(t, env.app, sid, "bof-persist-poll2", "trace-bof-persist", `{"action":"poll","job_id":"`+jobOne+`"}`)
+	commitBofStructResult(t, env.app, sid, poll2.GetTaskId(), map[string]any{
+		"supported": true, "action": "poll", "job_id": jobOne, "state": "COMPLETED", "output_bytes": 25,
+		"return_value": 15,
+	})
+	var state, entry, errMsg string
+	var outputBytes, finishedAt int64
+	if err := env.app.store.DB().QueryRow(`
+SELECT state, entry, output_bytes, error, finished_at FROM async_bof_jobs WHERE job_id = ?`, jobOne).
+		Scan(&state, &entry, &outputBytes, &errMsg, &finishedAt); err != nil {
+		t.Fatalf("load persisted completed job: %v", err)
+	}
+	if state != jobStateCompleted || entry != "go" || outputBytes != 25 || finishedAt == 0 {
+		t.Fatalf("persisted completed job state=%s entry=%s bytes=%d finished=%d err=%s", state, entry, outputBytes, finishedAt, errMsg)
+	}
+
+	// A fresh App (simulating Teamserver restart) loads persisted history.
+	app2 := &App{store: env.app.store}
+	if err := app2.loadPersistedBofAsyncJobs(context.Background()); err != nil {
+		t.Fatalf("load persisted history: %v", err)
+	}
+	loaded := app2.jobManager().get(jobOne)
+	if loaded == nil {
+		t.Fatal("persisted completed job not loaded into registry")
+	}
+	snap := loaded.snapshot()
+	if snap.GetState() != jobStateCompleted || snap.GetBytesOut() != 25 || snap.GetSessionId() != sid ||
+		snap.GetVrfId() != "vrf-lab" || snap.GetSummary() != "async BOF go" || snap.GetFinishedAt() == nil {
+		t.Fatalf("loaded persisted job = %+v", snap)
+	}
+
+	// A running job persisted before restart is marked failed on load and can
+	// still be recovered from Workhorse telemetry afterwards.
+	const jobTwo = "bofjob-8888888888888888"
+	start2 := createDispatchBofTask(t, env.app, sid, "bof-persist-start2", "trace-bof-persist", `{"action":"start","path":"/tmp/spin.o"}`)
+	commitBofStructResult(t, env.app, sid, start2.GetTaskId(), map[string]any{
+		"supported": true, "action": "start", "job_id": jobTwo, "state": "RUNNING", "entry": "go",
+		"deadline_at_ms": time.Now().Add(time.Minute).UnixMilli(),
+	})
+	if err := app2.loadPersistedBofAsyncJobs(context.Background()); err != nil {
+		t.Fatalf("reload persisted history: %v", err)
+	}
+	stale := app2.jobManager().get(jobTwo).snapshot()
+	if stale.GetState() != jobStateFailed || !strings.Contains(stale.GetError(), "server restarted") {
+		t.Fatalf("stale running job after restart = %+v", stale)
+	}
+	telemetry := func(jobID, state string, outputBytes int64) []byte {
+		raw, _ := json.Marshal(map[string]any{"bof_jobs": []map[string]any{{
+			"job_id": jobID, "entry": "go", "state": state, "output_bytes": outputBytes,
+			"deadline_at_ms": time.Now().Add(time.Minute).UnixMilli(),
+		}}})
+		return raw
+	}
+	app2.observeBofAsyncTelemetry(sid, telemetry(jobTwo, "RUNNING", 7))
+	recovered := app2.jobManager().get(jobTwo).snapshot()
+	if recovered.GetState() != jobStateRunning || !recovered.GetCancelable() || recovered.GetBytesOut() != 7 {
+		t.Fatalf("recovered job over persisted stale row = %+v", recovered)
+	}
+	app2.observeBofAsyncTelemetry(sid, telemetry(jobTwo, "COMPLETED", 19))
+	if err := env.app.store.DB().QueryRow(`SELECT state, output_bytes FROM async_bof_jobs WHERE job_id = ?`, jobTwo).Scan(&state, &outputBytes); err != nil {
+		t.Fatalf("load recovered persisted row: %v", err)
+	}
+	if state != jobStateCompleted || outputBytes != 19 {
+		t.Fatalf("recovered persisted row state=%s bytes=%d, want COMPLETED/19", state, outputBytes)
+	}
+}

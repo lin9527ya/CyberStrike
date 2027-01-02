@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -174,7 +175,7 @@ func (a *App) observeTaskResult(_ context.Context, ev task.ResultEvent) {
 		return
 	}
 	if n := bofAsyncFieldNumber(fields, "output_bytes"); n > 0 {
-		a.jobManager().setBytesOut(jobID, uint64(n))
+		a.setBofAsyncBytes(jobID, uint64(n))
 	}
 	state := bofAsyncFieldString(fields, "state")
 	if isTerminalBofAsyncState(state) {
@@ -194,6 +195,68 @@ type bofAsyncTelemetryJob struct {
 // observeBofAsyncTelemetry reconciles active server-side async BOF jobs from
 // a Workhorse telemetry snapshot. Unknown/invalid jobs and jobs from another
 // session are ignored; terminal states close the server job idempotently.
+
+// loadPersistedBofAsyncJobs loads persisted async BOF job history into the
+// in-memory registry on startup. Non-terminal rows left by a previous server
+// process are marked failed first; active Workhorse jobs can still be
+// recovered and re-registered by telemetry with the same job_id.
+func (a *App) loadPersistedBofAsyncJobs(ctx context.Context) error {
+	if a == nil || a.store == nil {
+		return nil
+	}
+	now := time.Now().UTC()
+	if err := a.store.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+UPDATE async_bof_jobs SET state = ?, error = ?, updated_at = ?, finished_at = ?
+WHERE state IN (?, ?)`,
+			jobStateFailed, "server restarted before terminal update",
+			now.UnixMilli(), now.UnixMilli(), jobStateRunning, jobStateCancelling)
+		return err
+	}); err != nil {
+		return err
+	}
+	rows, err := a.store.DB().QueryContext(ctx, `
+SELECT job_id, session_id, vrf_id, entry, state, operator, trace_id, output_bytes, error,
+       started_at, updated_at, finished_at, deadline_at, params_json
+FROM async_bof_jobs ORDER BY finished_at DESC, started_at DESC LIMIT ?`, jobMaxFinished)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var loaded []*jobRecord
+	for rows.Next() {
+		var (
+			jobID, sessionID, vrfID, entry, state, operator, traceID, errMsg, paramsJSON string
+			outputBytes, startedAt, updatedAt, finishedAt, deadlineAt                    int64
+		)
+		if err := rows.Scan(&jobID, &sessionID, &vrfID, &entry, &state, &operator, &traceID,
+			&outputBytes, &errMsg, &startedAt, &updatedAt, &finishedAt, &deadlineAt, &paramsJSON); err != nil {
+			return err
+		}
+		rec := &jobRecord{
+			jobID: jobID, kind: jobKindBofAsync, sessionID: sessionID, vrfID: vrfID,
+			summary: "async BOF " + entry, operator: operator, target: entry,
+			traceID: traceID, paramsJSON: paramsJSON,
+			startedAt:  time.UnixMilli(startedAt).UTC(),
+			updatedAt:  time.UnixMilli(updatedAt).UTC(),
+			finishedAt: time.UnixMilli(finishedAt).UTC(),
+			state:      state, errorMsg: errMsg, bytesOut: uint64(outputBytes),
+		}
+		if deadlineAt > 0 {
+			rec.deadlineAt = time.UnixMilli(deadlineAt).UTC()
+		}
+		loaded = append(loaded, rec)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	m := a.jobManager()
+	m.mu.Lock()
+	m.finished = loaded
+	m.mu.Unlock()
+	return nil
+}
+
 func (a *App) observeBofAsyncTelemetry(sessionID string, payload []byte) {
 	if a == nil || a.jobManager() == nil || len(payload) == 0 {
 		return
@@ -209,22 +272,25 @@ func (a *App) observeBofAsyncTelemetry(sessionID string, payload []byte) {
 			continue
 		}
 		rec := a.jobManager().get(j.JobID)
-		if rec == nil {
+		if rec == nil || !a.jobManager().isActive(j.JobID) {
 			// Recover an active job that is unknown to this server process
 			// (e.g. Teamserver restarted while the Workhorse job kept running).
 			if isTerminalBofAsyncState(j.State) {
 				continue
+			}
+			if rec != nil {
+				a.jobManager().removeFinished(j.JobID)
 			}
 			rec = a.registerRecoveredBofAsyncJob(sessionID, j)
 			if rec == nil {
 				continue
 			}
 		}
-		if !a.jobManager().isActive(j.JobID) || rec.sessionID != sessionID {
+		if rec.sessionID != sessionID || !a.jobManager().isActive(j.JobID) {
 			continue
 		}
 		if j.OutputBytes > 0 {
-			a.jobManager().setBytesOut(j.JobID, uint64(j.OutputBytes))
+			a.setBofAsyncBytes(j.JobID, uint64(j.OutputBytes))
 		}
 		if isTerminalBofAsyncState(j.State) {
 			a.finishJob(j.JobID, mapBofAsyncJobState(j.State), j.Error)
@@ -273,6 +339,29 @@ func (a *App) registerRecoveredBofAsyncJob(sessionID string, j bofAsyncTelemetry
 		return a.jobManager().get(jobID)
 	}
 	return a.jobManager().get(jobID)
+}
+
+// setBofAsyncBytes updates the in-memory job bytes_out and persists the
+// cumulative counter for async BOF history.
+func (a *App) setBofAsyncBytes(jobID string, total uint64) {
+	if a == nil || jobID == "" || total == 0 {
+		return
+	}
+	a.jobManager().setBytesOut(jobID, total)
+	if a.store == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	now := time.Now().UTC().UnixMilli()
+	if err := a.store.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+UPDATE async_bof_jobs SET output_bytes = CASE WHEN output_bytes < ? THEN ? ELSE output_bytes END,
+ updated_at = ? WHERE job_id = ?`, total, total, now, jobID)
+		return err
+	}); err != nil && a.logger != nil {
+		a.logger.Warn("bof_async output bytes persist failed", "job_id", jobID, "err", err)
+	}
 }
 
 const (
