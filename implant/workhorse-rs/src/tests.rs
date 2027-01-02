@@ -5907,6 +5907,116 @@ async fn suid_enum_parsers_and_capability() {
 }
 
 #[tokio::test]
+async fn file_cap_enum_parsers_and_capability() {
+    use crate::capability::file_cap::{
+        decode_cap_bits, entry_from_xattr, finalize_file_cap_entries, parse_file_cap_xattr,
+    };
+
+    // Revision 1: effective flag + CAP_NET_BIND_SERVICE(10) + CAP_NET_RAW(13).
+    let mut x1 = Vec::new();
+    x1.extend_from_slice(&0x0100_0001u32.to_le_bytes());
+    x1.extend_from_slice(&((1u32 << 10) | (1u32 << 13)).to_le_bytes());
+    x1.extend_from_slice(&0u32.to_le_bytes());
+    let p1 = parse_file_cap_xattr(&x1).expect("rev1 xattr");
+    assert_eq!(p1.permitted, (1 << 10) | (1 << 13));
+    assert_eq!(p1.inheritable, 0);
+    assert!(p1.effective);
+    assert_eq!(p1.root_id, 0);
+    assert_eq!(
+        decode_cap_bits(p1.permitted),
+        vec!["cap_net_bind_service".to_string(), "cap_net_raw".to_string()]
+    );
+    let ping = entry_from_xattr("/usr/bin/ping", "usr_bin", &x1).expect("entry");
+    assert_eq!(ping.capabilities, vec!["cap_net_bind_service", "cap_net_raw"]);
+    assert!(ping.effective);
+    assert_eq!(ping.raw, hex::encode(&x1));
+
+    // Revision 2: 64-bit capability word; CAP_BPF(39) permitted, CAP_SETUID(7) inheritable.
+    let mut x2 = Vec::new();
+    x2.extend_from_slice(&0x0200_0000u32.to_le_bytes());
+    x2.extend_from_slice(&0u32.to_le_bytes());
+    x2.extend_from_slice(&(1u32 << 7).to_le_bytes());
+    x2.extend_from_slice(&(1u32 << 7).to_le_bytes()); // bit 32+7 = 39
+    x2.extend_from_slice(&0u32.to_le_bytes());
+    let p2 = parse_file_cap_xattr(&x2).expect("rev2 xattr");
+    assert!(!p2.effective);
+    assert_eq!(decode_cap_bits(p2.permitted), vec!["cap_bpf".to_string()]);
+    assert_eq!(decode_cap_bits(p2.inheritable), vec!["cap_setuid".to_string()]);
+
+    // Revision 3: rootid field + unknown high bits encoded as cap_<n>.
+    let mut x3 = Vec::new();
+    x3.extend_from_slice(&0x0300_0001u32.to_le_bytes());
+    x3.extend_from_slice(&1u32.to_le_bytes()); // CAP_CHOWN
+    x3.extend_from_slice(&0u32.to_le_bytes());
+    x3.extend_from_slice(&(1u32 << 30).to_le_bytes()); // bit 32+30 = 62 -> cap_62
+    x3.extend_from_slice(&0u32.to_le_bytes());
+    x3.extend_from_slice(&1000u32.to_le_bytes());
+    let p3 = parse_file_cap_xattr(&x3).expect("rev3 xattr");
+    assert!(p3.effective);
+    assert_eq!(p3.root_id, 1000);
+    assert_eq!(decode_cap_bits(p3.permitted), vec!["cap_chown".to_string(), "cap_62".to_string()]);
+
+    // Malformed shapes are rejected.
+    assert!(parse_file_cap_xattr(&[]).is_none());
+    assert!(parse_file_cap_xattr(&x1[..11]).is_none());
+    let mut bad_rev = x1.clone();
+    bad_rev[3] = 0x04;
+    assert!(parse_file_cap_xattr(&bad_rev).is_none());
+    let mut bad_flag = x1.clone();
+    bad_flag[0] |= 0x02;
+    assert!(parse_file_cap_xattr(&bad_flag).is_none());
+    assert!(parse_file_cap_xattr(&x2[..12]).is_none());
+    assert!(parse_file_cap_xattr(&x3[..20]).is_none());
+
+    let suidish = entry_from_xattr("/usr/bin/sudo", "usr_bin", &x3).expect("entry3");
+    let dup = ping.clone();
+    let v = finalize_file_cap_entries(
+        "linux",
+        vec!["usr_sbin".into(), "usr_bin".into(), "usr_bin".into()],
+        vec![suidish, ping.clone(), dup],
+        1,
+    );
+    assert_eq!(v["count"], 1);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["usr_bin", "usr_sbin"]));
+    assert_eq!(v["entries"][0]["path"], "/usr/bin/ping");
+    assert_eq!(v["entries"][0]["capabilities"], serde_json::json!(["cap_net_bind_service", "cap_net_raw"]));
+    assert_eq!(v["entries"][0]["effective"], true);
+    let dedup = finalize_file_cap_entries(
+        "linux",
+        vec!["usr_bin".into()],
+        vec![ping.clone(), ping],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.file_cap_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.file_cap_enum", serde_json::json!({"max_items":8}))
+        .await
+        .expect("file_cap_enum");
+    if cfg!(target_os = "linux") {
+        assert!(ext_bool(&st, "supported"));
+        assert_eq!(ext_str(&st, "os"), "linux");
+        let count = ext_num(&st, "count");
+        assert!(count <= 8.0, "count={count}");
+    } else {
+        assert_eq!(ext_bool(&st, "supported"), false);
+    }
+}
+
+#[tokio::test]
 async fn sysctl_enum_parsers_and_capability() {
     use crate::capability::sysctl::{
         finalize_sysctl_entries, parse_sysctl_conf, scan_proc_sys_root, SysctlEntry,

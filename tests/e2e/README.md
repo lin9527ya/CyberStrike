@@ -1089,3 +1089,12 @@ x86_64-w64-mingw32-gcc -c -O2 -fno-stack-protector \
   -fno-asynchronous-unwind-tables -fno-ident -mno-stack-arg-probe \
   -o tests/e2e/testdata/bof_crash.o tests/e2e/testdata/bof_crash.c
 ```
+
+## file capability enumeration capability (`TestM10FileCapEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.file_cap_enum`:
+invalid `max_items` and unknown parameters are rejected before task creation;
+the low-noise read-only task is queued without HITL approval and commits; the
+result contains the expected top-level fields (`supported`, `os`, `sources`,
+`entries`, `count`), and any standard executable directory that currently holds
+`security.capability` xattrs is reported under its matching source label.
