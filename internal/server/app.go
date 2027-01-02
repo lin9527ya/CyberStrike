@@ -767,6 +767,7 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 				logger.Warn("shaping probe result handling failed", "session_id", sessionID, "rollout_id", res.GetRolloutId(), "err", err)
 			}
 		})
+		gw.SetTelemetryHandler(app.observeBofAsyncTelemetry)
 	}
 	app.rolloutDone = make(chan struct{})
 	go runShapingRolloutWorker(appCtx, rolloutSvc, app.rolloutDone)

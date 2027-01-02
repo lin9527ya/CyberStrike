@@ -487,6 +487,14 @@ async fn stop_job(p: &Params) -> Result<CapResult, CapError> {
     Ok(struct_result(snapshot_value(&job, "stop", 0)))
 }
 
+/// Summary snapshots of retained async BOF jobs (all states) for telemetry
+/// reconciliation. Never includes output content.
+pub(crate) fn telemetry_snapshot() -> Vec<Value> {
+    prune_finished();
+    let list = jobs().lock().unwrap().iter().cloned().collect::<Vec<_>>();
+    list.iter().map(summary_value).collect()
+}
+
 fn list_jobs(p: &Params) -> Result<CapResult, CapError> {
     reject_present(p, &["job_id", "offset", "path", "coff_base64", "args_base64", "entry", "timeout_ms"])?;
     prune_finished();

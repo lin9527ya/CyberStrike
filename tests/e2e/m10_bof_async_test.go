@@ -103,6 +103,17 @@ func TestM10BofAsyncJobLifecycle(t *testing.T) {
 	if reg["kind"] != "bof_async" || reg["session_id"] != sessionID {
 		t.Fatalf("completed job registry entry mismatch: %+v", reg)
 	}
+
+	// A second job is never polled by the operator; Workhorse telemetry
+	// carries its state and the server registry reaches COMPLETED on its own.
+	_, autoStart := runBofAsyncAction(t, e, sessionID, map[string]any{"path": demo})
+	autoID, _ := autoStart["job_id"].(string)
+	if !strings.HasPrefix(autoID, "bofjob-") {
+		t.Fatalf("auto-sync job start result: %+v", autoStart)
+	}
+	if reg := waitBofAsyncRegistryState(t, e, autoID, "COMPLETED"); reg["kind"] != "bof_async" {
+		t.Fatalf("telemetry-reconciled job registry entry mismatch: %+v", reg)
+	}
 	// Repeated poll from an explicit offset remains readable.
 	_, pollAgain := runBofAsyncAction(t, e, sessionID, map[string]any{"action": "poll", "job_id": jobID, "offset": 0})
 	if pollAgain["state"] != "COMPLETED" || pollAgain["return_value"] != float64(15) {
@@ -138,16 +149,17 @@ func TestM10BofAsyncJobLifecycle(t *testing.T) {
 	}
 	waitBofAsyncRegistryState(t, e, timeoutID, "FAILED")
 
-	// A timed-out job that is never polled is closed by the server deadline
-	// reaper once the Workhorse deadline plus grace period elapses.
+	// A timed-out job that is never polled is closed without operator action:
+	// Workhorse telemetry reports the FAILED state (and the server deadline
+	// reaper is the fallback if telemetry never arrives).
 	_, reapedStart := runBofAsyncAction(t, e, sessionID, map[string]any{"path": spin, "timeout_ms": 1000})
 	reapedID, _ := reapedStart["job_id"].(string)
 	if !strings.HasPrefix(reapedID, "bofjob-") || reapedStart["state"] != "RUNNING" {
 		t.Fatalf("reaped job start result: %+v", reapedStart)
 	}
 	reaped := waitBofAsyncRegistryState(t, e, reapedID, "FAILED")
-	if errText, _ := reaped["error"].(string); !strings.Contains(errText, "deadline exceeded") {
-		t.Fatalf("reaped job error = %q, want deadline exceeded", errText)
+	if errText, _ := reaped["error"].(string); !strings.Contains(errText, "timed out") && !strings.Contains(errText, "deadline exceeded") {
+		t.Fatalf("reaped job error = %q, want timed out/deadline exceeded", errText)
 	}
 
 	// List reports no active jobs and retains the finished job records.

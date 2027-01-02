@@ -122,6 +122,10 @@ type Gateway struct {
 	// shapingProbeHandler receives in-band ShapingProbeResult control frames
 	// reported by canary implants (M9 canary rollout).
 	shapingProbeHandler func(ctx context.Context, sessionID string, res *pb.ShapingProbeResult)
+	// telemetryHandler receives bounded FRAME_TYPE_TELEMETRY payloads after
+	// task results in the same poll have been committed (used for async BOF
+	// job reconciliation).
+	telemetryHandler func(sessionID string, payload []byte)
 	// dnsOpts configures the DNS TXT tunnel carrier (SetDNSOptions).
 	dnsOpts DNSOptions
 }
@@ -148,6 +152,12 @@ func (g *Gateway) SetOOBHub(h *oob.Hub) { g.oobHub = h }
 // ShapingProbeResult control frames received from implants.
 func (g *Gateway) SetShapingProbeHandler(fn func(ctx context.Context, sessionID string, res *pb.ShapingProbeResult)) {
 	g.shapingProbeHandler = fn
+}
+
+// SetTelemetryHandler registers a callback for bounded telemetry payloads.
+// It runs synchronously after task results from the same poll are committed.
+func (g *Gateway) SetTelemetryHandler(fn func(sessionID string, payload []byte)) {
+	g.telemetryHandler = fn
 }
 
 // serveRelayedHTTP executes a child's relayed HTTP carrier request against
@@ -608,6 +618,7 @@ func (g *Gateway) processPoll(ctx context.Context, transportID string, body []by
 
 	var results []*pb.TaskResult
 	var blobReplies []*pb.ControlMessage
+	var telemetryPayloads [][]byte
 	for _, frame := range bundle.GetFrames() {
 		switch frame.GetHeader().GetType() {
 		case pb.FrameType_FRAME_TYPE_CONTROL:
@@ -655,6 +666,9 @@ func (g *Gateway) processPoll(ctx context.Context, transportID string, body []by
 					limit = 16 << 10
 				}
 				telemetry := append([]byte(nil), payload[:limit]...)
+				if g.telemetryHandler != nil {
+					telemetryPayloads = append(telemetryPayloads, telemetry)
+				}
 				go g.persistTelemetryObservation(t.sessionID, frame, telemetry)
 			}
 		case pb.FrameType_FRAME_TYPE_PIVOT:
@@ -678,6 +692,11 @@ func (g *Gateway) processPoll(ctx context.Context, transportID string, body []by
 	if err := g.tasks.HandleResults(ctx, t.sessionID, results); err != nil {
 		g.logger.Error("task result handling failed", "session_id", t.sessionID, "err", err)
 		return nil, http.StatusInternalServerError, "result handling failed"
+	}
+	if g.telemetryHandler != nil {
+		for _, payload := range telemetryPayloads {
+			g.telemetryHandler(t.sessionID, payload)
+		}
 	}
 	now := g.now()
 	touch, err := g.tasks.TouchSession(ctx, t.sessionID, now)

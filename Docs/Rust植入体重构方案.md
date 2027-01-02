@@ -518,3 +518,9 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 - `internal/server/jobs.go`：`jobSpec`/`jobRecord.DeadlineAt`；`setBytesOut(jobID,total)` 累计最大值；`expiredBofAsync(now,grace)`；`finishJob` 返回是否首次完成。
 - `internal/server/jobs_bof.go`：start 结果 `deadline_at_ms` 写入 Job 截止时间；poll/stop 结果 `output_bytes` 更新 `bytes_out`（不保存输出）；`reapExpiredBofAsyncJobs` 将 deadline+5s 仍活动的 `bof_async` Job 置 FAILED（`async BOF deadline exceeded (no terminal poll observed)`）并只写一次 `job.closed`；`runBofAsyncReaper` 1s ticker 由 App.Start 启动、Close 等待。
 - 测试：`jobs_bof_test.go` bytes_out 12→25、`TestBofAsyncDeadlineReaper`；Linux e2e `TestM10BofAsyncJobLifecycle` 增补未 poll 超时作业由 reaper 转 FAILED，PASS 108.75s；Go short/vet/build 通过；Rust 未改（91/85、81/76）。边界：仅记录 bytes_out 数值不存输出内容；仅按 start deadline 对账（提前完成未 poll 的 Job 暂显 RUNNING 至 deadline+5s 被清理或 poll/stop 更新）；不主动轮询、不跨重启恢复；grace 5s。
+
+### 隐蔽基线：异步 BOF 作业遥测自动对账（2027-01-02）
+
+- Rust `telemetry.rs`：`TelemetrySnapshot.bof_jobs` 可选列表（空则省略）；`bof_job.rs` `telemetry_snapshot()` 返回保留作业 summary（`job_id`/`state`/`output_bytes`/`deadline_at_ms`/`error` 等，无输出内容）。`main.rs` 通过 `bof_jobs_sent`/`pending_bof_jobs_sig` 在作业摘要非空且变化时于下次 poll 附带 telemetry 帧，poll 成功后才记为已发送。
+- Gateway `SetTelemetryHandler` 收集 16 KiB 截断 telemetry payload，在 `HandleResults` 提交后同步调用 handler；服务端 `observeBofAsyncTelemetry` 解析 `bof_jobs`，过滤非法/未知/跨 session 条目，更新 `bytes_out`，终态幂等 `finishJob`。App.Start 完成接线。
+- 测试：Rust `task_start_limiter_and_telemetry_frame`；Go `TestBofAsyncTelemetryReconcilesServerJob`；Linux e2e `TestM10BofAsyncJobLifecycle` 增补未 poll 作业遥测自动 COMPLETED 与超时 spin 作业遥测 FAILED，PASS 41.23s；Rust 91/85、81/76，gateway/server/Go short/vet/build 通过。边界：仅在下次 poll 时携带（非实时），保留作业摘要最多 32 条且无输出内容；忽略未注册 Job，Teamserver/Workhorse 重启后依赖 reaper 兜底；telemetry 16 KiB 截断解析失败忽略；不主动唤醒、不流式转发。

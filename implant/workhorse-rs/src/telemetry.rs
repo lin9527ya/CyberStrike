@@ -27,6 +27,10 @@ pub struct TelemetrySnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub traffic_tasks_per_min: Option<u32>,
     pub interactive_boost: bool,
+    /// Async BOF job summaries (state/output_bytes/deadline_at_ms/error) used
+    /// by the server for automatic job reconciliation. Empty unless jobs exist.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bof_jobs: Vec<serde_json::Value>,
 }
 
 pub fn build_telemetry_frame(snap: &TelemetrySnapshot) -> Result<pb::Frame, String> {

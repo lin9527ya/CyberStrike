@@ -181,6 +181,44 @@ func (a *App) observeTaskResult(_ context.Context, ev task.ResultEvent) {
 	}
 }
 
+type bofAsyncTelemetryJob struct {
+	JobID        string `json:"job_id"`
+	State        string `json:"state"`
+	OutputBytes  int64  `json:"output_bytes"`
+	DeadlineAtMS int64  `json:"deadline_at_ms"`
+	Error        string `json:"error"`
+}
+
+// observeBofAsyncTelemetry reconciles active server-side async BOF jobs from
+// a Workhorse telemetry snapshot. Unknown/invalid jobs and jobs from another
+// session are ignored; terminal states close the server job idempotently.
+func (a *App) observeBofAsyncTelemetry(sessionID string, payload []byte) {
+	if a == nil || a.jobManager() == nil || len(payload) == 0 {
+		return
+	}
+	var snap struct {
+		BofJobs []bofAsyncTelemetryJob `json:"bof_jobs"`
+	}
+	if err := json.Unmarshal(payload, &snap); err != nil || len(snap.BofJobs) == 0 {
+		return
+	}
+	for _, j := range snap.BofJobs {
+		if !validBofAsyncJobID(j.JobID) {
+			continue
+		}
+		rec := a.jobManager().get(j.JobID)
+		if rec == nil || !a.jobManager().isActive(j.JobID) || rec.sessionID != sessionID {
+			continue
+		}
+		if j.OutputBytes > 0 {
+			a.jobManager().setBytesOut(j.JobID, uint64(j.OutputBytes))
+		}
+		if isTerminalBofAsyncState(j.State) {
+			a.finishJob(j.JobID, mapBofAsyncJobState(j.State), j.Error)
+		}
+	}
+}
+
 const (
 	bofAsyncReapInterval = time.Second
 	bofAsyncReapGrace    = 5 * time.Second

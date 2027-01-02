@@ -251,3 +251,66 @@ func TestBofAsyncDeadlineReaper(t *testing.T) {
 		t.Fatalf("job.closed count = %d, want 1", closed)
 	}
 }
+
+func TestBofAsyncTelemetryReconcilesServerJob(t *testing.T) {
+	env := newWebTestEnv(t)
+	world := worldmodel.New(env.app.store)
+	tasks := task.New(env.app.store, world, nil)
+	tasks.SetResultObserver(env.app.observeTaskResult)
+	env.app.tasks = tasks
+	sid := "sess-bof-telemetry"
+	seedBofAsyncServerSession(t, env, sid)
+
+	const jobID = "bofjob-3333333333333333"
+	start := createDispatchBofTask(t, env.app, sid, "bof-tele-start", "trace-bof-tele", `{"action":"start","path":"/tmp/demo.o"}`)
+	commitBofStructResult(t, env.app, sid, start.GetTaskId(), map[string]any{
+		"supported": true, "action": "start", "job_id": jobID, "state": "RUNNING", "entry": "go",
+		"deadline_at_ms": time.Now().Add(time.Minute).UnixMilli(),
+	})
+	if rec := env.app.jobManager().get(jobID); rec == nil || rec.snapshot().GetState() != jobStateRunning {
+		t.Fatalf("start did not register job: %+v", rec)
+	}
+
+	telemetry := func(fields map[string]any) []byte {
+		raw, err := json.Marshal(map[string]any{"bof_jobs": []map[string]any{fields}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	// Wrong session or invalid id must be ignored.
+	env.app.observeBofAsyncTelemetry("other-session", telemetry(map[string]any{
+		"job_id": jobID, "state": "COMPLETED",
+	}))
+	env.app.observeBofAsyncTelemetry(sid, telemetry(map[string]any{
+		"job_id": "bad-id", "state": "COMPLETED",
+	}))
+	if got := env.app.jobManager().get(jobID).snapshot(); got.GetState() != jobStateRunning {
+		t.Fatalf("ignored telemetry changed job to %+v", got)
+	}
+	// Running telemetry updates bytes_out.
+	env.app.observeBofAsyncTelemetry(sid, telemetry(map[string]any{
+		"job_id": jobID, "state": "RUNNING", "output_bytes": 7,
+	}))
+	if got := env.app.jobManager().get(jobID).snapshot(); got.GetState() != jobStateRunning || got.GetBytesOut() != 7 {
+		t.Fatalf("running telemetry job = %+v", got)
+	}
+	// Terminal telemetry closes the job and emits job.closed once.
+	env.app.observeBofAsyncTelemetry(sid, telemetry(map[string]any{
+		"job_id": jobID, "state": "COMPLETED", "output_bytes": 20,
+	}))
+	got := env.app.jobManager().get(jobID).snapshot()
+	if got.GetState() != jobStateCompleted || got.GetBytesOut() != 20 || got.GetCancelable() {
+		t.Fatalf("completed telemetry job = %+v", got)
+	}
+	env.app.observeBofAsyncTelemetry(sid, telemetry(map[string]any{
+		"job_id": jobID, "state": "COMPLETED", "output_bytes": 20,
+	}))
+	var closed int
+	if err := env.app.store.DB().QueryRow(`SELECT COUNT(1) FROM outbox WHERE topic = 'job.closed' AND aggregate_id = ?`, jobID).Scan(&closed); err != nil {
+		t.Fatalf("count job.closed: %v", err)
+	}
+	if closed != 1 {
+		t.Fatalf("job.closed count = %d, want 1", closed)
+	}
+}

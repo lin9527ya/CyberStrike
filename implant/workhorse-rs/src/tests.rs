@@ -786,6 +786,7 @@ fn task_start_limiter_and_telemetry_frame() {
         tasks_completed: 4, tasks_failed: 1, tasks_running: 1, tasks_queued: 0,
         blob_pending: false, pivots_active: 0, traffic_blob_kbps: None,
         traffic_tasks_per_min: Some(30), interactive_boost: true,
+        bof_jobs: Vec::new(),
     };
     let frame = crate::telemetry::build_telemetry_frame(&snap).unwrap();
     let h = frame.header.unwrap();
@@ -796,6 +797,15 @@ fn task_start_limiter_and_telemetry_frame() {
     assert_eq!(v["traffic_tasks_per_min"], 30);
     assert!(v.get("traffic_blob_kbps").is_none());
     assert_eq!(v["interactive_boost"], true);
+    let mut with_jobs = snap.clone();
+    with_jobs.bof_jobs = vec![serde_json::json!({
+        "job_id": "bofjob-0123456789abcdef", "state": "COMPLETED", "output_bytes": 12
+    })];
+    let frame = crate::telemetry::build_telemetry_frame(&with_jobs).unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&frame.payload).unwrap();
+    assert_eq!(v["bof_jobs"][0]["job_id"], "bofjob-0123456789abcdef");
+    assert_eq!(v["bof_jobs"][0]["state"], "COMPLETED");
+    assert_eq!(v["bof_jobs"][0]["output_bytes"], 12);
 }
 
 #[tokio::test]

@@ -287,6 +287,8 @@ async fn run(mut client: Client, cfg: &ImplantConfig) -> Result<(), String> {
     let stats_start = Instant::now();
     let mut poll_count: u64 = 0;
     let mut next_telemetry_at: Option<Instant> = None;
+    let mut bof_jobs_sent: Option<String> = None;
+    let mut pending_bof_jobs_sig: Option<String> = None;
     let mut backoff = Duration::from_secs(1);
     let max_backoff = Duration::from_secs(15);
     loop {
@@ -391,7 +393,15 @@ async fn run(mut client: Client, cfg: &ImplantConfig) -> Result<(), String> {
             let telemetry_due = next_telemetry_at
                 .map(|t| Instant::now() >= t)
                 .unwrap_or(true);
-            if telemetry_due {
+            let bof_jobs = crate::bof_job::telemetry_snapshot();
+            let bof_sig = if bof_jobs.is_empty() {
+                String::new()
+            } else {
+                serde_json::to_string(&bof_jobs).unwrap_or_default()
+            };
+            let bof_due = !bof_sig.is_empty() && bof_jobs_sent.as_deref() != Some(bof_sig.as_str());
+            pending_bof_jobs_sig = None;
+            if telemetry_due || bof_due {
                 let (running, queued) = rt.snapshot();
                 let (completed, failed) = rt.task_counts();
                 let snap = TelemetrySnapshot {
@@ -409,9 +419,15 @@ async fn run(mut client: Client, cfg: &ImplantConfig) -> Result<(), String> {
                     traffic_blob_kbps: if client.blob_kbps > 0 { Some(client.blob_kbps) } else { None },
                     traffic_tasks_per_min: if client.tasks_per_min > 0 { Some(client.tasks_per_min) } else { None },
                     interactive_boost: rt.interactive_boosted() || pivots.pty_active() > 0,
+                    bof_jobs: bof_jobs.clone(),
                 };
                 match build_telemetry_frame(&snap) {
-                    Ok(tf) => extra_frames.push(tf),
+                    Ok(tf) => {
+                        extra_frames.push(tf);
+                        if bof_due {
+                            pending_bof_jobs_sig = Some(bof_sig);
+                        }
+                    }
                     Err(e) => eprintln!("telemetry frame encode failed: {e}"),
                 }
             }
@@ -430,6 +446,9 @@ async fn run(mut client: Client, cfg: &ImplantConfig) -> Result<(), String> {
                     poll_count += 1;
                     if telemetry_due {
                         next_telemetry_at = Some(Instant::now() + Duration::from_secs(TELEMETRY_INTERVAL_SECS));
+                    }
+                    if let Some(sig) = pending_bof_jobs_sig.take() {
+                        bof_jobs_sent = Some(sig);
                     }
                     poll_resp = Some(resp);
                 }
