@@ -529,3 +529,9 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - `src/bof_job.rs`：全局 `WAKE` 注册主循环 `Arc<Notify>`；`read_output_lines` 收到 `done` JSONL 与 monitor 任务把 `RUNNING` 改为终态（COMPLETED/FAILED/STOPPED）后，释放 JobState 锁并调用 `wake_main()`；`main.rs` 在 `TaskRuntime::new` 后注册 `notify.clone()`，令 idle sleep 提前结束，下一轮循环通过既有 `bof_jobs_sent` 签名比较在 poll 中发送遥测。
 - 测试：Rust `bof_job::wake_tests::done_output_wakes_registered_notify`；Windows 92/86、Linux 82/77；Linux e2e `TestM10BofAsyncJobLifecycle` PASS 106.59s；Go 未改。边界：仅异步 BOF 终态唤醒，不因输出增量/中间状态或其它事件唤醒，不是通用事件调度器/长周期定时器；仍需下一次 poll 送达遥测；主循环忙时通知可能无等待者，由下一轮签名比较补发；不改连接/心跳/睡眠策略。
+
+### 隐蔽基线：异步 BOF 作业遥测恢复与重连快照补发（2027-01-02）
+
+- `internal/server/jobs_bof.go`：telemetry `entry` 解析；未知 `bofjob-*` 非终态条目经 `registerRecoveredBofAsyncJob`（查会话 VRF、SN `async BOF <entry>`、deadline、operator `operator`、新 trace、recovered=true、Cancel 复用 stop）重建服务端 Job，并继续更新 bytes_out/终态；终态未知条目与无会话条目忽略。
+- `main.rs`：初始/重密钥握手成功重置 `bof_jobs_sent = None`，重连后下一轮 poll 重新携带 `bof_jobs` telemetry。
+- 测试：新增 `TestBofAsyncTelemetryRecoversUnknownRunningJob`；Windows 92/86、Linux 82/77；Linux e2e `TestM10BofAsyncJobLifecycle` PASS 89.59s；Go 短测/vet/build 通过。边界：注册表不落盘、仅恢复 RUNNING 作业、历史不恢复、恢复 operator/trace 为通用/新生成、Workhorse 重启仍丢失、不转发输出内容。

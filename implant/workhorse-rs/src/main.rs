@@ -305,6 +305,9 @@ async fn run(mut client: Client, cfg: &ImplantConfig) -> Result<(), String> {
             match client.handshake(0).await {
                 Ok(()) => {
                     backoff = Duration::from_secs(1);
+                    // Re-send any async BOF job snapshot after a fresh
+                    // handshake so a restarted Teamserver can recover it.
+                    bof_jobs_sent = None;
                     eprintln!("session established session_id={} key_epoch={}", client.session_id, client.epoch);
                 }
                 Err(ClientError::TransportLost) | Err(ClientError::EpochConflict) => {
@@ -326,10 +329,13 @@ async fn run(mut client: Client, cfg: &ImplantConfig) -> Result<(), String> {
         if client.rekey_to > client.epoch {
             let target = client.rekey_to;
             match client.handshake(target).await {
-                Ok(()) => eprintln!(
-                    "transport rekeyed session_id={} key_epoch={} server_key_epoch={}",
-                    client.session_id, client.epoch, client.server_key_epoch
-                ),
+                Ok(()) => {
+                    bof_jobs_sent = None;
+                    eprintln!(
+                        "transport rekeyed session_id={} key_epoch={} server_key_epoch={}",
+                        client.session_id, client.epoch, client.server_key_epoch
+                    );
+                }
                 Err(ClientError::EpochConflict) => {
                     eprintln!("rekey epoch conflict; resetting transport");
                     client.reset_transport();

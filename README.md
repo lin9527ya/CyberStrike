@@ -1046,6 +1046,11 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     与 `internal/server/inproc_restart_test.go`（死手锁后同进程口令重启）。
   - M11 后续仍待：SSO/外部身份、团队级数据库分区、72h 真实长稳运行与更大规模
     压测、FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 外部托管化。
+- **P1/M13 隐蔽基线第十七批：异步 BOF 作业遥测恢复与重连快照补发（2027-01-02）**：
+  - `internal/server/jobs_bof.go`：telemetry 条目新增 `entry` 字段解析；`observeBofAsyncTelemetry` 遇到未知 `bofjob-*` 条目时：终态忽略，非终态调用 `registerRecoveredBofAsyncJob(sessionID, job)`——按遥测 `sessionID` 查询会话 `vrf_id`（会话不存在则忽略），以 `entry`/`deadline_at_ms` 重建服务端 Job（kind `bof_async`、summary `async BOF <entry>`、operator `operator`、新 trace id、`params_json` 含 `recovered:true`、Cancel 回调复用 `stopBofAsyncJob`），随后同帧继续应用 `output_bytes` 与终态映射；并发重复注册失败时回读已存在记录；非法 id/未知 session 仍忽略。
+  - `implant/workhorse-rs/src/main.rs`：初始握手成功与 rekey 握手成功分支重置 `bof_jobs_sent = None`，使传输重连/TLS 重密钥后（包括 Teamserver 重启重连）下一轮 poll 即使作业摘要签名未变也会重新携带 `bof_jobs` telemetry，配合服务端遥测恢复逻辑还原仍存活的异步 BOF 作业。
+  - 测试：`internal/server/jobs_bof_test.go` 新增 `TestBofAsyncTelemetryRecoversUnknownRunningJob`（未知 session 忽略、未知 RUNNING Job 经遥测恢复为可取消的 `bof_async` Job 且 `bytes_out=5`、params 含 recovered、随后 COMPLETED 终态关闭且 `bytes_out=9`、未知终态条目不被注册）；回归 `TestBofAsyncDeadlineReaper`/`TestBofAsyncTelemetryReconcilesServerJob`；Linux e2e `TestM10BofAsyncJobLifecycle` 回归 PASS 89.59s。验证：Windows Rust 92 正常/86 ghost、Linux（WSL2）82/77、`go test ./internal/server -count=1` 通过；Go `go test -short ./...`、`go vet ./...`、`go build ./...` 通过。
+  - 边界：服务端 Job 注册表仍不落盘，恢复依赖 Workhorse 进程存活且保留作业内存态；仅恢复非终态（RUNNING）作业，Teamserver 重启期间已结束的作业历史不恢复；恢复后的 operator 为通用 `operator`、trace id 为新生成（无法还原原 start 任务 actor/trace）；恢复发生在重连握手成功后第一次携带 telemetry 的 poll；Workhorse 重启仍丢失全部作业；不恢复/不转发输出内容。
 - **P1/M13 隐蔽基线第十六批：异步 BOF 终态事件驱动唤醒（2027-01-02）**：
   - `implant/workhorse-rs/src/bof_job.rs`：新增全局唤醒回调 `WAKE`（`OnceLock<Mutex<Option<Arc<Notify>>>>`）与 `set_wake_notify(Arc<Notify>)`/`wake_main()`（`notify_waiters()`）；仅在异步 BOF 状态从 `RUNNING` 转入终态（`COMPLETED`/`FAILED`/`STOPPED`）时唤醒主循环——`read_output_lines` 处理 helper `done` JSONL 行（`COMPLETED` 或带 error 的 `FAILED`）后触发；monitor 任务在 `stop_rx`/deadline/进程退出/异常路径把 `RUNNING` 置为 `STOPPED`/`FAILED` 后触发；中间输出片段不唤醒，避免无谓轮询。
   - `main.rs`：`TaskRuntime::new` 后注册 `bof_job::set_wake_notify(notify.clone())`；主循环 idle sleep 的 `notify` 监听因此会在异步 BOF 结束时立即返回，下一轮循环检测到 `bof_jobs` 摘要签名变化并把 telemetry 帧随 poll 发出（无额外轮询线程/定时器，不改变作业运行期间的 poll 节奏）。

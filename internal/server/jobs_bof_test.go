@@ -314,3 +314,56 @@ func TestBofAsyncTelemetryReconcilesServerJob(t *testing.T) {
 		t.Fatalf("job.closed count = %d, want 1", closed)
 	}
 }
+
+func TestBofAsyncTelemetryRecoversUnknownRunningJob(t *testing.T) {
+	env := newWebTestEnv(t)
+	world := worldmodel.New(env.app.store)
+	tasks := task.New(env.app.store, world, nil)
+	tasks.SetResultObserver(env.app.observeTaskResult)
+	env.app.tasks = tasks
+	sid := "sess-bof-recover"
+	seedBofAsyncServerSession(t, env, sid)
+
+	telemetry := func(jobID, state string, outputBytes int64) []byte {
+		raw, err := json.Marshal(map[string]any{"bof_jobs": []map[string]any{{
+			"job_id": jobID, "entry": "go", "state": state,
+			"output_bytes":   outputBytes,
+			"deadline_at_ms": time.Now().Add(time.Minute).UnixMilli(),
+			"error":          "",
+		}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+
+	// Unknown sessions are ignored.
+	env.app.observeBofAsyncTelemetry("missing-session", telemetry("bofjob-5555555555555555", "RUNNING", 1))
+	if env.app.jobManager().get("bofjob-5555555555555555") != nil {
+		t.Fatal("recovered job registered for missing session")
+	}
+
+	// Running telemetry for an unknown job registers it (Teamserver restart recovery).
+	const recoveredID = "bofjob-4444444444444444"
+	env.app.observeBofAsyncTelemetry(sid, telemetry(recoveredID, "RUNNING", 5))
+	rec := env.app.jobManager().get(recoveredID)
+	if rec == nil {
+		t.Fatal("running job was not recovered from telemetry")
+	}
+	snap := rec.snapshot()
+	if snap.GetKind() != jobKindBofAsync || snap.GetState() != jobStateRunning || !snap.GetCancelable() ||
+		snap.GetSessionId() != sid || snap.GetVrfId() != "vrf-lab" || snap.GetSummary() != "async BOF go" ||
+		snap.GetOperator() != "operator" || snap.GetBytesOut() != 5 || !strings.Contains(snap.GetParamsJson(), "recovered") {
+		t.Fatalf("recovered job = %+v", snap)
+	}
+	// Terminal telemetry closes the recovered job; subsequent unknown terminal snapshots are ignored.
+	env.app.observeBofAsyncTelemetry(sid, telemetry(recoveredID, "COMPLETED", 9))
+	if got := env.app.jobManager().get(recoveredID).snapshot(); got.GetState() != jobStateCompleted || got.GetBytesOut() != 9 {
+		t.Fatalf("completed recovered job = %+v", got)
+	}
+	const terminalUnknown = "bofjob-6666666666666666"
+	env.app.observeBofAsyncTelemetry(sid, telemetry(terminalUnknown, "COMPLETED", 3))
+	if env.app.jobManager().get(terminalUnknown) != nil {
+		t.Fatal("unknown terminal job should not be registered as active")
+	}
+}

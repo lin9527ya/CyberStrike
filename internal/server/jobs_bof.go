@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/id"
 	"github.com/cyberstrike/cyberstrike/internal/task"
 )
 
@@ -183,6 +184,7 @@ func (a *App) observeTaskResult(_ context.Context, ev task.ResultEvent) {
 
 type bofAsyncTelemetryJob struct {
 	JobID        string `json:"job_id"`
+	Entry        string `json:"entry"`
 	State        string `json:"state"`
 	OutputBytes  int64  `json:"output_bytes"`
 	DeadlineAtMS int64  `json:"deadline_at_ms"`
@@ -207,7 +209,18 @@ func (a *App) observeBofAsyncTelemetry(sessionID string, payload []byte) {
 			continue
 		}
 		rec := a.jobManager().get(j.JobID)
-		if rec == nil || !a.jobManager().isActive(j.JobID) || rec.sessionID != sessionID {
+		if rec == nil {
+			// Recover an active job that is unknown to this server process
+			// (e.g. Teamserver restarted while the Workhorse job kept running).
+			if isTerminalBofAsyncState(j.State) {
+				continue
+			}
+			rec = a.registerRecoveredBofAsyncJob(sessionID, j)
+			if rec == nil {
+				continue
+			}
+		}
+		if !a.jobManager().isActive(j.JobID) || rec.sessionID != sessionID {
 			continue
 		}
 		if j.OutputBytes > 0 {
@@ -217,6 +230,49 @@ func (a *App) observeBofAsyncTelemetry(sessionID string, payload []byte) {
 			a.finishJob(j.JobID, mapBofAsyncJobState(j.State), j.Error)
 		}
 	}
+}
+
+// registerRecoveredBofAsyncJob re-registers a running async BOF job reported
+// by Workhorse telemetry when the server registry no longer has it.
+func (a *App) registerRecoveredBofAsyncJob(sessionID string, j bofAsyncTelemetryJob) *jobRecord {
+	if a == nil || a.store == nil || a.jobManager() == nil || !validBofAsyncJobID(j.JobID) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var vrfID string
+	if err := a.store.DB().QueryRowContext(ctx, `SELECT vrf_id FROM sessions WHERE session_id = ?`, sessionID).Scan(&vrfID); err != nil {
+		return nil
+	}
+	entry := strings.TrimSpace(j.Entry)
+	if entry == "" {
+		entry = "go"
+	}
+	if len(entry) > 128 {
+		entry = entry[:128]
+	}
+	var deadlineAt time.Time
+	if j.DeadlineAtMS > 0 {
+		deadlineAt = time.UnixMilli(j.DeadlineAtMS).UTC()
+	}
+	jobID, sid, vrf, traceID := j.JobID, sessionID, vrfID, id.New()
+	operator := "operator"
+	meta, _ := json.Marshal(map[string]any{
+		"job_id": jobID, "entry": entry, "recovered": true,
+	})
+	_, err := a.registerJob(ctx, jobSpec{
+		JobID: jobID, Kind: jobKindBofAsync, SessionID: sid, VRFID: vrf,
+		Summary: "async BOF " + entry, Operator: operator, Target: entry,
+		TraceID: traceID, ParamsJSON: string(meta), DeadlineAt: deadlineAt,
+		Cancel: func(reason string) error {
+			return a.stopBofAsyncJob(jobID, sid, vrf, operator, traceID, reason)
+		},
+	})
+	if err != nil {
+		// A concurrent telemetry frame may have registered it first.
+		return a.jobManager().get(jobID)
+	}
+	return a.jobManager().get(jobID)
 }
 
 const (
