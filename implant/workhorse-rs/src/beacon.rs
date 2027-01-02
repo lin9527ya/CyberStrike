@@ -2,12 +2,17 @@
 //! internal/beacon/windows.go. Callbacks are native function pointers backed
 //! by a generated trampoline per API that jumps to a global x64 dispatcher.
 
+pub type BeaconSink = Box<dyn FnMut(&[u8]) + Send>;
+
 #[cfg(not(windows))]
 pub struct BeaconContext;
 
 #[cfg(not(windows))]
 impl BeaconContext {
     pub fn new() -> Self {
+        Self
+    }
+    pub fn new_with_sink(_sink: Option<BeaconSink>) -> Self {
         Self
     }
     pub fn resolve(&self, _name: &str) -> Option<usize> {
@@ -115,6 +120,7 @@ mod imp {
     struct BeaconInner {
         output: Vec<u8>,
         values: HashMap<String, usize>,
+        sink: Option<crate::beacon::BeaconSink>,
     }
 
     static ACTIVE: OnceLock<Mutex<Option<Arc<Mutex<BeaconInner>>>>> = OnceLock::new();
@@ -195,7 +201,11 @@ mod imp {
 
     impl BeaconContext {
         pub fn new() -> Self {
-            let inner = Arc::new(Mutex::new(BeaconInner { output: Vec::new(), values: HashMap::new() }));
+            Self::new_with_sink(None)
+        }
+
+        pub fn new_with_sink(sink: Option<crate::beacon::BeaconSink>) -> Self {
+            let inner = Arc::new(Mutex::new(BeaconInner { output: Vec::new(), values: HashMap::new(), sink }));
             *active_slot().lock().unwrap() = Some(inner.clone());
             let _ = callbacks();
             Self { inner }
@@ -746,6 +756,9 @@ mod imp {
                     with_ctx(
                         |ctx| {
                             ctx.output.extend_from_slice(s.as_bytes());
+                            if let Some(sink) = ctx.sink.as_mut() {
+                                sink(s.as_bytes());
+                            }
                         },
                         (),
                     );
@@ -757,6 +770,9 @@ mod imp {
                     with_ctx(
                         |ctx| {
                             ctx.output.extend_from_slice(&bytes);
+                            if let Some(sink) = ctx.sink.as_mut() {
+                                sink(&bytes);
+                            }
                         },
                         (),
                     );

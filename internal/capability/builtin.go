@@ -171,7 +171,7 @@ var builtins = []Builtin{
 	{
 		ID: "linux.bof", Version: "0.3.0",
 		Summary:          "Load and execute an x86-64 COFF object (BOF) from a path or inline base64.",
-		ParamsSchemaJSON: `{"type":"object","properties":{"path":{"type":"string"},"coff_base64":{"type":"string"},"args_base64":{"type":"string"},"entry":{"type":"string","default":"go"},"timeout_ms":{"type":"integer","minimum":1,"maximum":600000,"default":30000}},"additionalProperties":false}`,
+		ParamsSchemaJSON: `{"type":"object","properties":{"path":{"type":"string"},"coff_base64":{"type":"string"},"args_base64":{"type":"string"},"entry":{"type":"string","default":"go"},"timeout_ms":{"type":"integer","minimum":1,"maximum":600000,"default":30000},"in_process":{"type":"boolean","default":false}},"additionalProperties":false}`,
 		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
 		IntentTags: []string{"execution", "code_execution"}, RiskPoints: 30,
 		MutatesState: true, FootprintKind: "FILE", CleanupRecipeID: "linux.rm",
@@ -182,6 +182,24 @@ var builtins = []Builtin{
 		OS: []string{"linux"}, Arch: []string{"amd64"},
 		ImplantClasses: []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
 		MinIntegrity:   pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+	},
+	{
+		ID: "linux.bof_async", Version: "0.1.0",
+		Summary:          "Start, poll, stop or list asynchronous isolated COFF BOF jobs with streamed Beacon output (human-only high-noise sensor runtime).",
+		ParamsSchemaJSON: `{"type":"object","properties":{"action":{"type":"string","enum":["start","poll","stop","list"],"default":"start"},"path":{"type":"string"},"coff_base64":{"type":"string"},"args_base64":{"type":"string"},"entry":{"type":"string","default":"go"},"timeout_ms":{"type":"integer","minimum":1000,"maximum":1800000,"default":300000},"job_id":{"type":"string"},"offset":{"type":"integer","minimum":0,"maximum":1048576,"default":0}},"additionalProperties":false}`,
+		NoiseTier:        3, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_MOST_ONCE,
+		IntentTags: []string{"execution", "code_execution", "sensor"}, RiskPoints: 30,
+		OutputNormalizer: "norm.linux.bof_async.v1", TaintOutput: true,
+		AIAllowed: false, MaxDeceptionScore: 40, RequiresCleanState: true,
+		EDRMatrix: map[string]string{
+			"crowdstrike_falcon": "HIGH_DETECTION", "windows_defender": "HIGH_DETECTION",
+			"sentinelone": "HIGH_DETECTION",
+		},
+		LeaseMode: pb.LeaseMode_LEASE_MODE_EXCLUSIVE_MUTATE, ExecUnit: pb.ExecUnit_EXEC_UNIT_COFF_BOF,
+		OS: []string{"linux", "windows"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		DefaultTimeoutSec: 15,
 	},
 	{
 		ID: "linux.bof_pe", Version: "0.1.0",
@@ -874,6 +892,7 @@ var LinuxPTYPlugin = Builtin{
 var aliases = map[string]string{
 	"whoami": "linux.whoami", "hostname": "linux.hostname", "ps": "linux.ps",
 	"ls": "linux.ls", "cat": "linux.cat", "stat": "linux.stat", "upload": "linux.upload", "rm": "linux.rm", "bof": "linux.bof", "bof_pe": "linux.bof_pe",
+	"bof_async": "linux.bof_async", "bof-async": "linux.bof_async",
 	"p2p_listen": "linux.p2p_listen", "upload_chunk": "linux.upload_chunk",
 	"netstat": "linux.netstat", "users": "linux.users", "env": "linux.env",
 	"sysinfo": "linux.sysinfo", "hash": "linux.hash", "exec": "linux.exec",
@@ -1085,6 +1104,155 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 			if err := json.Unmarshal(v, &timeout); err != nil || timeout < 1 || timeout > 600000 {
 				return fmt.Errorf("timeout_ms must be an integer in 1..600000")
 			}
+		}
+		if v, ok := raw["in_process"]; ok && string(v) != "null" {
+			var inProc bool
+			if err := json.Unmarshal(v, &inProc); err != nil {
+				return fmt.Errorf("in_process must be a boolean")
+			}
+		}
+	case "linux.bof_async":
+		allowed := map[string]bool{
+			"action": true, "path": true, "coff_base64": true, "args_base64": true,
+			"entry": true, "timeout_ms": true, "job_id": true, "offset": true,
+		}
+		for k := range raw {
+			if !allowed[k] {
+				return fmt.Errorf("unknown param %q", k)
+			}
+		}
+		action := "start"
+		if v, ok := raw["action"]; ok && string(v) != "null" {
+			if err := json.Unmarshal(v, &action); err != nil {
+				return fmt.Errorf("action must be a string")
+			}
+			action = strings.ToLower(strings.TrimSpace(action))
+			if action == "" {
+				action = "start"
+			}
+		}
+		hasKey := func(key string) bool {
+			v, ok := raw[key]
+			return ok && string(v) != "null"
+		}
+		checkOnly := func(keys ...string) error {
+			for _, key := range keys {
+				if hasKey(key) {
+					return fmt.Errorf("param %q is not valid for action %s", key, action)
+				}
+			}
+			return nil
+		}
+		if hasKey("offset") {
+			var off int64
+			if err := json.Unmarshal(raw["offset"], &off); err != nil || off < 0 || off > 1048576 {
+				return fmt.Errorf("offset must be an integer in 0..1048576")
+			}
+		}
+		checkJobID := func() error {
+			if !hasKey("job_id") {
+				return fmt.Errorf("job_id is required for action %s", action)
+			}
+			var jobID string
+			if err := json.Unmarshal(raw["job_id"], &jobID); err != nil {
+				return fmt.Errorf("job_id must be a string")
+			}
+			jobID = strings.TrimSpace(jobID)
+			if jobID == "" || len(jobID) > 128 {
+				return fmt.Errorf("job_id must be 1..128 bytes")
+			}
+			for _, r := range jobID {
+				if !(r == '-' || r == '_' || r == '.' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+					return fmt.Errorf("job_id contains invalid characters")
+				}
+			}
+			return nil
+		}
+		switch action {
+		case "start":
+			if err := checkOnly("job_id", "offset"); err != nil {
+				return err
+			}
+			hasPath := false
+			if v, ok := raw["path"]; ok && string(v) != "null" {
+				var p string
+				if err := json.Unmarshal(v, &p); err != nil {
+					return fmt.Errorf("path must be a string")
+				}
+				hasPath = strings.TrimSpace(p) != ""
+			}
+			hasCoff := false
+			if v, ok := raw["coff_base64"]; ok && string(v) != "null" {
+				var data string
+				if err := json.Unmarshal(v, &data); err != nil {
+					return fmt.Errorf("coff_base64 must be a string")
+				}
+				decoded, err := base64.StdEncoding.DecodeString(data)
+				if err != nil {
+					return fmt.Errorf("coff_base64 is not valid base64")
+				}
+				if len(decoded) > 8<<20 {
+					return fmt.Errorf("coff_base64 exceeds 8 MiB")
+				}
+				hasCoff = len(decoded) > 0
+			}
+			if !hasPath && !hasCoff {
+				return fmt.Errorf("linux.bof_async start requires path or coff_base64")
+			}
+			if v, ok := raw["args_base64"]; ok && string(v) != "null" {
+				var data string
+				if err := json.Unmarshal(v, &data); err != nil {
+					return fmt.Errorf("args_base64 must be a string")
+				}
+				decoded, err := base64.StdEncoding.DecodeString(data)
+				if err != nil {
+					return fmt.Errorf("args_base64 is not valid base64")
+				}
+				if len(decoded) > 1<<20 {
+					return fmt.Errorf("args_base64 exceeds 1 MiB")
+				}
+			}
+			if v, ok := raw["entry"]; ok && string(v) != "null" {
+				var entry string
+				if err := json.Unmarshal(v, &entry); err != nil {
+					return fmt.Errorf("entry must be a string")
+				}
+				entry = strings.TrimSpace(entry)
+				if len(entry) > 128 {
+					return fmt.Errorf("entry exceeds 128 bytes")
+				}
+				for _, r := range entry {
+					if !(r == '_' || r == '.' || r == '@' || r == '-' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+						return fmt.Errorf("entry contains invalid characters")
+					}
+				}
+			}
+			if v, ok := raw["timeout_ms"]; ok && string(v) != "null" {
+				var timeout int64
+				if err := json.Unmarshal(v, &timeout); err != nil || timeout < 1000 || timeout > 1800000 {
+					return fmt.Errorf("timeout_ms must be an integer in 1000..1800000")
+				}
+			}
+		case "poll":
+			if err := checkOnly("path", "coff_base64", "args_base64", "entry", "timeout_ms"); err != nil {
+				return err
+			}
+			if err := checkJobID(); err != nil {
+				return err
+			}
+		case "stop":
+			if err := checkOnly("path", "coff_base64", "args_base64", "entry", "timeout_ms", "offset"); err != nil {
+				return err
+			}
+			if err := checkJobID(); err != nil {
+				return err
+			}
+		case "list":
+			if err := checkOnly("path", "coff_base64", "args_base64", "entry", "timeout_ms", "job_id", "offset"); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("action must be start, poll, stop or list")
 		}
 	case "linux.bof_pe":
 		hasPath := false

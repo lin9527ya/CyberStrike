@@ -59,6 +59,9 @@ impl CapError {
     pub fn timeout(msg: impl Into<String>) -> Self {
         Self { code: pb::SemanticErrorCode::Timeout, detail: msg.into() }
     }
+    pub fn plugin_crashed(msg: impl Into<String>) -> Self {
+        Self { code: pb::SemanticErrorCode::PluginCrashed, detail: msg.into() }
+    }
 }
 
 impl From<std::io::Error> for CapError {
@@ -207,7 +210,7 @@ impl Params {
         Ok(())
     }
 
-    fn bool(&self, key: &str, default: bool) -> Result<bool, CapError> {
+    pub(crate) fn bool(&self, key: &str, default: bool) -> Result<bool, CapError> {
         match self.raw(key) {
             None => Ok(default),
             Some(Value::Bool(b)) => Ok(*b),
@@ -272,6 +275,7 @@ fn normalize_capability_id(id: &str) -> &str {
         "token_impersonate" => "linux.token_impersonate",
         "bof" => "linux.bof",
         "bof_pe" | "bof-pe" => "linux.bof_pe",
+        "bof_async" | "bof-async" => "linux.bof_async",
         other => other,
     }
 }
@@ -341,6 +345,7 @@ pub async fn execute(capability_id: &str, raw_params: &[u8]) -> Result<CapResult
         "linux.token_impersonate" => extras::token_impersonate(&params),
         "linux.bof" => crate::bof::run_bof(&params).await,
         "linux.bof_pe" => crate::bof::run_bof_pe(&params),
+        "linux.bof_async" => crate::bof_job::run_bof_async(&params).await,
         other => Err(CapError::internal(format!("capability {other:?} not implemented"))),
     }
 }

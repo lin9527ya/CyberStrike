@@ -12,6 +12,7 @@ use crate::capability::{struct_result, CapError, CapResult, Params};
 use crate::pb;
 
 const HELPER_ENV: &str = "CS_WORKHORSE_BOF_HELPER";
+const STREAM_ENV: &str = "CS_WORKHORSE_BOF_STREAM";
 const MAX_COFF: usize = 8 << 20;
 const MAX_ARGS: usize = 1 << 20;
 const DEFAULT_TIMEOUT_MS: i64 = 30_000;
@@ -48,11 +49,12 @@ pub struct BofOutcome {
 
 pub enum BofRunError {
     Timeout(String),
+    Crashed(String),
     Internal(String),
 }
 
 #[derive(Serialize, Deserialize)]
-struct HelperRequest {
+pub(crate) struct HelperRequest {
     coff_base64: String,
     args_base64: String,
     entry: String,
@@ -78,15 +80,25 @@ struct HelperResponse {
 /// compatibility callbacks and `DLL$Proc` imports are resolved; on other Unix
 /// platforms no resolver is available (like Go's linux loader).
 pub fn run_in_process(data: &[u8], args: &[u8], entry: &str) -> Result<BofOutcome, String> {
+    run_in_process_with_sink(data, args, entry, None)
+}
+
+pub(crate) fn run_in_process_with_sink(
+    data: &[u8],
+    args: &[u8],
+    entry: &str,
+    sink: Option<crate::beacon::BeaconSink>,
+) -> Result<BofOutcome, String> {
     #[cfg(windows)]
     {
-        let beacon = crate::beacon::BeaconContext::new();
+        let beacon = crate::beacon::BeaconContext::new_with_sink(sink);
+        let resolver = |name: &str| beacon.resolve(name);
         let result = (|| -> Result<BofOutcome, String> {
-            let resolver = |name: &str| beacon.resolve(name);
             let mut module = crate::coff::load_with_resolver(data, &resolver)?;
-            let ret = module.call_bof(entry, args)?;
+            let call = module.call_bof(entry, args);
             let output = beacon.output_string();
             module.close();
+            let ret = call?;
             Ok(BofOutcome { entry: entry.to_string(), return_value: ret, output })
         })();
         beacon.close();
@@ -94,19 +106,52 @@ pub fn run_in_process(data: &[u8], args: &[u8], entry: &str) -> Result<BofOutcom
     }
     #[cfg(all(unix, not(windows)))]
     {
+        let _ = sink;
         let resolver = |_name: &str| -> Option<usize> { None };
         let mut module = crate::coff::load_with_resolver(data, &resolver)?;
-        let ret = module.call_bof(entry, args)?;
-        let output = String::new();
+        let call = module.call_bof(entry, args);
         module.close();
+        let ret = call?;
+        let output = String::new();
         Ok(BofOutcome { entry: entry.to_string(), return_value: ret, output })
     }
     #[cfg(not(any(windows, unix)))]
     {
-        let _ = (data, args, entry);
+        let _ = (data, args, entry, sink);
         Err("bof: unsupported platform".into())
     }
 }
+
+/// In-process COFF execution with Windows VEH crash containment. Module memory
+/// is closed outside the guarded closure even when the BOF faults.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) fn run_in_process_guarded(
+    data: &[u8],
+    args: &[u8],
+    entry: &str,
+) -> Result<BofOutcome, CapError> {
+    let beacon = crate::beacon::BeaconContext::new();
+    let resolver = |name: &str| beacon.resolve(name);
+    let mut module = match crate::coff::load_with_resolver(data, &resolver) {
+        Ok(m) => m,
+        Err(e) => {
+            beacon.close();
+            return Err(CapError::internal(e));
+        }
+    };
+    let call = crate::crashguard::run_guarded(|| module.call_bof(entry, args));
+    let output = beacon.output_string();
+    module.close();
+    beacon.close();
+    match call {
+        Ok(Ok(ret)) => Ok(BofOutcome { entry: entry.to_string(), return_value: ret, output }),
+        Ok(Err(e)) => Err(CapError::internal(e)),
+        Err(crash) => Err(CapError::plugin_crashed(format!("bof: plugin crashed: {crash}"))),
+    }
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+static IN_PROCESS_BOF_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 // ---------------------------------------------------------------------------
 // Isolated helper child protocol (CS_WORKHORSE_BOF_HELPER=1)
@@ -134,7 +179,28 @@ fn helper_err(msg: impl Into<String>) -> HelperResponse {
     HelperResponse { error: msg.into(), ..Default::default() }
 }
 
-fn helper_main() -> HelperResponse {
+fn write_stdout_line(line: &str) {
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(line.as_bytes());
+    let _ = out.write_all(b"\n");
+    let _ = out.flush();
+}
+
+fn stream_sink() -> crate::beacon::BeaconSink {
+    Box::new(|chunk: &[u8]| {
+        for part in chunk.chunks(16 * 1024) {
+            if part.is_empty() {
+                continue;
+            }
+            let text = String::from_utf8_lossy(part);
+            if let Ok(line) = serde_json::to_string(&json!({"type": "output", "text": text})) {
+                write_stdout_line(&line);
+            }
+        }
+    })
+}
+
+fn helper_main(stream: bool) -> HelperResponse {
     let mut raw = Vec::new();
     if let Err(e) = read_stdin_bounded(MAX_HELPER_OUTPUT, &mut raw) {
         return helper_err(format!("read helper request: {e}"));
@@ -174,7 +240,12 @@ fn helper_main() -> HelperResponse {
             Err(e) => return helper_err(format!("invalid params: bad args_base64: {e}")),
         }
     };
-    match run_in_process(&data, &args, &entry) {
+    let result = if stream {
+        run_in_process_with_sink(&data, &args, &entry, Some(stream_sink()))
+    } else {
+        run_in_process(&data, &args, &entry)
+    };
+    match result {
         Ok(o) => HelperResponse {
             ok: true,
             entry: o.entry,
@@ -186,6 +257,23 @@ fn helper_main() -> HelperResponse {
     }
 }
 
+/// Encodes the helper stdin request shared by synchronous isolated execution
+/// and asynchronous BOF jobs. The caller is responsible for zeroizing the
+/// module/argument buffers it owns.
+pub(crate) fn encode_helper_request(
+    data: &[u8],
+    args: &[u8],
+    entry: &str,
+) -> Result<Vec<u8>, String> {
+    let req = HelperRequest {
+        coff_base64: base64::engine::general_purpose::STANDARD.encode(data),
+        args_base64: base64::engine::general_purpose::STANDARD.encode(args),
+        entry: entry.to_string(),
+        drip_delay_ms: crate::drip::configured_delay_ms(),
+    };
+    serde_json::to_vec(&req).map_err(|e| format!("bof: encode helper request: {e}"))
+}
+
 /// Runs the isolated BOF helper protocol when this process was spawned by
 /// `run_bof`. Returns true after writing the helper response to stdout.
 pub fn maybe_run_helper() -> bool {
@@ -195,12 +283,24 @@ pub fn maybe_run_helper() -> bool {
     if !enabled {
         return false;
     }
-    let response = helper_main();
-    if let Ok(encoded) = serde_json::to_string(&response) {
-        let mut out = std::io::stdout();
-        let _ = out.write_all(encoded.as_bytes());
-        let _ = out.write_all(b"\n");
-        let _ = out.flush();
+    let stream = std::env::var(STREAM_ENV)
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false);
+    let response = helper_main(stream);
+    if stream {
+        let line = json!({
+            "type": "done",
+            "ok": response.ok,
+            "entry": response.entry,
+            "return_value": response.return_value,
+            "output": response.output,
+            "error": response.error,
+        });
+        if let Ok(encoded) = serde_json::to_string(&line) {
+            write_stdout_line(&encoded);
+        }
+    } else if let Ok(encoded) = serde_json::to_string(&response) {
+        write_stdout_line(&encoded);
     }
     true
 }
@@ -236,13 +336,11 @@ async fn run_isolated(req: IsolatedRequest) -> Result<BofOutcome, BofRunError> {
     let exe = std::env::current_exe().map_err(|e| {
         BofRunError::Internal(format!("bof: resolve helper executable: {e}"))
     })?;
-    let req_json = serde_json::to_vec(&HelperRequest {
-        coff_base64: base64::engine::general_purpose::STANDARD.encode(&req.data),
-        args_base64: base64::engine::general_purpose::STANDARD.encode(&req.args),
-        entry: req.entry.clone(),
-        drip_delay_ms: crate::drip::configured_delay_ms(),
-    })
-    .map_err(|e| BofRunError::Internal(format!("bof: encode helper request: {e}")))?;
+    let mut req = req;
+    let req_json = encode_helper_request(&req.data, &req.args, &req.entry)
+        .map_err(BofRunError::Internal)?;
+    req.data.fill(0);
+    req.args.fill(0);
     let mut cmd = tokio::process::Command::new(exe);
     cmd.env(HELPER_ENV, "1")
         .stdin(Stdio::piped())
@@ -302,16 +400,16 @@ async fn run_isolated(req: IsolatedRequest) -> Result<BofOutcome, BofRunError> {
             detail.push_str("...");
         }
         if detail.is_empty() {
-            return Err(BofRunError::Internal(format!(
+            return Err(BofRunError::Crashed(format!(
                 "bof: isolated worker crashed (exit={code})"
             )));
         }
-        return Err(BofRunError::Internal(format!(
+        return Err(BofRunError::Crashed(format!(
             "bof: isolated worker crashed (exit={code}): {detail}"
         )));
     }
     let resp: HelperResponse = serde_json::from_slice(&stdout).map_err(|e| {
-        BofRunError::Internal(format!("bof: isolated worker crashed: malformed helper response: {e}"))
+        BofRunError::Crashed(format!("bof: isolated worker crashed: malformed helper response: {e}"))
     })?;
     if !resp.ok {
         let msg = if resp.error.is_empty() {
@@ -329,7 +427,7 @@ async fn run_isolated(req: IsolatedRequest) -> Result<BofOutcome, BofRunError> {
 // Capability wrappers
 // ---------------------------------------------------------------------------
 
-fn bof_load_data(p: &Params) -> Result<Vec<u8>, CapError> {
+pub(crate) fn bof_load_data(p: &Params) -> Result<Vec<u8>, CapError> {
     if let Some(v) = p.raw("coff_base64") {
         match v {
             Value::String(s) => {
@@ -359,7 +457,7 @@ fn bof_load_data(p: &Params) -> Result<Vec<u8>, CapError> {
     Ok(data)
 }
 
-fn bof_load_args(p: &Params) -> Result<Vec<u8>, CapError> {
+pub(crate) fn bof_load_args(p: &Params) -> Result<Vec<u8>, CapError> {
     if let Some(v) = p.raw("args_base64") {
         match v {
             Value::String(s) => {
@@ -392,6 +490,9 @@ fn bof_result(outcome: &BofOutcome) -> CapResult {
 }
 
 pub(crate) async fn run_bof(p: &Params) -> Result<CapResult, CapError> {
+    p.reject_unknown(&[
+        "path", "coff_base64", "args_base64", "entry", "timeout_ms", "in_process",
+    ])?;
     let data = bof_load_data(p)?;
     let args = bof_load_args(p)?;
     let entry = p.string("entry", "go")?;
@@ -400,6 +501,35 @@ pub(crate) async fn run_bof(p: &Params) -> Result<CapResult, CapError> {
         return Err(CapError::invalid(format!(
             "timeout_ms must be 1..{MAX_TIMEOUT_MS}"
         )));
+    }
+    let in_process = p.bool("in_process", false)?;
+    if in_process {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        {
+            if !crate::crashguard::supported() {
+                return Err(CapError::internal("bof: in-process crash guard unavailable"));
+            }
+            let _lock = IN_PROCESS_BOF_LOCK.lock().await;
+            let joined = tokio::task::spawn_blocking(move || {
+                let mut data = data;
+                let mut args = args;
+                let result = run_in_process_guarded(&data, &args, &entry);
+                data.fill(0);
+                args.fill(0);
+                result
+            })
+            .await
+            .map_err(|e| CapError::internal(format!("bof: in-process worker join: {e}")))?;
+            let outcome = joined?;
+            return Ok(bof_result(&outcome));
+        }
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        {
+            let _ = (data, args, entry, timeout_ms);
+            return Err(CapError::invalid(
+                "in_process is only supported on windows/amd64; use process isolation",
+            ));
+        }
     }
     let outcome = run_isolated(IsolatedRequest {
         data,
@@ -410,6 +540,7 @@ pub(crate) async fn run_bof(p: &Params) -> Result<CapResult, CapError> {
     .await
     .map_err(|e| match e {
         BofRunError::Timeout(msg) => CapError::timeout(msg),
+        BofRunError::Crashed(msg) => CapError::plugin_crashed(msg),
         BofRunError::Internal(msg) => CapError::internal(msg),
     })?;
     Ok(bof_result(&outcome))
@@ -494,9 +625,15 @@ pub(crate) fn run_bof_pe(p: &Params) -> Result<CapResult, CapError> {
     {
         let started = std::time::Instant::now();
         let mut module = crate::pe::load(&data).map_err(CapError::internal)?;
-        let res = module.call(&entry, &args);
+        let res = crate::crashguard::run_guarded(|| module.call(&entry, &args));
         module.close();
-        let stats = res.map_err(CapError::internal)?;
+        let stats = match res {
+            Ok(Ok(stats)) => stats,
+            Ok(Err(e)) => return Err(CapError::internal(e)),
+            Err(crash) => {
+                return Err(CapError::plugin_crashed(format!("bof_pe: plugin crashed: {crash}")))
+            }
+        };
         let duration_ms = started.elapsed().as_millis() as u64;
         Ok(struct_result(json!({
             "supported": true,

@@ -22,11 +22,12 @@ import (
 )
 
 var bofFlags struct {
-	entry    string
-	args     []string
-	timeout  time.Duration
-	force    bool
-	envelope string
+	entry     string
+	args      []string
+	timeout   time.Duration
+	force     bool
+	envelope  string
+	inProcess bool
 }
 
 var bofCmd = &cobra.Command{
@@ -50,11 +51,15 @@ var bofCmd = &cobra.Command{
 		if entry == "" {
 			entry = "go"
 		}
-		params, _ := json.Marshal(map[string]string{
+		paramsMap := map[string]any{
 			"coff_base64": base64.StdEncoding.EncodeToString(coff),
 			"args_base64": base64.StdEncoding.EncodeToString(packedArgs),
 			"entry":       entry,
-		})
+		}
+		if bofFlags.inProcess {
+			paramsMap["in_process"] = true
+		}
+		params, _ := json.Marshal(paramsMap)
 		client, conn, creds, err := connect()
 		if err != nil {
 			return err
@@ -114,6 +119,7 @@ func init() {
 	bofCmd.Flags().DurationVar(&bofFlags.timeout, "timeout", 30*time.Second, "wait timeout")
 	bofCmd.Flags().BoolVar(&bofFlags.force, "force", false, "human OPSEC override for high-noise BOF execution")
 	bofCmd.Flags().StringVar(&bofFlags.envelope, "envelope", "", "tactical envelope id covering this BOF task")
+	bofCmd.Flags().BoolVar(&bofFlags.inProcess, "in-process", false, "run the BOF in-process under the Windows VEH crash guard (default: subprocess isolation)")
 }
 
 func packBOFArgs(specs []string) ([]byte, error) {

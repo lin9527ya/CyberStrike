@@ -1063,3 +1063,29 @@ the governed task pipeline and returns the VM result (42). Invalid bytecode
 args and a missing package are rejected. Signed-module verification is covered
 by `internal/server/control_module_dispatch_test.go` with an Ed25519 key and
 encrypted blob store.
+
+## Async BOF sensor jobs and Windows in-process crash guard
+
+- Linux: `TestM10BofAsyncJobLifecycle` starts the M8 lab environment (real
+  Teamserver + Rust Workhorse), starts a `linux.bof_async` job with
+  `bof_demo.o` and polls it to `COMPLETED` (`return_value=15`), stops a
+  `bof_spin.o` job (`STOPPED`), verifies a `timeout_ms=1000` spin job becomes
+  `FAILED` with a timeout error, checks `list` active count/history and a
+  missing job id (`NOT_FOUND`).
+- Windows: `TestWindowsBofAsyncStreamingAndInProcessCrashGuard` (build tag
+  `windows`) runs the real release Workhorse and verifies streamed Beacon
+  output from `bof_beacon_demo.o` through `linux.bof_async` start/poll,
+  stopping `bof_spin.o`, and `linux.bof` with `in_process:true` on
+  `bof_crash.o` returning `SEMANTIC_ERROR_CODE_PLUGIN_CRASHED` while the
+  session stays alive and a subsequent in-process BOF returns 15.
+
+Rebuild the fixtures with mingw-w64 if the C sources change:
+
+```bash
+x86_64-w64-mingw32-gcc -c -O2 -fno-stack-protector \
+  -fno-asynchronous-unwind-tables -fno-ident -mno-stack-arg-probe \
+  -o tests/e2e/testdata/bof_spin.o tests/e2e/testdata/bof_spin.c
+x86_64-w64-mingw32-gcc -c -O2 -fno-stack-protector \
+  -fno-asynchronous-unwind-tables -fno-ident -mno-stack-arg-probe \
+  -o tests/e2e/testdata/bof_crash.o tests/e2e/testdata/bof_crash.c
+```

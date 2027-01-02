@@ -3790,6 +3790,163 @@ fn beacon_api_demo_object_exercises_callbacks() {
     );
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn compile_c_fixture(dir: &std::path::Path, name: &str, source: &str, shared: bool) -> Option<Vec<u8>> {
+    let cc = ["x86_64-w64-mingw32-gcc", "gcc"]
+        .iter()
+        .find_map(|name| {
+            let status = std::process::Command::new(name)
+                .arg("--version")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+            if status.map(|s| s.success()).unwrap_or(false) {
+                Some(name.to_string())
+            } else {
+                None
+            }
+        })?;
+    let src = dir.join(format!("{name}.c"));
+    let obj = dir.join(format!("{name}.{}", if shared { "dll" } else { "o" }));
+    std::fs::write(&src, source).ok()?;
+    let mut cmd = std::process::Command::new(&cc);
+    if shared {
+        cmd.args(["-shared", "-O2", "-o"]);
+    } else {
+        cmd.args([
+            "-c",
+            "-O2",
+            "-fno-stack-protector",
+            "-fno-asynchronous-unwind-tables",
+            "-fno-ident",
+            "-mno-stack-arg-probe",
+            "-o",
+        ]);
+    }
+    let out = cmd.arg(&obj).arg(&src).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    std::fs::read(obj).ok()
+}
+
+async fn call_bof_capability(cap: &str, params: serde_json::Value) -> Result<pb::BofResult, crate::capability::CapError> {
+    let raw = params.to_string();
+    let res = crate::capability::execute(cap, raw.as_bytes()).await?;
+    assert_eq!(res.payload_type, "cyberstrike.v1.BofResult");
+    Ok(pb::BofResult::decode(res.payload.as_slice()).unwrap())
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[tokio::test]
+async fn bof_in_process_veh_crash_containment_and_bof_pe_crash() {
+    let dir = std::env::temp_dir().join(format!("cs-bof-crash-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // Normal in-process COFF still works under the guard.
+    let demo = bof_fixture("tests/e2e/testdata/bof_demo.o");
+    let ok = call_bof_capability(
+        "linux.bof",
+        serde_json::json!({"coff_base64": b64(&demo), "args_base64": b64(&[0u8, 0, 0, 0]), "in_process": true}),
+    )
+    .await
+    .expect("in_process normal BOF");
+    assert_eq!(ok.return_value, 15);
+
+    // A crashing COFF (null write) must be contained by the VEH guard.
+    let crash_src = r#"
+long long go(void *args, int len) {
+  (void)args;
+  volatile int *p = 0;
+  *p = 1;
+  return len;
+}
+"#;
+    let crash_obj = match compile_c_fixture(&dir, "crash", crash_src, false) {
+        Some(v) => v,
+        None => {
+            eprintln!("skipping in-process crash test: no mingw compiler on PATH");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+    };
+    let err = call_bof_capability(
+        "linux.bof",
+        serde_json::json!({"coff_base64": b64(&crash_obj), "in_process": true}),
+    )
+    .await
+    .err()
+    .expect("crashing in-process BOF should fail");
+    assert_eq!(err.code, pb::SemanticErrorCode::PluginCrashed, "err={}", err.detail);
+    assert!(err.detail.contains("plugin crashed"), "err={}", err.detail);
+    assert!(err.detail.to_ascii_lowercase().contains("c0000005"), "err={}", err.detail);
+
+    // Workhorse state/TLS and plugin execution remain usable after the crash.
+    let ok2 = call_bof_capability(
+        "linux.bof",
+        serde_json::json!({"coff_base64": b64(&demo), "args_base64": b64(&[0u8, 0, 0, 0]), "in_process": true}),
+    )
+    .await
+    .expect("BOF after guarded crash");
+    assert_eq!(ok2.return_value, 15);
+
+    // Streaming Beacon sink receives live output without waiting for exit.
+    let beacon = bof_fixture("tests/e2e/testdata/bof_beacon_demo.o");
+    let mut packed: Vec<u8> = Vec::new();
+    packed.extend_from_slice(&[0, 0, 0, 0]);
+    packed.extend_from_slice(&6u32.to_le_bytes());
+    packed.extend_from_slice(b"alice\0");
+    packed.extend_from_slice(&41i32.to_le_bytes());
+    packed.extend_from_slice(&7i16.to_le_bytes());
+    let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+    let cap2 = captured.clone();
+    let outcome = crate::bof::run_in_process_with_sink(
+        &beacon,
+        &packed,
+        "go",
+        Some(Box::new(move |chunk: &[u8]| {
+            cap2.lock().unwrap().extend_from_slice(chunk);
+        })),
+    )
+    .expect("beacon BOF with sink");
+    let seen = String::from_utf8_lossy(&captured.lock().unwrap()).into_owned();
+    assert!(seen.contains("hello alice 41 pid="), "streamed output missing greeting: {seen:?}");
+    assert!(seen.contains("raw-output"), "streamed output missing raw-output: {seen:?}");
+    assert!(outcome.output.contains("raw-output"), "final output missing raw-output");
+
+    // BOF-PE crash containment: null write in a DLL entry is caught too.
+    let pe_crash_src = r#"
+#include <windows.h>
+__declspec(dllexport) int go(const char *args, int len) {
+  (void)args;
+  volatile int *p = 0;
+  *p = 1;
+  return len;
+}
+"#;
+    if let Some(dll) = compile_c_fixture(&dir, "crashpe", pe_crash_src, true) {
+        let err = ext_call("linux.bof_pe", serde_json::json!({"pe_base64": b64(&dll)}))
+            .await
+            .err()
+            .expect("crashing BOF-PE should fail");
+        assert_eq!(err.code, pb::SemanticErrorCode::PluginCrashed, "err={}", err.detail);
+        assert!(err.detail.contains("plugin crash") || err.detail.contains("plugin crashed"), "err={}", err.detail);
+        // Normal BOF-PE still runs afterwards.
+        if let Some(image) = build_pe_fixture(&dir) {
+            let out_path = dir.join("after_crash.txt");
+            let st = ext_call(
+                "linux.bof_pe",
+                serde_json::json!({"pe_base64": b64(&image), "args": out_path.to_string_lossy()}),
+            )
+            .await
+            .expect("BOF-PE after guarded crash");
+            assert!(ext_bool(&st, "supported"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn bof_capability_parameter_validation() {
     let demo = bof_fixture("tests/e2e/testdata/bof_demo.o");
@@ -3836,6 +3993,36 @@ async fn bof_capability_parameter_validation() {
         .unwrap();
     assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams);
     let err = ext_call("linux.bof", serde_json::json!({"path": "/no/such/file.o"}))
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(err.code, pb::SemanticErrorCode::NotFound);
+    let err = ext_call("linux.bof", serde_json::json!({"path": demo_path, "in_process": "yes"}))
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams);
+
+    // Async BOF job validation.
+    for (label, params) in [
+        ("unknown-action", serde_json::json!({"action": "explode"})),
+        ("missing-job", serde_json::json!({"action": "poll"})),
+        ("bad-job", serde_json::json!({"action": "stop", "job_id": "bad id"})),
+        ("missing-module", serde_json::json!({"action": "start"})),
+        ("bad-timeout", serde_json::json!({"path": demo_path, "timeout_ms": 100})),
+        ("start-with-job", serde_json::json!({"path": demo_path, "job_id": "j1"})),
+        ("list-with-job", serde_json::json!({"action": "list", "job_id": "j1"})),
+        ("poll-with-path", serde_json::json!({"action": "poll", "job_id": "j1", "path": demo_path})),
+        ("unknown-key", serde_json::json!({"action": "list", "bogus": 1})),
+        ("bad-offset", serde_json::json!({"action": "poll", "job_id": "j1", "offset": -1})),
+    ] {
+        let err = ext_call("linux.bof_async", params)
+            .await
+            .err()
+            .unwrap_or_else(|| panic!("{label}: invalid async params accepted"));
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "{label}");
+    }
+    let err = ext_call("linux.bof_async", serde_json::json!({"action": "poll", "job_id": "missing"}))
         .await
         .err()
         .unwrap();

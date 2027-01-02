@@ -22,6 +22,7 @@ func TestM12CapabilityPackV3GovernanceAndRegistryCleanup(t *testing.T) {
 		{"linux.clipboard", `{"action":"get"}`},
 		{"linux.token_impersonate", `{"pid":123}`},
 		{"linux.cloud_metadata", `{"provider":"aws"}`},
+		{"linux.bof_async", `{"action":"list"}`},
 	}
 	for i, tc := range cases {
 		created, err := h.eng.Create(h.ctx, CreateInput{

@@ -1,6 +1,8 @@
 mod beacon;
 mod blobout;
 mod bof;
+mod bof_job;
+mod crashguard;
 mod bytecode;
 mod capability;
 mod carrier;

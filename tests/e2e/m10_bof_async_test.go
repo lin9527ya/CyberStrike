@@ -1,0 +1,132 @@
+//go:build linux
+
+package e2e
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func runBofAsyncAction(t *testing.T, e *e2eEnv, sessionID string, params map[string]any) (string, map[string]any) {
+	t.Helper()
+	raw, err := json.Marshal(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := e.mustCtl("run", sessionID, "linux.bof_async", "--params-json", string(raw),
+		"--force", "--wait", "--timeout", "20s")
+	if !strings.Contains(out, "COMMITTED") {
+		t.Fatalf("bof_async %v did not commit:\n%s", params["action"], out)
+	}
+	taskID := m4ParseTaskID(t, out)
+	idx := strings.Index(out, "Result:\n")
+	if idx < 0 {
+		t.Fatalf("bof_async output missing Result block:\n%s", out)
+	}
+	dec := json.NewDecoder(strings.NewReader(strings.TrimSpace(out[idx+len("Result:\n"):])))
+	var res map[string]any
+	if err := dec.Decode(&res); err != nil {
+		t.Fatalf("decode bof_async result: %v\n%s", err, out)
+	}
+	return taskID, res
+}
+
+func TestM10BofAsyncJobLifecycle(t *testing.T) {
+	if testing.Short() {
+		t.Skip("M10 async BOF e2e skipped in -short")
+	}
+	e, sessionID := m8StartEnv(t, "m10-bof-async")
+	root := repoRoot(t)
+	demo := filepath.Join(root, "tests", "e2e", "testdata", "bof_demo.o")
+	spin := filepath.Join(root, "tests", "e2e", "testdata", "bof_spin.o")
+
+	// Start a short BOF job and poll until completed; the isolated child runs
+	// bof_demo.o with default 4-byte args => return_value 15.
+	_, start := runBofAsyncAction(t, e, sessionID, map[string]any{"path": demo})
+	jobID, _ := start["job_id"].(string)
+	if !strings.HasPrefix(jobID, "bofjob-") {
+		t.Fatalf("start result missing job_id: %+v", start)
+	}
+	if start["action"] != "start" || start["supported"] != true {
+		t.Fatalf("unexpected start result: %+v", start)
+	}
+	var polled map[string]any
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		_, polled = runBofAsyncAction(t, e, sessionID, map[string]any{"action": "poll", "job_id": jobID})
+		if polled["state"] == "COMPLETED" || polled["state"] == "FAILED" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("async BOF job did not finish: %+v", polled)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if polled["state"] != "COMPLETED" || polled["return_value"] != float64(15) {
+		t.Fatalf("unexpected completed poll result: %+v", polled)
+	}
+	// Repeated poll from an explicit offset remains readable.
+	_, pollAgain := runBofAsyncAction(t, e, sessionID, map[string]any{"action": "poll", "job_id": jobID, "offset": 0})
+	if pollAgain["state"] != "COMPLETED" || pollAgain["return_value"] != float64(15) {
+		t.Fatalf("re-poll result mismatch: %+v", pollAgain)
+	}
+
+	// Long-running spin BOF can be stopped while RUNNING.
+	_, running := runBofAsyncAction(t, e, sessionID, map[string]any{"path": spin})
+	spinID, _ := running["job_id"].(string)
+	if !strings.HasPrefix(spinID, "bofjob-") || running["state"] != "RUNNING" {
+		t.Fatalf("spin start result unexpectedly terminal: %+v", running)
+	}
+	_, stopped := runBofAsyncAction(t, e, sessionID, map[string]any{"action": "stop", "job_id": spinID})
+	if stopped["state"] != "STOPPED" || !strings.Contains(stopped["error"].(string), "stopped by operator") {
+		t.Fatalf("stop result = %+v", stopped)
+	}
+	_, afterStop := runBofAsyncAction(t, e, sessionID, map[string]any{"action": "poll", "job_id": spinID})
+	if afterStop["state"] != "STOPPED" {
+		t.Fatalf("poll after stop = %+v", afterStop)
+	}
+
+	// Lifetime timeout kills the isolated worker and surfaces a failed state.
+	_, timed := runBofAsyncAction(t, e, sessionID, map[string]any{"path": spin, "timeout_ms": 1000})
+	timeoutID, _ := timed["job_id"].(string)
+	if !strings.HasPrefix(timeoutID, "bofjob-") {
+		t.Fatalf("timeout job missing id: %+v", timed)
+	}
+	time.Sleep(1300 * time.Millisecond)
+	_, expired := runBofAsyncAction(t, e, sessionID, map[string]any{"action": "poll", "job_id": timeoutID})
+	if expired["state"] != "FAILED" || !strings.Contains(expired["error"].(string), "timed out") {
+		t.Fatalf("timeout poll = %+v", expired)
+	}
+
+	// List reports no active jobs and retains the finished job records.
+	_, listed := runBofAsyncAction(t, e, sessionID, map[string]any{"action": "list"})
+	if listed["active"] != float64(0) || listed["count"].(float64) < 3 {
+		t.Fatalf("list result = %+v", listed)
+	}
+	jobs, _ := listed["jobs"].([]any)
+	foundCompleted, foundStopped, foundFailed := false, false, false
+	for _, raw := range jobs {
+		job, _ := raw.(map[string]any)
+		switch job["job_id"] {
+		case jobID:
+			foundCompleted = job["state"] == "COMPLETED"
+		case spinID:
+			foundStopped = job["state"] == "STOPPED"
+		case timeoutID:
+			foundFailed = job["state"] == "FAILED"
+		}
+	}
+	if !foundCompleted || !foundStopped || !foundFailed {
+		t.Fatalf("list missing expected job states: %+v", listed)
+	}
+
+	// Unknown job id fails cleanly with NOT_FOUND.
+	out := e.mustCtl("run", sessionID, "linux.bof_async", "--params-json",
+		`{"action":"poll","job_id":"bofjob-missing"}`, "--force", "--wait", "--timeout", "15s")
+	if !strings.Contains(out, "SEMANTIC_ERROR_CODE_NOT_FOUND") {
+		t.Fatalf("missing job did not return NOT_FOUND:\n%s", out)
+	}
+}

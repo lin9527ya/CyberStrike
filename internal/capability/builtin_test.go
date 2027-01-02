@@ -722,3 +722,64 @@ func TestContainerEnumBuiltin(t *testing.T) {
 		}
 	}
 }
+
+func TestBofAsyncBuiltinAndInProcessFlag(t *testing.T) {
+	for _, alias := range []string{"bof_async", "bof-async", "linux.bof_async"} {
+		b, ok := Lookup(alias)
+		if !ok || b.ID != "linux.bof_async" {
+			t.Fatalf("alias %q resolved to %q (ok=%v)", alias, b.ID, ok)
+		}
+		if err := LintBuiltin(b, knownCleanupSet()); err != nil {
+			t.Fatalf("linux.bof_async fails linter: %v", err)
+		}
+		if b.NoiseTier != 3 || b.Delivery.String() != "DELIVERY_SEMANTICS_AT_MOST_ONCE" ||
+			b.AIAllowed || b.LeaseMode.String() != "LEASE_MODE_EXCLUSIVE_MUTATE" ||
+			len(b.EDRMatrix) == 0 || !b.RequiresCleanState || b.OutputNormalizer == "" {
+			t.Fatalf("unexpected linux.bof_async governance metadata: %+v", b)
+		}
+	}
+	asyncCap, _ := Lookup("linux.bof_async")
+	for _, ok := range []string{
+		`{"action":"list"}`,
+		`{"action":"poll","job_id":"bofjob-abc123","offset":0}`,
+		`{"action":"stop","job_id":"bofjob-abc123"}`,
+		`{"path":"/tmp/x.o"}`,
+		`{"coff_base64":"AA==","args_base64":"AAAAAA==","entry":"go","timeout_ms":1000}`,
+		`{"action":"start","path":"/tmp/x.o","timeout_ms":1800000}`,
+	} {
+		if err := ValidateParams(asyncCap, []byte(ok)); err != nil {
+			t.Fatalf("valid linux.bof_async params rejected: %s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{
+		`{"action":"explode"}`,
+		`{"action":"start"}`,
+		`{"action":"poll"}`,
+		`{"action":"poll","job_id":"bad id"}`,
+		`{"action":"poll","job_id":"j1","path":"/tmp/x.o"}`,
+		`{"action":"stop","job_id":"j1","offset":0}`,
+		`{"action":"list","job_id":"j1"}`,
+		`{"action":"poll","job_id":"j1","offset":-1}`,
+		`{"action":"poll","job_id":"j1","offset":1048577}`,
+		`{"path":"/tmp/x.o","timeout_ms":999}`,
+		`{"path":"/tmp/x.o","timeout_ms":1800001}`,
+		`{"path":"/tmp/x.o","entry":"bad entry"}`,
+		`{"path":"/tmp/x.o","args_base64":"***"}`,
+		`{"coff_base64":"***"}`,
+		`{"action":"list","bogus":1}`,
+	} {
+		if err := ValidateParams(asyncCap, []byte(bad)); err == nil {
+			t.Fatalf("invalid linux.bof_async params accepted: %s", bad)
+		}
+	}
+	bof, _ := Lookup("linux.bof")
+	if err := ValidateParams(bof, []byte(`{"path":"/tmp/x.o","in_process":true}`)); err != nil {
+		t.Fatalf("in_process true rejected: %v", err)
+	}
+	if err := ValidateParams(bof, []byte(`{"path":"/tmp/x.o","in_process":false}`)); err != nil {
+		t.Fatalf("in_process false rejected: %v", err)
+	}
+	if err := ValidateParams(bof, []byte(`{"path":"/tmp/x.o","in_process":"yes"}`)); err == nil {
+		t.Fatal("non-boolean in_process accepted")
+	}
+}

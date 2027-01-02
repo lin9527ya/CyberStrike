@@ -62,6 +62,9 @@ func buildRustWorkhorse(t *testing.T, root, outDir string) string {
 		t.Fatalf("build Rust Workhorse: %v", rustWorkhorseErr)
 	}
 	dest := filepath.Join(outDir, "workhorse")
+	if runtime.GOOS == "windows" {
+		dest += ".exe"
+	}
 	if err := copyWorkhorseBinary(rustWorkhorseBin, dest); err != nil {
 		t.Fatalf("copy Rust Workhorse binary: %v", err)
 	}
