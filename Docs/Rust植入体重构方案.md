@@ -512,3 +512,9 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 - 配置 `api_unhook`（默认 false）全链路贯通（provision/buildfactory/c2ctl/Web PayloadsView/构建 spec/血缘）。
 - `src/api_unhook.rs`（Windows/amd64）：读取 System32\ntdll.dll 干净副本并解析 PE32+；比较加载 ntdll `TimeDateStamp`（不一致 no-op）；解析导出目录（上限 65536、边界检查、跳过 forwarded export），对唯一函数 RVA 在干净可执行节映射文件偏移并比较入口 32 字节，差异时 `VirtualProtect` 写回、恢复保护、`FlushInstructionCache`；返回 `Applied{exports_checked,restored}`。`main()` 在 `--self-test`/env_guard/kill-date 后、`telemetry_evasion` 前、`checkin_delay`/网络前调用；`self_test()` 临时 NOP 标记罕见导出再验证恢复。
 - 测试：Rust `config_api_unhook_default_and_parse`、`windows_api_unhook_restores_ntdll_export`；Windows 91/85、Linux 81/76；Windows e2e `TestWindowsBofAsyncStreamingAndInProcessCrashGuard` 同时启用 `--indirect-syscall --telemetry-evasion --api-unhook` PASS 84.56s；Go/Web 测试通过。边界：仅 ntdll 导出前 32 字节；不处理非导出函数、超过 32 字节的补丁、IAT/EAT/其他 DLL；时间戳不匹配 no-op；磁盘读取与 VirtualProtect 可能被 EDR 发现；自检跳过；无日志/审计。
+
+### 隐蔽基线：异步 BOF 服务端截止时间对账与输出字节统计（2027-01-02）
+
+- `internal/server/jobs.go`：`jobSpec`/`jobRecord.DeadlineAt`；`setBytesOut(jobID,total)` 累计最大值；`expiredBofAsync(now,grace)`；`finishJob` 返回是否首次完成。
+- `internal/server/jobs_bof.go`：start 结果 `deadline_at_ms` 写入 Job 截止时间；poll/stop 结果 `output_bytes` 更新 `bytes_out`（不保存输出）；`reapExpiredBofAsyncJobs` 将 deadline+5s 仍活动的 `bof_async` Job 置 FAILED（`async BOF deadline exceeded (no terminal poll observed)`）并只写一次 `job.closed`；`runBofAsyncReaper` 1s ticker 由 App.Start 启动、Close 等待。
+- 测试：`jobs_bof_test.go` bytes_out 12→25、`TestBofAsyncDeadlineReaper`；Linux e2e `TestM10BofAsyncJobLifecycle` 增补未 poll 超时作业由 reaper 转 FAILED，PASS 108.75s；Go short/vet/build 通过；Rust 未改（91/85、81/76）。边界：仅记录 bytes_out 数值不存输出内容；仅按 start deadline 对账（提前完成未 poll 的 Job 暂显 RUNNING 至 deadline+5s 被清理或 poll/stop 更新）；不主动轮询、不跨重启恢复；grace 5s。

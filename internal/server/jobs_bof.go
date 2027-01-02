@@ -47,6 +47,20 @@ func bofAsyncAction(params []byte) string {
 	return action
 }
 
+func bofAsyncFieldNumber(fields map[string]*structpb.Value, key string) int64 {
+	if fields == nil {
+		return 0
+	}
+	v := fields[key]
+	if v == nil {
+		return 0
+	}
+	if n, ok := v.AsInterface().(float64); ok {
+		return int64(n)
+	}
+	return 0
+}
+
 func bofAsyncFieldString(fields map[string]*structpb.Value, key string) string {
 	if fields == nil {
 		return ""
@@ -120,10 +134,14 @@ func (a *App) observeTaskResult(_ context.Context, ev task.ResultEvent) {
 		meta, _ := json.Marshal(map[string]any{
 			"task_id": ev.TaskID, "job_id": jobID, "entry": entry,
 		})
+		var deadlineAt time.Time
+		if ms := bofAsyncFieldNumber(fields, "deadline_at_ms"); ms > 0 {
+			deadlineAt = time.UnixMilli(ms).UTC()
+		}
 		_, err := a.registerJob(ctx, jobSpec{
 			JobID: jobID, Kind: jobKindBofAsync, SessionID: ev.SessionID, VRFID: vrfID,
 			Summary: "async BOF " + entry, Operator: operator, Target: entry,
-			TraceID: ev.TraceID, ParamsJSON: string(meta),
+			TraceID: ev.TraceID, ParamsJSON: string(meta), DeadlineAt: deadlineAt,
 			Cancel: func(reason string) error {
 				return a.stopBofAsyncJob(jobID, ev.SessionID, vrfID, operator, ev.TraceID, reason)
 			},
@@ -154,9 +172,55 @@ func (a *App) observeTaskResult(_ context.Context, ev task.ResultEvent) {
 		a.finishJob(jobID, jobStateFailed, "bof_async "+action+": "+detail)
 		return
 	}
+	if n := bofAsyncFieldNumber(fields, "output_bytes"); n > 0 {
+		a.jobManager().setBytesOut(jobID, uint64(n))
+	}
 	state := bofAsyncFieldString(fields, "state")
 	if isTerminalBofAsyncState(state) {
 		a.finishJob(jobID, mapBofAsyncJobState(state), bofAsyncFieldString(fields, "error"))
+	}
+}
+
+const (
+	bofAsyncReapInterval = time.Second
+	bofAsyncReapGrace    = 5 * time.Second
+)
+
+// reapExpiredBofAsyncJobs closes active async BOF jobs whose Workhorse
+// deadline (plus grace) has passed without a terminal poll result.
+func (a *App) reapExpiredBofAsyncJobs(now time.Time) int {
+	if a == nil || a.jobManager() == nil {
+		return 0
+	}
+	count := 0
+	for _, rec := range a.expiredBofAsyncRecords(now) {
+		if a.finishJob(rec.jobID, jobStateFailed, "async BOF deadline exceeded (no terminal poll observed)") {
+			count++
+		}
+	}
+	return count
+}
+
+func (a *App) expiredBofAsyncRecords(now time.Time) []*jobRecord {
+	return a.jobManager().expiredBofAsync(now, bofAsyncReapGrace)
+}
+
+func runBofAsyncReaper(ctx context.Context, app *App, done chan struct{}) {
+	if done != nil {
+		defer close(done)
+	}
+	if app == nil {
+		return
+	}
+	ticker := time.NewTicker(bofAsyncReapInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			app.reapExpiredBofAsyncJobs(now.UTC())
+		}
 	}
 }
 

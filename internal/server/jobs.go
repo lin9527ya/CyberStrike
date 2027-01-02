@@ -57,6 +57,9 @@ type jobSpec struct {
 	TraceID    string
 	ParamsJSON string
 	Cancel     func(reason string) error
+	// DeadlineAt optionally bounds how long an active job may remain without
+	// a terminal update (used by async BOF deadline reconciliation).
+	DeadlineAt time.Time
 }
 
 type jobRecord struct {
@@ -70,6 +73,7 @@ type jobRecord struct {
 	traceID    string
 	paramsJSON string
 	startedAt  time.Time
+	deadlineAt time.Time
 	cancelable bool
 	cancel     func(reason string) error
 
@@ -178,7 +182,8 @@ func (m *jobManager) register(spec jobSpec) (*jobRecord, error) {
 		jobID: jobID, kind: spec.Kind, sessionID: spec.SessionID, vrfID: strings.TrimSpace(spec.VRFID),
 		summary: spec.Summary, operator: spec.Operator, target: spec.Target,
 		traceID: traceID, paramsJSON: spec.ParamsJSON, startedAt: now,
-		state: jobStateRunning, updatedAt: now, cancelable: spec.Cancel != nil, cancel: spec.Cancel,
+		deadlineAt: spec.DeadlineAt.UTC(),
+		state:      jobStateRunning, updatedAt: now, cancelable: spec.Cancel != nil, cancel: spec.Cancel,
 	}
 	m.active[jobID] = rec
 	return rec, nil
@@ -274,6 +279,46 @@ func (m *jobManager) addBytes(jobID string, in, out uint64) {
 	rec := m.active[jobID]
 	m.mu.Unlock()
 	rec.addBytes(in, out)
+}
+
+// setBytesOut records a cumulative output byte counter (e.g. async BOF
+// output_bytes) for an active job, ignoring stale smaller values.
+func (m *jobManager) setBytesOut(jobID string, total uint64) {
+	if m == nil || jobID == "" {
+		return
+	}
+	m.mu.Lock()
+	rec := m.active[jobID]
+	m.mu.Unlock()
+	if rec == nil {
+		return
+	}
+	rec.mu.Lock()
+	if total > rec.bytesOut {
+		rec.bytesOut = total
+	}
+	rec.updatedAt = m.now()
+	rec.mu.Unlock()
+}
+
+// expiredBofAsync returns active bof_async jobs whose deadline (plus grace)
+// has passed. Callers finish them via finishJob (idempotent).
+func (m *jobManager) expiredBofAsync(now time.Time, grace time.Duration) []*jobRecord {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*jobRecord
+	for _, rec := range m.active {
+		if rec.kind != jobKindBofAsync || rec.deadlineAt.IsZero() {
+			continue
+		}
+		if !now.Before(rec.deadlineAt.Add(grace)) {
+			out = append(out, rec)
+		}
+	}
+	return out
 }
 
 func (m *jobManager) get(jobID string) *jobRecord {
@@ -374,13 +419,13 @@ func (a *App) registerJob(ctx context.Context, spec jobSpec) (*jobRecord, error)
 	return rec, nil
 }
 
-func (a *App) finishJob(jobID, state, errMsg string) {
+func (a *App) finishJob(jobID, state, errMsg string) bool {
 	if a == nil || jobID == "" {
-		return
+		return false
 	}
 	rec, newlyFinished := a.jobManager().finish(jobID, state, errMsg)
 	if rec == nil || !newlyFinished || a.store == nil {
-		return
+		return false
 	}
 	detail, _ := json.Marshal(map[string]any{
 		"job_id": rec.jobID, "kind": rec.kind, "session_id": rec.sessionID,
@@ -401,6 +446,7 @@ func (a *App) finishJob(jobID, state, errMsg string) {
 	}); err != nil && a.logger != nil {
 		a.logger.Warn("job close audit failed", "job_id", jobID, "err", err)
 	}
+	return true
 }
 
 func (a *App) addJobBytes(jobID string, in, out uint64) {

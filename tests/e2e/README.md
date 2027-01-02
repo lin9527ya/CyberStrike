@@ -1077,7 +1077,9 @@ encrypted blob store.
   `c2ctl jobs list --kind bof_async --all --json`: completed, explicitly
   stopped, and timed-out jobs reach `COMPLETED`, `CANCELLED`, and `FAILED`; a
   running spin job cancelled with `c2ctl jobs kill` moves to `CANCELLED` and a
-  subsequent `bof_async poll` reports `STOPPED`. It also verifies the Linux
+  subsequent `bof_async poll` reports `STOPPED`; a timed-out spin job that is
+  never polled is closed as `FAILED` by the server deadline reaper
+  (`deadline exceeded`). It also verifies the Linux
   in-process signal crash guard: `linux.bof` with `bof_crash.o` and
   `in_process:true` returns `SEMANTIC_ERROR_CODE_PLUGIN_CRASHED` with
   `signal 11`, the session survives (`linux.whoami` commits), and a subsequent

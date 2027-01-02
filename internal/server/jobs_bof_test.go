@@ -132,17 +132,19 @@ func TestBofAsyncTaskResultsRegisterAndUpdateServerJobs(t *testing.T) {
 	poll1 := createDispatchBofTask(t, env.app, sid, "bof-poll-1", "trace-bof-2", `{"action":"poll","job_id":"`+jobOne+`"}`)
 	commitBofStructResult(t, env.app, sid, poll1.GetTaskId(), map[string]any{
 		"supported": true, "action": "poll", "job_id": jobOne, "state": "RUNNING", "output": "",
-		"offset": 0, "next_offset": 0,
+		"offset": 0, "next_offset": 0, "output_bytes": 12,
 	})
-	if got := env.app.jobManager().get(jobOne).snapshot(); got.GetState() != jobStateRunning {
-		t.Fatalf("running poll changed job state to %s", got.GetState())
+	if got := env.app.jobManager().get(jobOne).snapshot(); got.GetState() != jobStateRunning || got.GetBytesOut() != 12 {
+		t.Fatalf("running poll job = %+v, want RUNNING bytes_out=12", got)
 	}
 	poll2 := createDispatchBofTask(t, env.app, sid, "bof-poll-2", "trace-bof-3", `{"action":"poll","job_id":"`+jobOne+`"}`)
 	commitBofStructResult(t, env.app, sid, poll2.GetTaskId(), map[string]any{
 		"supported": true, "action": "poll", "job_id": jobOne, "state": "COMPLETED", "return_value": 15,
+		"output_bytes": 25,
 	})
 	got := env.app.jobManager().get(jobOne).snapshot()
-	if got.GetState() != jobStateCompleted || got.GetFinishedAt() == nil || got.GetCancelable() {
+	if got.GetState() != jobStateCompleted || got.GetFinishedAt() == nil || got.GetCancelable() ||
+		got.GetBytesOut() != 25 {
 		t.Fatalf("completed poll job = %+v", got)
 	}
 	countClosed := func(jobID string) int {
@@ -208,5 +210,44 @@ func TestBofAsyncTaskResultsRegisterAndUpdateServerJobs(t *testing.T) {
 	}
 	if n := countClosed(jobTwo); n != 1 {
 		t.Fatalf("job.closed count for %s = %d, want 1", jobTwo, n)
+	}
+}
+
+func TestBofAsyncDeadlineReaper(t *testing.T) {
+	env := newWebTestEnv(t)
+	now := time.Now().UTC()
+	expired, err := env.app.registerJob(context.Background(), jobSpec{
+		Kind: jobKindBofAsync, SessionID: "sess-reap", Operator: "alice",
+		Summary: "async BOF go", DeadlineAt: now.Add(-10 * time.Second),
+	})
+	if err != nil {
+		t.Fatalf("register expired job: %v", err)
+	}
+	future, err := env.app.registerJob(context.Background(), jobSpec{
+		Kind: jobKindBofAsync, SessionID: "sess-reap", Operator: "alice",
+		Summary: "async BOF live", DeadlineAt: now.Add(time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("register future job: %v", err)
+	}
+	if n := env.app.reapExpiredBofAsyncJobs(now); n != 1 {
+		t.Fatalf("reaped = %d, want 1", n)
+	}
+	got := env.app.jobManager().get(expired.jobID).snapshot()
+	if got.GetState() != jobStateFailed || !strings.Contains(got.GetError(), "deadline exceeded") {
+		t.Fatalf("expired job = %+v", got)
+	}
+	if live := env.app.jobManager().get(future.jobID).snapshot(); live.GetState() != jobStateRunning {
+		t.Fatalf("future job changed state: %+v", live)
+	}
+	if n := env.app.reapExpiredBofAsyncJobs(now); n != 0 {
+		t.Fatalf("second reap = %d, want 0", n)
+	}
+	var closed int
+	if err := env.app.store.DB().QueryRow(`SELECT COUNT(1) FROM outbox WHERE topic = 'job.closed' AND aggregate_id = ?`, expired.jobID).Scan(&closed); err != nil {
+		t.Fatalf("count job.closed: %v", err)
+	}
+	if closed != 1 {
+		t.Fatalf("job.closed count = %d, want 1", closed)
 	}
 }

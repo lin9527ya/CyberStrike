@@ -183,6 +183,7 @@ type App struct {
 	rolloutOnce       sync.Once
 	rolloutMgr        *shapingRolloutService
 	rolloutDone       chan struct{}
+	bofReaperDone     chan struct{}
 }
 
 // Start opens the data directory, runs migrations and starts all servers.
@@ -771,6 +772,8 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 	go runShapingRolloutWorker(appCtx, rolloutSvc, app.rolloutDone)
 	app.webhookDone = make(chan struct{})
 	go runWebhookWorker(appCtx, app, app.webhookDone)
+	app.bofReaperDone = make(chan struct{})
+	go runBofAsyncReaper(appCtx, app, app.bofReaperDone)
 	app.httpServer = &http.Server{Handler: gw, ReadHeaderTimeout: 10 * time.Second}
 	webHandler := newConnectWeb(app).handler()
 	if webLn != nil {
@@ -1069,6 +1072,9 @@ func (a *App) Close() error {
 		}
 		if a.webhookDone != nil {
 			<-a.webhookDone
+		}
+		if a.bofReaperDone != nil {
+			<-a.bofReaperDone
 		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

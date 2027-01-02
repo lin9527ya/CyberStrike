@@ -138,6 +138,18 @@ func TestM10BofAsyncJobLifecycle(t *testing.T) {
 	}
 	waitBofAsyncRegistryState(t, e, timeoutID, "FAILED")
 
+	// A timed-out job that is never polled is closed by the server deadline
+	// reaper once the Workhorse deadline plus grace period elapses.
+	_, reapedStart := runBofAsyncAction(t, e, sessionID, map[string]any{"path": spin, "timeout_ms": 1000})
+	reapedID, _ := reapedStart["job_id"].(string)
+	if !strings.HasPrefix(reapedID, "bofjob-") || reapedStart["state"] != "RUNNING" {
+		t.Fatalf("reaped job start result: %+v", reapedStart)
+	}
+	reaped := waitBofAsyncRegistryState(t, e, reapedID, "FAILED")
+	if errText, _ := reaped["error"].(string); !strings.Contains(errText, "deadline exceeded") {
+		t.Fatalf("reaped job error = %q, want deadline exceeded", errText)
+	}
+
 	// List reports no active jobs and retains the finished job records.
 	_, listed := runBofAsyncAction(t, e, sessionID, map[string]any{"action": "list"})
 	if listed["active"] != float64(0) || listed["count"].(float64) < 3 {
