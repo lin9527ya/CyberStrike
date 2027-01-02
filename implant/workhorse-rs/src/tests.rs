@@ -6808,3 +6808,115 @@ async fn container_enum_parsers_and_capability() {
         assert_eq!(ext_bool(&st, "supported"), false);
     }
 }
+
+#[test]
+fn shaping_header_cookie_query_placements_and_random_routes() {
+    let key = vec![0x31u8; 32];
+    let now_ms = 1_800_000_000_000i64;
+    let now_secs = 1_800_000_000i64;
+    let secret = b"opaque carrier payload \x00\xff".to_vec();
+    let raw = serde_json::json!({
+        "hosts":["edge.example","alt.example"],"methods":["POST","GET"],"paths":["/sync","/events"],
+        "route_mode":"random",
+        "gate":{"token_in":"header","token_header":"X-Request-Trace","token_prefix":"tr-","window_sec":120},
+        "upstream":{"placement":"header","encoding":"base64_std","extra_fields":{"app":"sync"}},
+        "downstream":{"placement":"header","encoding":"hex","extra_fields":{"ok":true}},
+        "chaff":{"min_bytes":4,"max_bytes":8}
+    });
+    let mut p = crate::shaping::parse_profile(serde_json::to_vec(&raw).unwrap().as_slice()).unwrap();
+    assert_eq!(p.upstream.payload_field, "X-Cs-Data");
+    assert_eq!(p.downstream.payload_field, "X-Cs-Reply");
+    let mut methods = std::collections::BTreeSet::new();
+    let mut paths = std::collections::BTreeSet::new();
+    let mut hosts = std::collections::BTreeSet::new();
+    for _ in 0..64 {
+        let req = crate::shaping::encode_request(&p, &key, "listener", 2, &secret, now_ms).unwrap();
+        methods.insert(req.method.clone());
+        paths.insert(req.path.clone());
+        hosts.insert(req.host.clone());
+        assert!(req.body.is_empty());
+        assert!(req.header.contains_key("X-Cs-Data"));
+        assert_eq!(
+            crate::shaping::decode_request(&p, &req.header, &req.query, &req.body).unwrap(),
+            secret
+        );
+    }
+    assert_eq!(methods.len(), 2);
+    assert_eq!(paths.len(), 2);
+    assert_eq!(hosts.len(), 2);
+    let (status, headers, resp_body) = crate::shaping::encode_response(&p, &secret, now_secs).unwrap();
+    assert_eq!(status, 200);
+    assert!(resp_body.is_empty());
+    assert!(headers.contains_key("X-Cs-Reply"));
+    assert_eq!(
+        crate::shaping::decode_response(&p, &headers, &resp_body).unwrap(),
+        secret
+    );
+
+    // Cookie placement upstream/downstream.
+    p.route_mode.clear();
+    p.upstream = crate::shaping::UpstreamSpec {
+        placement: "cookie".into(),
+        encoding: "base64url_nopad".into(),
+        ..Default::default()
+    };
+    p.downstream = crate::shaping::DownstreamSpec {
+        placement: "cookie".into(),
+        encoding: "hex".into(),
+        ..Default::default()
+    };
+    p.normalize().unwrap();
+    let req = crate::shaping::encode_request(&p, &key, "listener", 2, &secret, now_ms).unwrap();
+    assert!(req.header.contains_key("Cookie"));
+    assert!(req.body.is_empty());
+    assert_eq!(
+        crate::shaping::decode_request(&p, &req.header, &req.query, &req.body).unwrap(),
+        secret
+    );
+    let (_, cookies, cookie_body) = crate::shaping::encode_response(&p, &secret, now_secs).unwrap();
+    assert!(cookies.contains_key("Set-Cookie"));
+    assert!(cookie_body.is_empty());
+    assert_eq!(
+        crate::shaping::decode_response(&p, &cookies, &cookie_body).unwrap(),
+        secret
+    );
+
+    // Query placement upstream with query gate token, JSON downstream.
+    p.gate.token_in = "query".into();
+    p.gate.token_param = "trace".into();
+    p.upstream = crate::shaping::UpstreamSpec {
+        placement: "query".into(),
+        encoding: "base64_std".into(),
+        payload_field: "p".into(),
+        ..Default::default()
+    };
+    p.downstream = crate::shaping::DownstreamSpec {
+        placement: "json".into(),
+        encoding: "base64url_nopad".into(),
+        ..Default::default()
+    };
+    p.normalize().unwrap();
+    let req = crate::shaping::encode_request(&p, &key, "listener", 2, &secret, now_ms).unwrap();
+    let params: std::collections::BTreeMap<String, String> = url::form_urlencoded::parse(req.query.as_bytes())
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    assert!(params.contains_key("p") && params.contains_key("trace"));
+    assert!(req.body.is_empty());
+    assert_eq!(
+        crate::shaping::decode_request(&p, &req.header, &req.query, &req.body).unwrap(),
+        secret
+    );
+
+    // Validation: placement/collision errors.
+    for bad in [
+        r#"{"hosts":["h"],"paths":["/x"],"route_mode":"rotate"}"#,
+        r#"{"hosts":["h"],"paths":["/x"],"downstream":{"placement":"query"}}"#,
+        r#"{"hosts":["h"],"paths":["/x"],"upstream":{"placement":"header","payload_field":"Content-Type"}}"#,
+        r#"{"hosts":["h"],"paths":["/x"],"upstream":{"placement":"cookie","payload_field":"bad name"}}"#,
+        r#"{"hosts":["h"],"paths":["/x"],"gate":{"token_in":"query","token_param":"trace"},"upstream":{"placement":"query","payload_field":"trace"}}"#,
+        r#"{"hosts":["h"],"paths":["/x"],"downstream":{"placement":"header","payload_field":"X-Dup","headers":{"x-dup":"v"}}}"#,
+        r#"{"hosts":["h"],"paths":["/x"],"downstream":{"placement":"cookie","headers":{"Set-Cookie":"x=y"}}}"#,
+    ] {
+        assert!(crate::shaping::parse_profile(bad.as_bytes()).is_err(), "invalid profile accepted: {bad}");
+    }
+}

@@ -23,6 +23,9 @@ pub const PLACEMENT_JSON: &str = "json";
 pub const PLACEMENT_FORM: &str = "form";
 pub const PLACEMENT_TEMPLATE: &str = "template";
 pub const PLACEMENT_RAW: &str = "raw";
+pub const PLACEMENT_HEADER: &str = "header";
+pub const PLACEMENT_COOKIE: &str = "cookie";
+pub const PLACEMENT_QUERY: &str = "query";
 pub const TOKEN_IN_HEADER: &str = "header";
 pub const TOKEN_IN_QUERY: &str = "query";
 pub const ALPHABET_ALNUM: &str = "alnum_lower";
@@ -98,6 +101,7 @@ pub struct Profile {
     pub hosts: Vec<String>,
     pub methods: Vec<String>,
     pub paths: Vec<String>,
+    pub route_mode: String,
     pub gate: GateSpec,
     pub upstream: UpstreamSpec,
     pub downstream: DownstreamSpec,
@@ -146,9 +150,94 @@ fn normalize_encoding(where_: &str, encoding: &str) -> Result<(), String> {
 
 fn normalize_placement(where_: &str, placement: &str) -> Result<(), String> {
     match placement {
-        PLACEMENT_JSON | PLACEMENT_FORM | PLACEMENT_TEMPLATE | PLACEMENT_RAW => Ok(()),
+        PLACEMENT_JSON | PLACEMENT_FORM | PLACEMENT_TEMPLATE | PLACEMENT_RAW
+        | PLACEMENT_HEADER | PLACEMENT_COOKIE | PLACEMENT_QUERY => {
+            if where_ == "downstream" && placement == PLACEMENT_QUERY {
+                return Err(format!("shaping: downstream placement {placement:?} unsupported"));
+            }
+            Ok(())
+        }
         _ => Err(format!("shaping: {where_} placement {placement:?} unsupported")),
     }
+}
+
+fn is_body_placement(placement: &str) -> bool {
+    matches!(placement, PLACEMENT_JSON | PLACEMENT_FORM | PLACEMENT_TEMPLATE | PLACEMENT_RAW)
+}
+
+fn is_token_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || b"!#$%&'*+-.^_`|~".contains(&b)
+        })
+}
+
+fn valid_header_value(v: &str) -> bool {
+    !v.contains(['\r', '\n', '\0'])
+}
+
+fn normalize_header_name(where_: &str, label: &str, raw: &str) -> Result<String, String> {
+    let canonical = canonical_header_key(raw.trim());
+    if canonical.is_empty() || !is_token_name(&canonical) {
+        return Err(format!("shaping: {where_} {label} header name {raw:?} is invalid"));
+    }
+    Ok(canonical)
+}
+
+fn normalize_carrier_fields(
+    where_: &str,
+    placement: &str,
+    payload: &mut String,
+    chaff: &mut String,
+    timestamp: &mut String,
+    extra: &mut BTreeMap<String, Value>,
+    reserved: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    if is_body_placement(placement) {
+        return validate_field_set(where_, payload, chaff, timestamp, extra);
+    }
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
+    let mut check = |name: &mut String, label: &str| -> Result<(), String> {
+        if name.is_empty() {
+            return Ok(());
+        }
+        if placement == PLACEMENT_HEADER {
+            *name = normalize_header_name(where_, label, name)?;
+        } else if !is_token_name(name) {
+            return Err(format!("shaping: {where_} {label} name {name:?} is invalid"));
+        }
+        let key = name.to_ascii_lowercase();
+        if let Some(prev) = seen.get(&key) {
+            return Err(format!("shaping: {where_} field {name:?} collides with {prev}"));
+        }
+        seen.insert(key.clone(), label.to_string());
+        if let Some(r) = reserved.get(&key) {
+            return Err(format!("shaping: {where_} field {name:?} collides with {r}"));
+        }
+        Ok(())
+    };
+    check(payload, "payload")?;
+    check(chaff, "chaff")?;
+    check(timestamp, "timestamp")?;
+    let mut out = BTreeMap::new();
+    let mut names: Vec<String> = extra.keys().cloned().collect();
+    names.sort();
+    for name in names {
+        let value = extra.get(&name).cloned().unwrap_or(Value::Null);
+        let mut canonical = if placement == PLACEMENT_HEADER {
+            normalize_header_name(where_, "extra", &name)?
+        } else {
+            name.clone()
+        };
+        check(&mut canonical, "extra field")?;
+        if placement == PLACEMENT_HEADER && !valid_header_value(&stringify_extra_value(&value)) {
+            return Err(format!("shaping: {where_} extra header {canonical:?} value contains forbidden characters"));
+        }
+        out.insert(canonical, value);
+    }
+    *extra = out;
+    Ok(())
 }
 
 fn validate_transforms(where_: &str, transforms: &mut [TransformSpec]) -> Result<(), String> {
@@ -326,6 +415,12 @@ impl Profile {
                 return Err(format!("shaping: path {p:?} must start with /"));
             }
         }
+        self.route_mode = self.route_mode.trim().to_ascii_lowercase();
+        match self.route_mode.as_str() {
+            "" | "first" => self.route_mode.clear(),
+            "random" => {}
+            other => return Err(format!("shaping: route_mode {other:?} unsupported (want first or random)")),
+        }
         // Gate defaults/validation.
         if self.gate.token_in.is_empty() {
             self.gate.token_in = TOKEN_IN_HEADER.into();
@@ -383,7 +478,7 @@ impl Profile {
         } else if !self.upstream.template.is_empty() {
             return Err("shaping: upstream.template requires placement \"template\"".into());
         }
-        if self.upstream.content_type.is_empty() {
+        if self.upstream.content_type.is_empty() && is_body_placement(&self.upstream.placement) {
             self.upstream.content_type = match self.upstream.placement.as_str() {
                 PLACEMENT_FORM => "application/x-www-form-urlencoded".into(),
                 PLACEMENT_TEMPLATE => "text/plain; charset=utf-8".into(),
@@ -391,24 +486,76 @@ impl Profile {
                 _ => "application/json".into(),
             };
         }
-        if self.upstream.payload_field.is_empty() {
-            self.upstream.payload_field = "meta".into();
+        if !valid_header_value(&self.upstream.content_type) {
+            return Err("shaping: upstream content_type contains forbidden characters".into());
         }
-        if self.upstream.chaff_field.is_empty() {
-            self.upstream.chaff_field = "pad".into();
-        }
-        if self.upstream.timestamp_field.is_empty() {
-            self.upstream.timestamp_field = "ts".into();
+        match self.upstream.placement.as_str() {
+            PLACEMENT_HEADER => {
+                if self.upstream.payload_field.is_empty() {
+                    self.upstream.payload_field = "X-CS-Data".into();
+                }
+                if self.upstream.chaff_field.is_empty() {
+                    self.upstream.chaff_field = "X-CS-Pad".into();
+                }
+                if self.upstream.timestamp_field.is_empty() {
+                    self.upstream.timestamp_field = "X-CS-Ts".into();
+                }
+            }
+            PLACEMENT_COOKIE => {
+                if self.upstream.payload_field.is_empty() {
+                    self.upstream.payload_field = "sid".into();
+                }
+                if self.upstream.chaff_field.is_empty() {
+                    self.upstream.chaff_field = "pad".into();
+                }
+                if self.upstream.timestamp_field.is_empty() {
+                    self.upstream.timestamp_field = "ts".into();
+                }
+            }
+            PLACEMENT_QUERY => {
+                if self.upstream.payload_field.is_empty() {
+                    self.upstream.payload_field = "p".into();
+                }
+                if self.upstream.chaff_field.is_empty() {
+                    self.upstream.chaff_field = "pad".into();
+                }
+                if self.upstream.timestamp_field.is_empty() {
+                    self.upstream.timestamp_field = "ts".into();
+                }
+            }
+            _ => {
+                if self.upstream.payload_field.is_empty() {
+                    self.upstream.payload_field = "meta".into();
+                }
+                if self.upstream.chaff_field.is_empty() {
+                    self.upstream.chaff_field = "pad".into();
+                }
+                if self.upstream.timestamp_field.is_empty() {
+                    self.upstream.timestamp_field = "ts".into();
+                }
+            }
         }
         if self.upstream.passthrough_headers.is_empty() {
             self.upstream.passthrough_headers = vec!["X-CS-Transport".into()];
         }
-        validate_field_set(
+        let up_placement = self.upstream.placement.clone();
+        let mut reserved: BTreeMap<String, String> = BTreeMap::new();
+        if up_placement == PLACEMENT_HEADER {
+            reserved.insert("content-type".into(), "content type".into());
+            if self.gate.token_in == TOKEN_IN_HEADER {
+                reserved.insert(self.gate.token_header.to_ascii_lowercase(), "gate token header".into());
+            }
+        } else if up_placement == PLACEMENT_QUERY && self.gate.token_in == TOKEN_IN_QUERY {
+            reserved.insert(self.gate.token_param.to_ascii_lowercase(), "gate token parameter".into());
+        }
+        normalize_carrier_fields(
             "upstream",
-            &self.upstream.payload_field,
-            &self.upstream.chaff_field,
-            &self.upstream.timestamp_field,
-            &self.upstream.extra_fields,
+            &up_placement,
+            &mut self.upstream.payload_field,
+            &mut self.upstream.chaff_field,
+            &mut self.upstream.timestamp_field,
+            &mut self.upstream.extra_fields,
+            &reserved,
         )?;
 
         // Downstream defaults/validation.
@@ -418,14 +565,6 @@ impl Profile {
         if !(200..=299).contains(&self.downstream.status_code) {
             return Err(format!("shaping: downstream.status_code {} must be 2xx", self.downstream.status_code));
         }
-        if self.downstream.content_type.is_empty() {
-            self.downstream.content_type = match self.downstream.placement.as_str() {
-                PLACEMENT_FORM => "application/x-www-form-urlencoded".into(),
-                PLACEMENT_TEMPLATE => "text/plain; charset=utf-8".into(),
-                PLACEMENT_RAW => "application/octet-stream".into(),
-                _ => "application/json; charset=utf-8".into(),
-            };
-        }
         if self.downstream.encoding.is_empty() {
             self.downstream.encoding = ENCODING_BASE64URL.into();
         }
@@ -434,6 +573,17 @@ impl Profile {
             self.downstream.placement = PLACEMENT_JSON.into();
         }
         normalize_placement("downstream", &self.downstream.placement)?;
+        if self.downstream.content_type.is_empty() && is_body_placement(&self.downstream.placement) {
+            self.downstream.content_type = match self.downstream.placement.as_str() {
+                PLACEMENT_FORM => "application/x-www-form-urlencoded".into(),
+                PLACEMENT_TEMPLATE => "text/plain; charset=utf-8".into(),
+                PLACEMENT_RAW => "application/octet-stream".into(),
+                _ => "application/json; charset=utf-8".into(),
+            };
+        }
+        if !valid_header_value(&self.downstream.content_type) {
+            return Err("shaping: downstream content_type contains forbidden characters".into());
+        }
         validate_transforms("downstream", &mut self.downstream.transforms)?;
         if self.downstream.placement == PLACEMENT_TEMPLATE {
             validate_template(&self.downstream.template, &self.downstream.extra_fields)
@@ -441,18 +591,70 @@ impl Profile {
         } else if !self.downstream.template.is_empty() {
             return Err("shaping: downstream.template requires placement \"template\"".into());
         }
-        if self.downstream.payload_field.is_empty() {
-            self.downstream.payload_field = "cursor".into();
+        match self.downstream.placement.as_str() {
+            PLACEMENT_HEADER => {
+                if self.downstream.payload_field.is_empty() {
+                    self.downstream.payload_field = "X-CS-Reply".into();
+                }
+                if self.downstream.chaff_field.is_empty() {
+                    self.downstream.chaff_field = "X-CS-Pad".into();
+                }
+                if self.downstream.timestamp_field.is_empty() {
+                    self.downstream.timestamp_field = "X-CS-Ts".into();
+                }
+            }
+            PLACEMENT_COOKIE => {
+                if self.downstream.payload_field.is_empty() {
+                    self.downstream.payload_field = "sid".into();
+                }
+                if self.downstream.chaff_field.is_empty() {
+                    self.downstream.chaff_field = "pad".into();
+                }
+                if self.downstream.timestamp_field.is_empty() {
+                    self.downstream.timestamp_field = "ts".into();
+                }
+            }
+            _ => {
+                if self.downstream.payload_field.is_empty() {
+                    self.downstream.payload_field = "cursor".into();
+                }
+                if self.downstream.chaff_field.is_empty() {
+                    self.downstream.chaff_field = "diag".into();
+                }
+            }
         }
-        if self.downstream.chaff_field.is_empty() {
-            self.downstream.chaff_field = "diag".into();
+        let mut static_headers: BTreeMap<String, String> = BTreeMap::new();
+        for (name, value) in self.downstream.headers.iter() {
+            if !is_token_name(name) || !valid_header_value(value) {
+                return Err(format!("shaping: downstream header {name:?} is invalid"));
+            }
+            let canonical = canonical_header_key(name);
+            let lower = canonical.to_ascii_lowercase();
+            if static_headers.contains_key(&lower) {
+                return Err(format!("shaping: duplicate downstream header {name:?}"));
+            }
+            static_headers.insert(lower, canonical);
         }
-        validate_field_set(
+        let down_placement = self.downstream.placement.clone();
+        let mut reserved: BTreeMap<String, String> = BTreeMap::new();
+        if down_placement == PLACEMENT_HEADER {
+            reserved.insert("content-type".into(), "content type".into());
+            for (lower, canonical) in static_headers.iter() {
+                reserved.insert(lower.clone(), format!("static header {canonical}"));
+            }
+        } else if down_placement == PLACEMENT_COOKIE {
+            if let Some(canonical) = static_headers.get("set-cookie") {
+                return Err(format!("shaping: downstream static header {canonical:?} conflicts with cookie placement"));
+            }
+        }
+        normalize_carrier_fields(
             "downstream",
-            &self.downstream.payload_field,
-            &self.downstream.chaff_field,
-            &self.downstream.timestamp_field,
-            &self.downstream.extra_fields,
+            &down_placement,
+            &mut self.downstream.payload_field,
+            &mut self.downstream.chaff_field,
+            &mut self.downstream.timestamp_field,
+            &mut self.downstream.extra_fields,
+            &reserved,
         )?;
 
         // Chaff defaults/validation.
@@ -924,6 +1126,80 @@ fn downstream_layout(d: &DownstreamSpec) -> BodyLayout<'_> {
     }
 }
 
+fn carrier_fields(layout: &BodyLayout<'_>, encoded: &str, ts_value: i64, chaff: &str) -> BTreeMap<String, String> {
+    let mut fields = BTreeMap::new();
+    for (k, v) in layout.extra {
+        fields.insert(k.clone(), stringify_extra_value(v));
+    }
+    if !layout.timestamp_field.is_empty() {
+        fields.insert(layout.timestamp_field.to_string(), ts_value.to_string());
+    }
+    fields.insert(layout.payload_field.to_string(), encoded.to_string());
+    fields.insert(layout.chaff_field.to_string(), chaff.to_string());
+    fields
+}
+
+fn encode_cookie_pairs(fields: &BTreeMap<String, String>) -> String {
+    fields
+        .iter()
+        .map(|(k, v)| {
+            format!(
+                "{}={}",
+                k,
+                url::form_urlencoded::byte_serialize(v.as_bytes()).collect::<String>()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn header_value_ci<'a>(headers: &'a BTreeMap<String, String>, name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
+}
+
+fn decode_component(raw: &str) -> Option<String> {
+    let pair = format!("v={raw}");
+    url::form_urlencoded::parse(pair.as_bytes())
+        .next()
+        .map(|(_, v)| v.into_owned())
+}
+
+fn cookie_pair_value(line: &str, name: &str) -> Option<String> {
+    for part in line.split(';') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        let Some((key, raw)) = part.split_once('=') else {
+            continue;
+        };
+        if key.trim() == name {
+            return decode_component(raw.trim());
+        }
+    }
+    None
+}
+
+fn query_value(raw_query: &str, name: &str) -> Option<String> {
+    for (k, v) in url::form_urlencoded::parse(raw_query.as_bytes()) {
+        if k == name {
+            return Some(v.into_owned());
+        }
+    }
+    None
+}
+
+fn pick_route(values: &[String], random: bool) -> String {
+    if random && values.len() > 1 {
+        values[(rand::random::<u64>() % values.len() as u64) as usize].clone()
+    } else {
+        values[0].clone()
+    }
+}
+
 pub fn encode_request(
     p: &Profile,
     gate_key: &[u8],
@@ -936,31 +1212,114 @@ pub fn encode_request(
     let (token, _) = generate_gate_token(p, gate_key, listener_id, version, now_secs)?;
     let encoded = encode_payload_with_pipeline(&p.upstream.transforms, &p.upstream.encoding, payload)?;
     let chaff = random_chaff(&p.chaff);
-    let body = encode_body(&upstream_layout(&p.upstream), &encoded, now_unix_millis, &chaff)?;
+    let random_route = p.route_mode == "random";
+    let method = pick_route(&p.methods, random_route);
+    let path = pick_route(&p.paths, random_route);
+    let host = pick_route(&p.hosts, random_route);
     let mut header = BTreeMap::new();
-    header.insert("Content-Type".to_string(), p.upstream.content_type.clone());
+    let mut body = Vec::new();
     let mut query = String::new();
+    match p.upstream.placement.as_str() {
+        PLACEMENT_JSON | PLACEMENT_FORM | PLACEMENT_TEMPLATE | PLACEMENT_RAW => {
+            body = encode_body(&upstream_layout(&p.upstream), &encoded, now_unix_millis, &chaff)?;
+            if !p.upstream.content_type.is_empty() {
+                header.insert("Content-Type".to_string(), p.upstream.content_type.clone());
+            }
+        }
+        PLACEMENT_HEADER => {
+            let fields = carrier_fields(&upstream_layout(&p.upstream), &encoded, now_unix_millis, &chaff);
+            for (name, value) in fields {
+                let canonical = canonical_header_key(&name);
+                if canonical.is_empty() || !is_token_name(&canonical) {
+                    return Err(format!("shaping: invalid upstream header name {name:?}"));
+                }
+                header.insert(canonical, value);
+            }
+            if !p.upstream.content_type.is_empty() {
+                header.insert("Content-Type".to_string(), p.upstream.content_type.clone());
+            }
+        }
+        PLACEMENT_COOKIE => {
+            let fields = carrier_fields(&upstream_layout(&p.upstream), &encoded, now_unix_millis, &chaff);
+            header.insert("Cookie".to_string(), encode_cookie_pairs(&fields));
+            if !p.upstream.content_type.is_empty() {
+                header.insert("Content-Type".to_string(), p.upstream.content_type.clone());
+            }
+        }
+        PLACEMENT_QUERY => {
+            let fields = carrier_fields(&upstream_layout(&p.upstream), &encoded, now_unix_millis, &chaff);
+            let mut ser = url::form_urlencoded::Serializer::new(String::new());
+            for (name, value) in fields {
+                ser.append_pair(&name, &value);
+            }
+            if p.gate.token_in == TOKEN_IN_QUERY {
+                ser.append_pair(&p.gate.token_param, &token);
+            }
+            query = ser.finish();
+            if !p.upstream.content_type.is_empty() {
+                header.insert("Content-Type".to_string(), p.upstream.content_type.clone());
+            }
+        }
+        other => return Err(format!("shaping: unsupported placement {other:?}")),
+    }
     if p.gate.token_in == TOKEN_IN_QUERY {
-        let mut ser = url::form_urlencoded::Serializer::new(String::new());
-        ser.append_pair(&p.gate.token_param, &token);
-        query = ser.finish();
+        if p.upstream.placement != PLACEMENT_QUERY {
+            let mut ser = url::form_urlencoded::Serializer::new(String::new());
+            ser.append_pair(&p.gate.token_param, &token);
+            query = ser.finish();
+        }
     } else {
         header.insert(p.gate.token_header.clone(), token);
     }
     Ok(ShapedRequest {
-        method: p.methods[0].clone(),
-        path: p.paths[0].clone(),
+        method,
+        path,
         query,
-        host: p.default_request_host(),
+        host,
         header,
         body,
     })
 }
 
 pub fn decode_request_payload(p: &Profile, body: &[u8]) -> Result<Vec<u8>, String> {
+    if !is_body_placement(&p.upstream.placement) {
+        return Err(format!(
+            "shaping: upstream placement {:?} requires header/query-aware decode",
+            p.upstream.placement
+        ));
+    }
     let encoded = decode_body_payload(&upstream_layout(&p.upstream), body)
         .map_err(|e| format!("shaping: upstream body: {e}"))?;
     decode_payload_with_pipeline(&p.upstream.transforms, &p.upstream.encoding, &encoded)
+}
+
+pub fn decode_request(
+    p: &Profile,
+    headers: &BTreeMap<String, String>,
+    raw_query: &str,
+    body: &[u8],
+) -> Result<Vec<u8>, String> {
+    let u = &p.upstream;
+    let encoded = match u.placement.as_str() {
+        PLACEMENT_JSON | PLACEMENT_FORM | PLACEMENT_TEMPLATE | PLACEMENT_RAW => {
+            decode_body_payload(&upstream_layout(u), body)
+                .map_err(|e| format!("shaping: upstream body: {e}"))?
+        }
+        PLACEMENT_HEADER => header_value_ci(headers, &u.payload_field)
+            .ok_or_else(|| format!("shaping: upstream carrier: missing header {:?}", u.payload_field))?
+            .to_string(),
+        PLACEMENT_COOKIE => {
+            let cookie = header_value_ci(headers, "Cookie")
+                .ok_or_else(|| "shaping: upstream carrier: missing Cookie header".to_string())?;
+            cookie_pair_value(cookie, &u.payload_field)
+                .ok_or_else(|| format!("shaping: upstream carrier: missing cookie {:?}", u.payload_field))?
+        }
+        PLACEMENT_QUERY => query_value(raw_query, &u.payload_field).ok_or_else(|| {
+            format!("shaping: upstream carrier: missing query parameter {:?}", u.payload_field)
+        })?,
+        other => return Err(format!("shaping: unsupported placement {other:?}")),
+    };
+    decode_payload_with_pipeline(&u.transforms, &u.encoding, &encoded)
 }
 
 pub fn encode_response(
@@ -970,20 +1329,79 @@ pub fn encode_response(
 ) -> Result<(i32, BTreeMap<String, String>, Vec<u8>), String> {
     let encoded = encode_payload_with_pipeline(&p.downstream.transforms, &p.downstream.encoding, payload)?;
     let chaff = random_chaff(&p.chaff);
-    let body = encode_body(&downstream_layout(&p.downstream), &encoded, now_unix_secs, &chaff)?;
     let mut headers = BTreeMap::new();
-    headers.insert("Content-Type".to_string(), p.downstream.content_type.clone());
+    if !p.downstream.content_type.is_empty() {
+        headers.insert("Content-Type".to_string(), p.downstream.content_type.clone());
+    }
     for (k, v) in &p.downstream.headers {
         if k.eq_ignore_ascii_case("content-type") {
             continue;
         }
         headers.insert(k.clone(), v.clone());
     }
+    let body = match p.downstream.placement.as_str() {
+        PLACEMENT_JSON | PLACEMENT_FORM | PLACEMENT_TEMPLATE | PLACEMENT_RAW => {
+            encode_body(&downstream_layout(&p.downstream), &encoded, now_unix_secs, &chaff)?
+        }
+        PLACEMENT_HEADER => {
+            let fields = carrier_fields(&downstream_layout(&p.downstream), &encoded, now_unix_secs, &chaff);
+            for (name, value) in fields {
+                let canonical = canonical_header_key(&name);
+                if canonical.is_empty() || !is_token_name(&canonical) {
+                    return Err(format!("shaping: invalid downstream header name {name:?}"));
+                }
+                headers.insert(canonical, value);
+            }
+            Vec::new()
+        }
+        PLACEMENT_COOKIE => {
+            let escaped: String =
+                url::form_urlencoded::byte_serialize(encoded.as_bytes()).collect();
+            headers.insert(
+                "Set-Cookie".to_string(),
+                format!("{}={escaped}; Path=/; HttpOnly", p.downstream.payload_field),
+            );
+            Vec::new()
+        }
+        other => return Err(format!("shaping: unsupported placement {other:?}")),
+    };
     Ok((p.downstream.status_code, headers, body))
 }
 
 pub fn decode_response_payload(p: &Profile, body: &[u8]) -> Result<Vec<u8>, String> {
+    if !is_body_placement(&p.downstream.placement) {
+        return Err(format!(
+            "shaping: downstream placement {:?} requires header-aware decode",
+            p.downstream.placement
+        ));
+    }
     let encoded = decode_body_payload(&downstream_layout(&p.downstream), body)
         .map_err(|e| format!("shaping: downstream body: {e}"))?;
     decode_payload_with_pipeline(&p.downstream.transforms, &p.downstream.encoding, &encoded)
+}
+
+pub fn decode_response(
+    p: &Profile,
+    headers: &BTreeMap<String, String>,
+    body: &[u8],
+) -> Result<Vec<u8>, String> {
+    let d = &p.downstream;
+    let encoded = match d.placement.as_str() {
+        PLACEMENT_JSON | PLACEMENT_FORM | PLACEMENT_TEMPLATE | PLACEMENT_RAW => {
+            decode_body_payload(&downstream_layout(d), body)
+                .map_err(|e| format!("shaping: downstream body: {e}"))?
+        }
+        PLACEMENT_HEADER => header_value_ci(headers, &d.payload_field)
+            .ok_or_else(|| format!("shaping: downstream carrier: missing header {:?}", d.payload_field))?
+            .to_string(),
+        PLACEMENT_COOKIE => {
+            let cookie = header_value_ci(headers, "Set-Cookie")
+                .ok_or_else(|| "shaping: downstream carrier: missing Set-Cookie header".to_string())?;
+            let first = cookie.split(';').next().unwrap_or(cookie);
+            cookie_pair_value(first, &d.payload_field)
+                .ok_or_else(|| format!("shaping: downstream carrier: missing cookie {:?}", d.payload_field))?
+        }
+        other => return Err(format!("shaping: unsupported placement {other:?}")),
+    };
+    decode_payload_with_pipeline(&d.transforms, &d.encoding, &encoded)
 }

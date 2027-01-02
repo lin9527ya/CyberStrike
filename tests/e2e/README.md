@@ -673,6 +673,12 @@ Linux-only (`//go:build linux`). `tests/e2e/m9_carriers_test.go` adds:
   starts both against the Teamserver gateway without any edge, waits for two
   distinct new sessions (one per transport) and confirms shaped HTTP/WS
   traffic works end-to-end (`linux.whoami` COMMITTED).
+- `TestM9BeaconShapingHeaderAndCookie`
+  (`tests/e2e/m9_beacon_shaping_header_test.go`): publishes a shaping profile
+  with header upstream placement, cookie (`Set-Cookie`) downstream placement,
+  `route_mode=random`, and two methods/paths; builds a `--beacon-shaping` Rust
+  payload against the real Teamserver gateway, waits for it to come online and
+  runs `linux.whoami` to `COMMITTED`.
 - `TestM9OOBHandoffLargeResult`: starts the teamserver with
   `--oob-handoff-bytes 300000`, creates a 600 KiB file on the implant host,
   runs `linux.cat` on it, waits for `blob_transfers.state=COMMITTED` with
@@ -685,7 +691,10 @@ Linux-only (`//go:build linux`). `tests/e2e/m9_carriers_test.go` adds:
   `linux.whoami` to `COMMITTED`.
 
 Unit coverage: `internal/gateway/carrier_test.go` (TCP carrier handshake/poll,
-DoH handshake/poll, beacon HTTP and beacon WS shaping), `internal/edge`
+DoH handshake/poll, beacon HTTP and beacon WS shaping), `internal/shaping`
+(`TestHeaderCookieQueryPlacementsAndRandomRoutes`, transforms/form/template/raw,
+dry-run/diff/lint), Rust `implant/workhorse-rs/src/tests.rs`
+(`shaping_header_cookie_query_placements_and_random_routes`), `internal/edge`
 (`TestGatewayDoHPassthrough`, `TestGatewayWebSocketImplantActionFrames`),
 `internal/gateway` (`TestGatewayWebSocketImplantActionFrames`,
 `TestHandleWSBackhaulPOSTAcceptedWithoutUpgrade`), `internal/dohwire`

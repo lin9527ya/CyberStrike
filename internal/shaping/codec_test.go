@@ -210,7 +210,7 @@ func TestShapingValidationErrors(t *testing.T) {
 	base := `{"hosts":["h"],"methods":["POST"],"paths":["/x"],%s}`
 	bad := []string{
 		`"upstream":{"encoding":"rot13"}`,
-		`"upstream":{"placement":"header"}`,
+		`"upstream":{"placement":"bogus"}`,
 		`"upstream":{"placement":"template"}`,
 		`"upstream":{"placement":"template","template":"a={{ts}}"}`,
 		`"upstream":{"placement":"template","template":"a={{payload}}&b={{payload}}"}`,

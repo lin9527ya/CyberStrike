@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -37,9 +38,12 @@ const (
 
 // Profile is a structured L1 traffic-shaping profile.
 type Profile struct {
-	Hosts      []string       `json:"hosts"`
-	Methods    []string       `json:"methods"`
-	Paths      []string       `json:"paths"`
+	Hosts   []string `json:"hosts"`
+	Methods []string `json:"methods"`
+	Paths   []string `json:"paths"`
+	// RouteMode selects how Hosts/Methods/Paths are chosen per request:
+	// ""/"first" keeps the first entry, "random" picks a random listed route.
+	RouteMode  string         `json:"route_mode,omitempty"`
 	Gate       GateSpec       `json:"gate"`
 	Upstream   UpstreamSpec   `json:"upstream"`
 	Downstream DownstreamSpec `json:"downstream"`
@@ -114,6 +118,107 @@ func Parse(data []byte) (Profile, error) {
 	return p, nil
 }
 
+func isTokenName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		b := name[i]
+		switch {
+		case b >= 'a' && b <= 'z', b >= 'A' && b <= 'Z', b >= '0' && b <= '9':
+		case strings.ContainsRune("!#$%&'*+-.^_`|~", rune(b)):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func isValidHeaderName(name string) bool { return isTokenName(name) }
+
+func validHeaderValue(v string) bool {
+	return !strings.ContainsAny(v, "\r\n\x00")
+}
+
+func normalizeCarrierFields(where, placement string, payload, chaff, timestamp *string, extra map[string]any, reserved map[string]string) (map[string]any, error) {
+	if isBodyPlacement(placement) {
+		if err := validateFieldSet(where, *payload, *chaff, *timestamp, extra); err != nil {
+			return extra, err
+		}
+		return extra, nil
+	}
+	seen := map[string]string{}
+	add := func(name *string, label string) error {
+		if *name == "" {
+			return nil
+		}
+		switch placement {
+		case PlacementHeader:
+			canonical := textproto.CanonicalMIMEHeaderKey(strings.TrimSpace(*name))
+			if canonical == "" || !isValidHeaderName(canonical) {
+				return fmt.Errorf("shaping: %s %s header name %q is invalid", where, label, *name)
+			}
+			*name = canonical
+		default:
+			if !isTokenName(*name) {
+				return fmt.Errorf("shaping: %s %s name %q is invalid", where, label, *name)
+			}
+		}
+		key := strings.ToLower(*name)
+		if prev, ok := seen[key]; ok {
+			return fmt.Errorf("shaping: %s field %q collides with %s", where, *name, prev)
+		}
+		seen[key] = label
+		if reserved != nil {
+			if r, ok := reserved[key]; ok {
+				return fmt.Errorf("shaping: %s field %q collides with %s", where, *name, r)
+			}
+		}
+		return nil
+	}
+	if payload != nil {
+		if err := add(payload, "payload"); err != nil {
+			return extra, err
+		}
+	}
+	if chaff != nil {
+		if err := add(chaff, "chaff"); err != nil {
+			return extra, err
+		}
+	}
+	if timestamp != nil {
+		if err := add(timestamp, "timestamp"); err != nil {
+			return extra, err
+		}
+	}
+	names := make([]string, 0, len(extra))
+	for k := range extra {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	out := make(map[string]any, len(extra))
+	for _, k := range names {
+		name := k
+		if placement == PlacementHeader {
+			canonical := textproto.CanonicalMIMEHeaderKey(strings.TrimSpace(name))
+			if canonical == "" || !isValidHeaderName(canonical) {
+				return extra, fmt.Errorf("shaping: %s extra header name %q is invalid", where, name)
+			}
+			name = canonical
+		} else if !isTokenName(name) {
+			return extra, fmt.Errorf("shaping: %s extra field name %q is invalid", where, name)
+		}
+		if err := add(&name, "extra field"); err != nil {
+			return extra, err
+		}
+		if placement == PlacementHeader && !validHeaderValue(stringifyExtraValue(extra[k])) {
+			return extra, fmt.Errorf("shaping: %s extra header %q value contains forbidden characters", where, name)
+		}
+		out[name] = extra[k]
+	}
+	return out, nil
+}
+
 // Normalize fills defaults and validates all fields.
 func (p *Profile) Normalize() error {
 	if len(p.Hosts) == 0 {
@@ -145,6 +250,15 @@ func (p *Profile) Normalize() error {
 			return fmt.Errorf("shaping: path %q must start with /", path)
 		}
 		p.Paths[i] = path
+	}
+
+	switch strings.ToLower(strings.TrimSpace(p.RouteMode)) {
+	case "", "first":
+		p.RouteMode = ""
+	case "random":
+		p.RouteMode = "random"
+	default:
+		return fmt.Errorf("shaping: route_mode %q unsupported (want first or random)", p.RouteMode)
 	}
 
 	g := &p.Gate
@@ -208,7 +322,7 @@ func (p *Profile) Normalize() error {
 	} else if u.Template != "" {
 		return errors.New("shaping: upstream.template requires placement \"template\"")
 	}
-	if u.ContentType == "" {
+	if u.ContentType == "" && isBodyPlacement(u.Placement) {
 		switch u.Placement {
 		case PlacementForm:
 			u.ContentType = "application/x-www-form-urlencoded"
@@ -220,21 +334,68 @@ func (p *Profile) Normalize() error {
 			u.ContentType = "application/json"
 		}
 	}
-	if u.PayloadField == "" {
-		u.PayloadField = "meta"
+	if u.ContentType != "" && !validHeaderValue(u.ContentType) {
+		return errors.New("shaping: upstream content_type contains forbidden characters")
 	}
-	if u.ChaffField == "" {
-		u.ChaffField = "pad"
-	}
-	if u.TimestampField == "" {
-		u.TimestampField = "ts"
+	switch u.Placement {
+	case PlacementHeader:
+		if u.PayloadField == "" {
+			u.PayloadField = "X-CS-Data"
+		}
+		if u.ChaffField == "" {
+			u.ChaffField = "X-CS-Pad"
+		}
+		if u.TimestampField == "" {
+			u.TimestampField = "X-CS-Ts"
+		}
+	case PlacementCookie:
+		if u.PayloadField == "" {
+			u.PayloadField = "sid"
+		}
+		if u.ChaffField == "" {
+			u.ChaffField = "pad"
+		}
+		if u.TimestampField == "" {
+			u.TimestampField = "ts"
+		}
+	case PlacementQuery:
+		if u.PayloadField == "" {
+			u.PayloadField = "p"
+		}
+		if u.ChaffField == "" {
+			u.ChaffField = "pad"
+		}
+		if u.TimestampField == "" {
+			u.TimestampField = "ts"
+		}
+	default:
+		if u.PayloadField == "" {
+			u.PayloadField = "meta"
+		}
+		if u.ChaffField == "" {
+			u.ChaffField = "pad"
+		}
+		if u.TimestampField == "" {
+			u.TimestampField = "ts"
+		}
 	}
 	if len(u.PassthroughHeaders) == 0 {
 		u.PassthroughHeaders = []string{"X-CS-Transport"}
 	}
-	if err := validateFieldSet("upstream", u.PayloadField, u.ChaffField, u.TimestampField, u.ExtraFields); err != nil {
+	reserved := map[string]string{}
+	if u.Placement == PlacementHeader {
+		reserved["content-type"] = "content type"
+		if p.Gate.TokenIn == TokenInHeader {
+			reserved[strings.ToLower(p.Gate.TokenHeader)] = "gate token header"
+		}
+	} else if u.Placement == PlacementQuery && p.Gate.TokenIn == TokenInQuery {
+		reserved[strings.ToLower(p.Gate.TokenParam)] = "gate token parameter"
+	}
+	extra, err := normalizeCarrierFields("upstream", u.Placement, &u.PayloadField, &u.ChaffField, &u.TimestampField, u.ExtraFields, reserved)
+	if err != nil {
 		return err
 	}
+	u.ExtraFields = extra
 
 	d := &p.Downstream
 	if d.Status == 0 {
@@ -242,18 +403,6 @@ func (p *Profile) Normalize() error {
 	}
 	if d.Status < 200 || d.Status > 299 {
 		return fmt.Errorf("shaping: downstream.status_code %d must be 2xx", d.Status)
-	}
-	if d.ContentType == "" {
-		switch d.Placement {
-		case PlacementForm:
-			d.ContentType = "application/x-www-form-urlencoded"
-		case PlacementTemplate:
-			d.ContentType = "text/plain; charset=utf-8"
-		case PlacementRaw:
-			d.ContentType = "application/octet-stream"
-		default:
-			d.ContentType = "application/json; charset=utf-8"
-		}
 	}
 	if d.Encoding == "" {
 		d.Encoding = EncodingBase64URL
@@ -267,6 +416,21 @@ func (p *Profile) Normalize() error {
 	if err := validatePlacement("downstream", d.Placement); err != nil {
 		return err
 	}
+	if d.ContentType == "" && isBodyPlacement(d.Placement) {
+		switch d.Placement {
+		case PlacementForm:
+			d.ContentType = "application/x-www-form-urlencoded"
+		case PlacementTemplate:
+			d.ContentType = "text/plain; charset=utf-8"
+		case PlacementRaw:
+			d.ContentType = "application/octet-stream"
+		default:
+			d.ContentType = "application/json; charset=utf-8"
+		}
+	}
+	if d.ContentType != "" && !validHeaderValue(d.ContentType) {
+		return errors.New("shaping: downstream content_type contains forbidden characters")
+	}
 	if err := validateTransforms("downstream", d.Transforms); err != nil {
 		return err
 	}
@@ -277,15 +441,62 @@ func (p *Profile) Normalize() error {
 	} else if d.Template != "" {
 		return errors.New("shaping: downstream.template requires placement \"template\"")
 	}
-	if d.PayloadField == "" {
-		d.PayloadField = "cursor"
+	switch d.Placement {
+	case PlacementHeader:
+		if d.PayloadField == "" {
+			d.PayloadField = "X-CS-Reply"
+		}
+		if d.ChaffField == "" {
+			d.ChaffField = "X-CS-Pad"
+		}
+		if d.TimestampField == "" {
+			d.TimestampField = "X-CS-Ts"
+		}
+	case PlacementCookie:
+		if d.PayloadField == "" {
+			d.PayloadField = "sid"
+		}
+		if d.ChaffField == "" {
+			d.ChaffField = "pad"
+		}
+		if d.TimestampField == "" {
+			d.TimestampField = "ts"
+		}
+	default:
+		if d.PayloadField == "" {
+			d.PayloadField = "cursor"
+		}
+		if d.ChaffField == "" {
+			d.ChaffField = "diag"
+		}
 	}
-	if d.ChaffField == "" {
-		d.ChaffField = "diag"
+	staticHeaders := map[string]string{}
+	for name, value := range d.Headers {
+		if !isValidHeaderName(name) || !validHeaderValue(value) {
+			return fmt.Errorf("shaping: downstream header %q is invalid", name)
+		}
+		canonical := textproto.CanonicalMIMEHeaderKey(name)
+		if _, exists := staticHeaders[strings.ToLower(canonical)]; exists {
+			return fmt.Errorf("shaping: duplicate downstream header %q", name)
+		}
+		staticHeaders[strings.ToLower(canonical)] = canonical
 	}
-	if err := validateFieldSet("downstream", d.PayloadField, d.ChaffField, d.TimestampField, d.ExtraFields); err != nil {
+	downstreamReserved := map[string]string{}
+	if d.Placement == PlacementHeader {
+		downstreamReserved["content-type"] = "content type"
+		for lower, canonical := range staticHeaders {
+			downstreamReserved[lower] = "static header " + canonical
+		}
+	} else if d.Placement == PlacementCookie {
+		if canonical, ok := staticHeaders["set-cookie"]; ok {
+			return fmt.Errorf("shaping: downstream static header %q conflicts with cookie placement", canonical)
+		}
+	}
+	extra, err = normalizeCarrierFields("downstream", d.Placement, &d.PayloadField, &d.ChaffField, &d.TimestampField, d.ExtraFields, downstreamReserved)
+	if err != nil {
 		return err
 	}
+	d.ExtraFields = extra
 
 	c := &p.Chaff
 	if c.MinBytes == 0 {
@@ -552,6 +763,159 @@ func marshalEnvelope(fields map[string]any) ([]byte, error) {
 	return json.Marshal(fields)
 }
 
+func carrierFields(layout bodyLayout, encoded string, ts int64, chaff string) map[string]string {
+	fields := make(map[string]string, len(layout.extra)+3)
+	for k, v := range layout.extra {
+		fields[k] = stringifyExtraValue(v)
+	}
+	if layout.timestampField != "" {
+		fields[layout.timestampField] = strconv.FormatInt(ts, 10)
+	}
+	fields[layout.payloadField] = encoded
+	fields[layout.chaffField] = chaff
+	return fields
+}
+
+func sortedFieldNames(fields map[string]string) []string {
+	names := make([]string, 0, len(fields))
+	for k := range fields {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func encodeCookiePairs(fields map[string]string) string {
+	names := sortedFieldNames(fields)
+	parts := make([]string, 0, len(names))
+	for _, name := range names {
+		parts = append(parts, name+"="+url.QueryEscape(fields[name]))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func headerValuesCI(header http.Header, name string) []string {
+	if header == nil {
+		return nil
+	}
+	if vals := header.Values(name); len(vals) > 0 {
+		return vals
+	}
+	var out []string
+	for k, vals := range header {
+		if strings.EqualFold(k, name) {
+			out = append(out, vals...)
+		}
+	}
+	return out
+}
+
+func headerValueCI(header http.Header, name string) (string, bool) {
+	vals := headerValuesCI(header, name)
+	if len(vals) == 0 {
+		return "", false
+	}
+	return vals[0], true
+}
+
+func cookiePairValue(line, name string) (string, bool) {
+	for _, part := range strings.Split(line, ";") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		idx := strings.IndexByte(part, '=')
+		if idx <= 0 {
+			continue
+		}
+		key := strings.TrimSpace(part[:idx])
+		if key != name {
+			continue
+		}
+		raw := strings.TrimSpace(part[idx+1:])
+		decoded, err := url.QueryUnescape(raw)
+		if err != nil {
+			return "", false
+		}
+		return decoded, true
+	}
+	return "", false
+}
+
+func requestPayloadString(p Profile, header http.Header, rawQuery string, body []byte) (string, error) {
+	u := p.Upstream
+	switch u.Placement {
+	case PlacementJSON, PlacementForm, PlacementTemplate, PlacementRaw:
+		encoded, err := decodeBodyPayload(layoutFromUpstream(u), body)
+		if err != nil {
+			return "", err
+		}
+		return encoded, nil
+	case PlacementHeader:
+		value, ok := headerValueCI(header, u.PayloadField)
+		if !ok {
+			return "", fmt.Errorf("missing header %q", u.PayloadField)
+		}
+		return value, nil
+	case PlacementCookie:
+		for _, line := range headerValuesCI(header, "Cookie") {
+			if value, ok := cookiePairValue(line, u.PayloadField); ok {
+				return value, nil
+			}
+		}
+		return "", fmt.Errorf("missing cookie %q", u.PayloadField)
+	case PlacementQuery:
+		q, err := url.ParseQuery(rawQuery)
+		if err != nil {
+			return "", fmt.Errorf("invalid query: %w", err)
+		}
+		if !q.Has(u.PayloadField) {
+			return "", fmt.Errorf("missing query parameter %q", u.PayloadField)
+		}
+		return q.Get(u.PayloadField), nil
+	default:
+		return "", fmt.Errorf("shaping: unsupported placement %q", u.Placement)
+	}
+}
+
+func responsePayloadString(p Profile, header http.Header, body []byte) (string, error) {
+	d := p.Downstream
+	switch d.Placement {
+	case PlacementJSON, PlacementForm, PlacementTemplate, PlacementRaw:
+		return decodeBodyPayload(layoutFromDownstream(d), body)
+	case PlacementHeader:
+		value, ok := headerValueCI(header, d.PayloadField)
+		if !ok {
+			return "", fmt.Errorf("missing header %q", d.PayloadField)
+		}
+		return value, nil
+	case PlacementCookie:
+		for _, line := range headerValuesCI(header, "Set-Cookie") {
+			first := strings.SplitN(line, ";", 2)[0]
+			if value, ok := cookiePairValue(first, d.PayloadField); ok {
+				return value, nil
+			}
+		}
+		return "", fmt.Errorf("missing Set-Cookie %q", d.PayloadField)
+	default:
+		return "", fmt.Errorf("shaping: unsupported placement %q", d.Placement)
+	}
+}
+
+func pickRoute(values []string, random bool) (string, error) {
+	if len(values) == 0 {
+		return "", errors.New("empty route list")
+	}
+	if !random || len(values) == 1 {
+		return values[0], nil
+	}
+	n, err := randInt(len(values))
+	if err != nil {
+		return "", err
+	}
+	return values[n], nil
+}
+
 // EncodeRequest builds one shaped L1 request carrying the L2 ciphertext.
 func EncodeRequest(p Profile, gateKey []byte, listenerID string, version uint32, payload []byte, now time.Time) (Request, error) {
 	token, _, err := GenerateGateToken(p, gateKey, listenerID, version, now)
@@ -566,30 +930,98 @@ func EncodeRequest(p Profile, gateKey []byte, listenerID string, version uint32,
 	if err != nil {
 		return Request{}, err
 	}
-	body, err := encodeBody(layoutFromUpstream(p.Upstream), encoded, now.UnixMilli(), chaff)
+	randomRoute := p.RouteMode == "random"
+	method, err := pickRoute(p.Methods, randomRoute)
+	if err != nil {
+		return Request{}, err
+	}
+	path, err := pickRoute(p.Paths, randomRoute)
+	if err != nil {
+		return Request{}, err
+	}
+	host, err := pickRoute(p.Hosts, randomRoute)
 	if err != nil {
 		return Request{}, err
 	}
 	req := Request{
-		Method: p.Methods[0], Path: p.Paths[0], Host: p.DefaultRequestHost(),
-		Header: map[string]string{"Content-Type": p.Upstream.ContentType},
-		Body:   body,
+		Method: method, Path: path, Host: host,
+		Header: map[string]string{},
+	}
+	switch p.Upstream.Placement {
+	case PlacementJSON, PlacementForm, PlacementTemplate, PlacementRaw:
+		body, err := encodeBody(layoutFromUpstream(p.Upstream), encoded, now.UnixMilli(), chaff)
+		if err != nil {
+			return Request{}, err
+		}
+		req.Body = body
+		if p.Upstream.ContentType != "" {
+			req.Header["Content-Type"] = p.Upstream.ContentType
+		}
+	case PlacementHeader:
+		fields := carrierFields(layoutFromUpstream(p.Upstream), encoded, now.UnixMilli(), chaff)
+		for _, name := range sortedFieldNames(fields) {
+			canonical := textproto.CanonicalMIMEHeaderKey(name)
+			if canonical == "" || !isValidHeaderName(canonical) {
+				return Request{}, fmt.Errorf("shaping: invalid upstream header name %q", name)
+			}
+			req.Header[canonical] = fields[name]
+		}
+		if p.Upstream.ContentType != "" {
+			req.Header["Content-Type"] = p.Upstream.ContentType
+		}
+	case PlacementCookie:
+		fields := carrierFields(layoutFromUpstream(p.Upstream), encoded, now.UnixMilli(), chaff)
+		req.Header["Cookie"] = encodeCookiePairs(fields)
+		if p.Upstream.ContentType != "" {
+			req.Header["Content-Type"] = p.Upstream.ContentType
+		}
+	case PlacementQuery:
+		fields := carrierFields(layoutFromUpstream(p.Upstream), encoded, now.UnixMilli(), chaff)
+		q := url.Values{}
+		for name, value := range fields {
+			q.Set(name, value)
+		}
+		if p.Gate.TokenIn == TokenInQuery {
+			q.Set(p.Gate.TokenParam, token)
+		}
+		req.Query = q.Encode()
+		if p.Upstream.ContentType != "" {
+			req.Header["Content-Type"] = p.Upstream.ContentType
+		}
+	default:
+		return Request{}, fmt.Errorf("shaping: unsupported placement %q", p.Upstream.Placement)
 	}
 	if p.Gate.TokenIn == TokenInQuery {
-		q := url.Values{}
-		q.Set(p.Gate.TokenParam, token)
-		req.Query = q.Encode()
+		if p.Upstream.Placement != PlacementQuery {
+			q := url.Values{}
+			q.Set(p.Gate.TokenParam, token)
+			req.Query = q.Encode()
+		}
 	} else {
 		req.Header[p.Gate.TokenHeader] = token
 	}
 	return req, nil
 }
 
-// DecodeRequestPayload extracts the L2 bytes from a shaped request body.
+// DecodeRequestPayload extracts the L2 bytes from a body-placement request.
+// Header/cookie/query placements require DecodeRequest.
 func DecodeRequestPayload(p Profile, body []byte) ([]byte, error) {
+	if !isBodyPlacement(p.Upstream.Placement) {
+		return nil, fmt.Errorf("shaping: upstream placement %q requires header/query-aware decode", p.Upstream.Placement)
+	}
 	encoded, err := decodeBodyPayload(layoutFromUpstream(p.Upstream), body)
 	if err != nil {
 		return nil, fmt.Errorf("shaping: upstream body: %w", err)
+	}
+	return decodePayloadWithPipeline(p.Upstream.Transforms, p.Upstream.Encoding, encoded)
+}
+
+// DecodeRequest extracts the L2 bytes from a shaped request using headers,
+// raw query string and body so all carrier placements are supported.
+func DecodeRequest(p Profile, header http.Header, rawQuery string, body []byte) ([]byte, error) {
+	encoded, err := requestPayloadString(p, header, rawQuery, body)
+	if err != nil {
+		return nil, fmt.Errorf("shaping: upstream carrier: %w", err)
 	}
 	return decodePayloadWithPipeline(p.Upstream.Transforms, p.Upstream.Encoding, encoded)
 }
@@ -604,25 +1036,58 @@ func EncodeResponse(p Profile, payload []byte, now time.Time) (int, map[string]s
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	body, err := encodeBody(layoutFromDownstream(p.Downstream), encoded, now.Unix(), chaff)
-	if err != nil {
-		return 0, nil, nil, err
+	headers := map[string]string{}
+	if p.Downstream.ContentType != "" {
+		headers["Content-Type"] = p.Downstream.ContentType
 	}
-	headers := map[string]string{"Content-Type": p.Downstream.ContentType}
 	for k, v := range p.Downstream.Headers {
 		if strings.EqualFold(k, "Content-Type") {
 			continue
 		}
 		headers[k] = v
 	}
+	var body []byte
+	switch p.Downstream.Placement {
+	case PlacementJSON, PlacementForm, PlacementTemplate, PlacementRaw:
+		body, err = encodeBody(layoutFromDownstream(p.Downstream), encoded, now.Unix(), chaff)
+		if err != nil {
+			return 0, nil, nil, err
+		}
+	case PlacementHeader:
+		fields := carrierFields(layoutFromDownstream(p.Downstream), encoded, now.Unix(), chaff)
+		for _, name := range sortedFieldNames(fields) {
+			canonical := textproto.CanonicalMIMEHeaderKey(name)
+			if canonical == "" || !isValidHeaderName(canonical) {
+				return 0, nil, nil, fmt.Errorf("shaping: invalid downstream header name %q", name)
+			}
+			headers[canonical] = fields[name]
+		}
+	case PlacementCookie:
+		headers["Set-Cookie"] = p.Downstream.PayloadField + "=" + url.QueryEscape(encoded) + "; Path=/; HttpOnly"
+	default:
+		return 0, nil, nil, fmt.Errorf("shaping: unsupported placement %q", p.Downstream.Placement)
+	}
 	return p.Downstream.Status, headers, body, nil
 }
 
-// DecodeResponsePayload extracts the L2 reply bytes from a shaped response.
+// DecodeResponsePayload extracts the L2 reply bytes from a body-placement response.
 func DecodeResponsePayload(p Profile, body []byte) ([]byte, error) {
+	if !isBodyPlacement(p.Downstream.Placement) {
+		return nil, fmt.Errorf("shaping: downstream placement %q requires header-aware decode", p.Downstream.Placement)
+	}
 	encoded, err := decodeBodyPayload(layoutFromDownstream(p.Downstream), body)
 	if err != nil {
 		return nil, fmt.Errorf("shaping: downstream body: %w", err)
+	}
+	return decodePayloadWithPipeline(p.Downstream.Transforms, p.Downstream.Encoding, encoded)
+}
+
+// DecodeResponse extracts the L2 reply bytes from a shaped response using
+// headers and body so header/cookie placements are supported.
+func DecodeResponse(p Profile, header http.Header, body []byte) ([]byte, error) {
+	encoded, err := responsePayloadString(p, header, body)
+	if err != nil {
+		return nil, fmt.Errorf("shaping: downstream carrier: %w", err)
 	}
 	return decodePayloadWithPipeline(p.Downstream.Transforms, p.Downstream.Encoding, encoded)
 }

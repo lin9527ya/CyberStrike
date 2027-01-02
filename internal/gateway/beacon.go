@@ -76,7 +76,7 @@ func (g *Gateway) handleBeaconHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
 		return
 	}
-	payload, err := shaping.DecodeRequestPayload(profile.spec, body)
+	payload, err := shaping.DecodeRequest(profile.spec, r.Header, r.URL.RawQuery, body)
 	if err != nil {
 		http.Error(w, "bad shaped request", http.StatusBadRequest)
 		return

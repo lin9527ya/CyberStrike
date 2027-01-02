@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -35,6 +36,7 @@ type ProfileSummary struct {
 	Hosts      []string      `json:"hosts"`
 	Methods    []string      `json:"methods"`
 	Paths      []string      `json:"paths"`
+	RouteMode  string        `json:"route_mode,omitempty"`
 	Upstream   LayoutSummary `json:"upstream"`
 	Downstream LayoutSummary `json:"downstream"`
 	Chaff      ChaffSummary  `json:"chaff"`
@@ -77,9 +79,10 @@ func SummarizeProfile(p Profile) ProfileSummary {
 		// call Normalize first.
 	}
 	return ProfileSummary{
-		Hosts:   append([]string(nil), p.Hosts...),
-		Methods: append([]string(nil), p.Methods...),
-		Paths:   append([]string(nil), p.Paths...),
+		Hosts:     append([]string(nil), p.Hosts...),
+		Methods:   append([]string(nil), p.Methods...),
+		Paths:     append([]string(nil), p.Paths...),
+		RouteMode: p.RouteMode,
 		Upstream: summarizeLayout(p.Upstream.Placement, p.Upstream.Encoding, p.Upstream.ContentType,
 			p.Upstream.PayloadField, p.Upstream.ChaffField, p.Upstream.TimestampField,
 			p.Upstream.Template, p.Upstream.Transforms, p.Upstream.ExtraFields),
@@ -96,6 +99,14 @@ func LintProfile(p Profile) []string {
 	checkLayout := func(where string, placement string, transforms []TransformSpec, template string, extra map[string]any) {
 		if placement == PlacementRaw {
 			warnings = append(warnings, fmt.Sprintf("%s placement raw ignores timestamp/chaff/extra fields and does not add random padding", where))
+		}
+		switch placement {
+		case PlacementHeader:
+			warnings = append(warnings, fmt.Sprintf("%s placement header carries the payload in HTTP headers, which are visible to reverse proxies/logs and subject to header-size limits", where))
+		case PlacementCookie:
+			warnings = append(warnings, fmt.Sprintf("%s placement cookie carries the payload in Cookie/Set-Cookie headers, subject to cookie/header-size limits", where))
+		case PlacementQuery:
+			warnings = append(warnings, fmt.Sprintf("%s placement query carries the payload in the URL query string, which is commonly logged by proxies and subject to URL-size limits", where))
 		}
 		for _, tf := range transforms {
 			switch strings.ToLower(strings.TrimSpace(tf.Type)) {
@@ -229,7 +240,11 @@ func DryRunProfile(p Profile, sample []byte, now time.Time) (DryRunResult, error
 	if err != nil {
 		return DryRunResult{}, fmt.Errorf("shaping: dry-run encode request: %w", err)
 	}
-	gotReq, err := DecodeRequestPayload(p, req.Body)
+	reqHeaders := http.Header{}
+	for k, v := range req.Header {
+		reqHeaders.Set(k, v)
+	}
+	gotReq, err := DecodeRequest(p, reqHeaders, req.Query, req.Body)
 	if err != nil {
 		return DryRunResult{}, fmt.Errorf("shaping: dry-run decode request: %w", err)
 	}
@@ -240,7 +255,11 @@ func DryRunProfile(p Profile, sample []byte, now time.Time) (DryRunResult, error
 	if err != nil {
 		return DryRunResult{}, fmt.Errorf("shaping: dry-run encode response: %w", err)
 	}
-	gotResp, err := DecodeResponsePayload(p, respBody)
+	respHeaders := http.Header{}
+	for k, v := range headers {
+		respHeaders.Set(k, v)
+	}
+	gotResp, err := DecodeResponse(p, respHeaders, respBody)
 	if err != nil {
 		return DryRunResult{}, fmt.Errorf("shaping: dry-run decode response: %w", err)
 	}

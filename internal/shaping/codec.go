@@ -40,6 +40,15 @@ const (
 	PlacementTemplate = "template"
 	// PlacementRaw sends the encoded payload as the raw request/response body.
 	PlacementRaw = "raw"
+	// PlacementHeader carries the payload (plus optional chaff/timestamp/extra
+	// fields) as HTTP headers.
+	PlacementHeader = "header"
+	// PlacementCookie carries the payload in a request Cookie / response
+	// Set-Cookie header.
+	PlacementCookie = "cookie"
+	// PlacementQuery carries the upstream payload in the request URL query
+	// string (upstream only).
+	PlacementQuery = "query"
 
 	maxTransformKeyBytes   = 64
 	maxDecodedPayloadBytes = 8 << 20
@@ -213,10 +222,23 @@ func validateEncoding(where, encoding string) error {
 
 func validatePlacement(where, placement string) error {
 	switch placement {
-	case PlacementJSON, PlacementForm, PlacementTemplate, PlacementRaw:
+	case PlacementJSON, PlacementForm, PlacementTemplate, PlacementRaw,
+		PlacementHeader, PlacementCookie, PlacementQuery:
+		if where == "downstream" && placement == PlacementQuery {
+			return fmt.Errorf("shaping: downstream placement %q unsupported", placement)
+		}
 		return nil
 	default:
 		return fmt.Errorf("shaping: %s placement %q unsupported", where, placement)
+	}
+}
+
+func isBodyPlacement(placement string) bool {
+	switch placement {
+	case PlacementJSON, PlacementForm, PlacementTemplate, PlacementRaw:
+		return true
+	default:
+		return false
 	}
 }
 

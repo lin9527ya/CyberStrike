@@ -231,6 +231,12 @@ impl CarrierState {
             .await
             .map_err(|e| format!("implant: shaped post: {e}"))?;
         let status = resp.status().as_u16();
+        let mut resp_headers = std::collections::BTreeMap::new();
+        for (name, value) in resp.headers().iter() {
+            if let Ok(v) = value.to_str() {
+                resp_headers.insert(name.as_str().to_string(), v.to_string());
+            }
+        }
         let data = resp
             .bytes()
             .await
@@ -242,7 +248,7 @@ impl CarrierState {
             }
             return Err(format!("implant: edge response status {status}"));
         }
-        let decoded = shaping::decode_response_payload(ctx.profile, &data)
+        let decoded = shaping::decode_response(ctx.profile, &resp_headers, &data)
             .map_err(|e| format!("implant: invalid shaped response: {e}"))?;
         Ok((decoded, status))
     }
@@ -260,6 +266,18 @@ impl CarrierState {
         }
         if profile.paths.is_empty() {
             return Err("implant: edge ws profile has no paths".into());
+        }
+        let body_placement = |p: &str| {
+            matches!(
+                p,
+                shaping::PLACEMENT_JSON
+                    | shaping::PLACEMENT_FORM
+                    | shaping::PLACEMENT_TEMPLATE
+                    | shaping::PLACEMENT_RAW
+            )
+        };
+        if !body_placement(&profile.upstream.placement) || !body_placement(&profile.downstream.placement) {
+            return Err("implant: edge ws shaped mode requires body placements".into());
         }
         let ws_base = format!("{}{}", ep.url.trim_end_matches('/'), profile.paths[0]);
         let host = profile.default_request_host();

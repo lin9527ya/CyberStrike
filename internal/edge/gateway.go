@@ -410,7 +410,7 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request) {
 		// OOB chunk requests are already opaque ciphertext; only the L1 gate
 		// token is required. Pass the raw body through unchanged.
 	} else {
-		payload, err = shaping.DecodeRequestPayload(admitted.snapshot.Spec, body)
+		payload, err = shaping.DecodeRequest(admitted.snapshot.Spec, r.Header, r.URL.RawQuery, body)
 		if err != nil {
 			g.respondDecoy(w, r, "decode")
 			return
