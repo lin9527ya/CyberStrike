@@ -36,6 +36,35 @@ func runBofAsyncAction(t *testing.T, e *e2eEnv, sessionID string, params map[str
 	return taskID, res
 }
 
+func waitBofAsyncRegistryState(t *testing.T, e *e2eEnv, jobID, want string) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(12 * time.Second)
+	var last string
+	for {
+		out, err := e.ctl("jobs", "list", "--kind", "bof_async", "--all", "--json")
+		if err == nil {
+			var resp struct {
+				Jobs []map[string]any `json:"jobs"`
+			}
+			if json.Unmarshal([]byte(out), &resp) == nil {
+				for _, j := range resp.Jobs {
+					if id, _ := j["job_id"].(string); id == jobID {
+						state, _ := j["state"].(string)
+						if state == want {
+							return j
+						}
+						last = state
+					}
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("bof_async registry job %s did not reach state %s (last=%q err=%v out=%s)", jobID, want, last, err, out)
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+}
+
 func TestM10BofAsyncJobLifecycle(t *testing.T) {
 	if testing.Short() {
 		t.Skip("M10 async BOF e2e skipped in -short")
@@ -70,6 +99,10 @@ func TestM10BofAsyncJobLifecycle(t *testing.T) {
 	if polled["state"] != "COMPLETED" || polled["return_value"] != float64(15) {
 		t.Fatalf("unexpected completed poll result: %+v", polled)
 	}
+	reg := waitBofAsyncRegistryState(t, e, jobID, "COMPLETED")
+	if reg["kind"] != "bof_async" || reg["session_id"] != sessionID {
+		t.Fatalf("completed job registry entry mismatch: %+v", reg)
+	}
 	// Repeated poll from an explicit offset remains readable.
 	_, pollAgain := runBofAsyncAction(t, e, sessionID, map[string]any{"action": "poll", "job_id": jobID, "offset": 0})
 	if pollAgain["state"] != "COMPLETED" || pollAgain["return_value"] != float64(15) {
@@ -86,6 +119,7 @@ func TestM10BofAsyncJobLifecycle(t *testing.T) {
 	if stopped["state"] != "STOPPED" || !strings.Contains(stopped["error"].(string), "stopped by operator") {
 		t.Fatalf("stop result = %+v", stopped)
 	}
+	waitBofAsyncRegistryState(t, e, spinID, "CANCELLED")
 	_, afterStop := runBofAsyncAction(t, e, sessionID, map[string]any{"action": "poll", "job_id": spinID})
 	if afterStop["state"] != "STOPPED" {
 		t.Fatalf("poll after stop = %+v", afterStop)
@@ -102,6 +136,7 @@ func TestM10BofAsyncJobLifecycle(t *testing.T) {
 	if expired["state"] != "FAILED" || !strings.Contains(expired["error"].(string), "timed out") {
 		t.Fatalf("timeout poll = %+v", expired)
 	}
+	waitBofAsyncRegistryState(t, e, timeoutID, "FAILED")
 
 	// List reports no active jobs and retains the finished job records.
 	_, listed := runBofAsyncAction(t, e, sessionID, map[string]any{"action": "list"})
@@ -130,6 +165,25 @@ func TestM10BofAsyncJobLifecycle(t *testing.T) {
 		`{"action":"poll","job_id":"bofjob-missing"}`, "--force", "--wait", "--timeout", "15s")
 	if !strings.Contains(out, "SEMANTIC_ERROR_CODE_NOT_FOUND") {
 		t.Fatalf("missing job did not return NOT_FOUND:\n%s", out)
+	}
+
+	// Server job registry cancel flow: jobs kill dispatches a governed
+	// linux.bof_async action=stop task; the registry moves RUNNING -> CANCELLING
+	// -> CANCELLED and the implant job ends STOPPED.
+	_, killStart := runBofAsyncAction(t, e, sessionID, map[string]any{"path": spin})
+	killID, _ := killStart["job_id"].(string)
+	if !strings.HasPrefix(killID, "bofjob-") || killStart["state"] != "RUNNING" {
+		t.Fatalf("kill job start result: %+v", killStart)
+	}
+	waitBofAsyncRegistryState(t, e, killID, "RUNNING")
+	killOut := e.mustCtl("jobs", "kill", killID, "--reason", "operator_cancel")
+	if !strings.Contains(killOut, "bof_async") {
+		t.Fatalf("jobs kill output missing bof_async kind:\n%s", killOut)
+	}
+	waitBofAsyncRegistryState(t, e, killID, "CANCELLED")
+	_, killedPoll := runBofAsyncAction(t, e, sessionID, map[string]any{"action": "poll", "job_id": killID})
+	if killedPoll["state"] != "STOPPED" {
+		t.Fatalf("job after registry cancel poll = %+v", killedPoll)
 	}
 
 	// Linux in-process BOF crash guard: a null-write COFF raises SIGSEGV and

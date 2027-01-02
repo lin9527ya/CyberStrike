@@ -1,0 +1,212 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
+
+	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
+	"github.com/cyberstrike/cyberstrike/internal/task"
+	"github.com/cyberstrike/cyberstrike/internal/worldmodel"
+)
+
+func seedBofAsyncServerSession(t *testing.T, env *webTestEnv, sid string) {
+	t.Helper()
+	now := time.Now().UTC().UnixMilli()
+	listenerID := "lis-" + sid
+	db := env.app.store.DB()
+	if _, err := db.Exec(`
+INSERT INTO listeners (listener_id, name, url, vrf_id, allowed_cidrs_json, status, created_at, updated_at)
+VALUES (?, ?, 'http://127.0.0.1:8080', 'vrf-lab', '["127.0.0.0/8"]', 'ACTIVE', ?, ?)`,
+		listenerID, listenerID, now, now); err != nil {
+		t.Fatalf("seed listener: %v", err)
+	}
+	if _, err := db.Exec(`
+INSERT INTO sessions (session_id, entity_id, implant_uuid, vrf_id, listener_id, state,
+ sleep_sec, jitter_pct, last_seen_at, created_at, metadata_json)
+VALUES (?, ?, ?, 'vrf-lab', ?, 'ONLINE', 1, 10, ?, ?, '{"ips":["127.0.0.1"]}')`,
+		sid, "ent-"+sid, "imp-"+sid, listenerID, now, now); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+}
+
+func bofAsyncStructPayload(t *testing.T, fields map[string]any) []byte {
+	t.Helper()
+	st, err := structpb.NewStruct(fields)
+	if err != nil {
+		t.Fatalf("struct payload: %v", err)
+	}
+	raw, err := proto.Marshal(st)
+	if err != nil {
+		t.Fatalf("marshal struct payload: %v", err)
+	}
+	return raw
+}
+
+func createDispatchBofTask(t *testing.T, app *App, sid, idem, trace, params string) *pb.Task {
+	t.Helper()
+	ctx := context.Background()
+	tk, err := app.tasks.Create(ctx, task.CreateInput{
+		SessionID: sid, CapabilityID: "linux.bof_async", ParamsJSON: []byte(params),
+		IdempotencyKey: idem, TraceID: trace, ActorID: "alice",
+		ActorKind: pb.ActorKind_ACTOR_KIND_HUMAN, ActorPriority: 1, Force: true,
+	})
+	if err != nil {
+		t.Fatalf("create bof_async task %s: %v", idem, err)
+	}
+	if tk.GetState() != pb.TaskState_TASK_STATE_QUEUED {
+		t.Fatalf("bof_async task %s state=%v, want QUEUED (verdict=%v)", idem, tk.GetState(), tk.GetPolicyVerdict())
+	}
+	if _, err := app.tasks.DispatchForSession(ctx, sid); err != nil {
+		t.Fatalf("dispatch %s: %v", idem, err)
+	}
+	return tk
+}
+
+func commitBofStructResult(t *testing.T, app *App, sid, taskID string, fields map[string]any) {
+	t.Helper()
+	if err := app.tasks.HandleResults(context.Background(), sid, []*pb.TaskResult{{
+		TaskId: taskID, ErrorCode: pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_OK,
+		Payload: bofAsyncStructPayload(t, fields), PayloadType: "google.protobuf.Struct",
+	}}); err != nil {
+		t.Fatalf("commit bof result %s: %v", taskID, err)
+	}
+}
+
+func findBofAsyncStopTask(t *testing.T, app *App, jobID string) (string, string) {
+	t.Helper()
+	rows, err := app.store.DB().Query(`SELECT task_id, state, params_blob FROM tasks WHERE capability_id = 'linux.bof_async' ORDER BY created_at DESC`)
+	if err != nil {
+		t.Fatalf("query tasks: %v", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var taskID, state string
+		var params []byte
+		if err := rows.Scan(&taskID, &state, &params); err != nil {
+			t.Fatalf("scan task: %v", err)
+		}
+		var p struct {
+			Action string `json:"action"`
+			JobID  string `json:"job_id"`
+		}
+		if json.Unmarshal(params, &p) == nil && p.Action == "stop" && p.JobID == jobID {
+			return taskID, state
+		}
+	}
+	return "", ""
+}
+
+func TestBofAsyncTaskResultsRegisterAndUpdateServerJobs(t *testing.T) {
+	env := newWebTestEnv(t)
+	world := worldmodel.New(env.app.store)
+	tasks := task.New(env.app.store, world, nil)
+	tasks.SetResultObserver(env.app.observeTaskResult)
+	env.app.tasks = tasks
+	ctx := context.Background()
+	sid := "sess-bof-registry"
+	seedBofAsyncServerSession(t, env, sid)
+
+	const jobOne = "bofjob-1111111111111111"
+	start := createDispatchBofTask(t, env.app, sid, "bof-start-1", "trace-bof-1", `{"action":"start","path":"/tmp/demo.o"}`)
+	commitBofStructResult(t, env.app, sid, start.GetTaskId(), map[string]any{
+		"supported": true, "action": "start", "job_id": jobOne, "state": "RUNNING", "entry": "go",
+	})
+	rec := env.app.jobManager().get(jobOne)
+	if rec == nil {
+		t.Fatal("async BOF start result did not register a server job")
+	}
+	snap := rec.snapshot()
+	if snap.GetKind() != jobKindBofAsync || snap.GetState() != jobStateRunning || !snap.GetCancelable() ||
+		snap.GetSessionId() != sid || snap.GetVrfId() != "vrf-lab" || snap.GetOperator() != "alice" ||
+		snap.GetSummary() != "async BOF go" {
+		t.Fatalf("registered bof_async job = %+v", snap)
+	}
+
+	// A running poll keeps the job active; a completed poll closes it once.
+	poll1 := createDispatchBofTask(t, env.app, sid, "bof-poll-1", "trace-bof-2", `{"action":"poll","job_id":"`+jobOne+`"}`)
+	commitBofStructResult(t, env.app, sid, poll1.GetTaskId(), map[string]any{
+		"supported": true, "action": "poll", "job_id": jobOne, "state": "RUNNING", "output": "",
+		"offset": 0, "next_offset": 0,
+	})
+	if got := env.app.jobManager().get(jobOne).snapshot(); got.GetState() != jobStateRunning {
+		t.Fatalf("running poll changed job state to %s", got.GetState())
+	}
+	poll2 := createDispatchBofTask(t, env.app, sid, "bof-poll-2", "trace-bof-3", `{"action":"poll","job_id":"`+jobOne+`"}`)
+	commitBofStructResult(t, env.app, sid, poll2.GetTaskId(), map[string]any{
+		"supported": true, "action": "poll", "job_id": jobOne, "state": "COMPLETED", "return_value": 15,
+	})
+	got := env.app.jobManager().get(jobOne).snapshot()
+	if got.GetState() != jobStateCompleted || got.GetFinishedAt() == nil || got.GetCancelable() {
+		t.Fatalf("completed poll job = %+v", got)
+	}
+	countClosed := func(jobID string) int {
+		var n int
+		if err := env.app.store.DB().QueryRow(`SELECT COUNT(1) FROM outbox WHERE topic = 'job.closed' AND aggregate_id = ?`, jobID).Scan(&n); err != nil {
+			t.Fatalf("count job.closed: %v", err)
+		}
+		return n
+	}
+	if n := countClosed(jobOne); n != 1 {
+		t.Fatalf("job.closed count for %s = %d, want 1", jobOne, n)
+	}
+	// A repeated terminal poll must not emit a duplicate close event.
+	poll3 := createDispatchBofTask(t, env.app, sid, "bof-poll-3", "trace-bof-4", `{"action":"poll","job_id":"`+jobOne+`"}`)
+	commitBofStructResult(t, env.app, sid, poll3.GetTaskId(), map[string]any{
+		"supported": true, "action": "poll", "job_id": jobOne, "state": "COMPLETED", "return_value": 15,
+	})
+	if n := countClosed(jobOne); n != 1 {
+		t.Fatalf("duplicate poll emitted job.closed count=%d, want 1", n)
+	}
+
+	// Invalid result job ids are ignored.
+	badStart := createDispatchBofTask(t, env.app, sid, "bof-start-bad", "trace-bof-bad", `{"action":"start","path":"/tmp/demo.o"}`)
+	commitBofStructResult(t, env.app, sid, badStart.GetTaskId(), map[string]any{
+		"supported": true, "action": "start", "job_id": "not-a-job", "state": "RUNNING", "entry": "go",
+	})
+	if env.app.jobManager().get("not-a-job") != nil {
+		t.Fatal("invalid job id was registered")
+	}
+
+	// CancelJob on a running bof_async job dispatches a governed stop task and
+	// stays CANCELLING until its result arrives.
+	const jobTwo = "bofjob-2222222222222222"
+	start2 := createDispatchBofTask(t, env.app, sid, "bof-start-2", "trace-bof-5", `{"action":"start","path":"/tmp/spin.o"}`)
+	commitBofStructResult(t, env.app, sid, start2.GetTaskId(), map[string]any{
+		"supported": true, "action": "start", "job_id": jobTwo, "state": "RUNNING", "entry": "go",
+	})
+	cs := NewControlServer(env.app)
+	cancelResp, err := cs.CancelJob(crudAuthContext(t, env), &pb.CancelJobRequest{JobId: jobTwo, Reason: "operator_cancel"})
+	if err != nil {
+		t.Fatalf("CancelJob bof_async: %v", err)
+	}
+	if cancelResp.GetJob().GetState() != jobStateCancelling {
+		t.Fatalf("cancel response state=%s, want CANCELLING", cancelResp.GetJob().GetState())
+	}
+	stopTaskID, stopState := findBofAsyncStopTask(t, env.app, jobTwo)
+	if stopTaskID == "" || stopState != task.StateQueued {
+		t.Fatalf("stop task = id %q state %q, want QUEUED", stopTaskID, stopState)
+	}
+	if _, err := env.app.tasks.DispatchForSession(ctx, sid); err != nil {
+		t.Fatalf("dispatch stop task: %v", err)
+	}
+	commitBofStructResult(t, env.app, sid, stopTaskID, map[string]any{
+		"supported": true, "action": "stop", "job_id": jobTwo, "state": "STOPPED", "error": "stopped by operator",
+	})
+	finished := env.app.jobManager().get(jobTwo).snapshot()
+	if finished.GetState() != jobStateCancelled || !strings.Contains(finished.GetError(), "stopped by operator") {
+		t.Fatalf("after stop result job = %+v", finished)
+	}
+	var canceledEvents int
+	if err := env.app.store.DB().QueryRow(`SELECT COUNT(1) FROM outbox WHERE topic = 'job.canceled' AND aggregate_id = ?`, jobTwo).Scan(&canceledEvents); err != nil || canceledEvents != 1 {
+		t.Fatalf("job.canceled count=%d err=%v, want 1", canceledEvents, err)
+	}
+	if n := countClosed(jobTwo); n != 1 {
+		t.Fatalf("job.closed count for %s = %d, want 1", jobTwo, n)
+	}
+}

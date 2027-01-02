@@ -59,13 +59,42 @@ type CreateInput struct {
 	FencingToken   uint64
 }
 
+// ResultEvent summarizes a task result processed by HandleResults. Observers
+// are invoked after the result transaction commits, so they may perform their
+// own Store.Write calls without deadlocking the single-writer store.
+type ResultEvent struct {
+	TaskID       string
+	SessionID    string
+	CapabilityID string
+	ActorID      string
+	TraceID      string
+	ParamsJSON   []byte
+	FinalState   string
+	ErrorCode    string
+	ErrorDetail  string
+	Payload      []byte
+	PayloadType  string
+}
+
+// ResultObserver receives committed task result events.
+type ResultObserver func(ctx context.Context, ev ResultEvent)
+
 // Engine owns task lifecycle writes.
 type Engine struct {
-	store        *store.Store
-	world        *worldmodel.Service
-	blobs        *blob.Store
-	now          func() time.Time
-	policyHolder *policy.Holder
+	store          *store.Store
+	world          *worldmodel.Service
+	blobs          *blob.Store
+	now            func() time.Time
+	policyHolder   *policy.Holder
+	resultObserver ResultObserver
+}
+
+// SetResultObserver installs an optional callback invoked after HandleResults
+// commits each accepted result. Call it once during startup.
+func (e *Engine) SetResultObserver(fn ResultObserver) {
+	if e != nil {
+		e.resultObserver = fn
+	}
 }
 
 func New(s *store.Store, w *worldmodel.Service, b *blob.Store) *Engine {
@@ -451,17 +480,18 @@ func (e *Engine) HandleResults(ctx context.Context, sessionID string, results []
 		return nil
 	}
 	now := e.now()
-	return e.store.Write(ctx, func(tx *sql.Tx) error {
+	var events []ResultEvent
+	err := e.store.Write(ctx, func(tx *sql.Tx) error {
 		for _, res := range results {
 			if res == nil || res.GetTaskId() == "" {
 				continue
 			}
-			var taskSession, capabilityID, state, traceID string
+			var taskSession, capabilityID, state, traceID, actorID string
 			var version uint64
 			var paramsBlob []byte
 			err := tx.QueryRowContext(ctx, `
-SELECT session_id, capability_id, state, trace_id, version, params_blob FROM tasks WHERE task_id = ?`, res.GetTaskId()).
-				Scan(&taskSession, &capabilityID, &state, &traceID, &version, &paramsBlob)
+SELECT session_id, capability_id, state, trace_id, version, params_blob, actor_id FROM tasks WHERE task_id = ?`, res.GetTaskId()).
+				Scan(&taskSession, &capabilityID, &state, &traceID, &version, &paramsBlob, &actorID)
 			if errors.Is(err, sql.ErrNoRows) {
 				continue
 			}
@@ -585,9 +615,24 @@ WHERE task_id = ? AND state = ?`,
 			if err := applyFootprintLifecycle(ctx, tx, sessionID, res.GetTaskId(), capabilityID, paramsBlob, errCode, traceID, now); err != nil {
 				return err
 			}
+			events = append(events, ResultEvent{
+				TaskID: res.GetTaskId(), SessionID: sessionID, CapabilityID: capabilityID,
+				ActorID: actorID, TraceID: traceID, ParamsJSON: paramsBlob,
+				FinalState: finalState, ErrorCode: errCode, ErrorDetail: res.GetDetail(),
+				Payload: res.GetPayload(), PayloadType: res.GetPayloadType(),
+			})
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	if e.resultObserver != nil {
+		for _, ev := range events {
+			e.resultObserver(ctx, ev)
+		}
+	}
+	return nil
 }
 
 const taskSelect = `

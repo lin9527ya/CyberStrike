@@ -25,6 +25,7 @@ const KIND_LABELS: Record<string, string> = {
   pty: 'PTY 终端',
   tunnel_forward: '本地转发',
   tunnel_reverse: '反向转发',
+  bof_async: '异步 BOF',
 };
 
 const STATE_TONE: Record<string, 'ok' | 'warn' | 'bad' | 'neutral' | 'accent'> = {

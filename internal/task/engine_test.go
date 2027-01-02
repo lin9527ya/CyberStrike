@@ -3,6 +3,7 @@ package task
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -198,5 +199,57 @@ func TestLargeResultOffloadedToBlob(t *testing.T) {
 	stored, err := h.blobs.Get(got.GetResultArtifactId())
 	if err != nil || !bytes.Equal(stored, payload) {
 		t.Fatalf("blob content mismatch: err=%v len=%d", err, len(stored))
+	}
+}
+
+func TestHandleResultsObserverRunsAfterCommit(t *testing.T) {
+	h := newHarness(t)
+	sid := h.checkin(t, "implant-observer", "machine-observer", []string{"127.0.0.1"})
+	created, err := h.eng.Create(h.ctx, CreateInput{
+		SessionID: sid, CapabilityID: "linux.whoami", ParamsJSON: []byte(`{"k":"v"}`),
+		IdempotencyKey: "idem-observer", TraceID: "trace-observer", ActorID: "op-observer",
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err := h.eng.DispatchForSession(h.ctx, sid); err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+	var events []ResultEvent
+	h.eng.SetResultObserver(func(ctx context.Context, ev ResultEvent) {
+		// Must run outside the HandleResults write transaction; a nested
+		// Store.Write would deadlock on the single-writer store.
+		if err := h.store.Write(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE tasks SET updated_at = updated_at WHERE task_id = ?`, ev.TaskID)
+			return err
+		}); err != nil {
+			t.Errorf("observer store write: %v", err)
+		}
+		events = append(events, ev)
+	})
+	result := &pb.TaskResult{
+		TaskId: created.GetTaskId(), ErrorCode: pb.SemanticErrorCode_SEMANTIC_ERROR_CODE_OK,
+		Payload: []byte("observer-result"), PayloadType: "application/octet-stream",
+	}
+	if err := h.eng.HandleResults(h.ctx, sid, []*pb.TaskResult{result}); err != nil {
+		t.Fatalf("handle result: %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("observer events = %d, want 1", len(events))
+	}
+	ev := events[0]
+	if ev.TaskID != created.GetTaskId() || ev.SessionID != sid || ev.CapabilityID != "linux.whoami" ||
+		ev.ActorID != "op-observer" || ev.TraceID != "trace-observer" ||
+		ev.FinalState != StateCommitted || ev.ErrorCode != "OK" ||
+		string(ev.ParamsJSON) != `{"k":"v"}` || ev.PayloadType != "application/octet-stream" ||
+		string(ev.Payload) != "observer-result" {
+		t.Fatalf("observer event = %+v", ev)
+	}
+	// A replayed result is already committed and must not notify again.
+	if err := h.eng.HandleResults(h.ctx, sid, []*pb.TaskResult{result}); err != nil {
+		t.Fatalf("replay handle result: %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("observer replayed events = %d, want 1", len(events))
 	}
 }

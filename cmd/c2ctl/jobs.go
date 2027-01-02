@@ -17,7 +17,7 @@ import (
 
 var jobsCmd = &cobra.Command{
 	Use:   "jobs",
-	Short: "List and cancel long-running session jobs (PTY streams, tunnels)",
+	Short: "List and cancel long-running session jobs (PTY streams, tunnels, async BOF)",
 }
 
 var jobsListFlags struct {
@@ -94,7 +94,7 @@ func init() {
 	rootCmd.AddCommand(jobsCmd)
 	jobsCmd.AddCommand(jobsListCmd, jobsKillCmd)
 	jobsListCmd.Flags().StringVar(&jobsListFlags.session, "session", "", "filter by session id")
-	jobsListCmd.Flags().StringVar(&jobsListFlags.kind, "kind", "", "filter by kind (pty, tunnel_forward, tunnel_reverse)")
+	jobsListCmd.Flags().StringVar(&jobsListFlags.kind, "kind", "", "filter by kind (pty, tunnel_forward, tunnel_reverse, bof_async)")
 	jobsListCmd.Flags().BoolVar(&jobsListFlags.all, "all", false, "include recently finished jobs")
 	jobsListCmd.Flags().Uint32Var(&jobsListFlags.limit, "limit", 100, "maximum jobs to list")
 	jobsListCmd.Flags().BoolVar(&jobsListFlags.jsonOut, "json", false, "emit JSON")

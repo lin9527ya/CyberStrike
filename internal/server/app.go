@@ -706,6 +706,7 @@ ON CONFLICT(policy_version_hash) DO UPDATE SET bundle_yaml = excluded.bundle_yam
 		reconcilerDone: make(chan struct{}),
 	}
 	app.jobManager()
+	tasks.SetResultObserver(app.observeTaskResult)
 	hub := newEdgeHub(app)
 	app.edgeHub = hub
 	app.edgeServer = grpc.NewServer(grpc.Creds(credentials.NewTLS(edgeTLS)))

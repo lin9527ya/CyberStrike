@@ -31,6 +31,7 @@ const (
 	jobKindPTY           = "pty"
 	jobKindTunnelForward = "tunnel_forward"
 	jobKindTunnelReverse = "tunnel_reverse"
+	jobKindBofAsync      = "bof_async"
 
 	jobStateRunning    = "RUNNING"
 	jobStateCancelling = "CANCELLING"
@@ -146,7 +147,7 @@ func (m *jobManager) register(spec jobSpec) (*jobRecord, error) {
 	}
 	spec.Kind = strings.TrimSpace(spec.Kind)
 	switch spec.Kind {
-	case jobKindPTY, jobKindTunnelForward, jobKindTunnelReverse:
+	case jobKindPTY, jobKindTunnelForward, jobKindTunnelReverse, jobKindBofAsync:
 	default:
 		return nil, fmt.Errorf("job: unsupported kind %q", spec.Kind)
 	}
@@ -183,9 +184,11 @@ func (m *jobManager) register(spec jobSpec) (*jobRecord, error) {
 	return rec, nil
 }
 
-func (m *jobManager) finish(jobID, state, errMsg string) *jobRecord {
+// finish transitions an active job to a terminal state. It returns the record
+// and whether this call performed the transition (false if already finished).
+func (m *jobManager) finish(jobID, state, errMsg string) (*jobRecord, bool) {
 	if m == nil || jobID == "" {
-		return nil
+		return nil, false
 	}
 	now := m.now()
 	m.mu.Lock()
@@ -199,7 +202,7 @@ func (m *jobManager) finish(jobID, state, errMsg string) *jobRecord {
 			}
 		}
 		m.mu.Unlock()
-		return rec
+		return rec, false
 	}
 	delete(m.active, jobID)
 	rec.mu.Lock()
@@ -213,7 +216,18 @@ func (m *jobManager) finish(jobID, state, errMsg string) *jobRecord {
 		m.finished = m.finished[len(m.finished)-jobMaxFinished:]
 	}
 	m.mu.Unlock()
-	return rec
+	return rec, true
+}
+
+// isActive reports whether jobID is still in the active map.
+func (m *jobManager) isActive(jobID string) bool {
+	if m == nil || jobID == "" {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.active[jobID]
+	return ok
 }
 
 // cancel marks the job CANCELLING and invokes its cancel function without
@@ -364,8 +378,8 @@ func (a *App) finishJob(jobID, state, errMsg string) {
 	if a == nil || jobID == "" {
 		return
 	}
-	rec := a.jobManager().finish(jobID, state, errMsg)
-	if rec == nil || a.store == nil {
+	rec, newlyFinished := a.jobManager().finish(jobID, state, errMsg)
+	if rec == nil || !newlyFinished || a.store == nil {
 		return
 	}
 	detail, _ := json.Marshal(map[string]any{
