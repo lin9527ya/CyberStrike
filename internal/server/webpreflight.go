@@ -28,6 +28,7 @@ type webPreflightRequest struct {
 	IndirectSyscall  bool   `json:"indirect_syscall"`
 	TelemetryEvasion bool   `json:"telemetry_evasion"`
 	ApiUnhook        bool   `json:"api_unhook"`
+	CallStackSpoof   bool   `json:"call_stack_spoof"`
 	ImplantLang      string `json:"implant_lang"`
 }
 
@@ -168,6 +169,7 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		IndirectSyscall:  req.IndirectSyscall,
 		TelemetryEvasion: req.TelemetryEvasion,
 		ApiUnhook:        req.ApiUnhook,
+		CallStackSpoof:   req.CallStackSpoof,
 	}
 	if spec.SleepSec == 0 {
 		spec.SleepSec = 5
@@ -198,6 +200,7 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		"indirectSyscall":  req.IndirectSyscall,
 		"telemetryEvasion": req.TelemetryEvasion,
 		"apiUnhook":        req.ApiUnhook,
+		"callStackSpoof":   req.CallStackSpoof,
 		"sizeBytes":        len(binary),
 		"checks":           checks,
 		"scorecard":        scorecard,

@@ -540,3 +540,9 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - 迁移 `0028_async_bof_jobs.sql` 新增 `async_bof_jobs` 表与索引；`registerJob`/`finishJob` 与 outbox/审计同事务写库；`setBofAsyncBytes` 更新内存与 SQLite 累计输出字节；`App.Start` 调 `loadPersistedBofAsyncJobs`：残留 RUNNING/CANCELLING 标 FAILED（`server restarted before terminal update`），加载最近 128 条终态历史到内存 registry；telemetry 对非活动历史占位且状态非终态时 `removeFinished` 后恢复注册并 upsert 覆盖。
 - 测试：`TestBofAsyncJobsPersistedAcrossRestart`；`internal/store` 迁移测试；Linux e2e `TestM10BofAsyncJobLifecycle` PASS 85.93s；Go short/vet/build 通过；Rust 未改。边界：仅 bof_async；不存输出内容；表不自动裁剪/启动加载最多 128 条；遗留 RUNNING 先标 FAILED 再由遥测覆盖；历史无 Cancel；Workhorse 重启不恢复。
+
+### 隐蔽基线：间接系统调用返回地址链混淆 `call_stack_spoof`（2027-01-02）
+
+- 配置 `call_stack_spoof`（默认 false，仅 Windows/amd64 且 indirect_syscall 生效）全链路贯通（provision/buildfactory/c2ctl/Web PayloadsView/构建 spec/血缘）。
+- `src/syscalls.rs`：plain/spoof 两套存根；`find_gadgets` 取两个 ntdll `syscall;ret` leaf 存根的 `ret` 字节作伪返回站点；spoof 存根复制 5/6 栈参数到偏移后两次 push fake 返回地址，再 `mov eax,ssn; jmp gadget`；返回时伪帧依次 `ret` 弹出回到真实调用者；`indirect_self_test` 覆盖两套存根。
+- 测试：Rust `config_call_stack_spoof_default_and_parse`、扩展 `windows_indirect_syscall_memory_and_loader`（spoof=false/true 包装分配/保护/释放 + BOF demo 15）；Windows 93/87、Linux 83/78；Windows e2e 四标志（indirect/telemetry-evasion/api-unhook/call-stack-spoof）PASS 102.05s；Go/Web 测试通过。边界：有限返回地址链（两个 ntdll leaf ret 帧），非完整 unwind-valid/kernel32 帧调用链，仅三个 Nt 内存系统调用、依赖 indirect_syscall、最多 6 参数；syscall 仍位于 ntdll gadget；可能被 EDR 行为检测；默认关闭无日志/审计，启用状态记录在构建 spec/血缘。

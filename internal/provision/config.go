@@ -59,8 +59,11 @@ type ImplantConfig struct {
 	// ApiUnhook restores modified ntdll export entry bytes from the clean
 	// on-disk ntdll.dll at startup on Windows/amd64. Ignored elsewhere;
 	// default false.
-	ApiUnhook    bool  `json:"api_unhook,omitempty"`
-	KillDateUnix int64 `json:"kill_date_unix"`
+	ApiUnhook bool `json:"api_unhook,omitempty"`
+	// CallStackSpoof additionally pushes two ntdll return addresses in the
+	// Windows/amd64 indirect syscall stubs (requires indirect_syscall).
+	CallStackSpoof bool  `json:"call_stack_spoof,omitempty"`
+	KillDateUnix   int64 `json:"kill_date_unix"`
 	// MaxConcurrentTasks bounds how many capabilities execute simultaneously.
 	// Zero selects the implant default (4).
 	MaxConcurrentTasks uint32 `json:"max_concurrent_tasks,omitempty"`

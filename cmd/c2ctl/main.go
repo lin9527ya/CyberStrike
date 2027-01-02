@@ -323,6 +323,7 @@ var enrollFlags struct {
 	indirectSyscall                bool
 	telemetryEvasion               bool
 	apiUnhook                      bool
+	callStackSpoof                 bool
 	rekeyAfterSec                  uint32
 	rekeyAfterBytes                uint64
 	beaconShaping                  bool
@@ -431,6 +432,7 @@ var enrollImplantCmd = &cobra.Command{
 			IndirectSyscall:    enrollFlags.indirectSyscall,
 			TelemetryEvasion:   enrollFlags.telemetryEvasion,
 			ApiUnhook:          enrollFlags.apiUnhook,
+			CallStackSpoof:     enrollFlags.callStackSpoof,
 			MaxConcurrentTasks: enrollFlags.maxConcurrent,
 			RekeyAfterSec:      enrollFlags.rekeyAfterSec,
 			RekeyAfterBytes:    enrollFlags.rekeyAfterBytes,
@@ -827,6 +829,7 @@ func init() {
 	enrollImplantCmd.Flags().BoolVar(&enrollFlags.indirectSyscall, "indirect-syscall", false, "route Windows/amd64 BOF/BOF-PE loader memory operations through ntdll indirect syscall stubs")
 	enrollImplantCmd.Flags().BoolVar(&enrollFlags.telemetryEvasion, "telemetry-evasion", false, "patch Windows/amd64 user-mode ETW exports and already-loaded AMSI exports at startup")
 	enrollImplantCmd.Flags().BoolVar(&enrollFlags.apiUnhook, "api-unhook", false, "restore modified ntdll export entry bytes from the clean on-disk ntdll.dll at startup (Windows/amd64)")
+	enrollImplantCmd.Flags().BoolVar(&enrollFlags.callStackSpoof, "call-stack-spoof", false, "push ntdll return-address frames in Windows/amd64 indirect syscall stubs (requires --indirect-syscall)")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.maxConcurrent, "max-concurrent", 0, "maximum concurrent capability executions (0 = implant default 4, max 32)")
 	enrollImplantCmd.Flags().Uint32Var(&enrollFlags.rekeyAfterSec, "rekey-after-sec", 0, "implant-initiated transport rekey age in seconds (0 = default 21600)")
 	enrollImplantCmd.Flags().Uint64Var(&enrollFlags.rekeyAfterBytes, "rekey-after-bytes", 0, "implant-initiated transport rekey byte volume (0 = default 64 MiB)")

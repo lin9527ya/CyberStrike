@@ -48,8 +48,10 @@ type Spec struct {
 	// TelemetryEvasion enables Windows/amd64 user-mode ETW/AMSI patching.
 	TelemetryEvasion bool `yaml:"telemetry_evasion,omitempty" json:"telemetry_evasion,omitempty"`
 	// ApiUnhook enables Windows/amd64 ntdll export entry restoration.
-	ApiUnhook     bool   `yaml:"api_unhook,omitempty" json:"api_unhook,omitempty"`
-	KillDateHours uint32 `yaml:"kill_date_hours,omitempty" json:"kill_date_hours,omitempty"`
+	ApiUnhook bool `yaml:"api_unhook,omitempty" json:"api_unhook,omitempty"`
+	// CallStackSpoof enables return-address chain spoofing for indirect syscalls.
+	CallStackSpoof bool   `yaml:"call_stack_spoof,omitempty" json:"call_stack_spoof,omitempty"`
+	KillDateHours  uint32 `yaml:"kill_date_hours,omitempty" json:"kill_date_hours,omitempty"`
 }
 
 type TargetSpec struct {

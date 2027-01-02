@@ -94,6 +94,10 @@ mutation: {level: 2, seed: 42}
 	if err != nil || !unhook.ApiUnhook {
 		t.Fatalf("api_unhook spec = %+v err=%v", unhook, err)
 	}
+	spoof, err := ParseSpec([]byte("listener_id: l-1\ncall_stack_spoof: true\n"))
+	if err != nil || !spoof.CallStackSpoof {
+		t.Fatalf("call_stack_spoof spec = %+v err=%v", spoof, err)
+	}
 }
 
 func TestParseSpecRejectsGoLanguageAndAllowsTemplateWithRustDefault(t *testing.T) {

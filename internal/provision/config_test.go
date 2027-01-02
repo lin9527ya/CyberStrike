@@ -225,6 +225,31 @@ func TestApiUnhookConfigRoundTrip(t *testing.T) {
 	}
 }
 
+func TestCallStackSpoofConfigRoundTrip(t *testing.T) {
+	cfg := ImplantConfig{
+		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",
+		PrivateKey:      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ServerPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		CallStackSpoof:  true,
+	}
+	data, err := MarshalConfig(cfg)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	got, err := ParseConfig(data)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if !got.CallStackSpoof {
+		t.Fatalf("call_stack_spoof roundtrip = false, want true")
+	}
+	cfg.CallStackSpoof = false
+	data, _ = MarshalConfig(cfg)
+	if strings.Contains(string(data), "call_stack_spoof") {
+		t.Fatalf("false call_stack_spoof should be omitted: %s", data)
+	}
+}
+
 func TestDripDelayConfigRoundTripAndBounds(t *testing.T) {
 	cfg := ImplantConfig{
 		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",

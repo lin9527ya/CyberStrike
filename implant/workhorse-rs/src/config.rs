@@ -44,6 +44,8 @@ pub struct ImplantConfig {
     #[serde(default)]
     pub api_unhook: bool,
     #[serde(default)]
+    pub call_stack_spoof: bool,
+    #[serde(default)]
     pub kill_date_unix: i64,
     #[serde(default)]
     pub max_concurrent_tasks: u32,

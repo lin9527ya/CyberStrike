@@ -587,7 +587,7 @@ async fn main() {
         }
     };
     #[cfg(windows)]
-    crate::syscalls::configure(cfg.indirect_syscall);
+    crate::syscalls::configure(cfg.indirect_syscall, cfg.call_stack_spoof);
     if crate::ghost::preflight().is_err() {
         // Ghost environment gate: exit silently as a benign process rather
         // than revealing the C2 configuration or network endpoints.

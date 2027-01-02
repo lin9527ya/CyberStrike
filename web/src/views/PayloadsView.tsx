@@ -44,6 +44,7 @@ export function PayloadsView() {
   const [indirectSyscall, setIndirectSyscall] = useState(false);
   const [telemetryEvasion, setTelemetryEvasion] = useState(false);
   const [apiUnhook, setApiUnhook] = useState(false);
+  const [callStackSpoof, setCallStackSpoof] = useState(false);
   const [killDate, setKillDate] = useState(() => localDateTimeValue(new Date(Date.now() + 7 * 24 * 3600 * 1000)));
   const [serverURL, setServerURL] = useState('');
   const [busy, setBusy] = useState(false);
@@ -71,6 +72,7 @@ export function PayloadsView() {
       setIndirectSyscall(false);
       setTelemetryEvasion(false);
       setApiUnhook(false);
+      setCallStackSpoof(false);
     }
   }, [goos]);
 
@@ -104,7 +106,7 @@ export function PayloadsView() {
     try {
       const resp = await webApi<PreflightResp>('/api/web/preflight', {
         method: 'POST',
-        body: { goos, goarch, ghost, sleep_sec: Number(sleepSec || 5), jitter_pct: Number(jitterPct || 0), checkin_delay_sec: Number(checkinDelaySec || 0), drip_delay_ms: Number(dripDelayMs || 0), env_guard: envGuard, indirect_syscall: indirectSyscall, telemetry_evasion: telemetryEvasion, api_unhook: apiUnhook },
+        body: { goos, goarch, ghost, sleep_sec: Number(sleepSec || 5), jitter_pct: Number(jitterPct || 0), checkin_delay_sec: Number(checkinDelaySec || 0), drip_delay_ms: Number(dripDelayMs || 0), env_guard: envGuard, indirect_syscall: indirectSyscall, telemetry_evasion: telemetryEvasion, api_unhook: apiUnhook, call_stack_spoof: callStackSpoof },
       });
       setPreflight(resp);
       useAppStore.getState().toast(resp.passed ? '投递前预检通过' : '投递前预检发现告警/失败项', resp.passed ? 'ok' : 'info');
@@ -147,6 +149,7 @@ export function PayloadsView() {
           indirect_syscall: indirectSyscall,
           telemetry_evasion: telemetryEvasion,
           api_unhook: apiUnhook,
+          call_stack_spoof: callStackSpoof,
           kill_date: killDate ? new Date(killDate).toISOString() : '',
           server_url: serverURL.trim(),
         },
@@ -322,7 +325,10 @@ export function PayloadsView() {
                   className="mt-1"
                   checked={indirectSyscall}
                   disabled={goos !== 'windows'}
-                  onChange={(e) => setIndirectSyscall(e.target.checked)}
+                  onChange={(e) => {
+                    setIndirectSyscall(e.target.checked);
+                    if (!e.target.checked) setCallStackSpoof(false);
+                  }}
                 />
                 <span>
                   Windows 间接系统调用（indirect syscall）
@@ -353,6 +359,19 @@ export function PayloadsView() {
                 <span>
                   API 去钩子（ntdll unhook）
                   <span className="block text-[11.5px] text-muted">仅 Windows/amd64；启动时读取干净 System32\ntdll.dll 并恢复被修改的导出入口字节；默认关闭</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-[13px]">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={callStackSpoof}
+                  disabled={goos !== 'windows' || !indirectSyscall}
+                  onChange={(e) => setCallStackSpoof(e.target.checked)}
+                />
+                <span>
+                  调用栈混淆（间接系统调用返回地址链）
+                  <span className="block text-[11.5px] text-muted">仅 Windows/amd64 且需启用间接系统调用；系统调用期间压入两个 ntdll 返回地址帧并复制栈参数；默认关闭</span>
                 </span>
               </label>
               <Field

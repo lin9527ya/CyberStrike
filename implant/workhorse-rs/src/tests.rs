@@ -320,6 +320,24 @@ fn windows_telemetry_evasion_patches_etw() {
     assert!(again.etw >= applied.etw, "second apply: {again:?}");
 }
 
+#[test]
+fn config_call_stack_spoof_default_and_parse() {
+    let base = serde_json::json!({
+        "listener_id": "l-1",
+        "server_url": "http://127.0.0.1:8080",
+        "implant_uuid": "imp-1",
+        "key_id": "k1",
+        "private_key": b64(&[1u8; 32]),
+        "server_public_key": b64(&[2u8; 32])
+    });
+    let cfg: ImplantConfig = serde_json::from_value(base.clone()).expect("config default");
+    assert!(!cfg.call_stack_spoof);
+    let mut enabled = base;
+    enabled["call_stack_spoof"] = serde_json::json!(true);
+    let cfg: ImplantConfig = serde_json::from_value(enabled).expect("config call_stack_spoof");
+    assert!(cfg.call_stack_spoof);
+}
+
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[test]
 fn windows_indirect_syscall_memory_and_loader() {
@@ -328,28 +346,33 @@ fn windows_indirect_syscall_memory_and_loader() {
     struct Reset;
     impl Drop for Reset {
         fn drop(&mut self) {
-            crate::syscalls::configure(false);
+            crate::syscalls::configure(false, false);
         }
     }
-    crate::syscalls::configure(true);
     let _reset = Reset;
-    assert!(crate::syscalls::enabled(), "indirect syscall routing did not enable");
-
-    let p = crate::syscalls::alloc_rw(4096);
-    assert!(!p.is_null(), "indirect alloc_rw failed");
-    unsafe {
-        std::ptr::write_bytes(p as *mut u8, 0x5a, 4096);
-    }
-    let mut old = 0u32;
-    assert_ne!(crate::syscalls::protect_mem(p, 4096, 0x04, &mut old), 0);
-    assert_ne!(crate::syscalls::protect_mem(p, 4096, 0x02, &mut old), 0);
-    assert_ne!(crate::syscalls::protect_mem(p, 4096, 0x04, &mut old), 0);
-    assert_eq!(unsafe { *(p as *const u8) }, 0x5a);
-    assert_ne!(crate::syscalls::free_mem(p), 0);
 
     let demo = bof_fixture("tests/e2e/testdata/bof_demo.o");
-    let out = crate::bof::run_in_process(&demo, &[0u8, 0, 0, 0], "go").expect("BOF under indirect syscall");
-    assert_eq!(out.return_value, 15);
+    for spoof in [false, true] {
+        crate::syscalls::configure(true, spoof);
+        assert!(crate::syscalls::enabled(), "indirect syscall routing did not enable");
+        assert_eq!(crate::syscalls::stack_spoof_enabled(), spoof);
+
+        let p = crate::syscalls::alloc_rw(4096);
+        assert!(!p.is_null(), "indirect alloc_rw failed spoof={spoof}");
+        unsafe {
+            std::ptr::write_bytes(p as *mut u8, 0x5a, 4096);
+        }
+        let mut old = 0u32;
+        assert_ne!(crate::syscalls::protect_mem(p, 4096, 0x04, &mut old), 0);
+        assert_ne!(crate::syscalls::protect_mem(p, 4096, 0x02, &mut old), 0);
+        assert_ne!(crate::syscalls::protect_mem(p, 4096, 0x04, &mut old), 0);
+        assert_eq!(unsafe { *(p as *const u8) }, 0x5a);
+        assert_ne!(crate::syscalls::free_mem(p), 0);
+
+        let out = crate::bof::run_in_process(&demo, &[0u8, 0, 0, 0], "go")
+            .unwrap_or_else(|e| panic!("BOF under indirect syscall spoof={spoof}: {e}"));
+        assert_eq!(out.return_value, 15);
+    }
 }
 
 #[test]
