@@ -274,6 +274,127 @@ func TestGhostNativeChainBuildAndRun(t *testing.T) {
 	}
 }
 
+func findDlltoolForTest(t *testing.T, compiler string) string {
+	t.Helper()
+	dir := filepath.Dir(compiler)
+	base := filepath.Base(compiler)
+	var candidates []string
+	if idx := strings.Index(strings.ToLower(base), "gcc"); idx > 0 {
+		prefix := base[:idx]
+		candidates = append(candidates,
+			filepath.Join(dir, prefix+"dlltool"),
+			filepath.Join(dir, prefix+"dlltool.exe"))
+	}
+	candidates = append(candidates,
+		filepath.Join(dir, "dlltool"),
+		filepath.Join(dir, "dlltool.exe"),
+		"x86_64-w64-mingw32-dlltool",
+		"dlltool",
+	)
+	for _, candidate := range candidates {
+		if path, err := exec.LookPath(candidate); err == nil {
+			return path
+		}
+	}
+	t.Skipf("dlltool unavailable next to compiler %s", compiler)
+	return ""
+}
+
+func peHasDataDirectory(raw []byte, dir int) bool {
+	if len(raw) < 0x40 || raw[0] != 'M' || raw[1] != 'Z' {
+		return false
+	}
+	pe := int(binary.LittleEndian.Uint32(raw[0x3c:]))
+	if pe+24+112+16*8 > len(raw) {
+		return false
+	}
+	opt := pe + 24
+	if binary.LittleEndian.Uint16(raw[opt:]) != 0x20b {
+		return false
+	}
+	rva := binary.LittleEndian.Uint32(raw[opt+112+dir*8:])
+	size := binary.LittleEndian.Uint32(raw[opt+112+dir*8+4:])
+	return rva != 0 && size != 0
+}
+
+func TestGhostNativeDelayImportResolution(t *testing.T) {
+	compiler := nativeCompilerForTest(t)
+	dlltool := findDlltoolForTest(t, compiler)
+	rootAbs, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "helper.c"),
+		[]byte("int helper_value(void) { return 42; }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	helperCmd := exec.Command(compiler, "-shared", "-O2", "-o", "helper.dll", "helper.c")
+	helperCmd.Dir = dir
+	if out, err := helperCmd.CombinedOutput(); err != nil {
+		t.Fatalf("compile helper dll: %v\n%s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "helper.def"),
+		[]byte("LIBRARY helper.dll\nEXPORTS\nhelper_value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dlltoolCmd := exec.Command(dlltool, "-d", "helper.def", "-y", "libhelper_delay.a")
+	dlltoolCmd.Dir = dir
+	if out, err := dlltoolCmd.CombinedOutput(); err != nil {
+		t.Fatalf("dlltool delay import lib: %v\n%s", err, out)
+	}
+	coreSrc := `#include <stdio.h>
+#include <stdlib.h>
+int helper_value(void);
+int main(void) {
+    const char *m = getenv("CS_GHOST_TEST_MARKER");
+    if (!m) return 0;
+    int v = helper_value();
+    FILE *f = fopen(m, "wb");
+    if (!f) return 1;
+    fprintf(f, "delay-import-ok:%d", v);
+    fclose(f);
+    return 0;
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "delay-core.c"), []byte(coreSrc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	coreCmd := exec.Command(compiler, "-O2", "-s", "-o", "delay-core.exe", "delay-core.c", "libhelper_delay.a")
+	coreCmd.Dir = dir
+	if out, err := coreCmd.CombinedOutput(); err != nil {
+		t.Fatalf("compile delay-import core: %v\n%s", err, out)
+	}
+	core := filepath.Join(dir, "delay-core.exe")
+	coreRaw, err := os.ReadFile(core)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !peHasDataDirectory(coreRaw, 13) {
+		t.Skipf("toolchain %s / %s did not emit a delay import directory; skipping", compiler, dlltool)
+	}
+
+	wrapper := filepath.Join(dir, "ghost-delay.exe")
+	if _, err := Build(context.Background(), Options{
+		CorePath: core, OutputPath: wrapper, SourceRoot: rootAbs, Compiler: compiler,
+		WorkDir: filepath.Join(dir, "work-delay"),
+	}); err != nil {
+		t.Fatalf("Build delay wrapper: %v", err)
+	}
+	tmp := filepath.Join(dir, "tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(dir, "delay-marker.txt")
+	code, out := runWrapper(t, wrapper, []string{"CS_GHOST_TEST_MARKER=" + marker}, tmp)
+	if code != 0 {
+		t.Fatalf("delay wrapper exit=%d out=%s", code, out)
+	}
+	if data := waitMarker(t, marker, true, 8*time.Second); data != "delay-import-ok:42" {
+		t.Fatalf("delay-import marker = %q, want delay-import-ok:42", data)
+	}
+}
+
 func TestLegacyStage0LoaderNative(t *testing.T) {
 	compiler := nativeCompilerForTest(t)
 	rootAbs, err := filepath.Abs(filepath.Join("..", ".."))

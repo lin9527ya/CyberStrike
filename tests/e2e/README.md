@@ -1051,7 +1051,8 @@ executable), and Linux wraps it in the Go `memfd_create` ELF loader executed
 via `/proc/self/fd/N`. In both cases the built payload must connect to the
 real Teamserver and commit a `linux.whoami` task. Unit-level coverage for the
 same chains lives in `internal/ghostbuild` (`TestGhostNativeChainBuildAndRun`,
-`TestGhostLinuxMemfdBuildAndRun`).
+`TestGhostLinuxMemfdBuildAndRun`, and `TestGhostNativeDelayImportResolution`
+for reflectively resolved delay-load imports).
 
 ## Module repository signed dispatch (`TestM10ModuleRepositoryDispatch`, Linux)
 
