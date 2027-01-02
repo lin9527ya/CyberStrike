@@ -1098,3 +1098,12 @@ the low-noise read-only task is queued without HITL approval and commits; the
 result contains the expected top-level fields (`supported`, `os`, `sources`,
 `entries`, `count`), and any standard executable directory that currently holds
 `security.capability` xattrs is reported under its matching source label.
+
+## sudoers configuration enumeration capability (`TestM10SudoersEnumCapability`, Linux)
+
+Starts the M8 Linux lab environment and verifies `linux.sudoers_enum`: invalid
+`max_items` and unknown parameters are rejected before task creation; the
+low-noise read-only task is queued without HITL approval and commits; the
+result contains `supported`, `os`, `sources`, `entries` and `count`, and when
+`/etc/sudoers` is readable with non-comment content the `sudoers` source is
+reported.

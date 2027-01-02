@@ -25,6 +25,7 @@ pub(crate) mod pam;
 pub(crate) mod kernel_config;
 pub(crate) mod container;
 pub(crate) mod file_cap;
+pub(crate) mod sudoers;
 pub(crate) mod unix_socket;
 
 #[cfg(windows)]
@@ -262,6 +263,7 @@ fn normalize_capability_id(id: &str) -> &str {
         "kernel_config_enum" | "kernel-config-enum" | "kconfig" => "linux.kernel_config_enum",
         "container_enum" | "container-enum" | "container" => "linux.container_enum",
         "file_cap_enum" | "file-cap-enum" | "filecaps" | "getcap" => "linux.file_cap_enum",
+        "sudoers_enum" | "sudoers-enum" | "sudoers" => "linux.sudoers_enum",
         "token_enum" => "linux.token_enum",
         "cred_collect" => "linux.cred_collect",
         "persist_install" => "linux.persist_install",
@@ -333,6 +335,7 @@ pub async fn execute(capability_id: &str, raw_params: &[u8]) -> Result<CapResult
         "linux.kernel_config_enum" => kernel_config::run(&params),
         "linux.container_enum" => container::run(&params),
         "linux.file_cap_enum" => file_cap::run(&params),
+        "linux.sudoers_enum" => sudoers::run(&params),
         "linux.token_enum" => extras::token_enum(),
         "linux.cred_collect" => extras::cred_collect(&params),
         "linux.persist_install" => extras::persist_install(&params),

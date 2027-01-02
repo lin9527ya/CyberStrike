@@ -862,6 +862,20 @@ var builtins = []Builtin{
 		DefaultTimeoutSec: 20,
 	},
 	{
+		ID:               "linux.sudoers_enum",
+		Version:          "0.1.0",
+		Summary:          "Enumerate sudoers rules, defaults, aliases and include directives from /etc/sudoers and /etc/sudoers.d (read-only).",
+		ParamsSchemaJSON: `{"type":"object","properties":{"max_items":{"type":"integer","minimum":1,"maximum":512,"default":64}},"additionalProperties":false}`,
+		NoiseTier:        1, Delivery: pb.DeliverySemantics_DELIVERY_SEMANTICS_AT_LEAST_ONCE,
+		IntentTags: []string{"discovery", "host", "privilege", "configuration"}, RiskPoints: 10,
+		OutputNormalizer: "norm.linux.sudoers_enum.v1", TaintOutput: true, AIAllowed: true, MaxDeceptionScore: 40,
+		LeaseMode: pb.LeaseMode_LEASE_MODE_SHARED_READ, ExecUnit: pb.ExecUnit_EXEC_UNIT_NATIVE,
+		OS: []string{"linux"}, Arch: []string{"amd64"},
+		ImplantClasses:    []pb.ImplantClass{pb.ImplantClass_IMPLANT_CLASS_WORKHORSE},
+		MinIntegrity:      pb.IntegrityLevel_INTEGRITY_LEVEL_LOW,
+		DefaultTimeoutSec: 20,
+	},
+	{
 		ID:               "linux.file_cap_enum",
 		Version:          "0.1.0",
 		Summary:          "Enumerate Linux file capabilities (security.capability xattrs) on standard executable directories (read-only).",
@@ -936,6 +950,7 @@ var aliases = map[string]string{
 	"kernel_config_enum": "linux.kernel_config_enum", "kernel-config-enum": "linux.kernel_config_enum", "kconfig": "linux.kernel_config_enum",
 	"container_enum": "linux.container_enum", "container-enum": "linux.container_enum", "container": "linux.container_enum",
 	"file_cap_enum": "linux.file_cap_enum", "file-cap-enum": "linux.file_cap_enum", "filecaps": "linux.file_cap_enum", "getcap": "linux.file_cap_enum",
+	"sudoers_enum": "linux.sudoers_enum", "sudoers-enum": "linux.sudoers_enum", "sudoers": "linux.sudoers_enum",
 }
 
 // List returns a copy of all registered descriptors (built-ins + dynamically
@@ -1415,7 +1430,7 @@ func ValidateParams(b Builtin, paramsJSON []byte) error {
 				return fmt.Errorf("max_items must be an integer in [1,512]")
 			}
 		}
-	case "linux.software_enum", "linux.share_enum", "linux.driver_enum", "linux.disk_enum", "linux.arp_enum", "linux.route_enum", "linux.interface_enum", "linux.dns_enum", "linux.unix_socket_enum", "linux.systemd_unit_enum", "linux.suid_enum", "linux.sysctl_enum", "linux.pam_enum", "linux.kernel_config_enum", "linux.container_enum", "linux.file_cap_enum":
+	case "linux.software_enum", "linux.share_enum", "linux.driver_enum", "linux.disk_enum", "linux.arp_enum", "linux.route_enum", "linux.interface_enum", "linux.dns_enum", "linux.unix_socket_enum", "linux.systemd_unit_enum", "linux.suid_enum", "linux.sysctl_enum", "linux.pam_enum", "linux.kernel_config_enum", "linux.container_enum", "linux.file_cap_enum", "linux.sudoers_enum":
 		allowed := map[string]bool{"max_items": true}
 		for key := range raw {
 			if !allowed[key] {

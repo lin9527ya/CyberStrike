@@ -810,3 +810,30 @@ func TestFileCapEnumBuiltin(t *testing.T) {
 		}
 	}
 }
+
+func TestSudoersEnumBuiltin(t *testing.T) {
+	for _, alias := range []string{"sudoers_enum", "sudoers-enum", "sudoers", "linux.sudoers_enum"} {
+		b, ok := Lookup(alias)
+		if !ok || b.ID != "linux.sudoers_enum" {
+			t.Fatalf("alias %q resolved to %q (ok=%v)", alias, b.ID, ok)
+		}
+		if err := LintBuiltin(b, knownCleanupSet()); err != nil {
+			t.Fatalf("linux.sudoers_enum fails linter: %v", err)
+		}
+		if b.NoiseTier != 1 || b.AIAllowed != true || b.LeaseMode.String() != "LEASE_MODE_SHARED_READ" ||
+			len(b.OS) != 1 || b.OS[0] != "linux" {
+			t.Fatalf("unexpected sudoers_enum metadata: %+v", b)
+		}
+	}
+	su, _ := Lookup("linux.sudoers_enum")
+	for _, ok := range []string{`{}`, `{"max_items":1}`, `{"max_items":512}`} {
+		if err := ValidateParams(su, []byte(ok)); err != nil {
+			t.Fatalf("valid sudoers_enum params rejected: %s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{`{"max_items":0}`, `{"max_items":513}`, `{"max_items":"many"}`, `{"unknown":true}`} {
+		if err := ValidateParams(su, []byte(bad)); err == nil {
+			t.Fatalf("invalid sudoers_enum params accepted: %s", bad)
+		}
+	}
+}

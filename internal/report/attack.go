@@ -104,6 +104,7 @@ var capabilityAttack = map[string][]string{
 	"linux.kernel_config_enum": {"T1082"},
 	"linux.container_enum":     {"T1613"},
 	"linux.file_cap_enum":      {"T1083"},
+	"linux.sudoers_enum":       {"T1083"},
 	"linux.reg":                {"T1012"},
 	"linux.registry_write":     {"T1112"},
 	"linux.registry_delete":    {"T1070"},

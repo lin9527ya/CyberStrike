@@ -6017,6 +6017,104 @@ async fn file_cap_enum_parsers_and_capability() {
 }
 
 #[tokio::test]
+async fn sudoers_enum_parsers_and_capability() {
+    use crate::capability::sudoers::{
+        finalize_sudoers_entries, parse_sudoers_text, strip_sudoers_comment,
+    };
+
+    assert_eq!(strip_sudoers_comment("root ALL=(ALL) ALL # trailing"), "root ALL=(ALL) ALL");
+    assert_eq!(strip_sudoers_comment("#1000 ALL=(root) ALL"), "#1000 ALL=(root) ALL");
+    assert_eq!(strip_sudoers_comment("# full comment"), "");
+    assert_eq!(
+        strip_sudoers_comment(r#"alice ALL=(ALL) /bin/echo "a # b""#),
+        r#"alice ALL=(ALL) /bin/echo "a # b""#
+    );
+
+    let sample = "# sudoers sample\nDefaults env_reset\nDefaults:alice !requiretty\nroot ALL=(ALL:ALL) ALL\n%sudo ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart app, /bin/ls\n#1000 ALL=(root) NOEXEC: SETENV: /usr/bin/id\nCmnd_Alias PKG = /usr/bin/apt, /usr/bin/dpkg\nalice ALL=(deploy) NOPASSWD:NOEXEC: \\\n  /opt/app/run --flag\n@includedir /etc/sudoers.d\n#includedir /etc/sudoers.d\nbadline without equals\n";
+    let entries = parse_sudoers_text(sample, "sudoers");
+    assert_eq!(entries.len(), 9, "entries={entries:?}");
+    assert_eq!(entries[0].kind, "default");
+    assert_eq!(entries[0].subject, "");
+    assert_eq!(entries[0].options, "env_reset");
+    assert_eq!(entries[1].kind, "default");
+    assert_eq!(entries[1].subject, ":alice");
+    assert_eq!(entries[1].options, "!requiretty");
+    assert_eq!(entries[2].kind, "rule");
+    assert_eq!(entries[2].subject, "root");
+    assert_eq!(entries[2].host, "ALL");
+    assert_eq!(entries[2].runas, "ALL:ALL");
+    assert_eq!(entries[2].command, "ALL");
+    assert_eq!(entries[3].subject, "%sudo");
+    assert_eq!(entries[3].runas, "ALL");
+    assert_eq!(entries[3].options, "NOPASSWD:");
+    assert_eq!(entries[3].command, "/usr/bin/systemctl restart app, /bin/ls");
+    assert_eq!(entries[4].subject, "#1000");
+    assert_eq!(entries[4].options, "NOEXEC: SETENV:");
+    assert_eq!(entries[4].command, "/usr/bin/id");
+    assert_eq!(entries[5].kind, "alias");
+    assert_eq!(entries[5].subject, "PKG");
+    assert_eq!(entries[5].command, "/usr/bin/apt, /usr/bin/dpkg");
+    assert_eq!(entries[6].subject, "alice");
+    assert_eq!(entries[6].runas, "deploy");
+    assert_eq!(entries[6].options, "NOPASSWD: NOEXEC:");
+    assert_eq!(entries[6].command, "/opt/app/run --flag");
+    assert_eq!(entries[7].kind, "include");
+    assert_eq!(entries[7].subject, "/etc/sudoers.d");
+    assert_eq!(entries[8].kind, "include");
+    assert_eq!(entries[8].subject, "/etc/sudoers.d");
+
+    let root = entries[2].clone();
+    let pct_sudo = entries[3].clone();
+    let uid = entries[4].clone();
+    let alice = entries[6].clone();
+    let v = finalize_sudoers_entries(
+        "linux",
+        vec!["sudoers".into(), "sudoers_d".into(), "sudoers".into()],
+        vec![alice.clone(), pct_sudo.clone(), uid.clone(), root.clone(), root.clone()],
+        2,
+    );
+    assert_eq!(v["count"], 2);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(v["sources"], serde_json::json!(["sudoers", "sudoers_d"]));
+    assert_eq!(v["entries"][0]["kind"], "rule");
+    assert_eq!(v["entries"][0]["subject"], "#1000");
+    assert_eq!(v["entries"][1]["subject"], "%sudo");
+    assert_eq!(v["entries"][1]["command"], "/usr/bin/systemctl restart app, /bin/ls");
+    let dedup = finalize_sudoers_entries(
+        "linux",
+        vec!["sudoers".into()],
+        vec![root.clone(), root],
+        10,
+    );
+    assert_eq!(dedup["count"], 1);
+    assert_eq!(dedup["truncated"], false);
+
+    for bad in [
+        serde_json::json!({"max_items":0}),
+        serde_json::json!({"max_items":513}),
+        serde_json::json!({"max_items":"many"}),
+        serde_json::json!({"unknown":true}),
+    ] {
+        let err = ext_call("linux.sudoers_enum", bad.clone())
+            .await
+            .err()
+            .expect("invalid params accepted");
+        assert_eq!(err.code, pb::SemanticErrorCode::InvalidParams, "params={bad}");
+    }
+    let st = ext_call("linux.sudoers_enum", serde_json::json!({"max_items":8}))
+        .await
+        .expect("sudoers_enum");
+    if cfg!(target_os = "linux") {
+        assert!(ext_bool(&st, "supported"));
+        assert_eq!(ext_str(&st, "os"), "linux");
+        let count = ext_num(&st, "count");
+        assert!(count <= 8.0, "count={count}");
+    } else {
+        assert_eq!(ext_bool(&st, "supported"), false);
+    }
+}
+
+#[tokio::test]
 async fn sysctl_enum_parsers_and_capability() {
     use crate::capability::sysctl::{
         finalize_sysctl_entries, parse_sysctl_conf, scan_proc_sys_root, SysctlEntry,
