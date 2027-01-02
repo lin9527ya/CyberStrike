@@ -92,4 +92,12 @@ func TestWebPreflightRequiresAuthAndValidatesInput(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "分滴加载延迟") {
 		t.Fatalf("bad drip delay preflight status=%d body=%s, want 400", rec.Code, rec.Body.String())
 	}
+	// env_guard is validated before any cargo invocation.
+	req = httptest.NewRequest(http.MethodPost, "/api/web/preflight", strings.NewReader(`{"goos":"linux","env_guard":"paranoid"}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	env.web.handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "环境守卫") {
+		t.Fatalf("bad env guard preflight status=%d body=%s, want 400", rec.Code, rec.Body.String())
+	}
 }

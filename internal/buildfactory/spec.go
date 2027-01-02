@@ -38,7 +38,10 @@ type Spec struct {
 	CheckinDelaySec uint32 `yaml:"checkin_delay_sec,omitempty" json:"checkin_delay_sec,omitempty"`
 	// DripDelayMs pauses between 64 KiB write chunks during BOF/BOF-PE
 	// loading and Ghost core staging (0 disables; bounded by MaxDripDelayMs).
-	DripDelayMs   uint32 `yaml:"drip_delay_ms,omitempty" json:"drip_delay_ms,omitempty"`
+	DripDelayMs uint32 `yaml:"drip_delay_ms,omitempty" json:"drip_delay_ms,omitempty"`
+	// EnvGuard optionally enables the startup anti-analysis guard
+	// (off|debugger|sandbox|strict; empty/off disables).
+	EnvGuard      string `yaml:"env_guard,omitempty" json:"env_guard,omitempty"`
 	KillDateHours uint32 `yaml:"kill_date_hours,omitempty" json:"kill_date_hours,omitempty"`
 }
 
@@ -275,6 +278,15 @@ func (s *Spec) Normalize() error {
 	}
 	if s.DripDelayMs > provision.MaxDripDelayMs {
 		return fmt.Errorf("buildfactory: drip_delay_ms must be <= %d", provision.MaxDripDelayMs)
+	}
+	envGuard, err := provision.NormalizeEnvGuard(s.EnvGuard)
+	if err != nil {
+		return fmt.Errorf("buildfactory: %w", err)
+	}
+	if envGuard == provision.EnvGuardOff {
+		s.EnvGuard = ""
+	} else {
+		s.EnvGuard = envGuard
 	}
 	if s.KillDateHours == 0 {
 		s.KillDateHours = 168

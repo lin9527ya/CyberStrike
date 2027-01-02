@@ -226,6 +226,7 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 		SleepSec:          spec.SleepSec, JitterPct: spec.JitterPct,
 		CheckinDelaySec: spec.CheckinDelaySec,
 		DripDelayMs:     spec.DripDelayMs,
+		EnvGuard:        spec.EnvGuard,
 		KillDateUnix:    killDate.Unix(),
 		Endpoints:       endpoints, Edge: edgeConfig,
 	}

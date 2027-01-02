@@ -24,6 +24,7 @@ type webPreflightRequest struct {
 	JitterPct       uint32 `json:"jitter_pct"`
 	CheckinDelaySec uint32 `json:"checkin_delay_sec"`
 	DripDelayMs     uint32 `json:"drip_delay_ms"`
+	EnvGuard        string `json:"env_guard"`
 	ImplantLang     string `json:"implant_lang"`
 }
 
@@ -81,6 +82,15 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 	if err := validateDripDelayMs(req.DripDelayMs); err != nil {
 		writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
+	}
+	envGuardMode, envGuardErr := normalizeWebEnvGuard(req.EnvGuard)
+	if envGuardErr != nil {
+		writeWebJSON(rw, http.StatusBadRequest, map[string]any{"error": envGuardErr.Error()})
+		return
+	}
+	envGuardCfg := envGuardMode
+	if envGuardCfg == "off" {
+		envGuardCfg = ""
 	}
 	implantLang, langErr := normalizeWebImplantLang(req.ImplantLang)
 	if langErr != nil {
@@ -151,6 +161,7 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		JitterPct:       req.JitterPct,
 		CheckinDelaySec: req.CheckinDelaySec,
 		DripDelayMs:     req.DripDelayMs,
+		EnvGuard:        envGuardCfg,
 	}
 	if spec.SleepSec == 0 {
 		spec.SleepSec = 5
@@ -177,6 +188,7 @@ func (w *connectWeb) handleWebPreflight(rw http.ResponseWriter, r *http.Request)
 		"ghost":           req.Ghost,
 		"checkinDelaySec": req.CheckinDelaySec,
 		"dripDelayMs":     req.DripDelayMs,
+		"envGuard":        envGuardMode,
 		"sizeBytes":       len(binary),
 		"checks":          checks,
 		"scorecard":       scorecard,

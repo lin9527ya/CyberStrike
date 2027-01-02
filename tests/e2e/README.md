@@ -1035,11 +1035,12 @@ result contains the expected top-level fields and reports `dockerenv` /
 ## checkin delay configuration (`TestM10CheckinDelayConfig`, Linux)
 
 Starts the M10 lab environment and verifies the stealth-baseline pre-check-in
-quiet period and Drip Loading config: `implant enroll --checkin-delay-sec 2
---drip-delay-ms 25` persists `checkin_delay_sec: 2` and `drip_delay_ms: 25`
-in the embedded config, the Workhorse stays offline at 700ms, the first
-session comes online only after the ~2s delay, and a subsequent
-`linux.whoami` task commits.
+quiet period, Drip Loading and env_guard config: `implant enroll
+--checkin-delay-sec 2 --drip-delay-ms 25 --env-guard sandbox` persists
+`checkin_delay_sec: 2`, `drip_delay_ms: 25` and `env_guard: "sandbox"` in the
+embedded config, an invalid `--env-guard paranoid` is rejected before
+connecting, the Workhorse stays offline at 700ms, the first session comes
+online only after the ~2s delay, and a subsequent `linux.whoami` task commits.
 
 ## Pure-memory Ghost native loading (`TestRustWorkhorseDefaultBuildSmoke`, opt-in)
 

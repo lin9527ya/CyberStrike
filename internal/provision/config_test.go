@@ -103,6 +103,53 @@ func TestCheckinDelayConfigRoundTripAndBounds(t *testing.T) {
 	}
 }
 
+func TestEnvGuardConfigRoundTripAndValidation(t *testing.T) {
+	cfg := ImplantConfig{
+		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",
+		PrivateKey:      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ServerPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		EnvGuard:        " Strict ",
+	}
+	data, err := MarshalConfig(cfg)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	got, err := ParseConfig(data)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if got.EnvGuard != EnvGuardStrict || got.EnvGuardMode() != EnvGuardStrict {
+		t.Fatalf("env_guard roundtrip = %q (%q), want strict", got.EnvGuard, got.EnvGuardMode())
+	}
+	for _, mode := range []string{"debugger", "sandbox", "strict"} {
+		cfg.EnvGuard = mode
+		data, _ = MarshalConfig(cfg)
+		got, err := ParseConfig(data)
+		if err != nil || got.EnvGuard != mode {
+			t.Fatalf("env_guard %q roundtrip = %q err=%v", mode, got.EnvGuard, err)
+		}
+	}
+	offCfg := cfg
+	offCfg.EnvGuard = "off"
+	data, _ = MarshalConfig(offCfg)
+	got, err = ParseConfig(data)
+	if err != nil {
+		t.Fatalf("off parse: %v", err)
+	}
+	if got.EnvGuard != "" || got.EnvGuardMode() != EnvGuardOff {
+		t.Fatalf("off env_guard normalized to %q mode=%q", got.EnvGuard, got.EnvGuardMode())
+	}
+	if data, err := MarshalConfig(got); err != nil || strings.Contains(string(data), "env_guard") {
+		t.Fatalf("off env_guard should be omitted: data=%s err=%v", data, err)
+	}
+	bad := cfg
+	bad.EnvGuard = "paranoid"
+	data, _ = MarshalConfig(bad)
+	if _, err := ParseConfig(data); err == nil || !strings.Contains(err.Error(), "env_guard") {
+		t.Fatalf("invalid env_guard accepted: err=%v", err)
+	}
+}
+
 func TestDripDelayConfigRoundTripAndBounds(t *testing.T) {
 	cfg := ImplantConfig{
 		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",

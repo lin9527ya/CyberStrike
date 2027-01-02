@@ -471,3 +471,9 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 
 - 仅 Rust 实现 `src/capability/sudoers.rs`（`capability/mod.rs` 注册别名 `sudoers_enum`/`sudoers-enum`/`sudoers` 并分发）：Linux 只读解析 `/etc/sudoers`（source `sudoers`）与 `/etc/sudoers.d/*`（source `sudoers_d`；跳过隐藏/含 `.`/`~` 文件，最多 64 个，普通文件 ≤256 KiB），逻辑行续行（最多 16）、`#include`/`#includedir`/`@include`/`@includedir`（kind include）、引号外注释剥离并保留 `#<uid>` 规则；解析 Defaults（kind default）、四类 Alias（kind alias）与规则 `subject host=(runas) [tags] command`（kind rule，识别常见 sudo 标签与相邻组合）；字段截断、去重排序、`max_items`（1..512，默认 64）截断；非 Linux 返回 `supported:false`；未知参数由 `Params::reject_unknown` 拒绝。
 - 测试：Rust `sudoers_enum_parsers_and_capability` 覆盖 Defaults/别名/规则/标签/续行/include/注释/`#uid`/排序截断去重/非法参数与能力调用；Windows 84/78、Linux（WSL2）76/71 项 Rust 单测通过；Linux e2e `TestM10SudoersEnumCapability` PASS 67.80s；Go 契约/治理/报告单测通过。边界：只读配置解析，不展开 include/别名，不执行 sudo/visudo；不可读文件跳过；只读无 footprint；超出 16 KiB 内联阈值转存 Artifact。
+
+### 隐蔽基线：运行期环境守卫 `env_guard`（2027-01-02）
+
+- 默认关闭（`off`）；配置字段 `env_guard` 取 `off|debugger|sandbox|strict`，构建/血缘/Web 全链路（`c2ctl build`/`implant enroll --env-guard`、BuildFactory `Spec.EnvGuard`、`/api/web/build`/`/api/web/preflight`、`PayloadsView` 下拉）。
+- `src/envguard.rs` 在 `--self-test` 后、`checkin_delay` 与网络连接前运行一次；命中即静默退出（状态 0、无输出）。`debugger` 检测调试器/跟踪器（Windows `IsDebuggerPresent`/`CheckRemoteDebuggerPresent`/`NtQueryInformationProcess`；Linux `TracerPid` 含各线程）；`sandbox` 叠加分析工具进程（Toolhelp/`/proc/*/comm` 有限名单）；`strict` 再叠加 CPUID/DMI 虚拟化与 Linux 容器标记。`evaluate` 为纯函数，阈值与解析 helper 单测覆盖。
+- 测试：Rust `config_env_guard_modes_and_detection`；Windows 85/79、Linux（WSL2）77/72 项 Rust 单测通过；Linux e2e `TestM10CheckinDelayConfig` 增补 `--env-guard sandbox`/非法值拒绝（PASS 65.53s）；WSL2 以 `strict` 配置实机验证静默退出 rc=0 且无输出。边界：仅启动时尽力而为，非主动反调试/反虚拟机，不提供 AMSI/ETW/indirect syscall/栈欺骗；自检跳过守卫；Windows 无容器标记；命中不写审计/网络事件；启用与模式记录于 payload build spec/lineage。

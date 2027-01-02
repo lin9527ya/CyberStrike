@@ -41,7 +41,13 @@ type ImplantConfig struct {
 	CheckinDelaySec uint32 `json:"checkin_delay_sec,omitempty"`
 	// DripDelayMs inserts a pause between 64 KiB memory/file write chunks
 	// during BOF/BOF-PE loading and native Ghost core staging. Zero disables.
-	DripDelayMs  uint32 `json:"drip_delay_ms,omitempty"`
+	DripDelayMs uint32 `json:"drip_delay_ms,omitempty"`
+	// EnvGuard selects the optional startup anti-analysis guard
+	// ("" / "off" disabled, "debugger", "sandbox", "strict"). When a guard
+	// triggers, the implant exits silently before the check-in delay and any
+	// network activity. The --self-test path skips the guard. Off is the
+	// default and is omitted from marshaled configs.
+	EnvGuard     string `json:"env_guard,omitempty"`
 	KillDateUnix int64  `json:"kill_date_unix"`
 	// MaxConcurrentTasks bounds how many capabilities execute simultaneously.
 	// Zero selects the implant default (4).
@@ -139,7 +145,37 @@ const (
 	MaxCheckinDelaySec = 3600
 	// MaxDripDelayMs bounds the optional inter-chunk Drip Loading pause.
 	MaxDripDelayMs = 1000
+	// EnvGuard modes (most permissive to strictest). See EnvGuard field.
+	EnvGuardOff      = "off"
+	EnvGuardDebugger = "debugger"
+	EnvGuardSandbox  = "sandbox"
+	EnvGuardStrict   = "strict"
 )
+
+// NormalizeEnvGuard validates and canonicalizes an env_guard mode. Empty and
+// "off" both normalize to EnvGuardOff.
+func NormalizeEnvGuard(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", EnvGuardOff:
+		return EnvGuardOff, nil
+	case EnvGuardDebugger:
+		return EnvGuardDebugger, nil
+	case EnvGuardSandbox:
+		return EnvGuardSandbox, nil
+	case EnvGuardStrict:
+		return EnvGuardStrict, nil
+	default:
+		return "", fmt.Errorf("provision: env_guard must be off|debugger|sandbox|strict")
+	}
+}
+
+// EnvGuardMode returns the canonical guard mode (off when unset).
+func (c ImplantConfig) EnvGuardMode() string {
+	if strings.TrimSpace(c.EnvGuard) == "" {
+		return EnvGuardOff
+	}
+	return c.EnvGuard
+}
 
 // EffectiveRekeyAfterSec returns the implant-initiated rekey age threshold.
 func (c ImplantConfig) EffectiveRekeyAfterSec() uint32 {
@@ -312,6 +348,15 @@ func ParseConfig(data []byte) (ImplantConfig, error) {
 	}
 	if cfg.DripDelayMs > MaxDripDelayMs {
 		return ImplantConfig{}, fmt.Errorf("provision: drip_delay_ms must be <= %d", MaxDripDelayMs)
+	}
+	envGuard, err := NormalizeEnvGuard(cfg.EnvGuard)
+	if err != nil {
+		return ImplantConfig{}, err
+	}
+	if envGuard == EnvGuardOff {
+		cfg.EnvGuard = ""
+	} else {
+		cfg.EnvGuard = envGuard
 	}
 	if cfg.MaxConcurrentTasks > 32 {
 		return ImplantConfig{}, errors.New("provision: max_concurrent_tasks must be <= 32")

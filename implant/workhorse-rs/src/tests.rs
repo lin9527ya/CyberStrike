@@ -157,6 +157,101 @@ fn config_drip_delay_default_and_bounds() {
 }
 
 #[test]
+fn config_env_guard_modes_and_detection() {
+    use crate::envguard::{evaluate, FindingKind, Mode, ProbeState};
+
+    let base = serde_json::json!({
+        "listener_id": "l-1",
+        "server_url": "http://127.0.0.1:8080",
+        "implant_uuid": "imp-1",
+        "key_id": "k1",
+        "private_key": b64(&[1u8; 32]),
+        "server_public_key": b64(&[2u8; 32])
+    });
+    let cfg: ImplantConfig = serde_json::from_value(base.clone()).expect("config default");
+    assert_eq!(cfg.env_guard, "");
+    assert_eq!(cfg.env_guard_mode(), Mode::Off);
+
+    let dir = std::env::temp_dir().join(format!(
+        "cs-env-guard-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+
+    let mut strict_cfg = base.clone();
+    strict_cfg["env_guard"] = serde_json::json!("strict");
+    let strict_path = dir.join("strict.json");
+    std::fs::write(&strict_path, strict_cfg.to_string()).expect("write strict");
+    let loaded = ImplantConfig::load(Some(strict_path.to_str().unwrap())).expect("strict accepted");
+    assert_eq!(loaded.env_guard, "strict");
+    assert_eq!(loaded.env_guard_mode(), Mode::Strict);
+
+    let mut sandbox_cfg = base.clone();
+    sandbox_cfg["env_guard"] = serde_json::json!(" SANDBOX ");
+    let sandbox_path = dir.join("sandbox.json");
+    std::fs::write(&sandbox_path, sandbox_cfg.to_string()).expect("write sandbox");
+    let loaded = ImplantConfig::load(Some(sandbox_path.to_str().unwrap())).expect("sandbox accepted");
+    assert_eq!(loaded.env_guard, "sandbox");
+    assert_eq!(loaded.env_guard_mode(), Mode::Sandbox);
+
+    let mut off_cfg = base.clone();
+    off_cfg["env_guard"] = serde_json::json!("off");
+    let off_path = dir.join("off.json");
+    std::fs::write(&off_path, off_cfg.to_string()).expect("write off");
+    let loaded = ImplantConfig::load(Some(off_path.to_str().unwrap())).expect("off accepted");
+    assert_eq!(loaded.env_guard, "");
+    assert_eq!(loaded.env_guard_mode(), Mode::Off);
+
+    let mut bad_cfg = base;
+    bad_cfg["env_guard"] = serde_json::json!("paranoid");
+    let bad_path = dir.join("bad.json");
+    std::fs::write(&bad_path, bad_cfg.to_string()).expect("write bad");
+    let err = ImplantConfig::load(Some(bad_path.to_str().unwrap()))
+        .err()
+        .expect("invalid env_guard accepted");
+    assert!(err.contains("env_guard"), "unexpected error: {err}");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(crate::envguard::parse_tracer_pid("Name:\tx\nTracerPid:\t0\n"), 0);
+    assert_eq!(crate::envguard::parse_tracer_pid("TracerPid:\t4321\n"), 4321);
+    assert!(crate::envguard::is_analysis_tool("gdb"));
+    assert!(crate::envguard::is_analysis_tool("x64dbg.exe"));
+    assert!(crate::envguard::is_analysis_tool("Frida-Server"));
+    assert!(!crate::envguard::is_analysis_tool("notepad.exe"));
+    assert!(crate::envguard::dmi_vm_text("VMware Virtual Platform"));
+    assert!(crate::envguard::dmi_vm_text("QEMU Standard PC"));
+    assert!(!crate::envguard::dmi_vm_text("Dell Inc."));
+    assert!(crate::envguard::container_cgroup_text("0::/docker/abcdef"));
+    assert!(!crate::envguard::container_cgroup_text("0::/user.slice"));
+
+    let probes = ProbeState {
+        debugger: Some("dbg".into()),
+        analysis_tool: Some("gdb:1".into()),
+        hypervisor: Some("KVM".into()),
+        container: Some("dockerenv".into()),
+    };
+    assert!(evaluate(Mode::Off, &probes).is_empty());
+    let only_debugger = evaluate(Mode::Debugger, &probes);
+    assert_eq!(only_debugger.len(), 1);
+    assert_eq!(only_debugger[0].kind, FindingKind::Debugger);
+    let sandbox = evaluate(Mode::Sandbox, &probes);
+    assert_eq!(sandbox.len(), 2);
+    assert_eq!(sandbox[1].kind, FindingKind::AnalysisTool);
+    let strict = evaluate(Mode::Strict, &probes);
+    assert_eq!(strict.len(), 4);
+    assert_eq!(strict[2].kind, FindingKind::Hypervisor);
+    assert_eq!(strict[3].kind, FindingKind::Container);
+    let only_vm = ProbeState { hypervisor: Some("KVM".into()), ..Default::default() };
+    assert!(evaluate(Mode::Sandbox, &only_vm).is_empty());
+    assert_eq!(evaluate(Mode::Strict, &only_vm).len(), 1);
+}
+
+#[test]
 fn drip_chunked_copy_and_memory_ledger() {
     use crate::memledger::{
         find_containing, register_region, snapshot, stats, unregister_region, CloakPolicy,

@@ -67,6 +67,17 @@ mutation: {level: 2, seed: 42}
 	if _, err := ParseSpec([]byte("listener_id: l-1\ndrip_delay_ms: 1001\n")); err == nil {
 		t.Fatal("drip_delay_ms above max accepted")
 	}
+	guarded, err := ParseSpec([]byte("listener_id: l-1\nenv_guard: sandbox\n"))
+	if err != nil || guarded.EnvGuard != "sandbox" {
+		t.Fatalf("env_guard spec = %+v err=%v", guarded, err)
+	}
+	offGuard, err := ParseSpec([]byte("listener_id: l-1\nenv_guard: off\n"))
+	if err != nil || offGuard.EnvGuard != "" {
+		t.Fatalf("off env_guard spec = %+v err=%v", offGuard, err)
+	}
+	if _, err := ParseSpec([]byte("listener_id: l-1\nenv_guard: paranoid\n")); err == nil {
+		t.Fatal("invalid env_guard accepted")
+	}
 }
 
 func TestParseSpecRejectsGoLanguageAndAllowsTemplateWithRustDefault(t *testing.T) {

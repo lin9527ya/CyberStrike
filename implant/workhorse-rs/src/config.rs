@@ -36,6 +36,8 @@ pub struct ImplantConfig {
     #[serde(default)]
     pub drip_delay_ms: u32,
     #[serde(default)]
+    pub env_guard: String,
+    #[serde(default)]
     pub kill_date_unix: i64,
     #[serde(default)]
     pub max_concurrent_tasks: u32,
@@ -163,6 +165,12 @@ impl ImplantConfig {
         if self.drip_delay_ms > 1000 {
             return Err("config: drip_delay_ms must be <= 1000".into());
         }
+        let env_guard = crate::envguard::Mode::parse(&self.env_guard)?;
+        self.env_guard = if env_guard == crate::envguard::Mode::Off {
+            String::new()
+        } else {
+            env_guard.as_str().to_string()
+        };
         if self.max_concurrent_tasks == 0 {
             self.max_concurrent_tasks = 4;
         }
@@ -240,6 +248,10 @@ impl ImplantConfig {
 
     pub fn checkin_delay(&self) -> Duration {
         Duration::from_secs(self.checkin_delay_sec as u64)
+    }
+
+    pub fn env_guard_mode(&self) -> crate::envguard::Mode {
+        crate::envguard::Mode::parse(&self.env_guard).unwrap_or(crate::envguard::Mode::Off)
     }
 
     pub fn derive_transport(url: &str, explicit: &str) -> String {

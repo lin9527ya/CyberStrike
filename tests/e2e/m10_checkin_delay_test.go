@@ -53,9 +53,14 @@ func TestM10CheckinDelayConfig(t *testing.T) {
 	}
 	listenerID := strings.Fields(e.mustCtl(listenerArgs...))[1]
 
+	if out, err := e.ctl("implant", "enroll", "--listener", listenerID, "--name", "bad-guard",
+		"--out", filepath.Join(dir, "bad-guard.json"), "--env-guard", "paranoid"); err == nil || !strings.Contains(out, "env_guard") {
+		t.Fatalf("invalid --env-guard accepted: err=%v out=%s", err, out)
+	}
 	implantCfg := filepath.Join(dir, "implant.json")
 	e.mustCtl("implant", "enroll", "--listener", listenerID, "--name", "checkin-delay-implant",
-		"--out", implantCfg, "--sleep", "1", "--jitter", "10", "--checkin-delay-sec", "2", "--drip-delay-ms", "25")
+		"--out", implantCfg, "--sleep", "1", "--jitter", "10", "--checkin-delay-sec", "2", "--drip-delay-ms", "25",
+		"--env-guard", "sandbox")
 	rawCfg, err := os.ReadFile(implantCfg)
 	if err != nil {
 		t.Fatal(err)
@@ -63,12 +68,16 @@ func TestM10CheckinDelayConfig(t *testing.T) {
 	var parsedCfg struct {
 		CheckinDelaySec uint32 `json:"checkin_delay_sec"`
 		DripDelayMs     uint32 `json:"drip_delay_ms"`
+		EnvGuard        string `json:"env_guard"`
 	}
 	if err := json.Unmarshal(rawCfg, &parsedCfg); err != nil {
 		t.Fatalf("parse implant config: %v", err)
 	}
 	if parsedCfg.CheckinDelaySec != 2 || parsedCfg.DripDelayMs != 25 {
 		t.Fatalf("stealth config delays = checkin %d drip %d, want 2 / 25", parsedCfg.CheckinDelaySec, parsedCfg.DripDelayMs)
+	}
+	if parsedCfg.EnvGuard != "sandbox" {
+		t.Fatalf("env_guard = %q, want sandbox", parsedCfg.EnvGuard)
 	}
 
 	whLog, err := os.OpenFile(e.whLog, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)

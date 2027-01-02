@@ -92,6 +92,22 @@ func TestValidateDripDelayMs(t *testing.T) {
 	}
 }
 
+func TestNormalizeWebEnvGuard(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"", "off"}, {"off", "off"}, {" DEBUGGER ", "debugger"}, {"sandbox", "sandbox"}, {"Strict", "strict"},
+	} {
+		got, err := normalizeWebEnvGuard(tc.in)
+		if err != nil || got != tc.want {
+			t.Fatalf("normalizeWebEnvGuard(%q) = %q err=%v, want %q", tc.in, got, err, tc.want)
+		}
+	}
+	for _, bad := range []string{"paranoid", "1", "all"} {
+		if _, err := normalizeWebEnvGuard(bad); err == nil || !strings.Contains(err.Error(), "环境守卫") {
+			t.Fatalf("invalid env_guard %q error=%v", bad, err)
+		}
+	}
+}
+
 func TestSafeDownloadFilename(t *testing.T) {
 	if got := safeDownloadFilename("bad/name", "windows"); got != "bad_name.exe" {
 		t.Fatalf("windows filename=%q", got)

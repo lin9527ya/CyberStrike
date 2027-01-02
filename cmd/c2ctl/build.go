@@ -32,6 +32,7 @@ var buildFlags struct {
 	sleep, jitter, maxConcurrent                                   uint32
 	checkinDelay                                                   uint32
 	dripDelayMs                                                    uint32
+	envGuard                                                       string
 	rekeyAfterSec                                                  uint32
 	rekeyAfterBytes                                                uint64
 	ghost                                                          bool
@@ -67,6 +68,10 @@ var buildCmd = &cobra.Command{
 		}
 		if implantLang != "rust" {
 			return fmt.Errorf("invalid --implant-lang %q (only rust is supported)", implantLang)
+		}
+		envGuard, err := provision.NormalizeEnvGuard(buildFlags.envGuard)
+		if err != nil {
+			return err
 		}
 		var ghostBindName, ghostBindValue string
 		if raw := strings.TrimSpace(buildFlags.ghostBindEnv); raw != "" {
@@ -225,6 +230,7 @@ var buildCmd = &cobra.Command{
 			SleepSec:          buildFlags.sleep, JitterPct: buildFlags.jitter,
 			CheckinDelaySec:    buildFlags.checkinDelay,
 			DripDelayMs:        buildFlags.dripDelayMs,
+			EnvGuard:           envGuard,
 			KillDateUnix:       killDate.Unix(),
 			MaxConcurrentTasks: buildFlags.maxConcurrent,
 			RekeyAfterSec:      buildFlags.rekeyAfterSec,
@@ -330,6 +336,7 @@ var buildCmd = &cobra.Command{
 			"ghost_native": buildFlags.ghostNative, "ghost_env_bind": ghostBindName,
 			"sleep_sec": buildFlags.sleep, "jitter_pct": buildFlags.jitter,
 			"checkin_delay_sec": cfg.CheckinDelaySec, "drip_delay_ms": cfg.DripDelayMs,
+			"env_guard":       cfg.EnvGuardMode(),
 			"rekey_after_sec": cfg.EffectiveRekeyAfterSec(), "rekey_after_bytes": cfg.EffectiveRekeyAfterBytes(),
 			"kill_date_unix": killDate.Unix(), "source": source,
 			"edge": len(endpoints) > 0, "edge_endpoints": len(endpoints), "beacon_shaping": beaconConfig != nil,
@@ -392,6 +399,7 @@ func init() {
 	buildCmd.Flags().Uint32Var(&buildFlags.jitter, "jitter", 10, "jitter percent")
 	buildCmd.Flags().Uint32Var(&buildFlags.checkinDelay, "checkin-delay-sec", 0, "quiet seconds between process start and first network handshake (0 = disabled, max 3600)")
 	buildCmd.Flags().Uint32Var(&buildFlags.dripDelayMs, "drip-delay-ms", 0, "Drip Loading delay in ms between 64 KiB write chunks (0 = disabled, max 1000)")
+	buildCmd.Flags().StringVar(&buildFlags.envGuard, "env-guard", "off", "startup anti-analysis guard: off|debugger|sandbox|strict (default off; self-test skips guard)")
 	buildCmd.Flags().Uint32Var(&buildFlags.maxConcurrent, "max-concurrent", 0, "maximum concurrent capability executions (0 = implant default 4, max 32)")
 	buildCmd.Flags().Uint32Var(&buildFlags.rekeyAfterSec, "rekey-after-sec", 0, "implant-initiated transport rekey age in seconds (0 = default 21600)")
 	buildCmd.Flags().Uint64Var(&buildFlags.rekeyAfterBytes, "rekey-after-bytes", 0, "implant-initiated transport rekey byte volume (0 = default 64 MiB)")

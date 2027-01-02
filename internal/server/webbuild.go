@@ -51,6 +51,7 @@ type webBuildRequest struct {
 	JitterPct       *uint32 `json:"jitter_pct"`
 	CheckinDelaySec uint32  `json:"checkin_delay_sec"`
 	DripDelayMs     uint32  `json:"drip_delay_ms"`
+	EnvGuard        string  `json:"env_guard"`
 	KillDate        string  `json:"kill_date"`
 	ServerURL       string  `json:"server_url"`
 	ImplantLang     string  `json:"implant_lang"`
@@ -177,6 +178,14 @@ func validateDripDelayMs(v uint32) error {
 		return fmt.Errorf("分滴加载延迟不能超过 %d 毫秒", provision.MaxDripDelayMs)
 	}
 	return nil
+}
+
+func normalizeWebEnvGuard(raw string) (string, error) {
+	mode, err := provision.NormalizeEnvGuard(raw)
+	if err != nil {
+		return "", errors.New("环境守卫模式仅支持 off/debugger/sandbox/strict")
+	}
+	return mode, nil
 }
 
 func (w *connectWeb) webBuildEnvironment() (sourceDir string, enabled bool, reason string) {
@@ -337,6 +346,14 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 	if err := validateDripDelayMs(req.DripDelayMs); err != nil {
 		return nil, http.StatusBadRequest, err
 	}
+	envGuardMode, envGuardErr := normalizeWebEnvGuard(req.EnvGuard)
+	if envGuardErr != nil {
+		return nil, http.StatusBadRequest, envGuardErr
+	}
+	envGuardCfg := envGuardMode
+	if envGuardCfg == provision.EnvGuardOff {
+		envGuardCfg = ""
+	}
 	serverURL := strings.TrimSpace(req.ServerURL)
 	if serverURL == "" {
 		serverURL = listenerURL
@@ -383,6 +400,7 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 		SleepSec:          sleepSec, JitterPct: jitterPct,
 		CheckinDelaySec: req.CheckinDelaySec,
 		DripDelayMs:     req.DripDelayMs,
+		EnvGuard:        envGuardCfg,
 		KillDateUnix:    killDate.Unix(),
 	}
 	cfgBytes, err := provision.MarshalConfig(cfg)
@@ -475,6 +493,7 @@ func (w *connectWeb) buildWebPayload(ctx context.Context, req webBuildRequest) (
 		"mutation_level": req.MutationLevel, "seed": req.MutationSeed,
 		"sleep_sec": sleepSec, "jitter_pct": jitterPct, "checkin_delay_sec": req.CheckinDelaySec,
 		"drip_delay_ms":  req.DripDelayMs,
+		"env_guard":      envGuardMode,
 		"kill_date_unix": killDate.Unix(), "source": "web-build", "listener_id": listenerID,
 		"scorecard": preCheck,
 	})

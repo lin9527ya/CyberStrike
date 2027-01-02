@@ -40,6 +40,7 @@ export function PayloadsView() {
   const [jitterPct, setJitterPct] = useState('20');
   const [checkinDelaySec, setCheckinDelaySec] = useState('0');
   const [dripDelayMs, setDripDelayMs] = useState('0');
+  const [envGuard, setEnvGuard] = useState('off');
   const [killDate, setKillDate] = useState(() => localDateTimeValue(new Date(Date.now() + 7 * 24 * 3600 * 1000)));
   const [serverURL, setServerURL] = useState('');
   const [busy, setBusy] = useState(false);
@@ -95,7 +96,7 @@ export function PayloadsView() {
     try {
       const resp = await webApi<PreflightResp>('/api/web/preflight', {
         method: 'POST',
-        body: { goos, goarch, ghost, sleep_sec: Number(sleepSec || 5), jitter_pct: Number(jitterPct || 0), checkin_delay_sec: Number(checkinDelaySec || 0), drip_delay_ms: Number(dripDelayMs || 0) },
+        body: { goos, goarch, ghost, sleep_sec: Number(sleepSec || 5), jitter_pct: Number(jitterPct || 0), checkin_delay_sec: Number(checkinDelaySec || 0), drip_delay_ms: Number(dripDelayMs || 0), env_guard: envGuard },
       });
       setPreflight(resp);
       useAppStore.getState().toast(resp.passed ? '投递前预检通过' : '投递前预检发现告警/失败项', resp.passed ? 'ok' : 'info');
@@ -134,6 +135,7 @@ export function PayloadsView() {
           jitter_pct: Number(jitterPct || 0),
           checkin_delay_sec: Number(checkinDelaySec || 0),
           drip_delay_ms: Number(dripDelayMs || 0),
+          env_guard: envGuard,
           kill_date: killDate ? new Date(killDate).toISOString() : '',
           server_url: serverURL.trim(),
         },
@@ -302,6 +304,17 @@ export function PayloadsView() {
                   value={dripDelayMs}
                   onChange={(e) => setDripDelayMs(e.target.value)}
                 />
+              </Field>
+              <Field
+                label="运行期环境守卫"
+                hint="启动后、首次回连前检测分析环境，命中则静默退出（状态 0，不联网）；构建自检跳过该检查；默认关闭"
+              >
+                <select className="select" value={envGuard} onChange={(e) => setEnvGuard(e.target.value)}>
+                  <option value="off">off（默认，关闭）</option>
+                  <option value="debugger">debugger（仅调试器）</option>
+                  <option value="sandbox">sandbox（调试器 + 分析工具进程）</option>
+                  <option value="strict">strict（再叠加 VM/容器）</option>
+                </select>
               </Field>
               <Field label="失效时间">
                 <input
