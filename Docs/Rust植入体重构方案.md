@@ -546,3 +546,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 - 配置 `call_stack_spoof`（默认 false，仅 Windows/amd64 且 indirect_syscall 生效）全链路贯通（provision/buildfactory/c2ctl/Web PayloadsView/构建 spec/血缘）。
 - `src/syscalls.rs`：plain/spoof 两套存根；`find_gadgets` 取两个 ntdll `syscall;ret` leaf 存根的 `ret` 字节作伪返回站点；spoof 存根复制 5/6 栈参数到偏移后两次 push fake 返回地址，再 `mov eax,ssn; jmp gadget`；返回时伪帧依次 `ret` 弹出回到真实调用者；`indirect_self_test` 覆盖两套存根。
 - 测试：Rust `config_call_stack_spoof_default_and_parse`、扩展 `windows_indirect_syscall_memory_and_loader`（spoof=false/true 包装分配/保护/释放 + BOF demo 15）；Windows 93/87、Linux 83/78；Windows e2e 四标志（indirect/telemetry-evasion/api-unhook/call-stack-spoof）PASS 102.05s；Go/Web 测试通过。边界：有限返回地址链（两个 ntdll leaf ret 帧），非完整 unwind-valid/kernel32 帧调用链，仅三个 Nt 内存系统调用、依赖 indirect_syscall、最多 6 参数；syscall 仍位于 ntdll gadget；可能被 EDR 行为检测；默认关闭无日志/审计，启用状态记录在构建 spec/血缘。
+
+### 隐蔽基线：异步 BOF 轮询输出流式转发 `job.output`（2027-01-02）
+
+- `jobRecord.outputCursor`；`emitBofAsyncOutput` 在成功 poll 结果上按游标去重转发 `output` 后缀，4 KiB/事件、64 KiB/次观察，base64 outbox `job.output`（aggregate job/job_id/trace），payload offsets/remaining/truncated，不写审计；游标按已发字节推进，余量下次 poll 继续。
+- 测试：`TestBofAsyncPollOutputStreamsOutboxEvents`（去重/后缀/9000 字节 3 块连续偏移）；server 全量/short/vet/build、Linux e2e `TestM10BofAsyncJobLifecycle` PASS 89.14s；Rust 未改（93/87、83/78）。边界：仅 poll 结果触发（遥测不含输出、无主动推送），内容不写入 async_bof_jobs 表，4 KiB/event、64 KiB/观察上限，无 Web 查看器，重启 cursor 归零，仅 outbox 无 audit。

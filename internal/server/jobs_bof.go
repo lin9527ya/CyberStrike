@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/id"
+	"github.com/cyberstrike/cyberstrike/internal/store"
 	"github.com/cyberstrike/cyberstrike/internal/task"
 )
 
@@ -61,6 +63,18 @@ func bofAsyncFieldNumber(fields map[string]*structpb.Value, key string) int64 {
 		return int64(n)
 	}
 	return 0
+}
+
+func bofAsyncFieldBool(fields map[string]*structpb.Value, key string) bool {
+	if fields == nil {
+		return false
+	}
+	v := fields[key]
+	if v == nil {
+		return false
+	}
+	b, _ := v.AsInterface().(bool)
+	return b
 }
 
 func bofAsyncFieldString(fields map[string]*structpb.Value, key string) string {
@@ -173,6 +187,11 @@ func (a *App) observeTaskResult(_ context.Context, ev task.ResultEvent) {
 		}
 		a.finishJob(jobID, jobStateFailed, "bof_async "+action+": "+detail)
 		return
+	}
+	if action == "poll" {
+		if rec := a.jobManager().get(jobID); rec != nil && rec.sessionID == ev.SessionID {
+			a.emitBofAsyncOutput(rec, fields)
+		}
 	}
 	if n := bofAsyncFieldNumber(fields, "output_bytes"); n > 0 {
 		a.setBofAsyncBytes(jobID, uint64(n))
@@ -339,6 +358,92 @@ func (a *App) registerRecoveredBofAsyncJob(sessionID string, j bofAsyncTelemetry
 		return a.jobManager().get(jobID)
 	}
 	return a.jobManager().get(jobID)
+}
+
+const (
+	bofOutputChunkBytes = 4 << 10
+	bofOutputPerObserve = 64 << 10
+)
+
+// emitBofAsyncOutput forwards bounded output chunks from a poll result into
+// the outbox as `job.output` events, deduplicated by a per-job byte cursor.
+func (a *App) emitBofAsyncOutput(rec *jobRecord, fields map[string]*structpb.Value) {
+	if a == nil || a.store == nil || rec == nil || fields == nil {
+		return
+	}
+	output := bofAsyncFieldString(fields, "output")
+	if output == "" {
+		return
+	}
+	offset := bofAsyncFieldNumber(fields, "offset")
+	nextOffset := bofAsyncFieldNumber(fields, "next_offset")
+	if offset < 0 || nextOffset <= offset {
+		return
+	}
+	end := offset + int64(len(output))
+	if end > nextOffset {
+		end = nextOffset
+	}
+	rec.mu.Lock()
+	start := int64(rec.outputCursor)
+	rec.mu.Unlock()
+	if start < offset {
+		start = offset
+	}
+	if start >= end {
+		return
+	}
+	available := end - start
+	if available > bofOutputPerObserve {
+		available = bofOutputPerObserve
+	}
+	now := time.Now().UTC().UnixMilli()
+	var events [][]byte
+	cursor := start
+	limit := start + available
+	agentTruncated := bofAsyncFieldBool(fields, "truncated")
+	for cursor < limit {
+		n := limit - cursor
+		if n > bofOutputChunkBytes {
+			n = bofOutputChunkBytes
+		}
+		from := int(cursor - offset)
+		to := from + int(n)
+		if from < 0 || to > len(output) {
+			break
+		}
+		chunk := []byte(output[from:to])
+		remaining := end - (cursor + n)
+		payload, _ := json.Marshal(map[string]any{
+			"job_id": rec.jobID, "session_id": rec.sessionID,
+			"offset": cursor, "next_offset": cursor + n,
+			"output_base64":   base64.StdEncoding.EncodeToString(chunk),
+			"remaining_bytes": remaining,
+			"truncated":       remaining > 0 || agentTruncated,
+		})
+		events = append(events, payload)
+		cursor += n
+	}
+	if len(events) == 0 {
+		return
+	}
+	rec.mu.Lock()
+	if uint64(cursor) > rec.outputCursor {
+		rec.outputCursor = uint64(cursor)
+	}
+	rec.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := a.store.Write(ctx, func(tx *sql.Tx) error {
+		for _, payload := range events {
+			if _, err := store.AppendOutbox(ctx, tx, "job.output", "job", rec.jobID, rec.traceID, payload, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil && a.logger != nil {
+		a.logger.Warn("bof_async output outbox persist failed", "job_id", rec.jobID, "err", err)
+	}
 }
 
 // setBofAsyncBytes updates the in-memory job bytes_out and persists the

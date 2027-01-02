@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -451,5 +452,112 @@ SELECT state, entry, output_bytes, error, finished_at FROM async_bof_jobs WHERE 
 	}
 	if state != jobStateCompleted || outputBytes != 19 {
 		t.Fatalf("recovered persisted row state=%s bytes=%d, want COMPLETED/19", state, outputBytes)
+	}
+}
+
+func TestBofAsyncPollOutputStreamsOutboxEvents(t *testing.T) {
+	env := newWebTestEnv(t)
+	world := worldmodel.New(env.app.store)
+	tasks := task.New(env.app.store, world, nil)
+	tasks.SetResultObserver(env.app.observeTaskResult)
+	env.app.tasks = tasks
+	sid := "sess-bof-output"
+	seedBofAsyncServerSession(t, env, sid)
+
+	const jobID = "bofjob-9999999999999999"
+	start := createDispatchBofTask(t, env.app, sid, "bof-out-start", "trace-bof-out", `{"action":"start","path":"/tmp/demo.o"}`)
+	commitBofStructResult(t, env.app, sid, start.GetTaskId(), map[string]any{
+		"supported": true, "action": "start", "job_id": jobID, "state": "RUNNING", "entry": "go",
+		"deadline_at_ms": time.Now().Add(time.Minute).UnixMilli(),
+	})
+	pollSeq := 0
+	poll := func(output string, offset, nextOffset int64) {
+		t.Helper()
+		pollSeq++
+		idem := "bof-out-poll-" + string(rune('a'+pollSeq))
+		tk := createDispatchBofTask(t, env.app, sid, idem, "trace-bof-out", `{"action":"poll","job_id":"`+jobID+`"}`)
+		commitBofStructResult(t, env.app, sid, tk.GetTaskId(), map[string]any{
+			"supported": true, "action": "poll", "job_id": jobID, "state": "RUNNING",
+			"output": output, "offset": offset, "next_offset": nextOffset,
+			"output_bytes": nextOffset, "truncated": false,
+		})
+	}
+	type outputEvent struct {
+		JobID        string `json:"job_id"`
+		SessionID    string `json:"session_id"`
+		Offset       int64  `json:"offset"`
+		NextOffset   int64  `json:"next_offset"`
+		OutputBase64 string `json:"output_base64"`
+		Remaining    int64  `json:"remaining_bytes"`
+		Truncated    bool   `json:"truncated"`
+	}
+	events := func() []outputEvent {
+		t.Helper()
+		rows, err := env.app.store.DB().Query(`SELECT payload FROM outbox WHERE topic = 'job.output' AND aggregate_id = ? ORDER BY seq`, jobID)
+		if err != nil {
+			t.Fatalf("query job.output: %v", err)
+		}
+		defer rows.Close()
+		var out []outputEvent
+		for rows.Next() {
+			var raw []byte
+			if err := rows.Scan(&raw); err != nil {
+				t.Fatal(err)
+			}
+			var ev outputEvent
+			if err := json.Unmarshal(raw, &ev); err != nil {
+				t.Fatalf("decode job.output: %v", err)
+			}
+			out = append(out, ev)
+		}
+		return out
+	}
+
+	poll("hello ", 0, 6)
+	evs := events()
+	if len(evs) != 1 {
+		t.Fatalf("events after first poll = %d, want 1", len(evs))
+	}
+	decoded, _ := base64.StdEncoding.DecodeString(evs[0].OutputBase64)
+	if string(decoded) != "hello " || evs[0].Offset != 0 || evs[0].NextOffset != 6 ||
+		evs[0].JobID != jobID || evs[0].SessionID != sid || evs[0].Remaining != 0 || evs[0].Truncated {
+		t.Fatalf("first output event = %+v decoded=%q", evs[0], decoded)
+	}
+
+	// Re-polling the same range emits nothing new.
+	poll("hello ", 0, 6)
+	if evs = events(); len(evs) != 1 {
+		t.Fatalf("duplicate poll emitted events: %d", len(evs))
+	}
+	// A longer cumulative snapshot only emits the un-emitted suffix.
+	poll("hello world", 0, 11)
+	evs = events()
+	if len(evs) != 2 {
+		t.Fatalf("events after suffix poll = %d, want 2", len(evs))
+	}
+	decoded, _ = base64.StdEncoding.DecodeString(evs[1].OutputBase64)
+	if string(decoded) != "world" || evs[1].Offset != 6 || evs[1].NextOffset != 11 {
+		t.Fatalf("suffix event = %+v decoded=%q", evs[1], decoded)
+	}
+
+	// A large snapshot is split into bounded 4 KiB events with contiguous offsets.
+	large := strings.Repeat("a", 9000)
+	poll(large, 0, 9000)
+	evs = events()
+	if len(evs) != 5 {
+		t.Fatalf("events after large poll = %d, want 5", len(evs))
+	}
+	cursor := int64(11)
+	var total int
+	for _, ev := range evs[2:] {
+		chunk, _ := base64.StdEncoding.DecodeString(ev.OutputBase64)
+		if ev.Offset != cursor || ev.NextOffset != cursor+int64(len(chunk)) || len(chunk) == 0 || len(chunk) > 4096 {
+			t.Fatalf("large output event = offset %d next %d len %d (want offset %d)", ev.Offset, ev.NextOffset, len(chunk), cursor)
+		}
+		cursor = ev.NextOffset
+		total += len(chunk)
+	}
+	if total != 9000-11 || cursor != 9000 {
+		t.Fatalf("large output total=%d cursor=%d, want %d/9000", total, cursor, 9000-11)
 	}
 }

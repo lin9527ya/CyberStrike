@@ -84,6 +84,8 @@ type jobRecord struct {
 	finishedAt time.Time
 	bytesIn    uint64
 	bytesOut   uint64
+	// outputCursor tracks the next un-emitted async BOF output byte offset.
+	outputCursor uint64
 }
 
 func (j *jobRecord) snapshot() *pb.Job {
