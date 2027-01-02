@@ -1046,6 +1046,11 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     与 `internal/server/inproc_restart_test.go`（死手锁后同进程口令重启）。
   - M11 后续仍待：SSO/外部身份、团队级数据库分区、72h 真实长稳运行与更大规模
     压测、FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 外部托管化。
+- **P1/M13 隐蔽基线第十六批：异步 BOF 终态事件驱动唤醒（2027-01-02）**：
+  - `implant/workhorse-rs/src/bof_job.rs`：新增全局唤醒回调 `WAKE`（`OnceLock<Mutex<Option<Arc<Notify>>>>`）与 `set_wake_notify(Arc<Notify>)`/`wake_main()`（`notify_waiters()`）；仅在异步 BOF 状态从 `RUNNING` 转入终态（`COMPLETED`/`FAILED`/`STOPPED`）时唤醒主循环——`read_output_lines` 处理 helper `done` JSONL 行（`COMPLETED` 或带 error 的 `FAILED`）后触发；monitor 任务在 `stop_rx`/deadline/进程退出/异常路径把 `RUNNING` 置为 `STOPPED`/`FAILED` 后触发；中间输出片段不唤醒，避免无谓轮询。
+  - `main.rs`：`TaskRuntime::new` 后注册 `bof_job::set_wake_notify(notify.clone())`；主循环 idle sleep 的 `notify` 监听因此会在异步 BOF 结束时立即返回，下一轮循环检测到 `bof_jobs` 摘要签名变化并把 telemetry 帧随 poll 发出（无额外轮询线程/定时器，不改变作业运行期间的 poll 节奏）。
+  - 测试：Rust 新增 `bof_job::wake_tests::done_output_wakes_registered_notify`（`tokio::test`：注册 `Notify` 后向 `read_output_lines` 喂入 `done` JSONL，断言 waiter 在 500ms 内被唤醒且状态为 `COMPLETED`/`return_value=9`/输出 `hi`）；Linux e2e `TestM10BofAsyncJobLifecycle`（含遥测自动对账与 reaper 兜底）回归通过。验证：Windows Rust 92 正常/86 ghost、Linux（WSL2）82/77；Linux e2e PASS 106.59s（含 release 重编译）；Go 本批未改（上一批全量短测/vet/build 保持通过）。
+  - 边界：仅在异步 BOF 终态转换时唤醒 Workhorse 主循环（不因输出增量/中间状态唤醒，不构成通用事件驱动调度器或长周期定时器）；仍依赖主循环下一次 poll 将遥测送达服务端（无服务端推送）；若终态发生时主循环正忙于 poll/处理帧，通知可能无等待者，但下一轮循环会因 `bof_jobs_sent` 签名比较自动补发 telemetry；不改变重连退避、心跳/睡眠/抖动/长尾策略。
 - **P1/M13 隐蔽基线第十五批：异步 BOF 作业遥测自动对账（2027-01-02）**：
   - Rust `telemetry.rs`：`TelemetrySnapshot` 新增可选 `bof_jobs`（`skip_serializing_if = "Vec::is_empty"`）；`bof_job.rs` 新增 `telemetry_snapshot()`（`prune_finished` 后返回所有保留作业的 `summary_value` 列表：`job_id`/`entry`/`state`/时间戳/`output_bytes`/`truncated`/`return_value`/`exit_code`/`error`，不含输出内容）。
   - `main.rs` 跟踪上次成功发送的作业摘要签名 `bof_jobs_sent` 与待确认签名 `pending_bof_jobs_sig`：每次组装轮询包时计算 `bof_jobs` 快照，若非空且签名变化则在该次 poll 请求中携带 telemetry 帧（与周期性 15 分钟 telemetry 合并发送，`bof_jobs` 仅在需要时附加）；仅 poll 成功后在 `Ok(resp)` 更新 `bof_jobs_sent`，传输失败不会丢失下一次重发。

@@ -524,3 +524,8 @@ Windows 侧回归同步：Rust 单测 59（normal）/53（ghost）；Go 全包�
 - Rust `telemetry.rs`：`TelemetrySnapshot.bof_jobs` 可选列表（空则省略）；`bof_job.rs` `telemetry_snapshot()` 返回保留作业 summary（`job_id`/`state`/`output_bytes`/`deadline_at_ms`/`error` 等，无输出内容）。`main.rs` 通过 `bof_jobs_sent`/`pending_bof_jobs_sig` 在作业摘要非空且变化时于下次 poll 附带 telemetry 帧，poll 成功后才记为已发送。
 - Gateway `SetTelemetryHandler` 收集 16 KiB 截断 telemetry payload，在 `HandleResults` 提交后同步调用 handler；服务端 `observeBofAsyncTelemetry` 解析 `bof_jobs`，过滤非法/未知/跨 session 条目，更新 `bytes_out`，终态幂等 `finishJob`。App.Start 完成接线。
 - 测试：Rust `task_start_limiter_and_telemetry_frame`；Go `TestBofAsyncTelemetryReconcilesServerJob`；Linux e2e `TestM10BofAsyncJobLifecycle` 增补未 poll 作业遥测自动 COMPLETED 与超时 spin 作业遥测 FAILED，PASS 41.23s；Rust 91/85、81/76，gateway/server/Go short/vet/build 通过。边界：仅在下次 poll 时携带（非实时），保留作业摘要最多 32 条且无输出内容；忽略未注册 Job，Teamserver/Workhorse 重启后依赖 reaper 兜底；telemetry 16 KiB 截断解析失败忽略；不主动唤醒、不流式转发。
+
+### 隐蔽基线：异步 BOF 终态事件驱动唤醒（2027-01-02）
+
+- `src/bof_job.rs`：全局 `WAKE` 注册主循环 `Arc<Notify>`；`read_output_lines` 收到 `done` JSONL 与 monitor 任务把 `RUNNING` 改为终态（COMPLETED/FAILED/STOPPED）后，释放 JobState 锁并调用 `wake_main()`；`main.rs` 在 `TaskRuntime::new` 后注册 `notify.clone()`，令 idle sleep 提前结束，下一轮循环通过既有 `bof_jobs_sent` 签名比较在 poll 中发送遥测。
+- 测试：Rust `bof_job::wake_tests::done_output_wakes_registered_notify`；Windows 92/86、Linux 82/77；Linux e2e `TestM10BofAsyncJobLifecycle` PASS 106.59s；Go 未改。边界：仅异步 BOF 终态唤醒，不因输出增量/中间状态或其它事件唤醒，不是通用事件调度器/长周期定时器；仍需下一次 poll 送达遥测；主循环忙时通知可能无等待者，由下一轮签名比较补发；不改连接/心跳/睡眠策略。

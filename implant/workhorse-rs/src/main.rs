@@ -276,6 +276,7 @@ fn handle_frame(
 
 async fn run(mut client: Client, cfg: &ImplantConfig) -> Result<(), String> {
     let (mut rt, mut result_rx, notify) = TaskRuntime::new(cfg.max_concurrent_tasks as usize);
+    crate::bof_job::set_wake_notify(notify.clone());
     let mut blob = BlobOutbox::new();
     let pivots = Arc::new(PivotManager::new());
     #[cfg(not(feature = "ghost"))]

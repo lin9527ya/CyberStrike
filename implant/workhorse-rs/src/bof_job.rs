@@ -9,6 +9,8 @@
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use tokio::sync::Notify;
+
 use rand::RngCore;
 use serde_json::{json, Value};
 
@@ -49,9 +51,27 @@ struct BofJob {
 }
 
 static JOBS: OnceLock<Mutex<Vec<Arc<BofJob>>>> = OnceLock::new();
+static WAKE: OnceLock<Mutex<Option<Arc<Notify>>>> = OnceLock::new();
 
 fn jobs() -> &'static Mutex<Vec<Arc<BofJob>>> {
     JOBS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Register the main loop's wake notifier so terminal async BOF state changes
+/// can wake an idle sleep immediately (event-driven telemetry/result flush).
+pub(crate) fn set_wake_notify(notify: Arc<Notify>) {
+    let cell = WAKE.get_or_init(|| Mutex::new(None));
+    *cell.lock().unwrap() = Some(notify);
+}
+
+fn wake_main() {
+    if let Some(cell) = WAKE.get() {
+        if let Ok(guard) = cell.lock() {
+            if let Some(notify) = guard.as_ref() {
+                notify.notify_waiters();
+            }
+        }
+    }
 }
 
 fn now_ms() -> i64 {
@@ -225,29 +245,36 @@ async fn read_output_lines<R: tokio::io::AsyncRead + Unpin>(reader: R, state: Ar
                 st.updated_at_ms = now_ms();
             }
             Some("done") => {
-                let mut st = state.lock().unwrap();
-                if st.state == "RUNNING" {
-                    let ok = v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false);
-                    if ok {
-                        st.state = "COMPLETED";
-                        st.return_value = v.get("return_value").and_then(|x| x.as_u64());
-                        if st.output.is_empty() {
-                            if let Some(text) = v.get("output").and_then(|x| x.as_str()) {
-                                append_output(&mut st, text.as_bytes());
+                let mut finished = false;
+                {
+                    let mut st = state.lock().unwrap();
+                    if st.state == "RUNNING" {
+                        let ok = v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false);
+                        if ok {
+                            st.state = "COMPLETED";
+                            st.return_value = v.get("return_value").and_then(|x| x.as_u64());
+                            if st.output.is_empty() {
+                                if let Some(text) = v.get("output").and_then(|x| x.as_str()) {
+                                    append_output(&mut st, text.as_bytes());
+                                }
                             }
+                        } else {
+                            st.state = "FAILED";
+                            st.error = v
+                                .get("error")
+                                .and_then(|x| x.as_str())
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or("helper reported failure without detail")
+                                .to_string();
                         }
-                    } else {
-                        st.state = "FAILED";
-                        st.error = v
-                            .get("error")
-                            .and_then(|x| x.as_str())
-                            .filter(|s| !s.is_empty())
-                            .unwrap_or("helper reported failure without detail")
-                            .to_string();
+                        let now = now_ms();
+                        st.finished_at_ms = Some(now);
+                        st.updated_at_ms = now;
+                        finished = true;
                     }
-                    let now = now_ms();
-                    st.finished_at_ms = Some(now);
-                    st.updated_at_ms = now;
+                }
+                if finished {
+                    wake_main();
                 }
             }
             _ => {}
@@ -402,6 +429,7 @@ async fn start_job(p: &Params) -> Result<CapResult, CapError> {
             None => String::new(),
         };
         let mut st = state_for_wait.lock().unwrap();
+        let mut finished = false;
         if st.state == "RUNNING" {
             let now = now_ms();
             if stopped {
@@ -433,6 +461,11 @@ async fn start_job(p: &Params) -> Result<CapResult, CapError> {
             }
             st.finished_at_ms = Some(now);
             st.updated_at_ms = now;
+            finished = true;
+        }
+        drop(st);
+        if finished {
+            wake_main();
         }
     });
 
@@ -511,6 +544,46 @@ fn list_jobs(p: &Params) -> Result<CapResult, CapError> {
         "count": summaries.len(),
         "jobs": summaries,
     })))
+}
+
+#[cfg(test)]
+mod wake_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn done_output_wakes_registered_notify() {
+        let state = Arc::new(Mutex::new(JobState {
+            job_id: "bofjob-waketest".to_string(),
+            entry: "go".to_string(),
+            state: "RUNNING",
+            started_at_ms: 0,
+            updated_at_ms: 0,
+            finished_at_ms: None,
+            deadline_at_ms: 0,
+            output: Vec::new(),
+            truncated: false,
+            return_value: None,
+            error: String::new(),
+            exit_code: None,
+        }));
+        let notify = Arc::new(Notify::new());
+        set_wake_notify(notify.clone());
+        let waiter = tokio::spawn({
+            let n = notify.clone();
+            async move { n.notified().await }
+        });
+        tokio::task::yield_now().await;
+        let input = b"{\"type\":\"done\",\"ok\":true,\"return_value\":9,\"output\":\"hi\"}\n".as_slice();
+        read_output_lines(input, state.clone()).await;
+        tokio::time::timeout(Duration::from_millis(500), waiter)
+            .await
+            .expect("wake notify timeout")
+            .expect("wake task join");
+        let st = state.lock().unwrap();
+        assert_eq!(st.state, "COMPLETED");
+        assert_eq!(st.return_value, Some(9));
+        assert_eq!(String::from_utf8_lossy(&st.output), "hi");
+    }
 }
 
 pub(crate) async fn run_bof_async(p: &Params) -> Result<CapResult, CapError> {
