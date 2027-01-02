@@ -231,6 +231,7 @@ func (b *Builder) Build(ctx context.Context, spec Spec, outPath string) (*Result
 		TelemetryEvasion: spec.TelemetryEvasion,
 		ApiUnhook:        spec.ApiUnhook,
 		CallStackSpoof:   spec.CallStackSpoof,
+		TextSelfEncrypt:  spec.TextSelfEncrypt,
 		KillDateUnix:     killDate.Unix(),
 		Endpoints:        endpoints, Edge: edgeConfig,
 	}

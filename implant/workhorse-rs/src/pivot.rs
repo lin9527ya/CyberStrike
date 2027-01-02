@@ -162,6 +162,8 @@ impl PivotManager {
         };
         out.bytes += payload.len();
         out.frames.push_back(pb::Frame { header: Some(header), payload });
+        drop(out);
+        crate::wake::notify();
         Ok(())
     }
 

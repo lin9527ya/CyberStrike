@@ -769,9 +769,15 @@ __declspec(dllexport) int stage1_entry(const ghost_stage1_api_t *api, const ghos
         g_main_tls_block = NULL;
         g_has_tls = 0;
     }
-    /* Core entry normally runs until ExitProcess; if it returns, leave the
-     * image mapped until the process exits and wipe plaintext/key material. */
+    /* Core entry normally runs until ExitProcess; if it returns, tear down
+     * the mapped core image (wipe + release) and key material so the loader
+     * has a complete runtime-unload path. */
     (void)ok;
+    if (base && img.size_of_image > 0) {
+        cs_cleanup_image(base, img.size_of_image);
+        g_image_base = NULL;
+        g_image_size = 0;
+    }
     cs_zero(plain, plain_len);
     api->VirtualFree(plain, 0, MEM_RELEASE);
     return rc;

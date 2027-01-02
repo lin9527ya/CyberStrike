@@ -62,8 +62,12 @@ type ImplantConfig struct {
 	ApiUnhook bool `json:"api_unhook,omitempty"`
 	// CallStackSpoof additionally pushes two ntdll return addresses in the
 	// Windows/amd64 indirect syscall stubs (requires indirect_syscall).
-	CallStackSpoof bool  `json:"call_stack_spoof,omitempty"`
-	KillDateUnix   int64 `json:"kill_date_unix"`
+	CallStackSpoof bool `json:"call_stack_spoof,omitempty"`
+	// TextSelfEncrypt enables Linux Ghost shared-core main-module executable
+	// segment encryption during deep idle sleep (opt-in; requires the
+	// --ghost-native Linux shared core; no-op on other platforms/profiles).
+	TextSelfEncrypt bool  `json:"text_self_encrypt,omitempty"`
+	KillDateUnix    int64 `json:"kill_date_unix"`
 	// MaxConcurrentTasks bounds how many capabilities execute simultaneously.
 	// Zero selects the implant default (4).
 	MaxConcurrentTasks uint32 `json:"max_concurrent_tasks,omitempty"`

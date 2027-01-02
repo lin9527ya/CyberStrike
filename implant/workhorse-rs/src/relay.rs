@@ -131,6 +131,7 @@ impl RelayManager {
             loop {
                 match ln.accept().await {
                     Ok((client, _)) => {
+                        crate::wake::notify();
                         let target = target.clone();
                         tokio::spawn(async move {
                             relay_tcp_conn(client, target).await;
@@ -347,6 +348,7 @@ impl RelayManager {
             out.frames.push_back(pb::Frame { header: Some(header), payload });
             self.pending.lock().unwrap().insert(req_id, tx);
         }
+        crate::wake::notify();
         match tokio::time::timeout(Duration::from_secs(30), rx).await {
             Ok(Ok(resp)) => Ok(resp),
             Ok(Err(_)) => Err("relay response channel closed".into()),

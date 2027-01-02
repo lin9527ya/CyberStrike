@@ -1047,14 +1047,19 @@ online only after the ~2s delay, and a subsequent `linux.whoami` task commits.
 When `CYBERSTRIKE_RUST_E2E=1` is set, `TestRustWorkhorseDefaultBuildSmoke` also
 covers `c2ctl build --ghost-native` on the host platform: Windows wraps the
 Rust Ghost core in the C Stage-0/Stage-1 reflective PE chain (no temporary
-executable), and Linux wraps it in the Go `memfd_create` ELF loader executed
-via `/proc/self/fd/N`. In both cases the built payload must connect to the
+executable), and Linux builds the Rust Ghost core as a cdylib and loads it in
+the same Go loader process via a sealed `memfd_create` + `dlopen("/proc/self/fd/N")`
++ `ghost_entry` (no exec/no temporary file). The Linux branch additionally
+builds with `--text-self-encrypt --sleep 6`, waits through a deep idle sleep,
+asserts the payload log contains `text self-encrypt sleep_ms=` and `text self-encrypt restored`, and commits
+`linux.whoami` after wake. In both cases the built payload must connect to the
 real Teamserver and commit a `linux.whoami` task. Unit-level coverage for the
 same chains lives in `internal/ghostbuild` (`TestGhostNativeChainBuildAndRun`,
-`TestGhostLinuxMemfdBuildAndRun`, `TestGhostNativeDelayImportResolution`
-for reflectively resolved delay-load imports, and
-`TestGhostNativeLoadConfigCFGRegistration` for synthetic Load Config CFG
-registration).
+`TestGhostLinuxMemfdBuildAndRun` verifying same-process `/proc/self/exe`,
+`TestGhostNativeDelayImportResolution` for reflectively resolved delay-load
+imports, and `TestGhostNativeLoadConfigCFGRegistration` for synthetic Load
+Config CFG registration) plus the Linux loader tests in
+`implant/ghost/loader-linux/protect_test.go` for text-page encrypt/sleep/restore.
 
 ## Module repository signed dispatch (`TestM10ModuleRepositoryDispatch`, Linux)
 

@@ -250,6 +250,34 @@ func TestCallStackSpoofConfigRoundTrip(t *testing.T) {
 	}
 }
 
+func TestTextSelfEncryptConfigRoundTrip(t *testing.T) {
+	cfg := ImplantConfig{
+		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",
+		PrivateKey:      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		ServerPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		TextSelfEncrypt: true,
+	}
+	data, err := MarshalConfig(cfg)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(data), `"text_self_encrypt":true`) {
+		t.Fatalf("text_self_encrypt missing from config: %s", data)
+	}
+	got, err := ParseConfig(data)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if !got.TextSelfEncrypt {
+		t.Fatalf("text_self_encrypt roundtrip = false, want true")
+	}
+	cfg.TextSelfEncrypt = false
+	data, _ = MarshalConfig(cfg)
+	if strings.Contains(string(data), "text_self_encrypt") {
+		t.Fatalf("false text_self_encrypt should be omitted: %s", data)
+	}
+}
+
 func TestDripDelayConfigRoundTripAndBounds(t *testing.T) {
 	cfg := ImplantConfig{
 		ListenerID: "l1", ServerURL: "http://127.0.0.1:8080", ImplantUUID: "i1", KeyID: "k1",

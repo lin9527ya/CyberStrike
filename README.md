@@ -70,9 +70,10 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     （RW→RX/RW，支持 DIR64 重定位、拒绝静态导入与 RWX 节）→ Stage-1 用
     BCrypt 指针解密 Rust Ghost 核心并在进程内反射加载执行（重定位/导入/
     静态 TLS/CreateThread hook/RtlAddFunctionTable/W^X）→ 擦除密钥、包缓冲与
-    Stage-1 映射；Linux `--ghost-native` 由 Go memfd ELF loader 解密核心到
-    `memfd_create` 匿名内存并 `/proc/self/fd/N` 执行，不落临时文件。失败/
-    绑定不匹配静默退出。
+    Stage-1 映射；Linux `--ghost-native` 将 Rust Ghost 核心构建为 cdylib，由
+    Go cgo loader 解密（XChaCha20-Poly1305）到 sealed `memfd_create` 匿名内存后
+    `dlopen` 同进程调用 `ghost_entry`（`--text-self-encrypt` 可在深睡时自加密
+    核心可执行段），不落临时文件。失败/绑定不匹配静默退出。
   - Windows COFF/BOF：VirtualAlloc 分节加载、重定位、`__imp_` 导入槽与
     `DLL$Func` 动态解析（`KERNEL32$...` 等）；Beacon API 兼容子集
     （DataParse/DataInt/DataShort/DataLength/DataExtract/DataPtr、
@@ -88,8 +89,8 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
   - M2 边界：BOF/Beacon API 是兼容子集而非 Cobalt Strike 全集；Go Ghost 档未做
     Go `.text` 全代码段翻页加密（仅对睡眠密封的密钥状态/ring 载荷做定时轮换，
     完整 Ekko/Foliage 调用栈伪装仍属后续）；原生 Ghost 链已改为纯内存加载
-    （Windows Stage-1 进程内反射 PE / Linux memfd ELF，不再落临时 EXE，见隐蔽
-    基线第四批）；OOB 为
+    （Windows Stage-1 进程内反射 PE / Linux 同进程 dlopen ELF，不再落临时 EXE；
+    Linux Ghost 共享核心可选深睡 `.text` 自加密，见隐蔽基线第二十二批）；OOB 为
     独立 Hub/CLI 数据面，尚未与任务引擎自动切换。
 - **M3（核心边缘前置闭环完成；管理面 mTLS 强制与部分基建编排待补）**：
   - 边缘网关 `edge/gateway`（无状态、仅 stderr 日志、内存中保存 Profile 与
@@ -1046,6 +1047,13 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
     与 `internal/server/inproc_restart_test.go`（死手锁后同进程口令重启）。
   - M11 后续仍待：SSO/外部身份、团队级数据库分区、72h 真实长稳运行与更大规模
     压测、FIDO2/WebAuthn 原生硬件密钥、边缘基础设施自动化、OOB 外部托管化。
+- **P1/M13 隐蔽基线第二十二批：Linux Ghost 同进程 ELF 反射、核心 `.text` 深睡自加密与全局事件唤醒（2027-01-02）**：
+  - **crate lib/bin + 同进程 ELF 加载**：`implant/workhorse-rs` 拆分为 `src/lib.rs`（全部模块 + `run_embedded` + 导出 `#[no_mangle] extern "C" fn ghost_entry`）与薄 `src/main.rs`，`Cargo.toml` 新增 `[lib] crate-type=["cdylib","rlib"]`；`rustbuild.Options.Library` 支持 `cargo build --lib` 并定位 cdylib；`c2ctl build --ghost-native --goos linux` 构建 `ghost-core.so`（Linux Ghost 核心）。`ghostbuild.BuildLinux` 改用 XChaCha20-Poly1305 密封 Linux 核心（`nonce||ciphertext||tag`），包 header 的 `reserved0` 记录 loader 配置长度、`core_off=56+config_len`，配置 `[mode][payload]` 为模式 0 内嵌 32 字节 lab 主密钥或模式 1 仅环境变量名；Go loader 改为 `CGO_ENABLED=1` + `-linkmode=external -extldflags=-Wl,--export-dynamic`，解密后写入 sealed memfd（`F_SEAL_SEAL|SHRINK|GROW|WRITE`），对 ET_DYN 共享核心 `/proc/self/fd/N` `dlopen(RTLD_NOW|RTLD_LOCAL)` + `dlsym("ghost_entry")` 在同进程调用（ET_EXEC 核心保留 `/proc/self/fd/N` exec 回退），不再使用 memfd exec 作为主路径；`BuildLinux` 要求 linux/amd64 主机与 cgo/gcc/Go 工具链。
+  - **深睡核心可执行段自加密**：新增配置 `provision.ImplantConfig.TextSelfEncrypt`（JSON `text_self_encrypt,omitempty`，默认 false）、BuildFactory `Spec.TextSelfEncrypt`、`c2ctl build`/`implant enroll --text-self-encrypt` 与 build spec 记录；Rust `src/textprotect.rs` 在 `ghost_entry` 标记的 library mode 下把 Tokio 运行时切为 `current_thread`（避免工作线程在自加密期间执行该 DSO），L3 深睡（≥5s、无活动任务/工作器）且回调存在时通过 `dl_iterate_phdr` 收集本 DSO 的全部可执行 PT_LOAD 页对齐范围并转交 Go loader 导出回调 `csGhostLoaderTextSleep(ranges,count,sleep_ms)`；Go 侧每范围随机 XChaCha20-Poly1305 nonce、同一随机 key，原地加密后 `mprotect(PROT_READ)` 并 `time.Sleep`（上限 24h），唤醒时 `mprotect(RW)` 解密验证后恢复 `PROT_READ|PROT_EXEC`；加密失败路径回滚已加密范围，唤醒认证失败直接 `_exit` 不执行损坏代码；打印 `text self-encrypt sleep_ms=... ranges=... bytes=...` 供验证；默认关闭，普通二进制/Windows/无加载器回调时为 no-op。
+  - **全局事件唤醒**：新增 `src/wake.rs`（进程级 `Notify` hub，`set_notify`/`notify_one` 保存 permit 避免睡眠边界丢唤醒）；`bof_job` 终态唤醒委托该 hub；`pivot::enqueue`、`relay::round_trip` 与 `relay` P2P TCP accept 均调用 `wake::notify()`；主循环空闲 `select!` 与 `sleep_with_guard` 可被任务/异步 BOF/出站队列事件提前唤醒；新增单测 `notify_wakes_parked_waiter_and_stores_permit`。
+  - **Stage-1 运行时卸载**：`implant/ghost/stage1/stage1.c` 在核心入口正常返回时调用 `cs_cleanup_image`（RW→清零→`VirtualFree`）并清除 `g_image_base`/`g_image_size`，补齐核心映像的卸载清理路径（正常植入体仍运行至进程退出）。
+  - **验证**：Rust Windows 94 正常/88 ghost、Linux（WSL2）84/79；Go `go test -short ./...`、`go vet ./...`、`go build ./...`、`go mod tidy -diff`、`./scripts/supply-chain-check.sh` 通过；Windows `internal/ghostbuild` 全量 PASS 18.37s（原生链/延迟导入/CFG/旧 Stage-0）；WSL `internal/ghostbuild` PASS 6.38s、`implant/ghost/loader-linux` 单测 PASS（加密期间密文不可读/恢复后 RX）；WSL `CYBERSTRIKE_RUST_E2E=1 TestRustWorkhorseDefaultBuildSmoke` PASS 219.33s（真实 Rust `--ghost-native --text-self-encrypt --sleep 6` 核心经同进程 dlopen 上线、日志确认深睡自加密并恢复后 `linux.whoami` COMMITTED）；Windows 同 smoke PASS 354.01s；WSL `TestM10BofAsyncJobLifecycle` PASS 106.46s。
+  - **边界**：Linux 同进程反射依赖 Go cgo/`dlopen` 动态链接器（不是手写 ELF 装载器），`BuildLinux` 仅支持 linux/amd64 主机；Go loader 与 Rust Rust 核心共存同一进程（Go 运行时线程不执行核心 `.text`，但 Go signal/线程占位仍存在）；深睡 `.text` 自加密仅在 Linux Ghost 共享核心 library mode 生效，普通独立二进制与 Windows Ghost 主 `.text` 仍未加密；自加密期间无事件唤醒（定时唤醒后恢复），需要深睡（≥5s）且无活动任务；核心 `.text` 页为只读密文（非 `PROT_NONE`），同进程内存读取仍可看到密文与 Go heap 中的临时 key/tag；`current_thread` 运行时使 Ghost 共享核心任务调度单线程（阻塞任务仍走 blocking pool）；Stage-1 运行时卸载仅覆盖核心入口正常返回，核心 `ExitProcess` 仍按进程退出；非经 CreateThread hook 的系统线程无扩展 TEB TLS、EXE 核心无 DllMain/loader 通知（核心自建线程均经 IAT hook）；全局事件唤醒不改变协议轮询/心跳长尾策略。
 - **P1/M13 隐蔽基线第二十一批：Ghost 反射加载器 CFG 注册（2027-01-02）**：
   - `implant/ghost/stage1/stage1.c` 新增 `cs_va_to_rva` 与 `cs_register_cfg`，在导入/延迟导入解析、TLS 初始化、`RtlAddFunctionTable` 之后、节 W^X 保护之前调用：解析 `IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG`（目录 10，要求 size ≥148 且在 image 内），读取 `GuardCFFunctionTable`（偏移 128，VA）、`GuardCFFunctionCount`（偏移 136）与 `GuardFlags`（偏移 144）；要求 `GuardFlags` 同时含 `0x100`（CF_INSTRUMENTED）与 `0x400`（CF_FUNCTION_TABLE_PRESENT）；把表 VA 转换为 RVA（依次接受加载基址、preferred base、裸 RVA），步长 `4 + ((GuardFlags >> 28) & 0xF)` 并做边界/65536 上限校验；通过 `LoadLibraryA("kernel32.dll")`/`GetProcAddress` 解析 `SetProcessValidCallTargets`，分配 `CFG_CALL_TARGET_INFO` 数组（offset=函数 RVA、flags=1 `CFG_CALL_TARGET_VALID`），跳过 0/越界条目后调用 `SetProcessValidCallTargets(GetCurrentProcess(), base, size_of_image, n, targets)`，最后释放数组；API 缺失/调用失败为 best-effort 忽略，不阻断加载。
   - CET：继续依赖既有 `RtlAddFunctionTable` 注册 `.pdata` 异常/展开表、W^X 节保护与编译器插入的 ENDBR；核心映射映像按既有设计常驻至进程退出（不做 unload）。
@@ -1148,7 +1156,7 @@ CyberStrike 是 `Docs/` 中设计的下一代人机协同 C2 的实现工程。�
   - **Linux 纯内存 ELF 加载（memfd）**（`implant/ghost/loader-linux/`、`internal/ghostbuild.BuildLinux`）：新增 Go ELF Stage-0 loader（`GOOS=linux GOARCH=amd64 CGO_ENABLED=0`），读取自身 `/proc/self/exe` 附加包（`CSGHOST1` header flags=1 + AES-256-GCM 密封核心 ELF + `CSGHOSTF` footer），按环境绑定变量（`-X main.envBindName`）或嵌入随机 lab 主密钥（`-X main.embeddedMasterKeyHex`）派生 K2 解密校验 ELF，按 Drip 分片写入 `memfd_create` 匿名内存对象（片间按 `drip_delay_ms` 等待），通过 `/proc/self/fd/N` 执行（内核 ELF 加载），全程不写磁盘临时文件；绑定不匹配/篡改/非 ELF 静默退出。`c2ctl build --ghost-native --goos linux --goarch amd64` 自动选择 `BuildLinux`；`rustbuild.ValidateTarget` 允许 Windows/Linux amd64。
   - 同步修复：`implant/workhorse-rs/src/capability/dns.rs` 的 `parse_hosts_file` 之前仅在 `cfg(any(target_os="linux", test))` 编译导致 Windows release 构建失败，现改为所有平台编译（Windows hosts 文件枚举路径可用）。
   - 测试与验证：Go `internal/ghostbuild` `TestGhostNativeChainBuildAndRun` 更新测试核心为 `__thread` + `CreateThread` 并断言 `tls=77 thread=77` 与无 `csg*` 临时文件（Windows PASS 5.09s）；新增 `TestGhostLinuxMemfdBuildAndRun`（WSL PASS 2.40s：ELF 包装/不泄漏明文/环境绑定缺失与错误静默/正确绑定运行核心/无临时文件/篡改拒绝/参数校验）；`internal/rustbuild` 增补 Linux ghost-native 校验测试；Go `internal/ghostbuild`/`internal/rustbuild`/`cmd/c2ctl`（Windows/WSL）通过、`go build ./...`、`go vet`；Rust Windows 81 正常/75 ghost、Linux 74/69；opt-in `TestRustWorkhorseDefaultBuildSmoke` 在 Windows PASS 210.75s（含 `--ghost-native` 真实 Rust 核心上线并 COMMITTED `linux.whoami`）、WSL Linux PASS 141.28s（含 Linux `--ghost-native` memfd 真实 Rust 核心上线并 COMMITTED `linux.whoami`）。
-  - 边界：Windows Stage-1 反射加载覆盖 x64 PE32+、重定位、导入、TLS/回调、`RtlAddFunctionTable`、W^X 与入口调用，但不是完整 OS loader：不处理 delay-load import/CFG/CET 注册/APC 注入线程/TLS 以外的 loader 通知，核心映像常驻至进程退出；`CreateThread` hook 仅覆盖经该导入创建的线程，非经此入口创建的线程无核心 TLS；`current_exe()` 仍指向 Stage-0 包装器（BOF 隔离子进程通过重新执行包装器工作，未在 ghost-native 下单独实机验证）。Linux 采用设计文档推荐的无文件 `memfd_create` + `/proc/self/fd/N` ELF 执行，不是同进程 ELF 反射加载；`current_exe()` 变为 `/memfd:ghost-core (deleted)`，依赖路径重新执行的 BOF 子进程隔离在 Linux memfd 模式下未验证/可能不可用；loader 为 Go ELF（体积大于 C Stage-1）；Windows 端仍需 mingw-w64 gcc，Linux 端需 Go 工具链；`--ghost-bind-env` 值仍只参与构建期密钥派生。
+  - 边界：Windows Stage-1 反射加载覆盖 x64 PE32+、重定位、导入、TLS/回调、`RtlAddFunctionTable`、W^X 与入口调用，但不是完整 OS loader：不处理 delay-load import/CFG/CET 注册/APC 注入线程/TLS 以外的 loader 通知，核心映像常驻至进程退出；`CreateThread` hook 仅覆盖经该导入创建的线程，非经此入口创建的线程无核心 TLS；`current_exe()` 仍指向 Stage-0 包装器（BOF 隔离子进程通过重新执行包装器工作，未在 ghost-native 下单独实机验证）。Linux 当时采用无文件 `memfd_create` + `/proc/self/fd/N` ELF 执行（已由第二十二批升级为 sealed memfd + `dlopen` 同进程调用 `ghost_entry`，可选深睡核心 `.text` 自加密；`current_exe()` 保持包装器路径）；loader 为 Go ELF（第二十二批起需要 cgo/gcc）；Windows 端仍需 mingw-w64 gcc，Linux 端需 Go 工具链；`--ghost-bind-env` 值仍只参与构建期密钥派生。
 - **P1/M13 隐蔽基线第三批：SleepMask 代码页/堆保护与安全点门控（2027-01-02）**：
   - **安全点门控与三档自适应休眠**（`implant/workhorse-rs/src/safepoint.rs`）：`SleepTier` 分 `L1_active`/`L2_light`/`L3_deep`；`classify` 判定规则为 0 时长→Active，存在活跃任务/流/worker→Light，休眠 `<5s`→Light，否则 Deep。`WorkerGuard` 通过 `TaskRuntime::spawn` 包裹每个能力任务；`begin_sleep`/`begin_sleep_with` 仅在 Deep 候选时置 `SLEEP_PENDING` 并在 50ms 预算内轮询 `active_workers()==0`，超时或已有 deep 活动则降级 Light（reason `safepoint timeout`/`deep sleep already active`）；Deep 许可 `SleepPermit` 以 RAII 持有 `DEEP_ACTIVE` 并在 Drop 清零。主循环 idle sleep 取得许可后才会在 Deep 档执行深层保护；L1/L2 仅保留原有密钥/结果 ring 密封，避免高频 `mprotect`/`VirtualProtect` 风暴。
   - **堆保护**（`implant/workhorse-rs/src/memcloak.rs` `SecretPage` + `sleepmask.rs`）：睡眠密封状态从普通 `Vec` 迁入页对齐隔离页 `SecretPage`（Unix `mmap`+`mlock`、Linux `MADV_DONTDUMP` / Windows `VirtualAlloc`+`VirtualLock`，均尽力而为），在 `memledger` 以 `Secret/DeepEncrypt/ReadWrite` 注册；`cloak_no_access` 切 `PROT_NONE`/`PAGE_NOACCESS`，`uncloak_rw` 恢复读写；`Drop` 在恢复访问后零化整页、释放并注销账本。`SleepGuard::cloak_for_deep_sleep` 同时保护 secret page 与代码页；`rotate` 在深层遮蔽中仅临时恢复 secret page 完成密钥轮换并重新遮蔽；`restore`/`Drop` 自动先解除深层遮蔽。
@@ -2485,7 +2493,8 @@ cargo test --manifest-path implant/workhorse-rs/Cargo.toml --locked --features g
 注意事项：`--ghost-bind-env` 的值只参与构建期密钥派生，不写入载荷；但会出现在
 操作命令历史/进程参数中，敏感场景请自行清理 shell 历史。未指定绑定变量时使用
 构建期随机 lab 主密钥（打包在 Stage-0/loader 中，仅便于实验）。Ghost 核心已改为
-纯内存加载（Windows Stage-1 进程内反射 PE；Linux `--ghost-native` 通过 memfd
-执行 ELF），不再写入 `%TEMP%` 临时可执行文件。
+纯内存加载（Windows Stage-1 进程内反射 PE；Linux `--ghost-native` 通过 sealed
+memfd + dlopen 同进程执行 ELF，可选 `--text-self-encrypt` 深睡核心可执行段自加密），
+不再写入 `%TEMP%` 临时可执行文件。
 
 `linux/amd64` 的 `linux.bof` 不依赖 Wine。

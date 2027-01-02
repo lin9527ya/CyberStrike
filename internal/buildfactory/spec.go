@@ -50,8 +50,11 @@ type Spec struct {
 	// ApiUnhook enables Windows/amd64 ntdll export entry restoration.
 	ApiUnhook bool `yaml:"api_unhook,omitempty" json:"api_unhook,omitempty"`
 	// CallStackSpoof enables return-address chain spoofing for indirect syscalls.
-	CallStackSpoof bool   `yaml:"call_stack_spoof,omitempty" json:"call_stack_spoof,omitempty"`
-	KillDateHours  uint32 `yaml:"kill_date_hours,omitempty" json:"kill_date_hours,omitempty"`
+	CallStackSpoof bool `yaml:"call_stack_spoof,omitempty" json:"call_stack_spoof,omitempty"`
+	// TextSelfEncrypt enables Linux Ghost shared-core deep-sleep .text
+	// encryption (opt-in; Linux Ghost native shared core only).
+	TextSelfEncrypt bool   `yaml:"text_self_encrypt,omitempty" json:"text_self_encrypt,omitempty"`
+	KillDateHours   uint32 `yaml:"kill_date_hours,omitempty" json:"kill_date_hours,omitempty"`
 }
 
 type TargetSpec struct {

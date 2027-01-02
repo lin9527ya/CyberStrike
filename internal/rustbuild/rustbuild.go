@@ -27,9 +27,12 @@ type Options struct {
 	CargoBinary       string
 	Target            string
 	Ghost             bool
-	LabFault          string
-	Offline           bool
-	ExtraEnv          map[string]string
+	// Library builds the cdylib crate target instead of the workhorse binary
+	// (used by the Linux Ghost same-process ELF loader).
+	Library  bool
+	LabFault string
+	Offline  bool
+	ExtraEnv map[string]string
 }
 
 // CargoBinary resolves the cargo executable (flag > env CARGO > PATH cargo).
@@ -162,6 +165,22 @@ func ValidateTarget(goos, goarch string, ghost, ghostNative bool, target string)
 	return nil
 }
 
+// libraryFileName returns the cdylib artifact name for the selected target.
+func libraryFileName(target string) string {
+	t := strings.ToLower(strings.TrimSpace(target))
+	if t == "" {
+		t = runtime.GOOS
+	}
+	switch {
+	case strings.Contains(t, "windows"):
+		return "workhorse_rs.dll"
+	case strings.Contains(t, "darwin"), strings.Contains(t, "apple"):
+		return "libworkhorse_rs.dylib"
+	default:
+		return "libworkhorse_rs.so"
+	}
+}
+
 // Build compiles the Rust Workhorse binary and copies it to OutPath.
 func Build(ctx context.Context, opt Options) (string, error) {
 	if strings.TrimSpace(opt.SourceRoot) == "" {
@@ -185,6 +204,11 @@ func Build(ctx context.Context, opt Options) (string, error) {
 	manifest := filepath.Join(crateDir, "Cargo.toml")
 	targetDir := filepath.Join(crateDir, "target")
 	args := []string{"build", "--release", "--locked", "--manifest-path", manifest, "--target-dir", targetDir}
+	if opt.Library {
+		args = append(args, "--lib")
+	} else {
+		args = append(args, "--bin", "workhorse")
+	}
 	if opt.Offline {
 		args = append(args, "--offline")
 	}
@@ -221,9 +245,13 @@ func Build(ctx context.Context, opt Options) (string, error) {
 	if strings.TrimSpace(opt.Target) != "" {
 		searchDirs = []string{filepath.Join(targetDir, strings.TrimSpace(opt.Target), "release")}
 	}
+	names := []string{"workhorse.exe", "workhorse"}
+	if opt.Library {
+		names = []string{libraryFileName(opt.Target)}
+	}
 	var built string
 	for _, dir := range searchDirs {
-		for _, name := range []string{"workhorse.exe", "workhorse"} {
+		for _, name := range names {
 			p := filepath.Join(dir, name)
 			if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Size() > 0 {
 				built = p
@@ -235,7 +263,11 @@ func Build(ctx context.Context, opt Options) (string, error) {
 		}
 	}
 	if built == "" {
-		return output, fmt.Errorf("rust build produced no workhorse binary under %s", strings.Join(searchDirs, ", "))
+		kind := "workhorse binary"
+		if opt.Library {
+			kind = "workhorse library"
+		}
+		return output, fmt.Errorf("rust build produced no %s under %s", kind, strings.Join(searchDirs, ", "))
 	}
 	data, err := os.ReadFile(built)
 	if err != nil {

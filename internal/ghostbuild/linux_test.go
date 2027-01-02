@@ -38,16 +38,22 @@ func TestGhostLinuxMemfdBuildAndRun(t *testing.T) {
 	}
 	dir := t.TempDir()
 	src := filepath.Join(dir, "core.c")
-	core := filepath.Join(dir, "core")
+	core := filepath.Join(dir, "core.so")
 	const markerText = "core-ok-linux-memfd:hello-from-memfd-core"
 	code := `#include <stdio.h>
 #include <stdlib.h>
-int main(void) {
+#include <unistd.h>
+#include <limits.h>
+int ghost_entry(void) {
     const char *m = getenv("CS_GHOST_TEST_MARKER");
     if (!m) return 0;
+    char exe[PATH_MAX];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (n < 0) n = 0;
+    exe[n] = 0;
     FILE *f = fopen(m, "wb");
     if (!f) return 1;
-    fputs("` + markerText + `", f);
+    fprintf(f, "` + markerText + `|exe=%s|pid=%d", exe, (int)getpid());
     fclose(f);
     return 0;
 }
@@ -55,7 +61,7 @@ int main(void) {
 	if err := os.WriteFile(src, []byte(code), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command(cc, "-O2", "-s", "-o", core, src).CombinedOutput(); err != nil {
+	if out, err := exec.Command(cc, "-O2", "-s", "-shared", "-fPIC", "-o", core, src).CombinedOutput(); err != nil {
 		t.Fatalf("compile test core: %v\n%s", err, out)
 	}
 	wrapper := filepath.Join(dir, "ghost-linux")
@@ -102,7 +108,8 @@ int main(void) {
 		t.Fatalf("wrong env binding exit=%d out=%s", codeExit, out)
 	}
 	waitMarker(t, markerWrong, false, 500*time.Millisecond)
-	// Correct binding: decrypt -> memfd -> exec, no temp file under TMP/TEMP.
+	// Correct binding: decrypt -> sealed memfd -> dlopen -> ghost_entry into
+	// this process (same-process ELF reflection), no temp file under TMP/TEMP.
 	markerOK := filepath.Join(dir, "marker-ok.txt")
 	codeExit, out = runWrapper(t, wrapper, []string{
 		"CS_GHOST_TEST_MARKER=" + markerOK, "CS_GHOST_TEST_BIND=linux-target-env-123",
@@ -111,8 +118,15 @@ int main(void) {
 		t.Fatalf("valid memfd wrapper exit=%d out=%s", codeExit, out)
 	}
 	data := waitMarker(t, markerOK, true, 8*time.Second)
-	if !strings.Contains(data, markerText) {
+	if !strings.Contains(data, markerText) || !strings.Contains(data, "pid=") {
 		t.Fatalf("marker content = %q", data)
+	}
+	wantExe := wrapper
+	if resolved, err := filepath.EvalSymlinks(wrapper); err == nil {
+		wantExe = resolved
+	}
+	if !strings.Contains(data, "exe="+wrapper+"|") && !strings.Contains(data, "exe="+wantExe+"|") {
+		t.Fatalf("core did not run in the loader process (same-process reflection): marker=%q", data)
 	}
 	if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
 		t.Fatalf("memfd loader left temp files: entries=%v err=%v", entries, err)

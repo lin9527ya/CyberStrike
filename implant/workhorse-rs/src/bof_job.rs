@@ -51,27 +51,18 @@ struct BofJob {
 }
 
 static JOBS: OnceLock<Mutex<Vec<Arc<BofJob>>>> = OnceLock::new();
-static WAKE: OnceLock<Mutex<Option<Arc<Notify>>>> = OnceLock::new();
 
 fn jobs() -> &'static Mutex<Vec<Arc<BofJob>>> {
     JOBS.get_or_init(|| Mutex::new(Vec::new()))
 }
 
-/// Register the main loop's wake notifier so terminal async BOF state changes
-/// can wake an idle sleep immediately (event-driven telemetry/result flush).
+/// Register the main loop's wake notifier (delegates to the global wake hub).
 pub(crate) fn set_wake_notify(notify: Arc<Notify>) {
-    let cell = WAKE.get_or_init(|| Mutex::new(None));
-    *cell.lock().unwrap() = Some(notify);
+    crate::wake::set_notify(notify);
 }
 
 fn wake_main() {
-    if let Some(cell) = WAKE.get() {
-        if let Ok(guard) = cell.lock() {
-            if let Some(notify) = guard.as_ref() {
-                notify.notify_waiters();
-            }
-        }
-    }
+    crate::wake::notify();
 }
 
 fn now_ms() -> i64 {
@@ -552,6 +543,7 @@ mod wake_tests {
 
     #[tokio::test]
     async fn done_output_wakes_registered_notify() {
+        let _wake_guard = crate::wake::test_lock().lock().unwrap();
         let state = Arc::new(Mutex::new(JobState {
             job_id: "bofjob-waketest".to_string(),
             entry: "go".to_string(),

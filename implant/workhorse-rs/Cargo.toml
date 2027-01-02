@@ -5,6 +5,11 @@ edition = "2021"
 description = "CyberStrike Rust Workhorse implant (protocol-compatible rewrite)"
 license = "MIT"
 
+[lib]
+name = "workhorse_rs"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
 [[bin]]
 name = "workhorse"
 path = "src/main.rs"

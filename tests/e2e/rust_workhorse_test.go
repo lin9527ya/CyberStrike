@@ -158,12 +158,18 @@ func TestRustWorkhorseDefaultBuildSmoke(t *testing.T) {
 	}
 	if runtime.GOOS == "linux" {
 		if _, err := exec.LookPath("go"); err != nil {
-			t.Fatalf("ghost-native Linux memfd loader requires go in PATH: %v", err)
+			t.Fatalf("ghost-native Linux same-process loader requires go in PATH: %v", err)
 		}
-		nativeSession, _ := buildAndRun("rust-ghost-native", "--ghost", "--ghost-native")
+		nativeSession, _ := buildAndRun("rust-ghost-native", "--ghost", "--ghost-native",
+			"--text-self-encrypt", "--sleep", "6")
 		nativeWho := e.mustCtl("run", nativeSession, "linux.whoami", "--wait", "--timeout", "30s")
 		if !strings.Contains(nativeWho, "TASK_STATE_COMMITTED") || !strings.Contains(nativeWho, `"username"`) {
-			t.Fatalf("Ghost native memfd Rust Workhorse task failed:\n%s", nativeWho)
+			t.Fatalf("Ghost native Linux same-process Rust Workhorse task failed:\n%s", nativeWho)
+		}
+		nativeLog, _ := os.ReadFile(filepath.Join(e.dir, "rust-ghost-native.log"))
+		if !strings.Contains(string(nativeLog), "text self-encrypt sleep_ms=") ||
+			!strings.Contains(string(nativeLog), "text self-encrypt restored") {
+			t.Fatalf("Linux Ghost native payload did not exercise deep-sleep text self-encryption:\n%s", nativeLog)
 		}
 	}
 }
