@@ -907,11 +907,199 @@ func (*DeleteModulePackageResponse) Descriptor() ([]byte, []int) {
 	return file_cyberstrike_v1_plugin_proto_rawDescGZIP(), []int{9}
 }
 
+// DispatchModulePackage submits a signed module package to a session through
+// the normal capability/task governance pipeline (policy, RoE, HITL, lease,
+// audit). The artifact is loaded from the repository at dispatch time and
+// passed to the Workhorse runtime as inline base64 task parameters; it is
+// never included in audit/outbox payloads or list responses.
+type DispatchModulePackageRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	PackageId      string                 `protobuf:"bytes,1,opt,name=package_id,json=packageId,proto3" json:"package_id,omitempty"`
+	SessionId      string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	IdempotencyKey string                 `protobuf:"bytes,3,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	TraceId        string                 `protobuf:"bytes,4,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
+	EnvelopeId     string                 `protobuf:"bytes,5,opt,name=envelope_id,json=envelopeId,proto3" json:"envelope_id,omitempty"`
+	FencingToken   uint64                 `protobuf:"varint,6,opt,name=fencing_token,json=fencingToken,proto3" json:"fencing_token,omitempty"`
+	Force          bool                   `protobuf:"varint,7,opt,name=force,proto3" json:"force,omitempty"`
+	// Raw arguments (<= 1 MiB). For coff_bof modules this is the packed
+	// Beacon-style argument buffer; for bof_pe it is passed verbatim as the
+	// exported entry point argument bytes; rejected for bytecode modules.
+	Args []byte `protobuf:"bytes,8,opt,name=args,proto3" json:"args,omitempty"`
+	// coff_bof only: capability timeout in milliseconds (1..600000; 0 uses the
+	// runtime default). Rejected for bof_pe/bytecode modules.
+	TimeoutMs uint32 `protobuf:"varint,9,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
+	// bytecode only: JSON object passed to the VM as params.
+	ParamsJson string `protobuf:"bytes,10,opt,name=params_json,json=paramsJson,proto3" json:"params_json,omitempty"`
+	// bytecode only: VM step budget (1..1000000; 0 uses default).
+	MaxSteps      uint32 `protobuf:"varint,11,opt,name=max_steps,json=maxSteps,proto3" json:"max_steps,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DispatchModulePackageRequest) Reset() {
+	*x = DispatchModulePackageRequest{}
+	mi := &file_cyberstrike_v1_plugin_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DispatchModulePackageRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DispatchModulePackageRequest) ProtoMessage() {}
+
+func (x *DispatchModulePackageRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_plugin_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DispatchModulePackageRequest.ProtoReflect.Descriptor instead.
+func (*DispatchModulePackageRequest) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_plugin_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *DispatchModulePackageRequest) GetPackageId() string {
+	if x != nil {
+		return x.PackageId
+	}
+	return ""
+}
+
+func (x *DispatchModulePackageRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *DispatchModulePackageRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+func (x *DispatchModulePackageRequest) GetTraceId() string {
+	if x != nil {
+		return x.TraceId
+	}
+	return ""
+}
+
+func (x *DispatchModulePackageRequest) GetEnvelopeId() string {
+	if x != nil {
+		return x.EnvelopeId
+	}
+	return ""
+}
+
+func (x *DispatchModulePackageRequest) GetFencingToken() uint64 {
+	if x != nil {
+		return x.FencingToken
+	}
+	return 0
+}
+
+func (x *DispatchModulePackageRequest) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
+}
+
+func (x *DispatchModulePackageRequest) GetArgs() []byte {
+	if x != nil {
+		return x.Args
+	}
+	return nil
+}
+
+func (x *DispatchModulePackageRequest) GetTimeoutMs() uint32 {
+	if x != nil {
+		return x.TimeoutMs
+	}
+	return 0
+}
+
+func (x *DispatchModulePackageRequest) GetParamsJson() string {
+	if x != nil {
+		return x.ParamsJson
+	}
+	return ""
+}
+
+func (x *DispatchModulePackageRequest) GetMaxSteps() uint32 {
+	if x != nil {
+		return x.MaxSteps
+	}
+	return 0
+}
+
+type DispatchModulePackageResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Task          *Task                  `protobuf:"bytes,1,opt,name=task,proto3" json:"task,omitempty"`
+	Module        *ModulePackage         `protobuf:"bytes,2,opt,name=module,proto3" json:"module,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DispatchModulePackageResponse) Reset() {
+	*x = DispatchModulePackageResponse{}
+	mi := &file_cyberstrike_v1_plugin_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DispatchModulePackageResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DispatchModulePackageResponse) ProtoMessage() {}
+
+func (x *DispatchModulePackageResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cyberstrike_v1_plugin_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DispatchModulePackageResponse.ProtoReflect.Descriptor instead.
+func (*DispatchModulePackageResponse) Descriptor() ([]byte, []int) {
+	return file_cyberstrike_v1_plugin_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *DispatchModulePackageResponse) GetTask() *Task {
+	if x != nil {
+		return x.Task
+	}
+	return nil
+}
+
+func (x *DispatchModulePackageResponse) GetModule() *ModulePackage {
+	if x != nil {
+		return x.Module
+	}
+	return nil
+}
+
 var File_cyberstrike_v1_plugin_proto protoreflect.FileDescriptor
 
 const file_cyberstrike_v1_plugin_proto_rawDesc = "" +
 	"\n" +
-	"\x1bcyberstrike/v1/plugin.proto\x12\x0ecyberstrike.v1\x1a\x1bcyberstrike/v1/common.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xbc\x03\n" +
+	"\x1bcyberstrike/v1/plugin.proto\x12\x0ecyberstrike.v1\x1a\x1bcyberstrike/v1/common.proto\x1a\x19cyberstrike/v1/task.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xbc\x03\n" +
 	"\x10PluginInvocation\x12A\n" +
 	"\vabi_version\x18\x01 \x01(\x0e2 .cyberstrike.v1.PluginAbiVersionR\n" +
 	"abiVersion\x12\x17\n" +
@@ -989,7 +1177,28 @@ const file_cyberstrike_v1_plugin_proto_rawDesc = "" +
 	"\x1aDeleteModulePackageRequest\x12\x1d\n" +
 	"\n" +
 	"package_id\x18\x01 \x01(\tR\tpackageId\"\x1d\n" +
-	"\x1bDeleteModulePackageResponse*Q\n" +
+	"\x1bDeleteModulePackageResponse\"\xed\x02\n" +
+	"\x1cDispatchModulePackageRequest\x12\x1d\n" +
+	"\n" +
+	"package_id\x18\x01 \x01(\tR\tpackageId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12'\n" +
+	"\x0fidempotency_key\x18\x03 \x01(\tR\x0eidempotencyKey\x12\x19\n" +
+	"\btrace_id\x18\x04 \x01(\tR\atraceId\x12\x1f\n" +
+	"\venvelope_id\x18\x05 \x01(\tR\n" +
+	"envelopeId\x12#\n" +
+	"\rfencing_token\x18\x06 \x01(\x04R\ffencingToken\x12\x14\n" +
+	"\x05force\x18\a \x01(\bR\x05force\x12\x12\n" +
+	"\x04args\x18\b \x01(\fR\x04args\x12\x1d\n" +
+	"\n" +
+	"timeout_ms\x18\t \x01(\rR\ttimeoutMs\x12\x1f\n" +
+	"\vparams_json\x18\n" +
+	" \x01(\tR\n" +
+	"paramsJson\x12\x1b\n" +
+	"\tmax_steps\x18\v \x01(\rR\bmaxSteps\"\x80\x01\n" +
+	"\x1dDispatchModulePackageResponse\x12(\n" +
+	"\x04task\x18\x01 \x01(\v2\x14.cyberstrike.v1.TaskR\x04task\x125\n" +
+	"\x06module\x18\x02 \x01(\v2\x1d.cyberstrike.v1.ModulePackageR\x06module*Q\n" +
 	"\x10PluginAbiVersion\x12\"\n" +
 	"\x1ePLUGIN_ABI_VERSION_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15PLUGIN_ABI_VERSION_V1\x10\x01*\xce\x01\n" +
@@ -1014,41 +1223,46 @@ func file_cyberstrike_v1_plugin_proto_rawDescGZIP() []byte {
 }
 
 var file_cyberstrike_v1_plugin_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_cyberstrike_v1_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_cyberstrike_v1_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_cyberstrike_v1_plugin_proto_goTypes = []any{
-	(PluginAbiVersion)(0),               // 0: cyberstrike.v1.PluginAbiVersion
-	(PluginUnitKind)(0),                 // 1: cyberstrike.v1.PluginUnitKind
-	(*PluginInvocation)(nil),            // 2: cyberstrike.v1.PluginInvocation
-	(*StructuredEmit)(nil),              // 3: cyberstrike.v1.StructuredEmit
-	(*PluginOutcome)(nil),               // 4: cyberstrike.v1.PluginOutcome
-	(*ModulePackage)(nil),               // 5: cyberstrike.v1.ModulePackage
-	(*ListModulePackagesRequest)(nil),   // 6: cyberstrike.v1.ListModulePackagesRequest
-	(*ListModulePackagesResponse)(nil),  // 7: cyberstrike.v1.ListModulePackagesResponse
-	(*UpsertModulePackageRequest)(nil),  // 8: cyberstrike.v1.UpsertModulePackageRequest
-	(*UpsertModulePackageResponse)(nil), // 9: cyberstrike.v1.UpsertModulePackageResponse
-	(*DeleteModulePackageRequest)(nil),  // 10: cyberstrike.v1.DeleteModulePackageRequest
-	(*DeleteModulePackageResponse)(nil), // 11: cyberstrike.v1.DeleteModulePackageResponse
-	(TaintLevel)(0),                     // 12: cyberstrike.v1.TaintLevel
-	(SemanticErrorCode)(0),              // 13: cyberstrike.v1.SemanticErrorCode
-	(*timestamppb.Timestamp)(nil),       // 14: google.protobuf.Timestamp
+	(PluginAbiVersion)(0),                 // 0: cyberstrike.v1.PluginAbiVersion
+	(PluginUnitKind)(0),                   // 1: cyberstrike.v1.PluginUnitKind
+	(*PluginInvocation)(nil),              // 2: cyberstrike.v1.PluginInvocation
+	(*StructuredEmit)(nil),                // 3: cyberstrike.v1.StructuredEmit
+	(*PluginOutcome)(nil),                 // 4: cyberstrike.v1.PluginOutcome
+	(*ModulePackage)(nil),                 // 5: cyberstrike.v1.ModulePackage
+	(*ListModulePackagesRequest)(nil),     // 6: cyberstrike.v1.ListModulePackagesRequest
+	(*ListModulePackagesResponse)(nil),    // 7: cyberstrike.v1.ListModulePackagesResponse
+	(*UpsertModulePackageRequest)(nil),    // 8: cyberstrike.v1.UpsertModulePackageRequest
+	(*UpsertModulePackageResponse)(nil),   // 9: cyberstrike.v1.UpsertModulePackageResponse
+	(*DeleteModulePackageRequest)(nil),    // 10: cyberstrike.v1.DeleteModulePackageRequest
+	(*DeleteModulePackageResponse)(nil),   // 11: cyberstrike.v1.DeleteModulePackageResponse
+	(*DispatchModulePackageRequest)(nil),  // 12: cyberstrike.v1.DispatchModulePackageRequest
+	(*DispatchModulePackageResponse)(nil), // 13: cyberstrike.v1.DispatchModulePackageResponse
+	(TaintLevel)(0),                       // 14: cyberstrike.v1.TaintLevel
+	(SemanticErrorCode)(0),                // 15: cyberstrike.v1.SemanticErrorCode
+	(*timestamppb.Timestamp)(nil),         // 16: google.protobuf.Timestamp
+	(*Task)(nil),                          // 17: cyberstrike.v1.Task
 }
 var file_cyberstrike_v1_plugin_proto_depIdxs = []int32{
 	0,  // 0: cyberstrike.v1.PluginInvocation.abi_version:type_name -> cyberstrike.v1.PluginAbiVersion
 	1,  // 1: cyberstrike.v1.PluginInvocation.unit_kind:type_name -> cyberstrike.v1.PluginUnitKind
-	12, // 2: cyberstrike.v1.StructuredEmit.taint_level:type_name -> cyberstrike.v1.TaintLevel
-	13, // 3: cyberstrike.v1.PluginOutcome.error_code:type_name -> cyberstrike.v1.SemanticErrorCode
+	14, // 2: cyberstrike.v1.StructuredEmit.taint_level:type_name -> cyberstrike.v1.TaintLevel
+	15, // 3: cyberstrike.v1.PluginOutcome.error_code:type_name -> cyberstrike.v1.SemanticErrorCode
 	3,  // 4: cyberstrike.v1.PluginOutcome.emits:type_name -> cyberstrike.v1.StructuredEmit
 	1,  // 5: cyberstrike.v1.ModulePackage.unit_kind:type_name -> cyberstrike.v1.PluginUnitKind
-	14, // 6: cyberstrike.v1.ModulePackage.created_at:type_name -> google.protobuf.Timestamp
-	14, // 7: cyberstrike.v1.ModulePackage.updated_at:type_name -> google.protobuf.Timestamp
+	16, // 6: cyberstrike.v1.ModulePackage.created_at:type_name -> google.protobuf.Timestamp
+	16, // 7: cyberstrike.v1.ModulePackage.updated_at:type_name -> google.protobuf.Timestamp
 	5,  // 8: cyberstrike.v1.ListModulePackagesResponse.packages:type_name -> cyberstrike.v1.ModulePackage
 	5,  // 9: cyberstrike.v1.UpsertModulePackageRequest.module:type_name -> cyberstrike.v1.ModulePackage
 	5,  // 10: cyberstrike.v1.UpsertModulePackageResponse.module:type_name -> cyberstrike.v1.ModulePackage
-	11, // [11:11] is the sub-list for method output_type
-	11, // [11:11] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	17, // 11: cyberstrike.v1.DispatchModulePackageResponse.task:type_name -> cyberstrike.v1.Task
+	5,  // 12: cyberstrike.v1.DispatchModulePackageResponse.module:type_name -> cyberstrike.v1.ModulePackage
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_cyberstrike_v1_plugin_proto_init() }
@@ -1057,13 +1271,14 @@ func file_cyberstrike_v1_plugin_proto_init() {
 		return
 	}
 	file_cyberstrike_v1_common_proto_init()
+	file_cyberstrike_v1_task_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cyberstrike_v1_plugin_proto_rawDesc), len(file_cyberstrike_v1_plugin_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   10,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

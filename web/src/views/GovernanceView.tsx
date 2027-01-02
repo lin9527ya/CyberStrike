@@ -28,6 +28,7 @@ import { labelFor } from '../lib/labels';
 import { sessionHostOf, useAppStore } from '../store';
 import { AccessTab } from './GovernanceAccessTab';
 import { ArsenalTab } from './GovernanceArsenalTab';
+import { ModulesTab } from './GovernanceModulesTab';
 import { RateLimitsTab } from './GovernanceRateLimitsTab';
 
 function splitList(text: string): string[] {
@@ -924,6 +925,7 @@ export function GovernanceView() {
       { key: 'access' as const, label: '访问控制' },
       { key: 'ratelimits' as const, label: '速率锁' },
       { key: 'arsenal' as const, label: '武器库' },
+      { key: 'modules' as const, label: '模块仓库' },
     ],
     [pendingApprovals, activeEnvelopes, activeLeases],
   );
@@ -952,6 +954,7 @@ export function GovernanceView() {
         {tab === 'access' ? <AccessTab /> : null}
         {tab === 'ratelimits' ? <RateLimitsTab /> : null}
         {tab === 'arsenal' ? <ArsenalTab /> : null}
+        {tab === 'modules' ? <ModulesTab /> : null}
       </PageBody>
       {aiDrawerOpen && aiRuntime?.available ? (
         <AIRuntimeDrawer

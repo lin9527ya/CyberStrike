@@ -557,6 +557,7 @@ FROM implants WHERE implant_uuid = ?`, req.GetImplantUuid()).
 type sessionMetadata struct {
 	Hostname string   `json:"hostname"`
 	Username string   `json:"username"`
+	OSFamily string   `json:"os_family"`
 	OSBuild  string   `json:"os_build"`
 	Arch     string   `json:"arch"`
 	IPs      []string `json:"ips"`

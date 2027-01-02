@@ -3,6 +3,7 @@ syntax = "proto3";
 package cyberstrike.v1;
 
 import "cyberstrike/v1/common.proto";
+import "cyberstrike/v1/task.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1;cyberstrikev1";
@@ -113,3 +114,34 @@ message DeleteModulePackageRequest {
 }
 
 message DeleteModulePackageResponse {}
+
+// DispatchModulePackage submits a signed module package to a session through
+// the normal capability/task governance pipeline (policy, RoE, HITL, lease,
+// audit). The artifact is loaded from the repository at dispatch time and
+// passed to the Workhorse runtime as inline base64 task parameters; it is
+// never included in audit/outbox payloads or list responses.
+message DispatchModulePackageRequest {
+  string package_id = 1;
+  string session_id = 2;
+  string idempotency_key = 3;
+  string trace_id = 4;
+  string envelope_id = 5;
+  uint64 fencing_token = 6;
+  bool force = 7;
+  // Raw arguments (<= 1 MiB). For coff_bof modules this is the packed
+  // Beacon-style argument buffer; for bof_pe it is passed verbatim as the
+  // exported entry point argument bytes; rejected for bytecode modules.
+  bytes args = 8;
+  // coff_bof only: capability timeout in milliseconds (1..600000; 0 uses the
+  // runtime default). Rejected for bof_pe/bytecode modules.
+  uint32 timeout_ms = 9;
+  // bytecode only: JSON object passed to the VM as params.
+  string params_json = 10;
+  // bytecode only: VM step budget (1..1000000; 0 uses default).
+  uint32 max_steps = 11;
+}
+
+message DispatchModulePackageResponse {
+  Task task = 1;
+  ModulePackage module = 2;
+}

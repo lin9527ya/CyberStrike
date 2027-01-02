@@ -286,6 +286,22 @@ func ValidStatus(status string) bool {
 	return status == StatusActive || status == StatusRetired
 }
 
+// RuntimeCapability maps a module unit kind to the governed Workhorse
+// capability that executes it. Kinds without an in-memory runtime path return
+// ok=false.
+func RuntimeCapability(kind string) (string, bool) {
+	switch kind {
+	case KindCOFFBOF:
+		return "linux.bof", true
+	case KindBOFPE:
+		return "linux.bof_pe", true
+	case KindBytecode:
+		return "linux.bytecode", true
+	default:
+		return "", false
+	}
+}
+
 // SignedBytes builds the exact byte string covered by a module signature:
 // SHA-256(artifact) || '\n' || manifest JSON bytes. Binding both prevents
 // swapping artifact bytes or manifest metadata while keeping the detached

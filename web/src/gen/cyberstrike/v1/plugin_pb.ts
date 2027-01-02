@@ -6,6 +6,8 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { SemanticErrorCode, TaintLevel } from "./common_pb";
 import { file_cyberstrike_v1_common } from "./common_pb";
+import type { Task } from "./task_pb";
+import { file_cyberstrike_v1_task } from "./task_pb";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
@@ -14,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file cyberstrike/v1/plugin.proto.
  */
 export const file_cyberstrike_v1_plugin: GenFile = /*@__PURE__*/
-  fileDesc("ChtjeWJlcnN0cmlrZS92MS9wbHVnaW4ucHJvdG8SDmN5YmVyc3RyaWtlLnYxIroCChBQbHVnaW5JbnZvY2F0aW9uEjUKC2FiaV92ZXJzaW9uGAEgASgOMiAuY3liZXJzdHJpa2UudjEuUGx1Z2luQWJpVmVyc2lvbhIPCgd0YXNrX2lkGAIgASgJEjEKCXVuaXRfa2luZBgDIAEoDjIeLmN5YmVyc3RyaWtlLnYxLlBsdWdpblVuaXRLaW5kEhoKEm1vZHVsZV9hcnRpZmFjdF9pZBgEIAEoCRIOCgZwYXJhbXMYBSABKAwSEwoLcGFyYW1zX3R5cGUYBiABKAkSEgoKdGltZW91dF9tcxgHIAEoDRITCgtjYW5jZWxsYWJsZRgIIAEoCBIOCgZqb2JfaWQYCSABKAkSFwoPemVyb2l6ZV9vbl9leGl0GAogASgIEhgKEGRlYWRsaW5lX3VuaXhfbXMYCyABKAMiZQoOU3RydWN0dXJlZEVtaXQSEQoJc2NoZW1hX2lkGAEgASgJEg8KB3BheWxvYWQYAiABKAwSLwoLdGFpbnRfbGV2ZWwYAyABKA4yGi5jeWJlcnN0cmlrZS52MS5UYWludExldmVsIrABCg1QbHVnaW5PdXRjb21lEg8KB3Rhc2tfaWQYASABKAkSNQoKZXJyb3JfY29kZRgCIAEoDjIhLmN5YmVyc3RyaWtlLnYxLlNlbWFudGljRXJyb3JDb2RlEi0KBWVtaXRzGAMgAygLMh4uY3liZXJzdHJpa2UudjEuU3RydWN0dXJlZEVtaXQSGAoQdW5wYXJzZWRfZXhjZXJwdBgEIAEoDBIOCgZkZXRhaWwYBSABKAkinAQKDU1vZHVsZVBhY2thZ2USEgoKcGFja2FnZV9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB3ZlcnNpb24YAyABKAkSMQoJdW5pdF9raW5kGAQgASgOMh4uY3liZXJzdHJpa2UudjEuUGx1Z2luVW5pdEtpbmQSEgoKZW50cnlwb2ludBgFIAEoCRITCgthYmlfdmVyc2lvbhgGIAEoCRIXCg9hcnRpZmFjdF9zaGEyNTYYByABKAkSEgoKc2l6ZV9ieXRlcxgIIAEoBBIVCg1tYW5pZmVzdF9qc29uGAkgASgJEhEKCXNpZ25hdHVyZRgKIAEoDBIaChJzaWduYXR1cmVfdmVyaWZpZWQYCyABKAgSFgoOY2FwYWJpbGl0eV9pZHMYDCADKAkSCgoCb3MYDSADKAkSDAoEYXJjaBgOIAMoCRIUCgxkZXBlbmRlbmNpZXMYDyADKAkSGQoRZXh0cmFfZGxsX2ltcG9ydHMYECADKAkSEgoKYWlfYWxsb3dlZBgRIAEoCBIOCgZzdGF0dXMYEiABKAkSDgoGdnJmX2lkGBMgASgJEhIKCmNyZWF0ZWRfYnkYFCABKAkSLgoKY3JlYXRlZF9hdBgVIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKdXBkYXRlZF9hdBgWIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiXQoZTGlzdE1vZHVsZVBhY2thZ2VzUmVxdWVzdBIOCgZ2cmZfaWQYASABKAkSEQoJdW5pdF9raW5kGAIgASgJEg4KBnN0YXR1cxgDIAEoCRINCgVxdWVyeRgEIAEoCSJNChpMaXN0TW9kdWxlUGFja2FnZXNSZXNwb25zZRIvCghwYWNrYWdlcxgBIAMoCzIdLmN5YmVyc3RyaWtlLnYxLk1vZHVsZVBhY2thZ2UicAoaVXBzZXJ0TW9kdWxlUGFja2FnZVJlcXVlc3QSLQoGbW9kdWxlGAEgASgLMh0uY3liZXJzdHJpa2UudjEuTW9kdWxlUGFja2FnZRIQCghhcnRpZmFjdBgCIAEoDBIRCglzaWduYXR1cmUYAyABKAwiTAobVXBzZXJ0TW9kdWxlUGFja2FnZVJlc3BvbnNlEi0KBm1vZHVsZRgBIAEoCzIdLmN5YmVyc3RyaWtlLnYxLk1vZHVsZVBhY2thZ2UiMAoaRGVsZXRlTW9kdWxlUGFja2FnZVJlcXVlc3QSEgoKcGFja2FnZV9pZBgBIAEoCSIdChtEZWxldGVNb2R1bGVQYWNrYWdlUmVzcG9uc2UqUQoQUGx1Z2luQWJpVmVyc2lvbhIiCh5QTFVHSU5fQUJJX1ZFUlNJT05fVU5TUEVDSUZJRUQQABIZChVQTFVHSU5fQUJJX1ZFUlNJT05fVjEQASrOAQoOUGx1Z2luVW5pdEtpbmQSIAocUExVR0lOX1VOSVRfS0lORF9VTlNQRUNJRklFRBAAEh0KGVBMVUdJTl9VTklUX0tJTkRfQ09GRl9CT0YQARIiCh5QTFVHSU5fVU5JVF9LSU5EX1JFRkxFQ1RJVkVfUEUQAhIdChlQTFVHSU5fVU5JVF9LSU5EX0JZVEVDT0RFEAMSGwoXUExVR0lOX1VOSVRfS0lORF9OQVRJVkUQBBIbChdQTFVHSU5fVU5JVF9LSU5EX0JPRl9QRRAFQkhaRmdpdGh1Yi5jb20vY3liZXJzdHJpa2UvY3liZXJzdHJpa2UvZ2VuL2dvL2N5YmVyc3RyaWtlL3YxO2N5YmVyc3RyaWtldjFiBnByb3RvMw", [file_cyberstrike_v1_common, file_google_protobuf_timestamp]);
+  fileDesc("ChtjeWJlcnN0cmlrZS92MS9wbHVnaW4ucHJvdG8SDmN5YmVyc3RyaWtlLnYxIroCChBQbHVnaW5JbnZvY2F0aW9uEjUKC2FiaV92ZXJzaW9uGAEgASgOMiAuY3liZXJzdHJpa2UudjEuUGx1Z2luQWJpVmVyc2lvbhIPCgd0YXNrX2lkGAIgASgJEjEKCXVuaXRfa2luZBgDIAEoDjIeLmN5YmVyc3RyaWtlLnYxLlBsdWdpblVuaXRLaW5kEhoKEm1vZHVsZV9hcnRpZmFjdF9pZBgEIAEoCRIOCgZwYXJhbXMYBSABKAwSEwoLcGFyYW1zX3R5cGUYBiABKAkSEgoKdGltZW91dF9tcxgHIAEoDRITCgtjYW5jZWxsYWJsZRgIIAEoCBIOCgZqb2JfaWQYCSABKAkSFwoPemVyb2l6ZV9vbl9leGl0GAogASgIEhgKEGRlYWRsaW5lX3VuaXhfbXMYCyABKAMiZQoOU3RydWN0dXJlZEVtaXQSEQoJc2NoZW1hX2lkGAEgASgJEg8KB3BheWxvYWQYAiABKAwSLwoLdGFpbnRfbGV2ZWwYAyABKA4yGi5jeWJlcnN0cmlrZS52MS5UYWludExldmVsIrABCg1QbHVnaW5PdXRjb21lEg8KB3Rhc2tfaWQYASABKAkSNQoKZXJyb3JfY29kZRgCIAEoDjIhLmN5YmVyc3RyaWtlLnYxLlNlbWFudGljRXJyb3JDb2RlEi0KBWVtaXRzGAMgAygLMh4uY3liZXJzdHJpa2UudjEuU3RydWN0dXJlZEVtaXQSGAoQdW5wYXJzZWRfZXhjZXJwdBgEIAEoDBIOCgZkZXRhaWwYBSABKAkinAQKDU1vZHVsZVBhY2thZ2USEgoKcGFja2FnZV9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB3ZlcnNpb24YAyABKAkSMQoJdW5pdF9raW5kGAQgASgOMh4uY3liZXJzdHJpa2UudjEuUGx1Z2luVW5pdEtpbmQSEgoKZW50cnlwb2ludBgFIAEoCRITCgthYmlfdmVyc2lvbhgGIAEoCRIXCg9hcnRpZmFjdF9zaGEyNTYYByABKAkSEgoKc2l6ZV9ieXRlcxgIIAEoBBIVCg1tYW5pZmVzdF9qc29uGAkgASgJEhEKCXNpZ25hdHVyZRgKIAEoDBIaChJzaWduYXR1cmVfdmVyaWZpZWQYCyABKAgSFgoOY2FwYWJpbGl0eV9pZHMYDCADKAkSCgoCb3MYDSADKAkSDAoEYXJjaBgOIAMoCRIUCgxkZXBlbmRlbmNpZXMYDyADKAkSGQoRZXh0cmFfZGxsX2ltcG9ydHMYECADKAkSEgoKYWlfYWxsb3dlZBgRIAEoCBIOCgZzdGF0dXMYEiABKAkSDgoGdnJmX2lkGBMgASgJEhIKCmNyZWF0ZWRfYnkYFCABKAkSLgoKY3JlYXRlZF9hdBgVIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKdXBkYXRlZF9hdBgWIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiXQoZTGlzdE1vZHVsZVBhY2thZ2VzUmVxdWVzdBIOCgZ2cmZfaWQYASABKAkSEQoJdW5pdF9raW5kGAIgASgJEg4KBnN0YXR1cxgDIAEoCRINCgVxdWVyeRgEIAEoCSJNChpMaXN0TW9kdWxlUGFja2FnZXNSZXNwb25zZRIvCghwYWNrYWdlcxgBIAMoCzIdLmN5YmVyc3RyaWtlLnYxLk1vZHVsZVBhY2thZ2UicAoaVXBzZXJ0TW9kdWxlUGFja2FnZVJlcXVlc3QSLQoGbW9kdWxlGAEgASgLMh0uY3liZXJzdHJpa2UudjEuTW9kdWxlUGFja2FnZRIQCghhcnRpZmFjdBgCIAEoDBIRCglzaWduYXR1cmUYAyABKAwiTAobVXBzZXJ0TW9kdWxlUGFja2FnZVJlc3BvbnNlEi0KBm1vZHVsZRgBIAEoCzIdLmN5YmVyc3RyaWtlLnYxLk1vZHVsZVBhY2thZ2UiMAoaRGVsZXRlTW9kdWxlUGFja2FnZVJlcXVlc3QSEgoKcGFja2FnZV9pZBgBIAEoCSIdChtEZWxldGVNb2R1bGVQYWNrYWdlUmVzcG9uc2Ui9gEKHERpc3BhdGNoTW9kdWxlUGFja2FnZVJlcXVlc3QSEgoKcGFja2FnZV9pZBgBIAEoCRISCgpzZXNzaW9uX2lkGAIgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgDIAEoCRIQCgh0cmFjZV9pZBgEIAEoCRITCgtlbnZlbG9wZV9pZBgFIAEoCRIVCg1mZW5jaW5nX3Rva2VuGAYgASgEEg0KBWZvcmNlGAcgASgIEgwKBGFyZ3MYCCABKAwSEgoKdGltZW91dF9tcxgJIAEoDRITCgtwYXJhbXNfanNvbhgKIAEoCRIRCgltYXhfc3RlcHMYCyABKA0icgodRGlzcGF0Y2hNb2R1bGVQYWNrYWdlUmVzcG9uc2USIgoEdGFzaxgBIAEoCzIULmN5YmVyc3RyaWtlLnYxLlRhc2sSLQoGbW9kdWxlGAIgASgLMh0uY3liZXJzdHJpa2UudjEuTW9kdWxlUGFja2FnZSpRChBQbHVnaW5BYmlWZXJzaW9uEiIKHlBMVUdJTl9BQklfVkVSU0lPTl9VTlNQRUNJRklFRBAAEhkKFVBMVUdJTl9BQklfVkVSU0lPTl9WMRABKs4BCg5QbHVnaW5Vbml0S2luZBIgChxQTFVHSU5fVU5JVF9LSU5EX1VOU1BFQ0lGSUVEEAASHQoZUExVR0lOX1VOSVRfS0lORF9DT0ZGX0JPRhABEiIKHlBMVUdJTl9VTklUX0tJTkRfUkVGTEVDVElWRV9QRRACEh0KGVBMVUdJTl9VTklUX0tJTkRfQllURUNPREUQAxIbChdQTFVHSU5fVU5JVF9LSU5EX05BVElWRRAEEhsKF1BMVUdJTl9VTklUX0tJTkRfQk9GX1BFEAVCSFpGZ2l0aHViLmNvbS9jeWJlcnN0cmlrZS9jeWJlcnN0cmlrZS9nZW4vZ28vY3liZXJzdHJpa2UvdjE7Y3liZXJzdHJpa2V2MWIGcHJvdG8z", [file_cyberstrike_v1_common, file_cyberstrike_v1_task, file_google_protobuf_timestamp]);
 
 /**
  * PluginInvocation is the single entry shape for in-memory modules. The same
@@ -409,6 +411,112 @@ export type DeleteModulePackageResponse = Message<"cyberstrike.v1.DeleteModulePa
  */
 export const DeleteModulePackageResponseSchema: GenMessage<DeleteModulePackageResponse> = /*@__PURE__*/
   messageDesc(file_cyberstrike_v1_plugin, 9);
+
+/**
+ * DispatchModulePackage submits a signed module package to a session through
+ * the normal capability/task governance pipeline (policy, RoE, HITL, lease,
+ * audit). The artifact is loaded from the repository at dispatch time and
+ * passed to the Workhorse runtime as inline base64 task parameters; it is
+ * never included in audit/outbox payloads or list responses.
+ *
+ * @generated from message cyberstrike.v1.DispatchModulePackageRequest
+ */
+export type DispatchModulePackageRequest = Message<"cyberstrike.v1.DispatchModulePackageRequest"> & {
+  /**
+   * @generated from field: string package_id = 1;
+   */
+  packageId: string;
+
+  /**
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string idempotency_key = 3;
+   */
+  idempotencyKey: string;
+
+  /**
+   * @generated from field: string trace_id = 4;
+   */
+  traceId: string;
+
+  /**
+   * @generated from field: string envelope_id = 5;
+   */
+  envelopeId: string;
+
+  /**
+   * @generated from field: uint64 fencing_token = 6;
+   */
+  fencingToken: bigint;
+
+  /**
+   * @generated from field: bool force = 7;
+   */
+  force: boolean;
+
+  /**
+   * Raw arguments (<= 1 MiB). For coff_bof modules this is the packed
+   * Beacon-style argument buffer; for bof_pe it is passed verbatim as the
+   * exported entry point argument bytes; rejected for bytecode modules.
+   *
+   * @generated from field: bytes args = 8;
+   */
+  args: Uint8Array;
+
+  /**
+   * coff_bof only: capability timeout in milliseconds (1..600000; 0 uses the
+   * runtime default). Rejected for bof_pe/bytecode modules.
+   *
+   * @generated from field: uint32 timeout_ms = 9;
+   */
+  timeoutMs: number;
+
+  /**
+   * bytecode only: JSON object passed to the VM as params.
+   *
+   * @generated from field: string params_json = 10;
+   */
+  paramsJson: string;
+
+  /**
+   * bytecode only: VM step budget (1..1000000; 0 uses default).
+   *
+   * @generated from field: uint32 max_steps = 11;
+   */
+  maxSteps: number;
+};
+
+/**
+ * Describes the message cyberstrike.v1.DispatchModulePackageRequest.
+ * Use `create(DispatchModulePackageRequestSchema)` to create a new message.
+ */
+export const DispatchModulePackageRequestSchema: GenMessage<DispatchModulePackageRequest> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_plugin, 10);
+
+/**
+ * @generated from message cyberstrike.v1.DispatchModulePackageResponse
+ */
+export type DispatchModulePackageResponse = Message<"cyberstrike.v1.DispatchModulePackageResponse"> & {
+  /**
+   * @generated from field: cyberstrike.v1.Task task = 1;
+   */
+  task?: Task | undefined;
+
+  /**
+   * @generated from field: cyberstrike.v1.ModulePackage module = 2;
+   */
+  module?: ModulePackage | undefined;
+};
+
+/**
+ * Describes the message cyberstrike.v1.DispatchModulePackageResponse.
+ * Use `create(DispatchModulePackageResponseSchema)` to create a new message.
+ */
+export const DispatchModulePackageResponseSchema: GenMessage<DispatchModulePackageResponse> = /*@__PURE__*/
+  messageDesc(file_cyberstrike_v1_plugin, 11);
 
 /**
  * @generated from enum cyberstrike.v1.PluginAbiVersion

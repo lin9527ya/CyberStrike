@@ -3384,6 +3384,50 @@ pub struct DeleteModulePackageRequest {
 }
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct DeleteModulePackageResponse {}
+/// DispatchModulePackage submits a signed module package to a session through
+/// the normal capability/task governance pipeline (policy, RoE, HITL, lease,
+/// audit). The artifact is loaded from the repository at dispatch time and
+/// passed to the Workhorse runtime as inline base64 task parameters; it is
+/// never included in audit/outbox payloads or list responses.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DispatchModulePackageRequest {
+    #[prost(string, tag = "1")]
+    pub package_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub session_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub idempotency_key: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub trace_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub envelope_id: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "6")]
+    pub fencing_token: u64,
+    #[prost(bool, tag = "7")]
+    pub force: bool,
+    /// Raw arguments (<= 1 MiB). For coff_bof modules this is the packed
+    /// Beacon-style argument buffer; for bof_pe it is passed verbatim as the
+    /// exported entry point argument bytes; rejected for bytecode modules.
+    #[prost(bytes = "vec", tag = "8")]
+    pub args: ::prost::alloc::vec::Vec<u8>,
+    /// coff_bof only: capability timeout in milliseconds (1..600000; 0 uses the
+    /// runtime default). Rejected for bof_pe/bytecode modules.
+    #[prost(uint32, tag = "9")]
+    pub timeout_ms: u32,
+    /// bytecode only: JSON object passed to the VM as params.
+    #[prost(string, tag = "10")]
+    pub params_json: ::prost::alloc::string::String,
+    /// bytecode only: VM step budget (1..1000000; 0 uses default).
+    #[prost(uint32, tag = "11")]
+    pub max_steps: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DispatchModulePackageResponse {
+    #[prost(message, optional, tag = "1")]
+    pub task: ::core::option::Option<Task>,
+    #[prost(message, optional, tag = "2")]
+    pub module: ::core::option::Option<ModulePackage>,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum PluginAbiVersion {

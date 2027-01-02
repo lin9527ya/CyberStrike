@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	pb "github.com/cyberstrike/cyberstrike/gen/go/cyberstrike/v1"
 	"github.com/cyberstrike/cyberstrike/internal/module"
 	"github.com/cyberstrike/cyberstrike/internal/pki"
+	"github.com/cyberstrike/cyberstrike/internal/task"
 )
 
 var moduleCmd = &cobra.Command{
@@ -238,9 +240,116 @@ var moduleDeleteCmd = &cobra.Command{
 	},
 }
 
+var moduleRunFlags struct {
+	session, envelope, idem, trace, argsText, argsFile, argsBase64, paramsJSON string
+	args                                                                       []string
+	timeoutMs, maxSteps                                                        uint32
+	fencingToken                                                               uint64
+	force, wait                                                                bool
+	timeout                                                                    time.Duration
+}
+
+var moduleRunCmd = &cobra.Command{
+	Use:   "run <package_id>",
+	Short: "Dispatch an ACTIVE signed module package to a session through the governed task pipeline",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		packageID := strings.TrimSpace(args[0])
+		sessionID := strings.TrimSpace(moduleRunFlags.session)
+		if packageID == "" || sessionID == "" {
+			return errors.New("package_id and --session are required")
+		}
+		argBytes, err := resolveModuleRunArgs()
+		if err != nil {
+			return err
+		}
+		client, conn, creds, err := connect()
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(authenticatedContext(context.Background(), creds), moduleRunFlags.timeout)
+		defer cancel()
+		resp, err := client.DispatchModulePackage(ctx, &pb.DispatchModulePackageRequest{
+			PackageId: packageID, SessionId: sessionID,
+			IdempotencyKey: moduleRunFlags.idem, TraceId: moduleRunFlags.trace,
+			EnvelopeId: moduleRunFlags.envelope, FencingToken: moduleRunFlags.fencingToken,
+			Force: moduleRunFlags.force, Args: argBytes,
+			TimeoutMs: moduleRunFlags.timeoutMs, ParamsJson: moduleRunFlags.paramsJSON,
+			MaxSteps: moduleRunFlags.maxSteps,
+		})
+		if err != nil {
+			return err
+		}
+		tk := resp.GetTask()
+		fmt.Printf("task=%s trace=%s state=%s capability=%s session=%s module=%s\n",
+			tk.GetTaskId(), tk.GetTraceId(), tk.GetState().String(),
+			tk.GetCapabilityId(), tk.GetSessionId(), resp.GetModule().GetPackageId())
+		if !moduleRunFlags.wait {
+			return nil
+		}
+		for {
+			if tk.GetState() != pb.TaskState_TASK_STATE_UNSPECIFIED && task.IsTerminal(tk.GetState()) {
+				printTaskDetail(tk)
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("timed out waiting for module task %s (last state %s)", tk.GetTaskId(), tk.GetState().String())
+			case <-time.After(200 * time.Millisecond):
+			}
+			updated, err := client.GetTask(ctx, &pb.GetTaskRequest{TaskId: tk.GetTaskId()})
+			if err != nil {
+				return err
+			}
+			tk = updated.GetTask()
+		}
+	},
+}
+
+func resolveModuleRunArgs() ([]byte, error) {
+	sources := 0
+	var out []byte
+	if len(moduleRunFlags.args) > 0 {
+		sources++
+		packed, err := packBOFArgs(moduleRunFlags.args)
+		if err != nil {
+			return nil, err
+		}
+		out = packed
+	}
+	if moduleRunFlags.argsText != "" {
+		sources++
+		out = []byte(moduleRunFlags.argsText)
+	}
+	if moduleRunFlags.argsFile != "" {
+		sources++
+		raw, err := os.ReadFile(moduleRunFlags.argsFile)
+		if err != nil {
+			return nil, fmt.Errorf("read --args-file: %w", err)
+		}
+		out = raw
+	}
+	if moduleRunFlags.argsBase64 != "" {
+		sources++
+		raw, err := base64.StdEncoding.DecodeString(moduleRunFlags.argsBase64)
+		if err != nil {
+			return nil, fmt.Errorf("--args-base64 is not valid base64: %w", err)
+		}
+		out = raw
+	}
+	if sources > 1 {
+		return nil, errors.New("--arg, --args, --args-file and --args-base64 are mutually exclusive")
+	}
+	if len(out) > 1<<20 {
+		return nil, errors.New("module arguments exceed 1 MiB")
+	}
+	return out, nil
+}
+
 func init() {
 	rootCmd.AddCommand(moduleCmd)
-	moduleCmd.AddCommand(moduleSignCmd, moduleVerifyCmd, modulePublishCmd, moduleListCmd, moduleDeleteCmd)
+	moduleCmd.AddCommand(moduleSignCmd, moduleVerifyCmd, modulePublishCmd, moduleListCmd, moduleDeleteCmd, moduleRunCmd)
 	moduleSignCmd.Flags().StringVar(&moduleSignFlags.artifact, "artifact", "", "module artifact file")
 	moduleSignCmd.Flags().StringVar(&moduleSignFlags.manifest, "manifest", "", "module manifest JSON file")
 	moduleSignCmd.Flags().StringVar(&moduleSignFlags.key, "key", "", "offline cold-root Ed25519 private key PEM")
@@ -261,4 +370,20 @@ func init() {
 	moduleListCmd.Flags().StringVar(&moduleListFlags.kind, "kind", "", "filter by unit kind (coff_bof, bof_pe, reflective_pe, bytecode, native)")
 	moduleListCmd.Flags().StringVar(&moduleListFlags.status, "status", "", "filter by status ACTIVE or RETIRED")
 	moduleListCmd.Flags().StringVar(&moduleListFlags.query, "query", "", "substring search")
+	moduleRunCmd.Flags().StringVar(&moduleRunFlags.session, "session", "", "target session id (required)")
+	moduleRunCmd.Flags().StringArrayVar(&moduleRunFlags.args, "arg", nil,
+		"packed coff_bof argument (repeatable): s:<string>, z:<nul-terminated string>, b:<base64>, i:<int32>, S:<int16>")
+	moduleRunCmd.Flags().StringVar(&moduleRunFlags.argsText, "args", "", "raw argument bytes as text (bof_pe / coff_bof)")
+	moduleRunCmd.Flags().StringVar(&moduleRunFlags.argsFile, "args-file", "", "read raw argument bytes from file")
+	moduleRunCmd.Flags().StringVar(&moduleRunFlags.argsBase64, "args-base64", "", "raw argument bytes as base64")
+	moduleRunCmd.Flags().Uint32Var(&moduleRunFlags.timeoutMs, "timeout-ms", 0, "coff_bof execution timeout in milliseconds (1..600000; 0 uses default)")
+	moduleRunCmd.Flags().StringVar(&moduleRunFlags.paramsJSON, "params", "", "bytecode VM params JSON object")
+	moduleRunCmd.Flags().Uint32Var(&moduleRunFlags.maxSteps, "max-steps", 0, "bytecode VM max steps (1..1000000; 0 uses default)")
+	moduleRunCmd.Flags().StringVar(&moduleRunFlags.envelope, "envelope", "", "tactical envelope id covering this task")
+	moduleRunCmd.Flags().Uint64Var(&moduleRunFlags.fencingToken, "fencing-token", 0, "lease fencing token")
+	moduleRunCmd.Flags().BoolVar(&moduleRunFlags.force, "force", false, "human OPSEC override (never bypasses RoE)")
+	moduleRunCmd.Flags().StringVar(&moduleRunFlags.idem, "idempotency-key", "", "client idempotency key (default random)")
+	moduleRunCmd.Flags().StringVar(&moduleRunFlags.trace, "trace-id", "", "trace id (default random)")
+	moduleRunCmd.Flags().BoolVar(&moduleRunFlags.wait, "wait", false, "wait for a terminal state and print the task detail/result")
+	moduleRunCmd.Flags().DurationVar(&moduleRunFlags.timeout, "timeout", 30*time.Second, "overall wait timeout")
 }

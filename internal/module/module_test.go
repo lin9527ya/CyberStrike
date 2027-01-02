@@ -104,3 +104,21 @@ func TestPackageSignatureBindsArtifactAndManifest(t *testing.T) {
 		t.Fatal("artifact sha256 malformed")
 	}
 }
+
+func TestRuntimeCapabilityMapping(t *testing.T) {
+	cases := map[string]string{
+		KindCOFFBOF:  "linux.bof",
+		KindBOFPE:    "linux.bof_pe",
+		KindBytecode: "linux.bytecode",
+	}
+	for kind, want := range cases {
+		if got, ok := RuntimeCapability(kind); !ok || got != want {
+			t.Fatalf("RuntimeCapability(%q) = %q,%v want %q,true", kind, got, ok, want)
+		}
+	}
+	for _, kind := range []string{KindReflectivePE, KindNative, "bogus"} {
+		if got, ok := RuntimeCapability(kind); ok || got != "" {
+			t.Fatalf("RuntimeCapability(%q) = %q,%v want empty,false", kind, got, ok)
+		}
+	}
+}

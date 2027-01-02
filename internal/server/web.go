@@ -406,6 +406,8 @@ func (w *connectWeb) handleConnect(rw http.ResponseWriter, r *http.Request) {
 		handleJSONUnary(rw, r, ctx, func() *pb.UpsertModulePackageRequest { return &pb.UpsertModulePackageRequest{} }, w.control.UpsertModulePackage)
 	case "DeleteModulePackage":
 		handleJSONUnary(rw, r, ctx, func() *pb.DeleteModulePackageRequest { return &pb.DeleteModulePackageRequest{} }, w.control.DeleteModulePackage)
+	case "DispatchModulePackage":
+		handleJSONUnary(rw, r, ctx, func() *pb.DispatchModulePackageRequest { return &pb.DispatchModulePackageRequest{} }, w.control.DispatchModulePackage)
 	case "ListProjects":
 		handleJSONUnary(rw, r, ctx, func() *pb.ListProjectsRequest { return &pb.ListProjectsRequest{} }, w.control.ListProjects)
 	case "UpsertProject":

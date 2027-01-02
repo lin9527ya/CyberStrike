@@ -147,7 +147,7 @@ SELECT entity_id, vrf_id FROM sessions WHERE session_id = ? AND state != 'CLOSED
 		}
 		metadata, _ := json.Marshal(map[string]any{
 			"hostname": r.GetHostname(), "username": r.GetUsername(),
-			"os_build": r.GetOsBuild(), "arch": r.GetArch(), "ips": r.GetIpAddresses(),
+			"os_family": r.GetOsFamily(), "os_build": r.GetOsBuild(), "arch": r.GetArch(), "ips": r.GetIpAddresses(),
 		})
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO sessions (session_id, entity_id, implant_uuid, vrf_id, host_entity_id, kind, state,

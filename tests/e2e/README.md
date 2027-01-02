@@ -1051,3 +1051,15 @@ via `/proc/self/fd/N`. In both cases the built payload must connect to the
 real Teamserver and commit a `linux.whoami` task. Unit-level coverage for the
 same chains lives in `internal/ghostbuild` (`TestGhostNativeChainBuildAndRun`,
 `TestGhostLinuxMemfdBuildAndRun`).
+
+## Module repository signed dispatch (`TestM10ModuleRepositoryDispatch`, Linux)
+
+Starts the M8 Linux lab environment (real Teamserver + Rust Workhorse),
+compiles a bytecode module in-process, publishes it unsigned into the module
+repository (the e2e Teamserver has no capability public key configured),
+verifies `module list` exposes metadata without artifact bytes, and runs
+`c2ctl module run --wait` with `params_json`/`max_steps`. The task commits via
+the governed task pipeline and returns the VM result (42). Invalid bytecode
+args and a missing package are rejected. Signed-module verification is covered
+by `internal/server/control_module_dispatch_test.go` with an Ed25519 key and
+encrypted blob store.

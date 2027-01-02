@@ -112,6 +112,7 @@ const (
 	ControlService_ListModulePackages_FullMethodName        = "/cyberstrike.v1.ControlService/ListModulePackages"
 	ControlService_UpsertModulePackage_FullMethodName       = "/cyberstrike.v1.ControlService/UpsertModulePackage"
 	ControlService_DeleteModulePackage_FullMethodName       = "/cyberstrike.v1.ControlService/DeleteModulePackage"
+	ControlService_DispatchModulePackage_FullMethodName     = "/cyberstrike.v1.ControlService/DispatchModulePackage"
 	ControlService_ListProjects_FullMethodName              = "/cyberstrike.v1.ControlService/ListProjects"
 	ControlService_UpsertProject_FullMethodName             = "/cyberstrike.v1.ControlService/UpsertProject"
 	ControlService_ArchiveProject_FullMethodName            = "/cyberstrike.v1.ControlService/ArchiveProject"
@@ -268,6 +269,7 @@ type ControlServiceClient interface {
 	ListModulePackages(ctx context.Context, in *ListModulePackagesRequest, opts ...grpc.CallOption) (*ListModulePackagesResponse, error)
 	UpsertModulePackage(ctx context.Context, in *UpsertModulePackageRequest, opts ...grpc.CallOption) (*UpsertModulePackageResponse, error)
 	DeleteModulePackage(ctx context.Context, in *DeleteModulePackageRequest, opts ...grpc.CallOption) (*DeleteModulePackageResponse, error)
+	DispatchModulePackage(ctx context.Context, in *DispatchModulePackageRequest, opts ...grpc.CallOption) (*DispatchModulePackageResponse, error)
 	// M11 multi-project workspaces (VRF-scoped metadata + archive gate).
 	ListProjects(ctx context.Context, in *ListProjectsRequest, opts ...grpc.CallOption) (*ListProjectsResponse, error)
 	UpsertProject(ctx context.Context, in *UpsertProjectRequest, opts ...grpc.CallOption) (*UpsertProjectResponse, error)
@@ -1257,6 +1259,16 @@ func (c *controlServiceClient) DeleteModulePackage(ctx context.Context, in *Dele
 	return out, nil
 }
 
+func (c *controlServiceClient) DispatchModulePackage(ctx context.Context, in *DispatchModulePackageRequest, opts ...grpc.CallOption) (*DispatchModulePackageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DispatchModulePackageResponse)
+	err := c.cc.Invoke(ctx, ControlService_DispatchModulePackage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *controlServiceClient) ListProjects(ctx context.Context, in *ListProjectsRequest, opts ...grpc.CallOption) (*ListProjectsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListProjectsResponse)
@@ -1645,6 +1657,7 @@ type ControlServiceServer interface {
 	ListModulePackages(context.Context, *ListModulePackagesRequest) (*ListModulePackagesResponse, error)
 	UpsertModulePackage(context.Context, *UpsertModulePackageRequest) (*UpsertModulePackageResponse, error)
 	DeleteModulePackage(context.Context, *DeleteModulePackageRequest) (*DeleteModulePackageResponse, error)
+	DispatchModulePackage(context.Context, *DispatchModulePackageRequest) (*DispatchModulePackageResponse, error)
 	// M11 multi-project workspaces (VRF-scoped metadata + archive gate).
 	ListProjects(context.Context, *ListProjectsRequest) (*ListProjectsResponse, error)
 	UpsertProject(context.Context, *UpsertProjectRequest) (*UpsertProjectResponse, error)
@@ -1967,6 +1980,9 @@ func (UnimplementedControlServiceServer) UpsertModulePackage(context.Context, *U
 }
 func (UnimplementedControlServiceServer) DeleteModulePackage(context.Context, *DeleteModulePackageRequest) (*DeleteModulePackageResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteModulePackage not implemented")
+}
+func (UnimplementedControlServiceServer) DispatchModulePackage(context.Context, *DispatchModulePackageRequest) (*DispatchModulePackageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DispatchModulePackage not implemented")
 }
 func (UnimplementedControlServiceServer) ListProjects(context.Context, *ListProjectsRequest) (*ListProjectsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListProjects not implemented")
@@ -3712,6 +3728,24 @@ func _ControlService_DeleteModulePackage_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_DispatchModulePackage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DispatchModulePackageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).DispatchModulePackage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_DispatchModulePackage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).DispatchModulePackage(ctx, req.(*DispatchModulePackageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ControlService_ListProjects_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListProjectsRequest)
 	if err := dec(in); err != nil {
@@ -4546,6 +4580,10 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteModulePackage",
 			Handler:    _ControlService_DeleteModulePackage_Handler,
+		},
+		{
+			MethodName: "DispatchModulePackage",
+			Handler:    _ControlService_DispatchModulePackage_Handler,
 		},
 		{
 			MethodName: "ListProjects",
